@@ -92,7 +92,7 @@ no `Origin`, and `/docs` sends the server's own.
 **The settings.** The server reads `rest_api` from the session's settings. It
 is installation-only: no call changes it, from any caller
 (`'installation_only'`). So it is edited in the
-[installation](concepts.md#words-this-guide-uses)'s `data/current.json`
+[installation](concepts.md#the-installation)'s `data/current.json`
 ([Settings](python.md#settings)),
 with LumaViewPro and the server closed. Each of them writes the whole settings
 file back as it runs and when it closes, over an edit made meanwhile. A source
@@ -100,7 +100,10 @@ folder neither has run in has no `current.json`, and serves from the template's
 `rest_api`. To change it there, copy `data/settings.json` to
 `data/current.json` and edit the copy. The port is
 `rest_api.port`, 1024 to 65535, and the command takes no port of its own: to
-serve on another, change the setting.
+serve on another, change the setting. The lock that lets one of LumaViewPro and the
+server run at a time on a computer is a port too, `lvp_lock_port` (shipped
+`43101`), installation-only: two installations on one computer share it unless
+one's port is changed in its `current.json`.
 
 A `rest_api` the server cannot use, or
 an address and port it cannot take, is refused `RestServerNotStartedError`
@@ -300,7 +303,8 @@ and a read or a stop naming an ended session is answered as one with no header: 
 whatever became of its session. `POST /api/v1/end_control` with
 `{"session_id": ...}` ends it, stopping a run or recording taken in it.
 Every request carrying the header renews the session, a read or a job poll
-included. When a silent one ends is
+included. A client that waits longer between requests renews it with
+`POST /api/v1/renew_control` and `{"session_id": ...}`. When a silent one ends is
 [The control session](concepts.md#the-control-session).
 Taking back control without the id is the window's alone: it has no route.
 

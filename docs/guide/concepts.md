@@ -8,100 +8,74 @@ Each word is used throughout the guide in the sense given here; the link is
 where it is explained in full.
 
 - **bring-up** -- what `ScopeSession.create` does: it connects the scope and
-  configures it from the stored settings, with the camera streaming. It moves
-  nothing ([Bringing a session up](#bringing-a-session-up)).
-- **Classic** -- a Lumascope Classic, one of the FX2 models: the LS460, LS560,
-  LS620 and LS720, whose one USB device serves both the camera and the LEDs
+  configures it from the stored settings, moving nothing
+  ([Bringing a session up](#bringing-a-session-up)).
+- **Classic** -- a Lumascope Classic, the FX2 models LS460, LS560, LS620 and
+  LS720, one USB device for camera and LEDs
   ([Supported Lumascopes](../api-guide.md#supported-lumascopes)).
-- **control session** -- a client's claim to be the scope's only writer, taken
-  by `session.take_control`. While it is held, every other caller's write is
-  refused `'control_session_held'`; a stop never is
+- **control session** -- a client's claim to be the scope's only writer
   ([The control session](#the-control-session)).
+- **diagnostic** -- work that drives the hardware directly to measure it, inside
+  `with session.diagnostic_claim():`: a characterization, or the support
+  report's hardware steps ([The holders](#the-holders)).
 - **door** -- a way into the API that every call of its kind passes, with
-  refusals of its own. The doors are the check of a member's arguments, which
-  every member is entered through
-  ([Refusals every member shares](#refusals-every-member-shares)); a hardware
-  lane; a guarded write (a setting or a file written); and a post-processing
-  build's admission. The reference names a member's doors
-  beside its marks (`lane_call`, `guarded_write`, ...) and lists their
-  refusals with its own. `session.apply_remedy` is the one door to every
-  remedy ([Remedies](#remedies)).
-- **held** -- said of five things, each named with what holds it. Work that
-  holds the scope -- a run (an autofocus among them), a recording, a home or a
-  diagnostic -- is its **holder** for its length ([The holders](#the-holders)).
-  A client holds the control session, never the scope. The camera holds a
-  channel's settings when it runs on that channel's stored gain, exposure and
-  auto-gain. A frame's record names that channel as its `held_channel`
-  ([Frames and captures](captures-and-files.md#frames-and-captures)). A
-  **held read** is a camera property that answers what the camera last took
-  or reported, without asking it ([Camera](light-and-camera.md#camera)). Over
-  REST, the server holds the handles and jobs it lists
-  ([Limits](rest.md#limits)).
-- **handle** -- over REST, how a live object such as a protocol or a protocol
-  runner is named: `{"handle": "1", "type": "Protocol"}`, its members under
-  `/api/v1/handles/<type>/<id>/<member>` ([Handles](rest.md#handles)). An operation is
-  a job over REST, not a handle.
-- **in-process** -- said of a member a Python caller in the same process
-  calls and a REST client does not: it takes a callback, returns a live
-  object, or waits. It has no route ([What is API](#what-is-api)).
-- **installation** and **source folder** -- an installation is a folder
-  LumaViewPro runs from, with its `data/` (the settings and the catalogs). A
-  program run from source has the source folder, the one holding
-  `lumaviewpro.py`, as its installation
-  ([Where it runs](python.md#where-it-runs)); the guide calls it the source
-  folder. A setting that is
-  installation-only is edited only in that folder's `data/current.json`.
-- **lane** -- a thread that runs one kind of command one at a time, in the
-  order the commands arrived from every caller. The lanes are the IO lane (the
-  LEDs and motion), the CAMERA lane, the session's FILE lane for saving images,
-  and the post-processing lane for builds ([The lanes](#the-lanes)).
-- **Layer Settings** -- the block of a protocol file holding each channel's
-  settings. A Load, the window's Load button, puts the block into the
-  session's channel settings ([The protocol file](runs.md#the-protocol-file)).
-- **level** and **edge** -- a level listener is called once when it is added,
-  with the state then, and on every change after; an edge listener hears only
-  the changes after it is added
+  refusals of its own: the argument check, a lane, a guarded write, a build's
+  admission. The reference names a member's beside its marks (`lane_call`,
+  `guarded_write`, ...) ([Refusals every member shares](#refusals-every-member-shares)).
+- **handle** -- over REST, the name of a live object such as a protocol,
+  `{"handle": "1", "type": "Protocol"}` ([Handles](rest.md#handles)).
+- **held** -- work **holds the scope** for its length, as its **holder**
+  ([The holders](#the-holders)); the camera **holds a channel** when it runs
+  on that channel's stored settings, the frame's `held_channel`
+  ([Frames and captures](captures-and-files.md#frames-and-captures)).
+- **held read** -- a camera property that answers what the camera last took or
+  reported, without asking it ([Camera](light-and-camera.md#camera)).
+- **host** -- a program that brings a session up: LumaViewPro, the REST server,
+  or your own ([Bringing a session up](#bringing-a-session-up)).
+- **in-process** -- said of a member with no route, for a Python caller in the
+  same process ([Routes](rest.md#routes)).
+- **installation** and **source folder** -- the folder that holds `data/` and
+  `logs/`; for a program run from source, the source folder
+  ([The installation](#the-installation)).
+- **lane** -- a thread that runs one kind of command, one at a time, in the
+  order the commands arrived ([The lanes](#the-lanes)).
+- **Layer Settings** -- a protocol file's block of each channel's settings,
+  which a Load puts into the session's
+  ([The protocol file](runs.md#the-protocol-file)).
+- **level** and **edge** -- a level listener is called once with the state when
+  added, then on each change; an edge listener hears only the changes
   ([Events and listeners](python.md#events-and-listeners)).
 - **live folder** -- the folder captures are saved under, the `live_folder`
-  setting (`./capture` in the source folder, as shipped). Every path over REST
-  is a name in it ([Routes](rest.md#routes)).
-- **operation**, **running call** and **job** -- an operation, an `Operation`,
-  is what every `start_` member returns: work under way, which you wait on,
-  stop or read the progress of ([Operations](python.md#operations)). The
-  reference calls it a running call. Over REST an operation, and any call
-  still running past its wait, is a job ([Jobs](rest.md#jobs)).
-- **outcome** -- every end of a call but a returned value: an exception class
-  under `LumascopeError`, of one kind (a refusal, a fault, a notice or a quiet
-  outcome) and carrying a `reason` ([Outcomes](#outcomes)).
-- **position to keep** -- a position read while its axes are still, by
-  `scope.motion.positions_to_keep`, for work that acts on it later
+  setting; every path over REST is a name in it ([Routes](rest.md#routes)).
+- **operation**, **running call** and **job** -- an `Operation`, what every
+  `start_` member returns ([Operations](python.md#operations)); the reference
+  also calls it a running call, and REST a job ([Jobs](rest.md#jobs)).
+- **outcome** -- every end of a call but a returned value: a `LumascopeError`
+  of one kind, carrying a `reason` ([Outcomes](#outcomes)).
+- **position to keep** -- a position read while its axes are still, for work
+  that acts on it later
   ([A position to keep is read at rest](motion.md#a-position-to-keep-is-read-at-rest)).
-- **raw write** -- a camera or LED setter called directly (`scope.camera`'s
-  setters, `scope.illumination`'s), not through a channel's stored settings.
-  A raw camera write stands until a channel's settings are put back
-  ([Camera](light-and-camera.md#camera)).
-- **reported** -- said of an outcome delivered rather than raised: it reaches
-  the outcome listeners, and over REST it is an `outcome` event
+- **raw write** -- a camera or LED setter called directly, not through a
+  channel's stored settings ([Camera](light-and-camera.md#camera)).
+- **reported** -- said of an outcome delivered to the outcome listeners rather
+  than raised; over REST an `outcome` event
   ([Hearing outcomes](python.md#hearing-outcomes)).
 - **shown channel** -- the one channel the session shows, as LumaViewPro's
-  window does. `session.show_channel` puts its stored gain, exposure and
-  auto-gain on the camera, `session.light_shown_channel` lights its LED, and a
-  still is named for it; a run's steps and a go-to-step move it too
+  window does; a still is named for it
   ([Illumination](light-and-camera.md#illumination)).
-- **source** of a change -- what a capture waits out after it: an LED, a gain,
-  an exposure, a move, a binning and the rest, each with its own count of
-  frames ([Frames and captures](captures-and-files.md#frames-and-captures)).
-- **startup motion** -- the motion LumaViewPro runs at launch, and the REST
-  server before a client's first call: every axis homed, then the turret moved
-  to slot 1 (`session.run_application_session`)
-  ([Bringing a session up](#bringing-a-session-up)).
-- **support bundle** -- what Etaluma support asks for: the Tech Support
-  Report, a ZIP of the boards' and camera's answers, the data and the logs
-  ([Logging](python.md#logging)).
-- **wire form** -- how a REST client reaches what an in-process member does:
-  a listener is an event, and a call that waits is its `start_` form, read as a
-  job ([Routes](rest.md#routes)). What crosses between a REST server and its
-  client the guide calls "over REST".
+- **source** of a change -- what a capture waits out after it, an LED, a gain,
+  a move and the rest, each with its own count of frames
+  ([Frames and captures](captures-and-files.md#frames-and-captures)).
+- **startup motion** -- every axis homed, then the turret moved to slot 1
+  (`session.run_application_session`), run by LumaViewPro and the REST server,
+  and by neither `build_server` nor `build_app` ([Bringing a session up](#bringing-a-session-up)).
+- **support bundle** -- what Etaluma support asks for,
+  `session.make_support_report(output_dir=...)`: a ZIP of the boards' and
+  camera's answers, the data and the logs ([Logging](python.md#logging)).
+- **wire form** -- how a REST client reaches what an in-process member does: a
+  listener is an event, a call that waits its `start_` form, read as a job
+  ([Routes](rest.md#routes)). "Over REST" is what crosses between a REST server
+  and its client.
 
 ## Architecture
 
@@ -116,15 +90,8 @@ command and the CAMERA lane every camera command, each one at a time, in the
 order it arrived from every caller: your script, the window, a REST client. A
 command waits until the hardware has it, so calling the API from several
 threads is safe. The session adds a FILE lane for
-saving images, a worker pool, and the thread that runs protocols.
-
-### Where a call starts
-
-Every caller starts from the session. What is the
-session's -- the settings, the shown channel, runs, captures, who may act,
-outcomes -- is its member (`session.show_channel`, `session.manual_capture`).
-The hardware is `session.scope.<api>` (`session.scope.motion.move_z`,
-`session.scope.camera.set_binning`). Each capability has one spelling.
+saving images, a post-processing lane for builds, a worker pool, and the thread
+that runs protocols.
 
 ### What is API
 
@@ -132,18 +99,9 @@ Everything published is imported from one module,
 `lumascope` (`from lumascope import ScopeSession`), and the
 [reference](../api-reference.md) lists every member and field of it. Anything
 under `_lumascope` is internal and may change in any release. A member marked
-*in-process* is for a Python caller only, and has no route: it takes a
-callback, returns a live object, or blocks. In the source, a published member
-carries the `@api` mark and a published field is named in its class's
-`@api_fields`.
-
-### REST is the same API
-
-Each member is a route at the path you reach it by
-from the session, and the same refusals, faults and events reach a REST client
-as reach a Python caller. The server adds routes of its own for jobs, handles,
-files, events and the live view. How a member becomes its route is
-[Routes](rest.md#routes).
+*in-process* has no route; its REST form is in [Routes](rest.md#routes). In
+the source, a published member carries the `@api` mark and a published field
+is named in its class's `@api_fields`.
 
 ## Outcomes
 
@@ -240,80 +198,70 @@ scope.motion.move_z(float('nan'))           # refused by move_z itself
 
 ### Remedies
 
-A refusal that LumaViewPro can answer itself, on your say-so,
+An outcome that LumaViewPro can answer itself, on your say-so,
 carries that action as `remedy`: its name (`RemedyName`:
 `recover_file_writer`, `repair_camera_driver`) and the words of the offer.
-A refusal whose answer is your own call, such as a home before a move
+An outcome whose answer is your own call, such as a home before a move
 (`'position_unknown'`), has `remedy` None, and its words say what to do. Take a remedy through
-`session.apply_remedy(refusal.remedy.member)`, the one door to every remedy and the
+`session.apply_remedy(outcome.remedy.member)`, the one door to every remedy and the
 one place its name becomes an action. The remedy still decides whether it
 applies now.
 
 ## Bringing a session up
 
-Every host brings a scope up the same way, through `ScopeSession.create`:
-LumaViewPro at launch, the REST server as it starts, and a script as
+Every host brings a scope up the same way: LumaViewPro at launch, the REST
+server as it starts, and a script as
 [Bringing a session up in Python](python.md#bringing-a-session-up-in-python)
-shows. `create` returns a session whose scope is connected and configured -- the
-stored objective, plate, frame, binning and image mode applied -- and whose
-camera is streaming. A new install does not yet know which objective is
-mounted. Until its question is answered (below), a saved still and a run are
-refused `ObjectiveUnknownError` (`'none_selected'`). `create` does **not** move
-anything. The scope's position is unknown until it is homed. A move or a run
-before that is refused (`'position_unknown'`), naming each axis with its state
-as data in `axes_without_position`:
-`{"X": "unknown", "Y": "unknown", "Z": "unknown"}` over REST. A step saved then is refused the same way,
-`'position_unknown'`, and a run that loses a position ends
-`'position_lost'` with the axes in its `RunOutcome`. `run_application_session()` is the
-startup motion LumaViewPro itself runs at launch: every axis homed, then the
-turret moved to slot 1. `start_application_session()` starts the same motion
-and returns its [`Operation`](python.md#operations) without waiting. While the
-home runs it holds the scope ([The holders](#the-holders);
-[Homing is required](motion.md#homing-is-required)). A home that fails is not raised: it is reported as an
-outcome ([Hearing outcomes](python.md#hearing-outcomes); over REST an `outcome`
-event). The motion ends there, without the turret move, so read
-`scope.motion.axes_without_position` before you trust a position.
+shows.
+
+1. `ScopeSession.create` connects the scope and configures it -- the stored
+   objective, plate, frame, binning and image mode applied -- with the camera
+   streaming. It moves nothing.
+2. `session.run_application_session()` runs the startup motion: every axis
+   homed, then the turret moved to slot 1. `start_application_session()`
+   starts it and returns its [`Operation`](python.md#operations) without
+   waiting. The home holds the scope ([The holders](#the-holders)). Until an
+   axis is homed, a move and a run are refused `'position_unknown'`
+   ([Homing is required](motion.md#homing-is-required)).
+3. A new install does not yet know which objective is mounted. Until its
+   question is answered (below), a saved still and a run are refused
+   `ObjectiveUnknownError` (`'none_selected'`).
+4. A home that fails is not raised: it is reported as an outcome
+   ([Hearing outcomes](python.md#hearing-outcomes); over REST an `outcome`
+   event), and the motion ends there, without the turret move. Read
+   `scope.motion.axes_without_position` before you trust a position.
+
 LumaViewPro and the REST server (`python -m lumascope.rest`) run the startup
 motion before a client's first call, and still serve after a failed home, so a
 client can home again.
 
-When the session's first startup motion ends, it reads the PC once: memory
-available, free space on the save drive, and each other program's share of the
-CPU since `create`. On Windows it also reads the PC's GPUs, each typed as
-Windows types it: integrated or discrete on a PC with one of each, the discrete
-one being the GPU Windows names High performance. A host whose window draws
-hands `create` the GPU it draws on (`drawing_gpu`). The reading is
-`host_reading`, and `status` carries it. `LowSystemResourcesNotice` is reported
-then, once, when memory is under 4 GB, free space under 50 GB, another program
-over 30% of the machine, or the window draws on the integrated GPU beside a
-discrete one.
-
 ### The plate, the objective and the model
 
-The plate is chosen by
-`select_labware`, which answers whether it changed. The installation's plates
-and objectives are `scope.all_labware` and `scope.all_objectives`, in the
-order they are offered. Each record carries the `id` `select_labware` or
-`select_objective` takes. `scope.labware` and `scope.objective` look one up by
-it, and `scope.labware` also takes a name a plate has retired. A name the
-catalog does not hold is refused `CatalogNameRefusedError`, whose `offered`
-lists the names it does hold.
-The objective is chosen by
-`select_objective` ([The turret](motion.md#the-turret)). On a scope with a
-turret, the objective is the assignment of the slot in the light path. Which
-objective is in which slot is set by `assign_turret_objective`.
-`session.objective_id` raises `ObjectiveUnknownError` while the objective in the
-light path is unknown, its reason saying why (`'slot_unassigned'` while the slot
-holds none).
-Where nobody has said which objective is in the light path, the session asks
-rather than guesses. `objective_question` answers the question owed, or None,
-and `confirm_objective` answers it. On a turret scope, binding a slot with
-`assign_turret_objective` is the same answer. The pixel size and field of view follow from
-the objective and the camera, and refuse with the same cause while either is
-unknown. A display reads both as a
-state: `runtime_state.optics_status` answers the objective and the field of
-view, each its value or the refusal that says why it is unknown, raised to
-no one.
+- **The catalogs.** The installation's plates and objectives are
+  `scope.all_labware` and `scope.all_objectives`, in the order they are
+  offered. Each record carries the `id` `select_labware` or `select_objective`
+  takes. `scope.labware` and `scope.objective` look one up by it, and
+  `scope.labware` also takes a name a plate has retired. A name the catalog
+  does not hold is refused `CatalogNameRefusedError`, whose `offered` lists the
+  names it does hold.
+- **The plate** is chosen by `select_labware`, which answers whether it
+  changed.
+- **The objective** is chosen by `select_objective`
+  ([The turret](motion.md#the-turret)). On a scope with a turret, it is the
+  assignment of the slot in the light path, set by `assign_turret_objective`.
+  `session.objective_id` raises `ObjectiveUnknownError` while the objective in
+  the light path is unknown, its reason saying why (`'slot_unassigned'` while
+  the slot holds none).
+- **The objective question.** Where nobody has said which objective is in the
+  light path, the session asks rather than guesses. `objective_question`
+  answers the question owed, or None, and `confirm_objective` answers it. On a
+  turret scope, binding a slot with `assign_turret_objective` is the same
+  answer.
+- **The pixel size and field of view** follow from the objective and the
+  camera, and refuse with the same cause while either is unknown. A display
+  reads both as a state: `runtime_state.optics_status` answers the objective
+  and the field of view, each its value or the refusal that says why it is
+  unknown, raised to no one.
 
 Some scopes report their model and some do not. For one that does not,
 `select_model` stores the model it is brought up as next time. The running
@@ -327,6 +275,7 @@ running one, and `session.model_at_next_start` the model the next start runs
 as while it differs from the running one, else None.
 
 ```python model=LS850T
+# On a simulated LS850T:
 print([plate.id for plate in scope.all_labware])        # every plate offered
 print(scope.labware('384 well microplate').columns)     # 24
 print(session.select_labware('384 well microplate'))    # True: the plate changed
@@ -345,10 +294,11 @@ another real scope is open in the same process, `create(..., simulate=False)`
 is refused `ScopeInUseError` (`'scope_in_use'`) with nothing opened. A
 simulated scope takes no such lock. LumaViewPro and the REST server also run
 one at a time on a computer, simulated or not: a second one says another is
-already running and does not start. The lock is a port on this computer,
-`lvp_lock_port` in the installation's settings, its `data/current.json`
-(shipped `43101`), so two installations on one computer share it unless one's
-port is changed there.
+already running and does not start ([Serving it](rest.md#serving-it) has
+the lock's port).
+
+A computer drives one Lumascope: each board is the first of its kind the
+computer lists on USB, the camera too, and no member chooses among several.
 
 ## Who may act
 
@@ -356,18 +306,30 @@ port is changed there.
 
 A client that must not be interfered with -- a plate
 reader running a long experiment, an integration that owns the scope -- takes
-the control session. While it is held, only work in it writes to the scope:
-every other caller's command, setting, file, run, recording, home or diagnostic
-is refused `ControlSessionRefusedError` (`'control_session_held'`), naming the
-session. A stop is never refused, and the display preferences stay open to
-everyone. The session is taken only while nothing of anyone else's is under
-way. It ends when its holder goes silent. Once 180 s pass with no call in it,
-no request naming it, and nothing it started still running (a move, a run, a
-recording), the next caller it would refuse ends it instead. The holder's next
-call is then refused `'control_session_ended'`. Any call in it renews it. Over
-REST, any request naming it renews it, a read or a job poll included. A holder
-that waits longer between calls renews it with no other call (`session.renew_control(session_id)`; over REST
-`POST /api/v1/renew_control` with `{"session_id": ...}`).
+the control session. Its routes are [The control session](rest.md#the-control-session).
+
+- **While it is held**, only work in it writes to the scope: every other
+  caller's command, setting, file, run, recording, home or diagnostic is
+  refused `ControlSessionRefusedError` (`'control_session_held'`), naming the
+  session. Turning the LEDs off is a write, not a stop: `leds_off()` from
+  outside it is refused.
+- **What passes.** A stop is never refused and needs no session; in Python it
+  is made outside the block. The display preferences stay open to everyone
+  (the GUI's own: `show_tooltips`, `show_step_locations`, `live_view_fps`,
+  `capture_shown_s`, `stimulation_enabled`, `focus_score_enabled`,
+  `preview_host_downscale`; written by path, they change nothing but
+  LumaViewPro's window).
+- **Renewal.** Any call in it renews it. A holder that waits longer between
+  calls renews it with no other call, `session.renew_control(session_id)`.
+- **Ending.** `end_control` ends it, and stops a run or recording taken in it.
+  It also ends when its holder goes silent: once 180 s pass with no call in it
+  and nothing it started still running (a move, a run, a recording), the next
+  caller it would refuse ends it instead.
+- **An ended session.** Work naming a session that has ended, or was never
+  issued, is refused `'control_session_ended'`: `acting_in_control` and
+  `end_control` with its id.
+- **Taking it back.** The person at the scope can take it back without the id
+  (`take_back_control`, in-process only).
 
 ```python
 session_id = session.take_control('plate reader')     # the id goes to the taker alone
@@ -385,24 +347,16 @@ ended = session.end_control(session_id)     # ends it, and stops a run or record
 assert session.control is None
 ```
 
-Work naming a session that has ended, or was never issued, is refused
-`'control_session_ended'`: in Python `acting_in_control` and `end_control` with
-its id, over REST a write carrying it in its `Control-Session` header
-([The control session](rest.md#the-control-session)). A stop needs no
-session: in Python it is made outside the block, and over REST a stop or a
-read carrying an ended session's id is answered. The person at the scope
-can take it back without the id (`take_back_control`, in-process only).
-
 `take_control` itself is refused, `ControlSessionRefusedError`, while anything
-of anyone else's is under way:
-another session (`'control_session_held'`), work holding the scope
-(`'exclusive_activity_running'`), a setting or file being written
-(`'write_in_flight'`), or work that has let the scope go still finishing, in
-that work's own words: a run still ending or a recording closing its file
-(`'exclusive_activity_running'`, naming it), a finished run's images or video
-(`'files_writing'`, or `'files_writing_stalled'` with the writer's recovery),
-or a build (`'post_processing_running'`). Turning the LEDs off is a write, not a stop: while a
-session is held, `leds_off()` from outside it is refused.
+of anyone else's is under way, the work still finishing named in its own words:
+
+| Under way | Reason |
+|---|---|
+| another control session | `'control_session_held'` |
+| work holding the scope; a run still ending; a recording closing its file | `'exclusive_activity_running'`, naming it |
+| a setting or a file being written | `'write_in_flight'` |
+| a finished run's images or video | `'files_writing'`; `'files_writing_stalled'`, with the writer's recovery |
+| a build | `'post_processing_running'` |
 
 ### The holders
 
@@ -418,7 +372,8 @@ It leaves gain, exposure, focus and a lit LED's current open. What holds the sco
 scope's state (`GET /api/v1/status`, the read a client makes first).
 
 ```python tier=realistic
-homing = scope.motion.start_home()          # a home, which takes seconds on this tier
+# On the simulator's realistic tier, where a home takes seconds:
+homing = scope.motion.start_home()
 ```
 
 ```python raises=HardwareCommandRefusedError:exclusive_activity_running
@@ -450,16 +405,33 @@ scope.motion.move_turret(2)                 # this scope has no turret: axis_abs
 
 ### A lost part stays lost
 
-Nothing reconnects a part during a session. A part
-that is not connected is named by `scope.unconnected_parts` until LumaViewPro
-restarts, so `'not_connected'` is a restart refusal (REST 503), and a run that
-loses a part ends at once: `'camera_disconnected'` when the camera alone is
-gone, as a recording ends, and `'hardware_disconnected'` for any other board or
-several. A run refused `'not_connected'` and a run that ends either way name
+Nothing reconnects a part during a session. A part that is not connected is
+named by `scope.unconnected_parts` until LumaViewPro restarts. So
+`'not_connected'` is a restart refusal (REST 503). A run that loses a part ends
+when it next commands that part: `'camera_disconnected'` when the camera alone
+is gone (a recording ends the same way), `'hardware_disconnected'` for any
+other board or several. A run refused `'not_connected'` and a run that ends either way name
 their boards as data, in `unconnected_parts` on the `ProtocolRunRefusedError`
 and on the run's `RunOutcome`: `["led"]` over REST.
 
 ## State and settings
+
+### The installation
+
+The installation is the folder that holds `data/`, the settings and the
+catalogs, and `logs/`. A setting that is installation-only is edited only in
+its `data/current.json`, with LumaViewPro and the REST server closed.
+
+- **An installed LumaViewPro** keeps its installation in your Documents
+  folder, named for its version: `Documents\LumaViewPro <version>\`. Its
+  settings are `data\current.json`, its logs `logs\LVP_Log\`, its captures
+  `capture\`. Each version starts its own folder from the shipped settings,
+  REST off. To keep your settings, copy the earlier version's
+  `data\current.json` into the new folder with LumaViewPro closed; its
+  `live_folder`, stored whole, still names the earlier folder's `capture\`.
+- **A program run from source** has the source folder, the one holding
+  `lumaviewpro.py`, as its installation
+  ([Where it runs](python.md#where-it-runs)).
 
 ### One store per fact
 
@@ -516,8 +488,11 @@ session.update_settings('video.max_fps', 300)    # out_of_range: at most 200
 
 A setting that a member owns is written only through that member, since the
 member also applies it: `binning` is the camera's (`scope.camera.set_binning`),
-`microscope` the session's `select_model`. Writing or reading it by path is
-refused `'has_member'`, its `member` naming the member to call. The reasons a path write is refused
+`microscope` the session's `select_model`. Writing it by path is refused
+`SettingRefusedError`, reading it `ArgumentRefusedError`, both `'has_member'`,
+`member` naming the member to call. A setting only the host changes
+(`live_folder`, `protocol.filepath`, `motion.acceleration_max_pct`) reads by
+path, and its write is refused `'host_only'`. The reasons a path write is refused
 -- `'has_member'`, `'host_only'`, `'installation_only'`, `'not_a_setting'`,
 `'block'`, `'not_a_number'`, `'wrong_kind'`, `'out_of_range'`, `'not_offered'` -- are
 [`SettingRefusedError`'s](../api-reference.md#SettingRefusedError).
@@ -547,9 +522,9 @@ commanded, the nearest step. A camera snaps or quantizes a gain or an exposure, 
 gain or exposure outside the camera's range stays stored. What the camera would
 be given for it is `scope.camera.applied_gain_db_for(gain)`,
 `applied_exposure_ms_for(exposure)` and `applied_auto_gain_for(...)`.
-Bring-up reports a stored value it capped (`'channel_setting_capped'`). A gain
-asked of the camera directly outside its range is set at the range's end, and
-the call reports it (`'value_clamped'`).
+Bring-up reports a stored value it capped (`'channel_setting_capped'`). A gain,
+exposure or black level asked of the camera directly outside its range is set
+at the range's end, and the call reports it (`'value_clamped'`).
 
 A channel's gain, exposure or current written past the camera's range or the
 LED board's maximum, or a sum above 100, is stored at the limit. It is reported
@@ -573,16 +548,19 @@ each is read from its owner.
 
 ## Units and coordinate frames
 
-A quantity's unit is the last part of its name: `z_um`, `exposure_ms`,
-`gain_db`, `illumination_ma`, `period_s`. Times the API takes and answers are
-seconds; the protocol file and the settings keep a run's period in minutes and
-its duration in hours, as LumaViewPro's window shows them.
+An argument's or field's unit is the last part of its name: `z_um`,
+`exposure_ms`, `gain_db`, `illumination_ma`, `period_s`, `arrived_ns`. A time
+whose name says no unit, a `timeout`, is seconds. A setting path may name no
+unit: `protocol.period` is minutes and `protocol.duration` hours, as
+LumaViewPro's window shows them, and `zstack.range` and `zstack.step_size`
+micrometers.
 
 ### Two frames
 
 The stage moves in **stage micrometers**, each axis measured
 from where it homes; X and Y count from the stage's bottom-right, so a larger
-stage X is further left on the plate. A plate is addressed in **plate
+stage X is further left on the plate. Z counts up from the bottom of its
+travel. A plate is addressed in **plate
 millimeters**, X and Y from the plate's top-left corner. The two are related by
 the plate's geometry and the **stage offset**, where the plate sits on the
 stage.

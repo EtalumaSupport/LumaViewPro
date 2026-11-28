@@ -93,6 +93,19 @@ program's writes should become LumaViewPro's stored settings: a simulated
 session given it saves what it confirmed, a simulated objective among them,
 into the installation's own `current.json`.
 
+### The host reading
+
+When the session's first startup motion ends, it reads the PC once: memory
+available, free space on the save drive, and each other program's share of the
+CPU since `create`. On Windows it also reads the PC's GPUs, each typed as
+Windows types it: integrated or discrete on a PC with one of each, the discrete
+one being the GPU Windows names High performance. A host whose window draws
+hands `create` the GPU it draws on (`drawing_gpu`). The reading is
+`host_reading`, and `status` carries it. `LowSystemResourcesNotice` is reported
+then, once, when memory is under 4 GB, free space under 50 GB, another program
+over 30% of the machine, or the window draws on the integrated GPU beside a
+discrete one.
+
 ### Logging
 
 Importing the API configures no logging: your `basicConfig()`,

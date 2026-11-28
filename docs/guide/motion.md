@@ -10,7 +10,11 @@ move of any axis (`AxisStateUnknownError`) and a run's start
 (`ProtocolRunRefusedError`) are refused `'position_unknown'`. A position to keep
 is refused the same way, but only while one of its own axes has none.
 `axes_without_position` names each axis that has none, and why (`unknown` or
-`homing`). A session starts unhomed; the
+`homing`), and the refusal carries it as data: over REST
+`{"X": "unknown", "Y": "unknown", "Z": "unknown"}` on a scope with no turret.
+A step saved from the live position (`add_step`) is refused the same way, and
+a run that loses a position ends `'position_lost'`, the axes in its
+`RunOutcome`. A session starts unhomed; the
 startup motion ([Bringing a session up](concepts.md#bringing-a-session-up)) homes it.
 
 ```python
