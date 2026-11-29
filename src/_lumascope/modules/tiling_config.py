@@ -75,8 +75,9 @@ class TilingConfig:
     """The tiling grids an installation offers.
 
     Attributes:
-        available: Each grid's label, as ``create_protocol`` and
-            ``ScopeSession.apply_tiling`` accept it.
+        available: Each grid's label (``'3x3'``), as
+            ``ScopeSession.new_protocol`` and ``ScopeSession.apply_tiling``
+            accept it; ``'1x1'`` is no tiling.
         default: The grid to preselect, one of ``available``.
     """
 

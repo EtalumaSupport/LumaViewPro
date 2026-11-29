@@ -139,7 +139,9 @@ class CellCountFilters:
     Attributes:
         area_um2: A region's area, in square microns.
         perimeter_um: A region's perimeter, in microns.
-        sphericity: From 0 to 1.
+        sphericity: How round a region is, 4 pi times its area over its
+            perimeter squared: 1 for a circle, toward 0 for a long or ragged
+            one, -1 for a region with no perimeter.
         intensity_min_pct: A region's darkest pixel, in percent of full scale.
         intensity_mean_pct: A region's mean pixel, in percent of full scale.
         intensity_max_pct: A region's brightest pixel, in percent of full scale.
@@ -170,7 +172,8 @@ class CellCountFilters:
 class CellCountMethod:
     """How a count finds and keeps cells, checked as it is built.
 
-    ``CellCountMethod()`` is the method LumaViewPro's panel starts from. It
+    ``CellCountMethod()`` is the default method
+    (``PostProcessingAPI.default_cell_count_method``). It
     sets no scale, so each image is counted at the scale it states, and no
     size filter, so an image that states none is counted in pixels.
 

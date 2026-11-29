@@ -199,11 +199,8 @@ class LightTiming(enum.StrEnum):
 class FrameRecord:
     """The instrument's own account of one captured frame.
 
-    A field the instrument did not report is None, never a stand-in: a
-    stand-in written into a file reads downstream as a measurement.
-
-    Built only by this module's two entries: ``grab_record`` for a still,
-    ``delivered_frame_record`` for a recorded frame.
+    A field the instrument did not report is None. A still's record and a
+    recorded frame's are built the same way.
 
     Attributes:
         captured_at: When the frame was taken, with what that time is
@@ -470,8 +467,8 @@ class CapturedStill:
     """One captured still: its pixels and the instrument's record of them, together.
 
     Handed back by the grab that took them, so no caller reads a frame's
-    record from a slot the next capture replaces. Equality is identity: a
-    frozen dataclass's own would compare the arrays elementwise and raise.
+    record from a slot the next capture replaces. Two are equal only when
+    they are the same still.
 
     Attributes:
         image: The captured array, read-only: the frame, a sum, or its 8-bit

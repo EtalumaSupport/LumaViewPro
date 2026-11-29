@@ -231,20 +231,14 @@ class CameraLimits:
 
     Attributes:
         frame_min: The smallest frame the camera delivers: its profile's
-            alignment, since ``set_frame_size`` acquires the hardware's
-            smallest window and crops back. Not the hardware's own smallest
-            window, which held a smaller request up to it (an IDS camera at
-            2x binning delivered 1056 x 950 for 950 x 950).
+            alignment (``set_frame_size`` crops a larger hardware window
+            back to it).
         frame_max: The largest frame the scope delivers, unbinned: the
-            smallest of the sensor size the camera's profile documents, the
-            maximum the camera reports at connect multiplied back by the
-            binning it reported then, and the model's catalog
-            ``MaxFrame`` (a lens that images less than the sensor: the
-            LS560's 1700), each where it is known; None when none is.
-            The profile stays in that comparison because a camera can
-            report a few rows and columns more than its documented sensor
-            (the LS850T's daA3840 reports 3860 x 2178 against 3840 x
-            2160). ``set_frame_size`` divides it by the binning in force.
+            smallest of the camera profile's sensor size, what the camera
+            reports at connect (times its binning then), and the model's
+            largest frame (a lens that images less than the sensor), each
+            where it is known; None when none is. ``set_frame_size`` divides
+            it by the binning in force.
     """
 
     frame_min: FrameSize | None

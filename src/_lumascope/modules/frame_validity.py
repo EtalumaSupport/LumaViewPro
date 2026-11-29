@@ -132,14 +132,12 @@ class FrameRule:
 
     Attributes:
         skip: The frames a change of the source needs counted after it,
-            before the first that counts: the largest
-            ``delivered_frames.max`` the camera's timing record holds for
-            the source, over its directions and the microscopes it was
-            measured on, a move taking the largest over every move; else
-            the shipped count (``SKIP_FRAMES``).
+            before the first that counts: the most this camera's measured
+            timing record shows for the source, over its directions and the
+            microscopes it was measured on, a move taking the most over
+            every move; else the shipped count.
         provenance: The run that measured the count, naming the microscope
-            it was measured on (``TIMING_MICROSCOPE``); None for a shipped
-            count.
+            it was measured on; None for a shipped count.
 
     Raises:
         ValueError: a count that is not a whole number, 0 or more.
@@ -168,27 +166,20 @@ class FrameRule:
 class Change:
     """The last recorded change of one source, and the facts a frame is judged against.
 
-    Frames do not consume it: it stays the source's change until the next
-    ``invalidate`` replaces it, so a capture long after can still say how
-    long after the change its frame came.
+    Frames do not consume it: it stays the source's change until the
+    source's next change replaces it, so a capture long after can still say
+    how long after the change its frame came.
 
     Attributes:
         source: What changed.
         at_seq: The last frame the camera's driver had been handed when the
             change was recorded, a frame still in a host queue included; for
-            a move, once in force, when its stop was stamped. A frame already in
-            the camera's pipeline when the
-            register was written cannot show the new state, so crediting it
-            would retire the skip count against frames that predate the
-            change -- and the capture then returns a frame from before the
-            write. An ordinal rather than a clock reading, because the
-            comparison has to survive the clock moving: wall time runs
-            backwards across a DST fall-back, an NTP correction or a host
-            resume, and a settle count measured against a timestamp that
-            jumped forward never completes. Frame numbers only go up.
+            a move, once in force, when its stop was stamped. A frame at or
+            before it predates the change and is not counted. An ordinal, not
+            a clock reading: it only goes up.
         written_ns: The scope's steady clock (``ScopeSession.host_steady_ns``) when
-            the change was recorded. Every recorder calls ``invalidate`` after
-            a camera register or LED write returns, and before a move starts.
+            the change was recorded: after a camera register or LED write
+            returns, and before a move starts.
         earliest_ns: The scope's steady clock (``ScopeSession.host_steady_ns``) of the
             earliest moment the change could have reached the hardware: a
             write's start, as its writer stamped it, since the register may

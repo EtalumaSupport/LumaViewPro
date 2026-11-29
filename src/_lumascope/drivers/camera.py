@@ -121,11 +121,11 @@ class Frame:
     Attributes:
         image: The pixels, cropped to the camera's window, read-only.
         seq: Hand-over ordinal: how many frames this camera's handler had
-            been handed when the driver first had this one (``HandOver``).
+            been handed when the driver first had this one.
             Only goes up, whatever the clocks do, and may skip a number for a
             frame handed over and never stored.
         stored: How many frames this camera's handler had stored, this one
-            included (``delivered_counts``'s frames when it was stored). The
+            included. The
             frames stored between two records are the difference less one;
             the hand-over numbers overstate it by every frame never stored.
         arrived_ns: The scope's steady clock (``ScopeSession.host_steady_ns``) at

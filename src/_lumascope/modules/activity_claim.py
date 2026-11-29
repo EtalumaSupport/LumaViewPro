@@ -78,9 +78,9 @@ class FalsifyingChangeInFlightError(Refusal, Exception):
 class ControlSession:
     """The one client controlling the scope: what it was taken as, and by whom.
 
-    Carries no id: the id is the only proof of holding, and only the taker's
-    ``ControllerTaking`` holds it, so no reader of this record -- a wire
-    client, a plugin, the GUI -- can act as the holder.
+    Carries no id: the id ``take_control`` returns is the only proof of
+    holding, and only the taker has it, so no reader of this record -- a
+    wire client, a plugin, the GUI -- can act as the holder.
 
     Attributes:
         name: The name the client took it with, for the person at the scope.
@@ -225,13 +225,13 @@ def the_holder_named(holder: ActivityHolder | None) -> str:
 
 
 class HeldClaim:
-    """The claim as held by the one caller that took it.
+    """The claim ``ScopeSession.diagnostic_claim`` yields, released when its ``with`` block ends.
 
-    A fresh object per taking, so it identifies that taking and no
-    other: the next run's HeldClaim is a different object even when its
-    holder description is equal. Only it releases the claim. Nothing
-    else hands it out -- a refusal's ``holder`` describes the holder, it
-    does not return this.
+    Pass it as ``claim=`` to a run started inside the block
+    (``ProtocolRunner.start_autofocus``). A fresh object per taking: the
+    next one is a different object even when its holder description is
+    equal. A refusal's ``holder`` describes the holder; it does not return
+    this.
     """
 
     __slots__ = ('_claim', '_control', '_in_block')

@@ -113,9 +113,10 @@ class LiveWork:
     Attributes:
         work: The work still under way, in the order the session asked:
             what holds the scope first, then what finishes after.
-        lifecycle: Where the session stands in its close: ``CLOSING``
-            while it runs, when nothing new takes the scope and the close
-            waits for this work; ``CLOSED`` once the session has shut down.
+        lifecycle: Where the session stands: ``OPEN`` while it takes
+            work; ``CLOSING`` once its close has begun, when nothing new
+            takes the scope and the close waits for this work; ``CLOSED``
+            once it has shut down.
     """
 
     work: tuple[WorkItem, ...]

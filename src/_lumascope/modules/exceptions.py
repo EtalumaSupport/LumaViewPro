@@ -1566,8 +1566,8 @@ class UnfitArgument(NamedTuple):
     """One argument of a request that does not fit its member, as the request reader found it.
 
     Attributes:
-        loc: Where the argument is: ``body``, ``query`` or ``path``, then its
-            name and, inside it, the key or index.
+        loc: Where the argument is: ``'body'``, ``'query'`` or ``'path'``,
+            then its name and, inside it, the key or index.
         msg: Why it does not fit, in the reader's words.
         type: The reader's code for why.
     """

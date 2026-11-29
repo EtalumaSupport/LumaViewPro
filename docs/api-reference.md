@@ -4244,7 +4244,7 @@ The post-processing builds, each run on the post-processing lane.
 | [`cell_count_size_scale`](#PostProcessingAPI.cell_count_size_scale) | The scale an image of *shape* is counted at by *method*, and what its size sliders stand for. |
 | [`count_cells`](#PostProcessingAPI.count_cells) | Count the cells in the images directly in *folder* by *method*, writing `results.csv` into the folder and *method* beside it as `results_method.json`. |
 | [`start_count_cells`](#PostProcessingAPI.start_count_cells) | Start `count_cells` without waiting for it; returns its `Operation`. |
-| [`default_cell_count_method`](#PostProcessingAPI.default_cell_count_method) | The cell-count method LumaViewPro's panel starts from, for `count_cells(method=)`: `CellCountMethod()`. |
+| [`default_cell_count_method`](#PostProcessingAPI.default_cell_count_method) | The default cell-count method, for `count_cells(method=)`: `CellCountMethod()`. |
 | [`enhance`](#PostProcessingAPI.enhance) | Quick Enhance *target* -- one image, or every image in a folder -- each to its own derived file beside its source. |
 | [`start_enhance`](#PostProcessingAPI.start_enhance) | Start `enhance` without waiting for it; returns its `Operation`. |
 | [`graph`](#PostProcessingAPI.graph) | Save the graph of column *y* against column *x* of the cell-count *results* file to *path* as a PNG. |
@@ -4509,8 +4509,8 @@ Marks: reads (changes nothing).
 Route: `GET /api/v1/post_processing/default_cell_count_method`.  
 Raises nothing.
 
-The cell-count method LumaViewPro's panel starts from, for
-`count_cells(method=)`: `CellCountMethod()`.
+The default cell-count method, for `count_cells(method=)`:
+`CellCountMethod()`.
 
 <a id="PostProcessingAPI.enhance"></a>
 ### `PostProcessingAPI.enhance`
@@ -9301,7 +9301,7 @@ The result of locking an auto-gain arm.
 - <a id="AutoGainLock.gain_db"></a>`gain_db`: `float | None = None` -- The gain the auto loop reached, in dB, written back as the manual gain; None exactly when `exposure_ms` is.
 - <a id="AutoGainLock.settings"></a>`settings`: `AutoGainSettings | None = None` -- The auto-gain settings the arm was armed with, used to re-arm it; None when no arm was recorded.
 - <a id="AutoGainLock.state"></a>`state`: `AutoGainConvergence | None` -- Where the arm landed; None when no arm was recorded, so nothing was locked and nothing was written to the camera.
-- <a id="AutoGainLock.stored_exposure_ms"></a>`stored_exposure_ms`: `float | None = None` -- The exposure a caller stores as the channel's manual setting after the lock: `exposure_ms` raised to the arm's `min_exposure_ms`. The loop can drive the camera below that floor on a bright scene, and a setting stored that low makes near-black captures of ordinary scenes, so the store keeps the floor while `exposure_ms` keeps what the camera reached. None when `exposure_ms` is.
+- <a id="AutoGainLock.stored_exposure_ms"></a>`stored_exposure_ms`: `float | None = None` -- The exposure a caller stores as the channel's manual setting after the lock: `exposure_ms` raised to the arm's `min_exposure_ms`, so a stored setting never makes near-black captures of ordinary scenes; `exposure_ms` keeps what the camera reached. None when `exposure_ms` is.
 
 <a id="AutoGainSettings"></a>
 ## `lumascope.AutoGainSettings`
@@ -9312,17 +9312,17 @@ Taken by: [`CameraAPI.apply`](#CameraAPI.apply), [`CameraAPI.set_auto_gain`](#Ca
 
 What the camera's auto-gain aims for, and the bounds it settles in.
 
-The gain bounds and the target take the rules the stored
-`protocol.autogain` setting of the same name holds; an exposure bound
-is a time above 0, None for no bound.
+Building one judges nothing; the member that takes it (`set_auto_gain`,
+`apply`) refuses a field outside its range, `'out_of_range'`, and a
+minimum gain above the maximum, `'gain_range_inverted'`.
 
 **Fields**
 
 - <a id="AutoGainSettings.max_exposure_ms"></a>`max_exposure_ms`: `float | None = None` -- The longest exposure the loop may set, in ms; None for the camera's own longest.
 - <a id="AutoGainSettings.max_gain_db"></a>`max_gain_db`: `float` -- The highest gain the loop may set, in dB, at least `min_gain_db`.
 - <a id="AutoGainSettings.min_exposure_ms"></a>`min_exposure_ms`: `float | None = None` -- The exposure at or below which a lock is `AT_MINIMUM`, in ms; None for no floor.
-- <a id="AutoGainSettings.min_gain_db"></a>`min_gain_db`: `float` -- The lowest gain the loop may set, in dB.
-- <a id="AutoGainSettings.target_brightness"></a>`target_brightness`: `float` -- The brightness the loop drives the frame to, a fraction of full scale.
+- <a id="AutoGainSettings.min_gain_db"></a>`min_gain_db`: `float` -- The lowest gain the loop may set, in dB, 0 or more.
+- <a id="AutoGainSettings.target_brightness"></a>`target_brightness`: `float` -- The brightness the loop drives the frame to, a fraction of full scale: above 0, at most 1.
 
 <a id="AxisLimits"></a>
 ## `lumascope.AxisLimits`
@@ -9441,8 +9441,8 @@ is None, and that end is not held.
 
 **Fields**
 
-- <a id="CameraLimits.frame_max"></a>`frame_max`: `FrameSize | None` -- The largest frame the scope delivers, unbinned: the smallest of the sensor size the camera's profile documents, the maximum the camera reports at connect multiplied back by the binning it reported then, and the model's catalog `MaxFrame` (a lens that images less than the sensor: the LS560's 1700), each where it is known; None when none is. The profile stays in that comparison because a camera can report a few rows and columns more than its documented sensor (the LS850T's daA3840 reports 3860 x 2178 against 3840 x 2160). `set_frame_size` divides it by the binning in force.
-- <a id="CameraLimits.frame_min"></a>`frame_min`: `FrameSize | None` -- The smallest frame the camera delivers: its profile's alignment, since `set_frame_size` acquires the hardware's smallest window and crops back. Not the hardware's own smallest window, which held a smaller request up to it (an IDS camera at 2x binning delivered 1056 x 950 for 950 x 950).
+- <a id="CameraLimits.frame_max"></a>`frame_max`: `FrameSize | None` -- The largest frame the scope delivers, unbinned: the smallest of the camera profile's sensor size, what the camera reports at connect (times its binning then), and the model's largest frame (a lens that images less than the sensor), each where it is known; None when none is. `set_frame_size` divides it by the binning in force.
+- <a id="CameraLimits.frame_min"></a>`frame_min`: `FrameSize | None` -- The smallest frame the camera delivers: its profile's alignment (`set_frame_size` crops a larger hardware window back to it).
 
 <a id="CameraLink"></a>
 ## `lumascope.CameraLink`
@@ -9529,8 +9529,8 @@ Returned by: [`ScopeSession.capture_still`](#ScopeSession.capture_still).
 One captured still: its pixels and the instrument's record of them, together.
 
 Handed back by the grab that took them, so no caller reads a frame's
-record from a slot the next capture replaces. Equality is identity: a
-frozen dataclass's own would compare the arrays elementwise and raise.
+record from a slot the next capture replaces. Two are equal only when
+they are the same still.
 
 | Member | Summary |
 |---|---|
@@ -9578,7 +9578,7 @@ Which regions a count keeps, each bound checked as the filters are built.
 - <a id="CellCountFilters.intensity_mean_pct"></a>`intensity_mean_pct`: `FilterBounds = FilterBounds(min=0, max=100)` -- A region's mean pixel, in percent of full scale.
 - <a id="CellCountFilters.intensity_min_pct"></a>`intensity_min_pct`: `FilterBounds = FilterBounds(min=0, max=100)` -- A region's darkest pixel, in percent of full scale.
 - <a id="CellCountFilters.perimeter_um"></a>`perimeter_um`: `FilterBounds = FilterBounds()` -- A region's perimeter, in microns.
-- <a id="CellCountFilters.sphericity"></a>`sphericity`: `FilterBounds = FilterBounds(min=0.0, max=1.0)` -- From 0 to 1.
+- <a id="CellCountFilters.sphericity"></a>`sphericity`: `FilterBounds = FilterBounds(min=0.0, max=1.0)` -- How round a region is, 4 pi times its area over its perimeter squared: 1 for a circle, toward 0 for a long or ragged one, -1 for a region with no perimeter.
 
 <a id="CellCountImage"></a>
 ## `lumascope.CellCountImage`
@@ -9604,7 +9604,8 @@ Taken by: [`PostProcessingAPI.cell_count_size_scale`](#PostProcessingAPI.cell_co
 
 How a count finds and keeps cells, checked as it is built.
 
-`CellCountMethod()` is the method LumaViewPro's panel starts from. It
+`CellCountMethod()` is the default method
+(`PostProcessingAPI.default_cell_count_method`). It
 sets no scale, so each image is counted at the scale it states, and no
 size filter, so an image that states none is counted in pixels.
 
@@ -9625,7 +9626,7 @@ size filter, so an image that states none is counted in pixels.
 In-process only: `image` has no wire form.  
 Returned by: [`PostProcessingAPI.preview_cell_count`](#PostProcessingAPI.preview_cell_count).
 
-One image counted by a method, as a form shows it.
+One image counted by a method, its kept regions outlined (`preview_cell_count`).
 
 **Fields**
 
@@ -9673,7 +9674,7 @@ What a cell count measured in one image: the values of its row in `results.csv`.
 **Fields**
 
 - <a id="CellCounts.num_cells"></a>`num_cells`: `int` -- The regions the method kept.
-- <a id="CellCounts.total_object_area_px2"></a>`total_object_area_px2`: `float` -- Their area, in pixels.
+- <a id="CellCounts.total_object_area_px2"></a>`total_object_area_px2`: `float` -- Their area, in square pixels.
 - <a id="CellCounts.total_object_area_um2"></a>`total_object_area_um2`: `float | None` -- Their area, in square microns; None when the image was counted in pixels, with no scale.
 - <a id="CellCounts.total_object_intensity"></a>`total_object_intensity`: `float` -- Their area in pixels times their mean intensity in percent of full scale, so it does not change with the scale.
 
@@ -9686,13 +9687,13 @@ Held in: [`Judgment.change`](#Judgment.change).
 
 The last recorded change of one source, and the facts a frame is judged against.
 
-Frames do not consume it: it stays the source's change until the next
-`invalidate` replaces it, so a capture long after can still say how
-long after the change its frame came.
+Frames do not consume it: it stays the source's change until the
+source's next change replaces it, so a capture long after can still say
+how long after the change its frame came.
 
 **Fields**
 
-- <a id="Change.at_seq"></a>`at_seq`: `int` -- The last frame the camera's driver had been handed when the change was recorded, a frame still in a host queue included; for a move, once in force, when its stop was stamped. A frame already in the camera's pipeline when the register was written cannot show the new state, so crediting it would retire the skip count against frames that predate the change -- and the capture then returns a frame from before the write. An ordinal rather than a clock reading, because the comparison has to survive the clock moving: wall time runs backwards across a DST fall-back, an NTP correction or a host resume, and a settle count measured against a timestamp that jumped forward never completes. Frame numbers only go up.
+- <a id="Change.at_seq"></a>`at_seq`: `int` -- The last frame the camera's driver had been handed when the change was recorded, a frame still in a host queue included; for a move, once in force, when its stop was stamped. A frame at or before it predates the change and is not counted. An ordinal, not a clock reading: it only goes up.
 - <a id="Change.credits"></a>`credits`: `tuple[Credit, ...]` -- The frames counted toward it, in the order counted, until its rule's `skip` was met.
 - <a id="Change.earliest_ns"></a>`earliest_ns`: `int` -- The scope's steady clock (`ScopeSession.host_steady_ns`) of the earliest moment the change could have reached the hardware: a write's start, as its writer stamped it, since the register may change anywhere inside the write; for a move, once in force, the start of the last read that saw its axis still moving, else `written_ns`. A lag measured from here is never short.
 - <a id="Change.ended_seq"></a>`ended_seq`: `int | None = None` -- The last frame the camera's driver had been handed when what the change waits for ended before its count was met: turning the auto-gain loop off ends the settle its arm recorded, since there is no loop left to settle. None while it has not ended.
@@ -9700,7 +9701,7 @@ long after the change its frame came.
 - <a id="Change.needs_in_force"></a>`needs_in_force`: `bool` -- A motion source the axis must also settle for: the frame count alone does not end its wait.
 - <a id="Change.rule"></a>`rule`: `FrameRule` -- Its source's count and where it came from, as they stood when the change was recorded.
 - <a id="Change.source"></a>`source`: `FrameValiditySource` -- What changed.
-- <a id="Change.written_ns"></a>`written_ns`: `int` -- The scope's steady clock (`ScopeSession.host_steady_ns`) when the change was recorded. Every recorder calls `invalidate` after a camera register or LED write returns, and before a move starts.
+- <a id="Change.written_ns"></a>`written_ns`: `int` -- The scope's steady clock (`ScopeSession.host_steady_ns`) when the change was recorded: after a camera register or LED write returns, and before a move starts.
 
 <a id="ChannelIdentity"></a>
 ## `lumascope.ChannelIdentity`
@@ -9714,9 +9715,9 @@ The resolved per-unit identity snapshot.
 
 - <a id="ChannelIdentity.channels"></a>`channels`: `tuple[ChannelRecord, ...]` -- The unit's channel records, in the release's order; empty when `source` is `UNRESOLVED`.
 - <a id="ChannelIdentity.filterset"></a>`filterset`: `str` -- The name of the unit's filterset: its board block's `Filterset`, else its model's row's; an empty string where neither names one.
-- <a id="ChannelIdentity.model"></a>`model`: `str | None` -- The scope model the resolver settled on, whichever rung answered: the override, else the model the board reports, else the operator's selection -- the only identity an FX2 scope has, since it cannot report its own. A model the catalog lacks is still carried: with the stock module's channels, or with none when an override names it; None means there was no model at all. Every reader of "which model is this scope" takes it from here, so the channels, the capabilities and the saved files name one model.
-- <a id="ChannelIdentity.model_named_by_board"></a>`model_named_by_board`: `bool` -- Whether the motor board named the model itself, so the board's name outranked the operator's selection: every EL-0940 board answering FULLINFO, the LS720's board, every OEM unit. Such a scope runs as the board's model at every start, whatever is selected. False where the selection decided: a Classic FX2, which has no board to ask, and a simulated scope built as the selection. It describes the board, not an engineering override.
-- <a id="ChannelIdentity.source"></a>`source`: `IdentitySource` -- Which rung answered: `MOTORCONFIG` (the unit's own block, authoritative and complete when present), `SCOPES` (the model's rows, what a pre-block unit of this model has), `STOCK` (the model is one the catalog does not list, an OEM unit's own name, so the rows are those of the stock optics module, which every OEM unit carries), or `UNRESOLVED` (no block and no model, or an override naming a model the catalog lacks; empty, and loud at the point of LED use rather than silently wrong here).
+- <a id="ChannelIdentity.model"></a>`model`: `str | None` -- The scope model the resolver settled on, whichever rung answered: the override, else the model the board reports, else the operator's selection -- the only identity an FX2 scope has, since it cannot report its own. A model the catalog lacks is still carried: with the stock module's channels, or with none when an override names it; None means there was no model at all. The channels, the capabilities and the saved files name this model.
+- <a id="ChannelIdentity.model_named_by_board"></a>`model_named_by_board`: `bool` -- Whether the motor board named the model itself, so the board's name outranked the operator's selection: every EL-0940 board answering FULLINFO, the LS720's board, every OEM unit. Such a scope runs as the board's model at every start, whatever is selected. False where the selection decided: a Classic FX2, which has no board to ask, and a simulated scope built as the selection.
+- <a id="ChannelIdentity.source"></a>`source`: `IdentitySource` -- Which rung answered: `MOTORCONFIG` (the unit's own block, authoritative and complete when present), `SCOPES` (the model's rows, what a pre-block unit of this model has), `STOCK` (the model is one the catalog does not list, an OEM unit's own name, so the rows are those of the stock optics module, which every OEM unit carries), or `UNRESOLVED` (no block and no model, or an override naming a model the catalog lacks; `channels` is then empty).
 
 <a id="ChannelRecord"></a>
 ## `lumascope.ChannelRecord`
@@ -9731,10 +9732,10 @@ Identity of one channel on one unit.
 - <a id="ChannelRecord.background"></a>`background`: `Background` -- Whether the channel's field of view is bright or dark, from its catalog record.
 - <a id="ChannelRecord.display_name"></a>`display_name`: `str | None` -- The unit's name for the channel, free to change: a rename touches this field and nothing stored. None for a fluorescence channel a board's Channels block names by its excitation alone.
 - <a id="ChannelRecord.excitation_nm"></a>`excitation_nm`: `float | None` -- The excitation wavelength, in nm, and the number a fluorescence key names (`Ex<nm>`). None for broadband transmitted light and for a channel with no LED.
-- <a id="ChannelRecord.key_name"></a>`key_name`: `str` -- The stable name the channel is stored under (settings block keys, the protocol TSV's `Color`, file name tokens, the metadata's `channel`); it never changes when a channel is renamed.
+- <a id="ChannelRecord.key_name"></a>`key_name`: `str` -- The stable name the channel is stored under (settings block keys, a protocol file's Color column, file name tokens, the metadata's `channel`); it never changes when a channel is renamed.
 - <a id="ChannelRecord.label"></a>`label`: `str` -- What the channel is called wherever it is shown or written: a fluorescence channel's excitation (`'405 nm'`), any other channel's `display_name`.
-- <a id="ChannelRecord.led_addresses"></a>`led_addresses`: `tuple[int, ...]` -- The LED board addresses this channel drives, empty for a channel with no LED (luminescence). A tuple because a channel may drive several switches as one; every shipped row carries zero or one. A row in a model's file names them `led_channel`, read into this field by the one row reader.
-- <a id="ChannelRecord.modality"></a>`modality`: `Modality` -- The kind of light the channel images, from its catalog record (`CatalogChannel`).
+- <a id="ChannelRecord.led_addresses"></a>`led_addresses`: `tuple[int, ...]` -- The LED board addresses this channel drives, empty for a channel with no LED (luminescence). A tuple because a channel may drive several switches as one; every shipped row carries zero or one.
+- <a id="ChannelRecord.modality"></a>`modality`: `Modality` -- The kind of light the channel images, from the release's channel catalog.
 
 <a id="ChannelSettings"></a>
 ## `lumascope.ChannelSettings`
@@ -9755,6 +9756,10 @@ As a Layer Settings row (`Protocol.channel_settings`), a field is None
 where its cell is blank, where a row inferred from the channel's first
 step cannot supply it, and for every field the row has no column for
 (`focus_z_um` onwards): applied, the channel keeps what it holds.
+
+A field's range is its setting's row in the reference's Settings table
+(`stim_frequency_hz` is `<channel>.stim_config.frequency`); a value
+outside it is refused where it is written.
 
 **Fields**
 
@@ -9785,8 +9790,8 @@ Returned by: [`ScopeSession.channel_slider_maxima`](#ScopeSession.channel_slider
 Where one channel's manual sliders stop: display hints, never a bound.
 
 Each is the connected part's cap narrowed to the channel's manual ceiling,
-so the brightfield slider stops at a useful range while a typed value
-still reaches past it, up to what the camera or the LED board can be
+so a slider stops at a useful range while a typed value still reaches
+past it, up to what the camera or the LED board can be
 asked for. A value above that limit is refused by its writer
 (`CameraAPI.set_exposure_ms`, the illumination and settings writers),
 never by this record.
@@ -9831,9 +9836,9 @@ Held in: [`Status.control`](#Status.control).
 
 The one client controlling the scope: what it was taken as, and by whom.
 
-Carries no id: the id is the only proof of holding, and only the taker's
-`ControllerTaking` holds it, so no reader of this record -- a wire
-client, a plugin, the GUI -- can act as the holder.
+Carries no id: the id `take_control` returns is the only proof of
+holding, and only the taker has it, so no reader of this record -- a
+wire client, a plugin, the GUI -- can act as the holder.
 
 **Fields**
 
@@ -10000,7 +10005,7 @@ no window hands none.
 A record ([`to_dict()`](#to_dict)).  
 Returned by: [`PostProcessingAPI.enhance`](#PostProcessingAPI.enhance), [`PostProcessingAPI.start_enhance`](#PostProcessingAPI.start_enhance).
 
-What a Quick Enhance made.
+What `enhance` made.
 
 **Fields**
 
@@ -10129,9 +10134,9 @@ records are equal only when they are the same delivery (identity).
 - <a id="Frame.arrived_ns"></a>`arrived_ns`: `int` -- The scope's steady clock (`ScopeSession.host_steady_ns`) at the hand-over, where the driver first had the frame: a steady time to set against when a change was made.
 - <a id="Frame.chunks"></a>`chunks`: `Mapping[str, int | float] | None` -- The camera's per-frame metadata (`ExposureTime`, `Gain`, `FrameID`, `Timestamp` on a Basler), or None for a camera that stamps none (IDS, FX2).
 - <a id="Frame.image"></a>`image`: `ndarray` -- The pixels, cropped to the camera's window, read-only.
-- <a id="Frame.seq"></a>`seq`: `int` -- Hand-over ordinal: how many frames this camera's handler had been handed when the driver first had this one (`HandOver`). Only goes up, whatever the clocks do, and may skip a number for a frame handed over and never stored.
+- <a id="Frame.seq"></a>`seq`: `int` -- Hand-over ordinal: how many frames this camera's handler had been handed when the driver first had this one. Only goes up, whatever the clocks do, and may skip a number for a frame handed over and never stored.
 - <a id="Frame.significant_bits"></a>`significant_bits`: `int` -- Payload depth of these pixels (12 for Mono12 in a uint16 container), from the frame's own format.
-- <a id="Frame.stored"></a>`stored`: `int` -- How many frames this camera's handler had stored, this one included (`delivered_counts`'s frames when it was stored). The frames stored between two records are the difference less one; the hand-over numbers overstate it by every frame never stored.
+- <a id="Frame.stored"></a>`stored`: `int` -- How many frames this camera's handler had stored, this one included. The frames stored between two records are the difference less one; the hand-over numbers overstate it by every frame never stored.
 - <a id="Frame.wall_ns"></a>`wall_ns`: `int` -- The host's wall clock (`time.time_ns()`) at the hand-over, the arrival a saved file states. It can step backwards; order by `seq`.
 
 <a id="FrameCaptured"></a>
@@ -10144,7 +10149,7 @@ A `frame_captured` event, sent for each frame whose write the run's writer has t
 
 **Fields**
 
-- <a id="FrameCaptured.channel"></a>`channel`: `str` -- The key name of the channel the frame was taken for, the step's; a display shows the frame in that channel's color.
+- <a id="FrameCaptured.channel"></a>`channel`: `str` -- The key name of the channel the frame was taken for, the step's.
 - <a id="FrameCaptured.frame_significant_bits"></a>`frame_significant_bits`: `int` -- The depth each summed frame was delivered at; with `frames_summed` it gives the sum's depth and full scale.
 - <a id="FrameCaptured.frames_summed"></a>`frames_summed`: `int` -- How many frames are summed into `image`; 1 for a single frame.
 - <a id="FrameCaptured.image"></a>`image`: `np.ndarray` -- The frame as its file gets it, a sum when summing; read-only.
@@ -10169,11 +10174,8 @@ Held in: [`CapturedStill.record`](#CapturedStill.record), [`SavedStill.record`](
 
 The instrument's own account of one captured frame.
 
-A field the instrument did not report is None, never a stand-in: a
-stand-in written into a file reads downstream as a measurement.
-
-Built only by this module's two entries: `grab_record` for a still,
-`delivered_frame_record` for a recorded frame.
+A field the instrument did not report is None. A still's record and a
+recorded frame's are built the same way.
 
 **Fields**
 
@@ -10213,8 +10215,8 @@ The frames a source's changes wait, and where the count came from.
 
 **Fields**
 
-- <a id="FrameRule.provenance"></a>`provenance`: `Mapping[str, str] | None` -- The run that measured the count, naming the microscope it was measured on (`TIMING_MICROSCOPE`); None for a shipped count.
-- <a id="FrameRule.skip"></a>`skip`: `int` -- The frames a change of the source needs counted after it, before the first that counts: the largest `delivered_frames.max` the camera's timing record holds for the source, over its directions and the microscopes it was measured on, a move taking the largest over every move; else the shipped count (`SKIP_FRAMES`).
+- <a id="FrameRule.provenance"></a>`provenance`: `Mapping[str, str] | None` -- The run that measured the count, naming the microscope it was measured on; None for a shipped count.
+- <a id="FrameRule.skip"></a>`skip`: `int` -- The frames a change of the source needs counted after it, before the first that counts: the most this camera's measured timing record shows for the source, over its directions and the microscopes it was measured on, a move taking the most over every move; else the shipped count.
 
 <a id="FrameSize"></a>
 ## `lumascope.FrameSize`
@@ -10297,13 +10299,13 @@ What a graph save wrote.
 Returned by: [`ScopeSession.diagnostic_claim`](#ScopeSession.diagnostic_claim).  
 Taken by: [`ProtocolRunner.run_autofocus`](#ProtocolRunner.run_autofocus), [`ProtocolRunner.start_autofocus`](#ProtocolRunner.start_autofocus).
 
-The claim as held by the one caller that took it.
+The claim `ScopeSession.diagnostic_claim` yields, released when its `with` block ends.
 
-A fresh object per taking, so it identifies that taking and no
-other: the next run's HeldClaim is a different object even when its
-holder description is equal. Only it releases the claim. Nothing
-else hands it out -- a refusal's `holder` describes the holder, it
-does not return this.
+Pass it as `claim=` to a run started inside the block
+(`ProtocolRunner.start_autofocus`). A fresh object per taking: the
+next one is a different object even when its holder description is
+equal. A refusal's `holder` describes the holder; it does not return
+this.
 
 | Member | Summary |
 |---|---|
@@ -10366,10 +10368,10 @@ against the frame's full scale by the capture.
 
 - <a id="ImageStatistics.maximum"></a>`maximum`: `int` -- The highest value.
 - <a id="ImageStatistics.mean"></a>`mean`: `float` -- The mean value.
-- <a id="ImageStatistics.median"></a>`median`: `int` -- The lowest value at or above half of the samples.
+- <a id="ImageStatistics.median"></a>`median`: `int` -- The lowest value that at least half of the samples are at or below.
 - <a id="ImageStatistics.minimum"></a>`minimum`: `int` -- The lowest value.
-- <a id="ImageStatistics.percentile_1"></a>`percentile_1`: `int` -- The lowest value at or above 1% of the samples.
-- <a id="ImageStatistics.percentile_99"></a>`percentile_99`: `int` -- The lowest value at or above 99% of the samples.
+- <a id="ImageStatistics.percentile_1"></a>`percentile_1`: `int` -- The lowest value that at least 1% of the samples are at or below.
+- <a id="ImageStatistics.percentile_99"></a>`percentile_99`: `int` -- The lowest value that at least 99% of the samples are at or below.
 - <a id="ImageStatistics.standard_deviation"></a>`standard_deviation`: `float` -- The population standard deviation.
 
 <a id="InjectedFault"></a>
@@ -10638,7 +10640,7 @@ slightly different moments; the close waits until a read finds none.
 
 **Fields**
 
-- <a id="LiveWork.lifecycle"></a>`lifecycle`: `SessionLifecycle` -- Where the session stands in its close: `CLOSING` while it runs, when nothing new takes the scope and the close waits for this work; `CLOSED` once the session has shut down.
+- <a id="LiveWork.lifecycle"></a>`lifecycle`: `SessionLifecycle` -- Where the session stands: `OPEN` while it takes work; `CLOSING` once its close has begun, when nothing new takes the scope and the close waits for this work; `CLOSED` once it has shut down.
 - <a id="LiveWork.work"></a>`work`: `tuple[WorkItem, ...]` -- The work still under way, in the order the session asked: what holds the scope first, then what finishes after.
 
 <a id="MissingPart"></a>
@@ -10748,7 +10750,7 @@ One objective of the installation's catalog, read once at bring-up.
 - <a id="Objective.autofocus_half_range_um"></a>`autofocus_half_range_um`: `float` -- How far, in um, autofocus searches either side of where it starts.
 - <a id="Objective.autofocus_step_max_um"></a>`autofocus_step_max_um`: `float` -- The Z step, in um, autofocus starts at.
 - <a id="Objective.autofocus_step_min_um"></a>`autofocus_step_min_um`: `float` -- The Z step, in um, autofocus refines down to.
-- <a id="Objective.depth_of_field_um"></a>`depth_of_field_um`: `float` -- The objective's depth of field, in um; the simulated camera's focus falls off by it.
+- <a id="Objective.depth_of_field_um"></a>`depth_of_field_um`: `float` -- The objective's depth of field, in um; only the simulated camera reads it, for how fast its focus falls off.
 - <a id="Objective.description"></a>`description`: `str` -- The objective's full name, for a person to read (`'1.25x Plan Apochromat Olympus'`).
 - <a id="Objective.focal_length_mm"></a>`focal_length_mm`: `float` -- The objective's focal length, in mm; with the tube lens's, it sets the size of an image's pixel.
 - <a id="Objective.focus_peak_fwhm_dense_um"></a>`focus_peak_fwhm_dense_um`: `float | None = None` -- The objective's measured focus-peak width (full width at half maximum), in um; None until it has been measured.
@@ -10760,7 +10762,7 @@ One objective of the installation's catalog, read once at bring-up.
 - <a id="Objective.magnification"></a>`magnification`: `float` -- The objective's nominal magnification (`10` for a 10x objective).
 - <a id="Objective.manufacturer"></a>`manufacturer`: `str` -- Who makes the glass; the catalog lists each maker's objectives together (`Lumascope.all_objectives`).
 - <a id="Objective.numerical_aperture"></a>`numerical_aperture`: `float` -- The objective's numerical aperture, written into a saved file's metadata.
-- <a id="Objective.short_name"></a>`short_name`: `str` -- The token step and file names carry, derived from the id alone (`objective_short_name`).
+- <a id="Objective.short_name"></a>`short_name`: `str` -- The token step and file names carry, derived from the id alone (`'10xOly'` for `'10x Oly'`).
 - <a id="Objective.working_distance_mm"></a>`working_distance_mm`: `float` -- The objective's working distance, in mm, written into a saved file's metadata.
 
 <a id="ObjectiveQuestion"></a>
@@ -10989,7 +10991,7 @@ One part of the scope at bring-up.
 - <a id="PartStatus.detail"></a>`detail`: `str = ''` -- The driver's or the error's own words, for the log and the record, each problem's joined with "; "; empty when there are none.
 - <a id="PartStatus.expected"></a>`expected`: `bool = True` -- Whether this scope's model has one. A manual scope has no motor board, so its absence is not a failure; until the model is known every part is expected.
 - <a id="PartStatus.part"></a>`part`: `Board` -- Which board.
-- <a id="PartStatus.reason"></a>`reason`: `PartReason | None = None` -- Why it is not up; or, on a part that is up, a problem it met coming up (the LED board's safety LEDs-off not confirmed; the camera's stream that did not start, which a later start that succeeds does not clear, a setting it did not take, or its leaving, the camera keeping the one of these a person acts on first; the motor controller's stored acceleration limit not taken). None when nothing is wrong.
+- <a id="PartStatus.reason"></a>`reason`: `PartReason | None = None` -- Why the part is not up; on a part that is up, a problem it met coming up, the one a person acts on first when it met several (`PartReason` lists them); None when nothing is wrong.
 - <a id="PartStatus.remedy"></a>`remedy`: `Remedy | None = None` -- The action LumaViewPro can take for the part, the one the notice of its reason offered, taken through `ScopeSession.apply_remedy` by its `member`: Repair for a camera on `camera_driver_unusable` where this installation can run it. None when there is none.
 - <a id="PartStatus.up"></a>`up`: `bool` -- Whether a real driver came up for it.
 
@@ -11384,8 +11386,6 @@ How many scans a full run of the protocol takes: its duration over its period, w
 
 A period of 0 or None is one scan, and so is a duration shorter than
 one period: a run captures its first scan before any period elapses.
-Divided as timedeltas, which is exact where float seconds drop a scan
-on some ratios.
 
 <a id="Protocol.num_steps"></a>
 ### `Protocol.num_steps`
@@ -11439,17 +11439,17 @@ Raises nothing.
 
 The tile grid this protocol's steps carry.
 
-Each tile group (the tiles one Apply or New made from one step) is
-read for its grid, and each untiled step counts as untiled: a step
-is untiled when its tile is empty, whatever its tile group says.
-One answer for every step is the protocol's: the no-tiling label
-when no step carries a tile; the grid's label when every group
-forms that grid; None when every group is tiled in the one layout
-this installation does not offer, which only a hand-edited file
-produces, since every offered grid is square. More than one answer
-is `'Mixed'`: tiled steps beside untiled ones, two grids, or
-a group missing tiles (a protocol made before a tile outside the
-travel was refused, whose edge wells' tiles were skipped).
+Each tile group (the tiles `ScopeSession.new_protocol` or
+`ScopeSession.apply_tiling` made from one step) is read for its
+grid, and a step whose tile is empty counts as untiled, whatever its
+tile group says. `'1x1'` when no step carries a tile; the grid's
+label from `ScopeSession.tiling_config`'s `available`
+(`'3x3'`) when every group forms that grid; `'Mixed'` for tiled
+steps beside untiled ones, two grids, or a group missing tiles (a
+protocol made before a tile outside the travel was refused, whose
+edge wells' tiles were skipped); None when every group is tiled in a
+layout this installation does not offer, which only a hand-edited
+file produces.
 
 <a id="ProtocolRunner"></a>
 ## `lumascope.ProtocolRunner`
@@ -12925,7 +12925,7 @@ The tiling grids an installation offers.
 
 **Fields**
 
-- <a id="TilingConfig.available"></a>`available`: `tuple[str, ...]` -- Each grid's label, as `create_protocol` and `ScopeSession.apply_tiling` accept it.
+- <a id="TilingConfig.available"></a>`available`: `tuple[str, ...]` -- Each grid's label (`'3x3'`), as `ScopeSession.new_protocol` and `ScopeSession.apply_tiling` accept it; `'1x1'` is no tiling.
 - <a id="TilingConfig.default"></a>`default`: `str` -- The grid to preselect, one of `available`.
 
 <a id="TurretChanged"></a>
@@ -13046,7 +13046,7 @@ One argument of a request that does not fit its member, as the request reader fo
 
 **Fields**
 
-- <a id="UnfitArgument.loc"></a>`loc`: `tuple[str | int, ...]` -- Where the argument is: `body`, `query` or `path`, then its name and, inside it, the key or index.
+- <a id="UnfitArgument.loc"></a>`loc`: `tuple[str | int, ...]` -- Where the argument is: `'body'`, `'query'` or `'path'`, then its name and, inside it, the key or index.
 - <a id="UnfitArgument.msg"></a>`msg`: `str` -- Why it does not fit, in the reader's words.
 - <a id="UnfitArgument.type"></a>`type`: `str` -- The reader's code for why.
 

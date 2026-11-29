@@ -62,15 +62,15 @@ class Objective:
         manufacturer: Who makes the glass; the catalog lists each maker's
             objectives together (``Lumascope.all_objectives``).
         short_name: The token step and file names carry, derived from the
-            id alone (``objective_short_name``).
+            id alone (``'10xOly'`` for ``'10x Oly'``).
         magnification: The objective's nominal magnification (``10`` for a
             10x objective).
         focal_length_mm: The objective's focal length, in mm; with the tube
             lens's, it sets the size of an image's pixel.
         numerical_aperture: The objective's numerical aperture, written into
             a saved file's metadata.
-        depth_of_field_um: The objective's depth of field, in um; the
-            simulated camera's focus falls off by it.
+        depth_of_field_um: The objective's depth of field, in um; only the
+            simulated camera reads it, for how fast its focus falls off.
         working_distance_mm: The objective's working distance, in mm,
             written into a saved file's metadata.
         autofocus_step_min_um: The Z step, in um, autofocus refines down to.

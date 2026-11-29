@@ -101,14 +101,9 @@ class PartStatus:
         expected: Whether this scope's model has one. A manual scope has no
             motor board, so its absence is not a failure; until the model is
             known every part is expected.
-        reason: Why it is not up; or, on a
-            part that is up, a problem it met coming up (the LED board's
-            safety LEDs-off not confirmed; the camera's stream that did not
-            start, which a later start that succeeds does not clear, a
-            setting it did not take, or its leaving, the camera keeping the
-            one of these a person acts on first; the motor controller's
-            stored acceleration limit not taken). None when nothing is
-            wrong.
+        reason: Why the part is not up; on a part that is up, a problem it
+            met coming up, the one a person acts on first when it met
+            several (``PartReason`` lists them); None when nothing is wrong.
         detail: The driver's or the error's own words, for the log and the
             record, each problem's joined with "; "; empty when there are
             none.

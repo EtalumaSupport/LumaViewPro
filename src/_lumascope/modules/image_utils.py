@@ -155,9 +155,12 @@ class ImageStatistics:
         maximum: The highest value.
         mean: The mean value.
         standard_deviation: The population standard deviation.
-        percentile_1: The lowest value at or above 1% of the samples.
-        median: The lowest value at or above half of the samples.
-        percentile_99: The lowest value at or above 99% of the samples.
+        percentile_1: The lowest value that at least 1% of the samples are
+            at or below.
+        median: The lowest value that at least half of the samples are at
+            or below.
+        percentile_99: The lowest value that at least 99% of the samples
+            are at or below.
     """
 
     minimum: int

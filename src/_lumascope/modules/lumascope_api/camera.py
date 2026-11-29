@@ -156,14 +156,14 @@ class CameraAutoMode(enum.StrEnum):
 class AutoGainSettings:
     """What the camera's auto-gain aims for, and the bounds it settles in.
 
-    The gain bounds and the target take the rules the stored
-    ``protocol.autogain`` setting of the same name holds; an exposure bound
-    is a time above 0, None for no bound.
+    Building one judges nothing; the member that takes it (``set_auto_gain``,
+    ``apply``) refuses a field outside its range, ``'out_of_range'``, and a
+    minimum gain above the maximum, ``'gain_range_inverted'``.
 
     Attributes:
         target_brightness: The brightness the loop drives the frame to, a
-            fraction of full scale.
-        min_gain_db: The lowest gain the loop may set, in dB.
+            fraction of full scale: above 0, at most 1.
+        min_gain_db: The lowest gain the loop may set, in dB, 0 or more.
         max_gain_db: The highest gain the loop may set, in dB, at least
             ``min_gain_db``.
         max_exposure_ms: The longest exposure the loop may set, in ms; None
@@ -293,11 +293,9 @@ class AutoGainLock:
             re-arm it; None when no arm was recorded.
         stored_exposure_ms: The exposure a caller stores as the channel's
             manual setting after the lock: ``exposure_ms`` raised to the
-            arm's ``min_exposure_ms``. The loop can drive the camera below
-            that floor on a bright scene, and a setting stored that low makes
-            near-black captures of ordinary scenes, so the store keeps the
-            floor while ``exposure_ms`` keeps what the camera reached. None
-            when ``exposure_ms`` is.
+            arm's ``min_exposure_ms``, so a stored setting never makes
+            near-black captures of ordinary scenes; ``exposure_ms`` keeps
+            what the camera reached. None when ``exposure_ms`` is.
     """
 
     state: AutoGainConvergence | None

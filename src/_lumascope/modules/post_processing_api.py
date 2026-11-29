@@ -137,7 +137,7 @@ class EnhancedFile:
 @api_fields('message', 'output_folder', 'created')
 @dataclasses.dataclass(frozen=True)
 class EnhanceResult:
-    """What a Quick Enhance made.
+    """What ``enhance`` made.
 
     Attributes:
         message: The outcome in words.
@@ -193,7 +193,7 @@ class CellCounts:
 
     Attributes:
         num_cells: The regions the method kept.
-        total_object_area_px2: Their area, in pixels.
+        total_object_area_px2: Their area, in square pixels.
         total_object_area_um2: Their area, in square microns; None when the
             image was counted in pixels, with no scale.
         total_object_intensity: Their area in pixels times their mean
@@ -210,7 +210,7 @@ class CellCounts:
 @api_fields('image', 'counts')
 @dataclasses.dataclass(frozen=True)
 class CellCountPreview:
-    """One image counted by a method, as a form shows it.
+    """One image counted by a method, its kept regions outlined (``preview_cell_count``).
 
     Attributes:
         image: The image with the kept regions' outlines drawn on it.
@@ -1389,8 +1389,8 @@ class PostProcessingAPI:
     @api
     @property
     def default_cell_count_method(self) -> CellCountMethod:
-        """The cell-count method LumaViewPro's panel starts from, for
-        ``count_cells(method=)``: ``CellCountMethod()``.
+        """The default cell-count method, for ``count_cells(method=)``:
+        ``CellCountMethod()``.
 
         Raises:
             Nothing.

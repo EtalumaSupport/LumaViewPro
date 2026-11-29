@@ -1067,6 +1067,10 @@ class ChannelSettings:
     step cannot supply it, and for every field the row has no column for
     (``focus_z_um`` onwards): applied, the channel keeps what it holds.
 
+    A field's range is its setting's row in the reference's Settings table
+    (``stim_frequency_hz`` is ``<channel>.stim_config.frequency``); a value
+    outside it is refused where it is written.
+
     Attributes:
         acquire: What the channel captures; None, nothing.
         illumination_ma: The LED current, in mA.
@@ -1749,8 +1753,6 @@ class Protocol:
 
         A period of 0 or None is one scan, and so is a duration shorter than
         one period: a run captures its first scan before any period elapses.
-        Divided as timedeltas, which is exact where float seconds drop a scan
-        on some ratios.
 
         Raises:
             Nothing.
@@ -1775,17 +1777,17 @@ class Protocol:
     def tiling(self) -> str | None:
         """The tile grid this protocol's steps carry.
 
-        Each tile group (the tiles one Apply or New made from one step) is
-        read for its grid, and each untiled step counts as untiled: a step
-        is untiled when its tile is empty, whatever its tile group says.
-        One answer for every step is the protocol's: the no-tiling label
-        when no step carries a tile; the grid's label when every group
-        forms that grid; None when every group is tiled in the one layout
-        this installation does not offer, which only a hand-edited file
-        produces, since every offered grid is square. More than one answer
-        is ``'Mixed'``: tiled steps beside untiled ones, two grids, or
-        a group missing tiles (a protocol made before a tile outside the
-        travel was refused, whose edge wells' tiles were skipped).
+        Each tile group (the tiles ``ScopeSession.new_protocol`` or
+        ``ScopeSession.apply_tiling`` made from one step) is read for its
+        grid, and a step whose tile is empty counts as untiled, whatever its
+        tile group says. ``'1x1'`` when no step carries a tile; the grid's
+        label from ``ScopeSession.tiling_config``'s ``available``
+        (``'3x3'``) when every group forms that grid; ``'Mixed'`` for tiled
+        steps beside untiled ones, two grids, or a group missing tiles (a
+        protocol made before a tile outside the travel was refused, whose
+        edge wells' tiles were skipped); None when every group is tiled in a
+        layout this installation does not offer, which only a hand-edited
+        file produces.
 
         Raises:
             Nothing.

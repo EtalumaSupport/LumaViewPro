@@ -427,10 +427,7 @@ def _names_the_source_defines() -> set[str]:
 # docstring rewrites in its own words or the reference comes to anchor. The
 # set only shrinks: a name rewritten away must leave it, and a new one fails.
 _UNANCHORED_TODAY = Words({
-    'AccordionItem', 'CatalogChannel', 'Color', 'ControllerTaking', 'FrameValidity', 'HandOver',
-    'SKIP_FRAMES', 'TIMING_MICROSCOPE', 'body', 'close', 'create_protocol',
-    'delivered_counts', 'delivered_frame_record', 'grab_record', 'invalidate', 'is_connected',
-    'noun', 'objective_short_name', 'query', 'read_cell_count_image',
+    'AccordionItem', 'FrameValidity', 'close', 'is_connected', 'noun', 'read_cell_count_image',
     'serve_beside', 'unregister', 'wait',
 })  # fmt: skip
 

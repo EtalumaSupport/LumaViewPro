@@ -172,7 +172,7 @@ class ChannelRecord:
             release catalog's order; never stored in any per-unit or user
             file, so it can renumber freely between releases.
         key_name: The stable name the channel is stored under (settings
-            block keys, the protocol TSV's ``Color``, file name tokens, the
+            block keys, a protocol file's Color column, file name tokens, the
             metadata's ``channel``); it never changes when a channel is
             renamed.
         display_name: The unit's name for the channel, free to change: a
@@ -182,13 +182,12 @@ class ChannelRecord:
         led_addresses: The LED board addresses this channel drives, empty
             for a channel with no LED (luminescence). A tuple because a
             channel may drive several switches as one; every shipped row
-            carries zero or one. A row in a model's file names them
-            ``led_channel``, read into this field by the one row reader.
+            carries zero or one.
         excitation_nm: The excitation wavelength, in nm, and the number a
             fluorescence key names (``Ex<nm>``). None for broadband
             transmitted light and for a channel with no LED.
-        modality: The kind of light the channel images, from its catalog
-            record (``CatalogChannel``).
+        modality: The kind of light the channel images, from the release's
+            channel catalog.
         background: Whether the channel's field of view is bright or dark,
             from its catalog record.
         display_color: The unit's color for the channel, ``'#rrggbb'``: its
@@ -218,8 +217,8 @@ class ChannelSliderMaxima:
     """Where one channel's manual sliders stop: display hints, never a bound.
 
     Each is the connected part's cap narrowed to the channel's manual ceiling,
-    so the brightfield slider stops at a useful range while a typed value
-    still reaches past it, up to what the camera or the LED board can be
+    so a slider stops at a useful range while a typed value still reaches
+    past it, up to what the camera or the LED board can be
     asked for. A value above that limit is refused by its writer
     (``CameraAPI.set_exposure_ms``, the illumination and settings writers),
     never by this record.
@@ -273,17 +272,15 @@ class ChannelIdentity:
             since it cannot report its own. A model the catalog lacks is
             still carried: with the stock module's channels, or with none
             when an override names it; None means there was no model at
-            all. Every reader of "which model is this scope" takes it from
-            here, so the channels, the capabilities and the saved files name
-            one model.
+            all. The channels, the capabilities and the saved files name
+            this model.
         model_named_by_board: Whether the motor board named the model
             itself, so the board's name outranked the operator's
             selection: every EL-0940 board answering FULLINFO, the LS720's
             board, every OEM unit. Such a scope runs as the board's model
             at every start, whatever is selected. False where the selection
             decided: a Classic FX2, which has no board to ask, and a
-            simulated scope built as the selection. It describes the
-            board, not an engineering override.
+            simulated scope built as the selection.
         source: Which rung answered: ``MOTORCONFIG`` (the unit's own block,
             authoritative and complete when present), ``SCOPES`` (the
             model's rows, what a pre-block unit of this model has),
@@ -291,8 +288,7 @@ class ChannelIdentity:
             unit's own name, so the rows are those of the stock optics
             module, which every OEM unit carries), or ``UNRESOLVED`` (no
             block and no model, or an override naming a model the catalog
-            lacks; empty, and loud at the point of LED use rather than
-            silently wrong here).
+            lacks; ``channels`` is then empty).
     """
 
     channels: tuple[ChannelRecord, ...]
