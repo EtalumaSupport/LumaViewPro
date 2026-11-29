@@ -13,8 +13,8 @@ take the scope as set and record what it was when each frame was taken.
 `scope.camera.set_exposure_ms` and `set_gain_db` write
 the camera now ([Camera](light-and-camera.md#camera)). `scope.illumination.led_on(channel,
 illumination_ma)` and `led_off(channel)` light and darken a channel's LEDs at
-the current the engine names ([Illumination](light-and-camera.md#illumination)). `start_move_xy`,
-`start_move_z` and `move_turret` move the stage ([Motion](motion.md#motion)).
+the current the engine names ([Illumination](light-and-camera.md#illumination)). `start_move_xy` and
+`start_move_z` move the stage, and `start_move_turret` the turret ([Motion](motion.md#motion)).
 `session.capture_still()`, with no channel, takes a frame with the camera and
 the LEDs as they are ([A still](captures-and-files.md#a-still)). None of
 them reads or writes a channel's stored settings, so the engine's exposures and
@@ -60,18 +60,15 @@ Over REST the same still is `POST /api/v1/still` with
 ### A move's outcome comes before the next frame's position
 
 A started move
-returns at once with its `Operation`. It ends arrived, or raises
-`MoveStoppedError` when someone stopped it or a newer move superseded it, or
-`MoveFaultError` when the board failed, which leaves the axis unknown until it
-is homed ([How a move ends](motion.md#how-a-move-ends)). The person at LumaViewPro's window can
+returns at once with its `Operation`, which ends arrived or raises
+([How a move ends](motion.md#how-a-move-ends)). The person at LumaViewPro's window can
 stop a move the engine started. An engine reads the move's outcome before it
 records a frame at the position it asked for. Over REST that is the move's job,
 `completed`, or `failed` with its notice or fault ([Jobs](rest.md#jobs)).
 
-```python
-held = scope.simulation.hold_axis('Z')             # the next Z move halts on its way
+```python tier=realistic
+# On the simulator's realistic tier, where a move takes time:
 moving = scope.motion.start_move_z(6000.0)
-held.result(timeout=10)
 moving.stop()                                      # as the person at the window can
 ```
 
@@ -110,5 +107,5 @@ call, as the `Control-Session` header over REST
 ([The control session](rest.md#the-control-session)). A session in which nothing has
 acted for 180 s, with nothing it started still running, is silent and ends
 ([The control session](concepts.md#the-control-session)), so an engine idle
-between time points longer than that renews it. A refused `take_control` and an ended session are the engine's to report.
+between time points longer than that renews it (`session.renew_control(session_id)`). A refused `take_control` and an ended session are the engine's to report.
 Neither is retried behind its back.
