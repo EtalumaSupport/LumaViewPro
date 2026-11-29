@@ -4881,7 +4881,7 @@ The microscope: its boards and camera, reached through its sub-APIs.
 - <a id="Lumascope.channel_identity"></a>`channel_identity`: `ChannelIdentity` -- Which model this scope is and the channels it has (`ChannelIdentity`).
 - <a id="Lumascope.diagnostics"></a>`diagnostics`: `DiagnosticsAPI` -- The boards' and camera's diagnostic reads and probes (`DiagnosticsAPI`).
 - <a id="Lumascope.illumination"></a>`illumination`: `IlluminationAPI` -- The LEDs: which channel is lit, and lighting and darkening them (`IlluminationAPI`).
-- <a id="Lumascope.imaging"></a>`imaging`: `ImagingAPI` -- The capture: the grab, the frame listeners and the scale bar (`ImagingAPI`).
+- <a id="Lumascope.imaging"></a>`imaging`: `ImagingAPI` -- Live frames: frame listeners, streaming, the delivered rate and whether a frame counts after a change; a still is `ScopeSession.capture_still` (`ImagingAPI`).
 - <a id="Lumascope.motion"></a>`motion`: `MotionAPI` -- The stage, focus and turret: moves, homes and positions (`MotionAPI`).
 - <a id="Lumascope.runtime_state"></a>`runtime_state`: `RuntimeState` -- The user configuration the scope acts on -- labware, objective, turret and stage -- read from the session's settings (`RuntimeState`).
 
@@ -5053,9 +5053,16 @@ Each of `LED`, `MOTOR` and `CAMERA` that is not connected, in that order; empty 
 Reached through `session.scope.camera`; on the wire, `/api/v1/scope/camera/`.  
 Held in: [`Lumascope.camera`](#Lumascope.camera).
 
-Camera sub-API. Owns the camera's setters, reads, holds and applies,
-the camera's state (cache, held channel, auto-gain arm, listeners) and the
-saving of the stored camera settings.
+The camera's settings: each one's setter, its property and its read.
+
+A property (`gain_db`, `exposure_ms`, ...) answers what the camera
+last reported or took, with no camera read, and None when that is
+unknown. A `read_*` asks the camera now, on the camera's lane,
+admitted whatever holds the scope. A setter is one command on that lane,
+waited for; a write the camera does not take raises
+`CameraSettingRejected`. The gain, exposure and auto-mode setters
+write the camera alone: a capture of a channel uses that channel's
+stored settings (`ScopeSession.set_channel_settings`).
 
 | Member | Summary |
 |---|---|
@@ -5160,10 +5167,9 @@ Route: `GET /api/v1/scope/camera/applied_gain_db_for`.
 
 What a stored gain becomes on the attached camera.
 
-The one place the gain cap is applied. A caller that narrows a
-stored value itself -- against this cap or against a widget's
-range -- is a second answerer, and the store it writes back is
-how a user's setting gets destroyed by connecting a smaller body.
+The stored gain clamped to the attached camera's range, the gain a
+channel's settings put on it. The stored value is left as it is,
+so a camera with a wider range takes it again.
 
 **Args**
 
@@ -5309,7 +5315,8 @@ Raises nothing.
 The exposure in ms the camera last reported or took; None when unknown.
 
 Under a continuous auto-gain arm the camera chooses its own exposure,
-and this is the one from before the arm.
+and this is the one from before the arm until `read_exposure_ms`
+reads the camera's.
 
 <a id="CameraAPI.frame_at_binning"></a>
 ### `CameraAPI.frame_at_binning`
@@ -5373,6 +5380,10 @@ Route: `GET /api/v1/scope/camera/gain_db`.
 Raises nothing.
 
 The gain in dB the camera last reported or took; None when unknown.
+
+Under a continuous auto-gain arm the camera chooses its own gain,
+and this is the one from before the arm until `read_gain_db`
+reads the camera's.
 
 <a id="CameraAPI.high_conversion_gain"></a>
 ### `CameraAPI.high_conversion_gain`
@@ -5473,7 +5484,7 @@ Return the camera's deliverable frame-size granularity.
 
 Every camera delivers the size asked for exactly, by acquiring the next
 window up on its grid and cropping back, so the only constraint is even
-dimensions (H.264): 2 by 2, the camera profile's step.
+sides, which a recording's encoding needs: 2 by 2.
 
 **Returns**
 
@@ -5505,9 +5516,7 @@ Route: `GET /api/v1/scope/camera/read_binning`.
 
 Read the camera's binning factor from the camera.
 
-Runs on the camera lane, admitted whatever holds the scope, behind what
-is queued there, up to 170 s, which a long summed capture or an
-engineering diagnostic ahead of it can outlast.
+Waits behind queued camera work, up to 170 s.
 
 **Returns**
 
@@ -5535,9 +5544,7 @@ Route: `GET /api/v1/scope/camera/read_black_level`.
 
 Read the camera's black level from the camera.
 
-Runs on the camera lane, admitted whatever holds the scope, behind what
-is queued there, up to 170 s, which a long summed capture or an
-engineering diagnostic ahead of it can outlast.
+Waits behind queued camera work, up to 170 s.
 
 The value is the camera's own black level parameter, in the camera's
 own units, as the vendors' EMVA 1288 sheets state it: on a Basler
@@ -5573,9 +5580,7 @@ Route: `GET /api/v1/scope/camera/read_black_level_range`.
 Read the range `set_black_level` accepts, live, in the units of
 `read_black_level`.
 
-Runs on the camera lane, admitted whatever holds the scope, behind what
-is queued there, up to 170 s, which a long summed capture or an
-engineering diagnostic ahead of it can outlast.
+Waits behind queued camera work, up to 170 s.
 
 The camera's own minimum and maximum for its current pixel format;
 the range changes with the format. `set_black_level` refuses a value
@@ -5609,9 +5614,7 @@ Route: `GET /api/v1/scope/camera/read_exposure_ms`.
 
 Read the camera's exposure time from the camera, in milliseconds.
 
-Runs on the camera lane, admitted whatever holds the scope, behind what
-is queued there, up to 170 s, which a long summed capture or an
-engineering diagnostic ahead of it can outlast.
+Waits behind queued camera work, up to 170 s.
 
 **Returns**
 
@@ -5640,9 +5643,7 @@ Route: `GET /api/v1/scope/camera/read_frame_rate_fps`.
 Read from the camera the frame rate its current settings allow, in
 frames per second.
 
-Runs on the camera lane, admitted whatever holds the scope, behind what
-is queued there, up to 170 s, which a long summed capture or an
-engineering diagnostic ahead of it can outlast.
+Waits behind queued camera work, up to 170 s.
 
 The camera's own figure: Basler's resulting acquisition frame rate,
 IDS's AcquisitionFrameRate maximum, the simulator's pacing rate. The
@@ -5675,9 +5676,7 @@ Route: `GET /api/v1/scope/camera/read_frame_size`.
 
 Read the size of the frames the camera delivers, from the camera.
 
-Runs on the camera lane, admitted whatever holds the scope, behind what
-is queued there, up to 170 s, which a long summed capture or an
-engineering diagnostic ahead of it can outlast.
+Waits behind queued camera work, up to 170 s.
 
 **Returns**
 
@@ -5705,9 +5704,7 @@ Route: `GET /api/v1/scope/camera/read_gain_db`.
 
 Read the camera's gain from the camera, in dB.
 
-Runs on the camera lane, admitted whatever holds the scope, behind what
-is queued there, up to 170 s, which a long summed capture or an
-engineering diagnostic ahead of it can outlast.
+Waits behind queued camera work, up to 170 s.
 
 **Returns**
 
@@ -5735,9 +5732,7 @@ Route: `GET /api/v1/scope/camera/read_pixel_format`.
 
 Read the camera's pixel format from the camera (e.g. `'Mono12'`).
 
-Runs on the camera lane, admitted whatever holds the scope, behind what
-is queued there, up to 170 s, which a long summed capture or an
-engineering diagnostic ahead of it can outlast.
+Waits behind queued camera work, up to 170 s.
 
 The format follows `set_image_mode`, which chooses it.
 
@@ -5779,8 +5774,8 @@ never had, with nothing written.
 
 **Raises**
 
-- `ArgumentRefusedError`: `'not_offered'`, for any other `mode`: a one-shot is `auto_gain_once`'s. Nothing is sent.
-- `CameraSettingRejected`: The camera refused the change; nothing is shown here. Its reason is `'camera_rejected'` for a refusal, `'camera_no_answer'` for a write the camera answered neither time, and `'camera_read_failed'` for one not sent because a read it needs failed, the camera keeping its previous value.
+- `ArgumentRefusedError`: `'not_offered'`, for any other `mode`: a one-shot is not set here. Nothing is sent.
+- `CameraSettingRejected`: The camera refused the change; nothing is shown here. Its `reason` says how.
 - `CameraSettingUnsupportedError`: `'auto_exposure_unsupported'`, turning auto-exposure on for a camera without it.
 - `HardwareCommandRefusedError`: `'not_connected'`, naming the camera, for turning auto-exposure on with no camera connected or one removed during the write; turning it off is satisfied either way.
 
@@ -5825,7 +5820,7 @@ that channel uses, is `ScopeSession.set_channel_settings`' `auto_gain`.
 
 **Raises**
 
-- `CameraSettingRejected`: The camera refused the change. Nothing was recorded, and nothing is shown here. Its reason is `'camera_rejected'` for a refusal, `'camera_no_answer'` for a write the camera answered neither time, and `'camera_read_failed'` for one not sent because a read it needs failed, the camera keeping its previous value.
+- `CameraSettingRejected`: The camera refused the change. Nothing was recorded, and nothing is shown here. Its `reason` says how.
 - `CameraSettingUnsupportedError`: `'auto_gain_unsupported'`, turning auto-gain on for a camera without it.
 - `HardwareCommandRefusedError`: `'not_connected'`, naming the camera, for turning auto-gain on with no camera connected or one removed during the write; turning it off is satisfied either way.
 - `ArgumentRefusedError`: `'not_offered'`, a `mode` other than those two: a one-shot is not set here. `'missing_key'`, `CONTINUOUS` without `settings`; `'not_read'`, `OFF` with them. `'not_a_number'` or `'wrong_kind'`, one of the settings is not a number or is outside its range; `'gain_range_inverted'`, their minimum gain is above their maximum. Nothing is sent.
@@ -5868,9 +5863,9 @@ The frame the camera delivers.
 
 **Raises**
 
-- `HardwareCommandRefusedError`: A recording holds the scope: its frames and their pixel size follow the binning it started with. `'not_connected'`, naming the camera, with none connected or one removed during the write. Nothing is saved.
+- `HardwareCommandRefusedError`: `'exclusive_activity_running'`, a run, a diagnostic, a home or a recording holds the scope (a recording's frames and their pixel size follow the binning it started with). `'not_connected'`, naming the camera, with none connected or one removed during the write. Nothing is saved.
 - `CameraSettingUnsupportedError`: `'binning_unsupported'`, this camera does not offer `size`. Nothing reaches the camera.
-- `CameraSettingRejected`: The camera refused the binning (nothing is saved) or the frame after it (the binning is saved, with the frame the camera reports holding at it, and no frame when it has never reported one). Its reason is `'camera_rejected'` for a refusal, `'camera_no_answer'` for a write the camera answered neither time, and `'camera_read_failed'` for one not sent because a read it needs failed, the camera keeping its previous value.
+- `CameraSettingRejected`: The camera refused the binning (nothing is saved) or the frame after it (the binning is saved, with the frame the camera reports holding at it, and no frame when it has never reported one). Its `reason` says how.
 
 **Outcomes by REST status**
 
@@ -5912,7 +5907,7 @@ float | None: The black level now in effect, which differs from the request when
 - `HardwareCommandRefusedError`: `'not_connected'`, naming the camera, with none connected or one removed during the write.
 - `CameraSettingUnsupportedError`: `'black_level_unsupported'`, this camera has no black level setting (`capabilities.camera_supports_black_level` is False). Nothing reached the camera.
 - `ArgumentRefusedError`: `'not_a_number'`, `level` is not a finite number; `'wrong_kind'`, it is below 0. Nothing was sent to the camera.
-- `CameraSettingRejected`: The camera refused it, as a camera holding its black level automatically does, or raised from the write (chained). Its reason is `'camera_rejected'` for a refusal, `'camera_no_answer'` for a write the camera answered neither time, and `'camera_read_failed'` for one not sent because a read it needs failed, the camera keeping its previous value.
+- `CameraSettingRejected`: The camera refused it, as a camera holding its black level automatically does, or raised from the write (chained). Its `reason` says how.
 
 **Outcomes by REST status**
 
@@ -5954,14 +5949,14 @@ float | None: The exposure in milliseconds now in effect, which differs from the
 **Raises**
 
 - `ArgumentRefusedError`: `'not_a_number'`, the exposure is not a finite number; `'wrong_kind'`, it is 0 or below. Nothing was sent to the camera.
-- `CameraSettingRejected`: A live driver refused the exposure or raised from the write (chained). It carries the words its reporter shows; nothing is shown here. Its reason is `'camera_rejected'` for a refusal, `'camera_no_answer'` for a write the camera answered neither time, and `'camera_read_failed'` for one not sent because a read it needs failed, the camera keeping its previous value: among them the camera's range, when its last read failed (`setting_limits`).
+- `CameraSettingRejected`: A live driver refused the exposure or raised from the write (chained). It carries the words its reporter shows; nothing is shown here. Its `reason` says how; `'camera_read_failed'` includes the camera's range, when its last read failed (`setting_limits`).
 - `HardwareCommandRefusedError`: `'not_connected'`, naming the camera, with none connected or one removed during the write.
 
 **Outcomes by REST status**
 
 - 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `exclusive_activity_running`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
 - 422: [`ArgumentRefusedError`](#ArgumentRefusedError): `not_a_number`, `wrong_kind`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `activity_ended`
-- 500: [`CameraSettingRejected`](#CameraSettingRejected): `camera_rejected`, `camera_no_answer`, `camera_read_failed`; [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
+- 500: [`CameraSettingRejected`](#CameraSettingRejected): `camera_read_failed`; [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
 - 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_connected`, `scope_disconnected`
 
 <a id="CameraAPI.set_frame_size"></a>
@@ -5981,11 +5976,6 @@ person sees and captures (post-binning); the unbinned region it
 implies is saved beside it. A size the camera already delivers is
 not written again.
 
-**Args**
-
-- `width`: The frame's width in pixels, after binning.
-- `height`: The frame's height in pixels, after binning.
-
 A side below the camera's minimum frame or above the scope's maximum
 at the binning held (the sensor, or the model's smaller maximum,
 `capabilities.camera_limits`) is set at that limit, and the call,
@@ -5993,15 +5983,20 @@ once the frame is saved, reports one `ValueClampedNotice`; an
 undeclared end narrows nothing. A side floored only to the camera's
 pixel grid is not told.
 
+**Args**
+
+- `width`: The frame's width in pixels, after binning.
+- `height`: The frame's height in pixels, after binning.
+
 **Returns**
 
-The frame the camera delivers: the request, held to the limits, floored to even sides.
+The frame the camera delivers: the request, clamped to the limits, floored to even sides.
 
 **Raises**
 
 - `ArgumentRefusedError`: `'wrong_kind'`, a side is 0 or below. Nothing reaches the camera or is saved.
-- `HardwareCommandRefusedError`: A recording holds the scope: its frames are fitted to the geometry it started with. `'not_connected'`, naming the camera, with none connected or one removed during the write. Nothing is saved.
-- `CameraSettingRejected`: The camera refused the frame. Nothing is saved. Its reason is `'camera_rejected'` for a refusal, `'camera_no_answer'` for a write the camera answered neither time, and `'camera_read_failed'` for one not sent because a read it needs failed, the camera keeping its previous value.
+- `HardwareCommandRefusedError`: `'exclusive_activity_running'`, a run, a diagnostic, a home or a recording holds the scope (a recording's frames are fitted to the geometry it started with). `'not_connected'`, naming the camera, with none connected or one removed during the write. Nothing is saved.
+- `CameraSettingRejected`: The camera refused the frame. Nothing is saved. Its `reason` says how.
 
 **Outcomes by REST status**
 
@@ -6048,14 +6043,14 @@ float | None: The gain in dB now in effect, which differs from the request when 
 **Raises**
 
 - `ArgumentRefusedError`: `'not_a_number'`, the gain is not a finite number; `'wrong_kind'`, it is below 0. Nothing was sent to the camera.
-- `CameraSettingRejected`: A live driver refused the gain or raised from the write (chained). It carries the words its reporter shows; nothing is shown here. Its reason is `'camera_rejected'` for a refusal, `'camera_no_answer'` for a write the camera answered neither time, and `'camera_read_failed'` for one not sent because a read it needs failed, the camera keeping its previous value: among them the camera's range, when its last read failed (`setting_limits`).
+- `CameraSettingRejected`: A live driver refused the gain or raised from the write (chained). It carries the words its reporter shows; nothing is shown here. Its `reason` says how; `'camera_read_failed'` includes the camera's range, when its last read failed (`setting_limits`).
 - `HardwareCommandRefusedError`: `'not_connected'`, naming the camera, with none connected or one removed during the write.
 
 **Outcomes by REST status**
 
 - 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `exclusive_activity_running`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
 - 422: [`ArgumentRefusedError`](#ArgumentRefusedError): `not_a_number`, `wrong_kind`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `activity_ended`
-- 500: [`CameraSettingRejected`](#CameraSettingRejected): `camera_rejected`, `camera_no_answer`, `camera_read_failed`; [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
+- 500: [`CameraSettingRejected`](#CameraSettingRejected): `camera_read_failed`; [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
 - 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_connected`, `scope_disconnected`
 
 <a id="CameraAPI.set_high_conversion_gain"></a>
@@ -6084,7 +6079,7 @@ without the mode is its state, and is saved.
 
 - `HardwareCommandRefusedError`: `'not_connected'`, naming the camera, with none connected or one removed during the write. Nothing is saved.
 - `CameraSettingUnsupportedError`: `'high_conversion_gain_unsupported'`, on, for a camera without the mode. Nothing reaches the camera or is saved.
-- `CameraSettingRejected`: The camera refused it or raised from it (chained). Nothing is saved. Its reason is `'camera_rejected'` for a refusal, `'camera_no_answer'` for a write the camera answered neither time, and `'camera_read_failed'` for one not sent because a read it needs failed, the camera keeping its previous value.
+- `CameraSettingRejected`: The camera refused it or raised from it (chained). Nothing is saved. Its `reason` says how.
 
 **Outcomes by REST status**
 
@@ -6119,8 +6114,8 @@ nothing to apply; the mode is saved and bring-up applies it.
 **Raises**
 
 - `ArgumentRefusedError`: `'not_offered'`, `mode` is not an image mode. Nothing is applied or saved.
-- `HardwareCommandRefusedError`: A recording holds the scope: its frames are written at the depth it started with. `'not_connected'`, naming the camera, when it went away between the format query and the apply. Nothing is saved.
-- `CameraSettingRejected`: The camera refused the format. Nothing is saved, so captures are never tagged with a depth the camera is not delivering. Its reason is `'camera_rejected'` for a refusal, `'camera_no_answer'` for a write the camera answered neither time, and `'camera_read_failed'` for one not sent because a read it needs failed, the camera keeping its previous value.
+- `HardwareCommandRefusedError`: `'exclusive_activity_running'`, a run, a diagnostic, a home or a recording holds the scope (a recording's frames are written at the depth it started with). `'not_connected'`, naming the camera, when it went away between the format query and the apply. Nothing is saved.
+- `CameraSettingRejected`: The camera refused the format. Nothing is saved, so captures are never tagged with a depth the camera is not delivering. Its `reason` says how.
 
 **Outcomes by REST status**
 
@@ -6152,7 +6147,7 @@ the camera took it, as `set_high_conversion_gain` is.
 
 - `HardwareCommandRefusedError`: `'not_connected'`, naming the camera, with none connected or one removed during the write. Nothing is saved.
 - `CameraSettingUnsupportedError`: `'line_noise_reduction_unsupported'`, on, for a camera without the filter. Nothing reaches the camera or is saved.
-- `CameraSettingRejected`: The camera refused it or raised from it (chained). Nothing is saved. Its reason is `'camera_rejected'` for a refusal, `'camera_no_answer'` for a write the camera answered neither time, and `'camera_read_failed'` for one not sent because a read it needs failed, the camera keeping its previous value.
+- `CameraSettingRejected`: The camera refused it or raised from it (chained). Nothing is saved. Its `reason` says how.
 
 **Outcomes by REST status**
 
@@ -6176,7 +6171,7 @@ The gain and exposure the camera takes now; no camera read.
 Read from the camera at connect and after each change of its
 readout (pixel format, binning, frame size, conversion gain,
 line-noise reduction, and the restore that writes them), so it is
-the range in force. Each setter holds a value to it.
+the range in force. Each setter clamps a value to it.
 
 **Returns**
 
@@ -6568,23 +6563,22 @@ the addresses they have lit at a positive current.
 Reached through `session.scope.imaging`; on the wire, `/api/v1/scope/imaging/`.  
 Held in: [`Lumascope.imaging`](#Lumascope.imaging).
 
-Imaging sub-API: the capture. Owns the grab, the capture's record,
-the frame listeners, the stream check, the scale bar and the
-capture/focus events. The camera's settings and state are
-`CameraAPI`'s, which this holds and calls.
+Live frames: frame listeners, streaming on and off, the delivered
+rate, and whether a frame counts after a change. A still is
+`ScopeSession.capture_still`; the camera's settings are `CameraAPI`'s.
 
 | Member | Summary |
 |---|---|
-| [`add_frame_listener`](#ImagingAPI.add_frame_listener) | Register a per-frame listener fired on every successful grab. |
+| [`add_frame_listener`](#ImagingAPI.add_frame_listener) | Call `listener(frame)` with every frame the camera delivers. |
 | [`changes_in_force`](#ImagingAPI.changes_in_force) | Whether every change recorded is in force, so a frame arriving now counts. |
 | [`delivered_rate`](#ImagingAPI.delivered_rate) | Read the rate the camera delivered frames, and their bytes on the link. |
 | [`disable_streaming`](#ImagingAPI.disable_streaming) | Stop camera streaming, and wait. |
-| [`enable_streaming`](#ImagingAPI.enable_streaming) | Begin camera streaming -- the public way to start the live feed, and wait. |
+| [`enable_streaming`](#ImagingAPI.enable_streaming) | Start the camera's live feed, and wait. |
 | [`judge_frame`](#ImagingAPI.judge_frame) | Whether `frame` counts for each source's last change, as a capture waits on it. |
 | [`read_streaming`](#ImagingAPI.read_streaming) | Whether the camera is currently acquiring frames. |
 | [`recorded_changes`](#ImagingAPI.recorded_changes) | Each source's last recorded change, settled or not, by source. |
 | [`remove_frame_listener`](#ImagingAPI.remove_frame_listener) | Remove a listener registered via `add_frame_listener`. |
-| [`significant_bits`](#ImagingAPI.significant_bits) | Meaningful payload bits of frames the current camera delivers. |
+| [`significant_bits`](#ImagingAPI.significant_bits) | The depth of the frames the camera delivers now, in bits. |
 
 <a id="ImagingAPI.add_frame_listener"></a>
 ### `ImagingAPI.add_frame_listener`
@@ -6599,27 +6593,13 @@ def add_frame_listener(
 
 Marks: in-process; event: [`FrameDelivered`](#FrameDelivered).
 
-Register a per-frame listener fired on every successful grab.
+Call `listener(frame)` with every frame the camera delivers.
 
-The in-process listener underneath the recordings and the
-live-processing registry; a listener added here keeps no health
-record.
-The supplied handler is wrapped in a budget enforcer
-(`HANDLER_BUDGET_MS` per call; `HANDLER_DROP_K` consecutive
-over-budget or raising invocations remove it, reported once as a
-`FrameHandlerRemovedError` warning). The listener's signature is
-`listener(frame)`, the camera's `Frame` record
-(`Frame`: `image`, `seq`, `stored`,
-`arrived_ns`, `wall_ns`, `significant_bits`, `chunks`);
-runs on the SDK
-callback thread (Pylon `PylonImageGrab` / IDS grab loop /
-simulated delivery thread). Listeners MUST NOT block -- heavy work belongs
-on an executor.
-
-**Args**
-
-- `listener`: Per-frame handler. Signature `listener(frame)`.
-- `name`: Display name for log + notification messages on over-budget / auto-removal. Defaults to the handler's qualname.
+`frame` is the camera's `Frame` record. The listener runs on the
+camera's delivery thread and must not block: hand heavy work to a
+thread of your own. Each call has 24 ms. A listener that overruns
+it 30 calls in a row, or raises 30 calls in a row, is removed and
+reported once (`FrameHandlerRemovedError`).
 
 The record is shared across all listeners, the preview and a
 capture, and is read-only: `frame.image` refuses a write
@@ -6628,9 +6608,12 @@ set the image writeable again: every other holder would see the
 change. Draw on your own copy. Keeping the record is safe: no later
 frame changes it.
 
-Registration is idempotent for the same callable -- a second
-call with the same `listener` is a no-op (the original wrapper +
-name are kept).
+Adding a listener already added is a no-op: its first name is kept.
+
+**Args**
+
+- `listener`: Called as `listener(frame)`.
+- `name`: The listener's name in the log and in the report of its removal; None, the default, names it by its qualified name.
 
 **Raises**
 
@@ -6691,7 +6674,7 @@ reads 0, never the last rate seen.
 
 **Returns**
 
-DeliveredRate: Frames and link bytes per second; `NOT_DELIVERING` (both 0) when nothing was delivered in the last window.
+DeliveredRate: Frames and link bytes per second; both 0 when nothing was delivered in the last window.
 
 <a id="ImagingAPI.disable_streaming"></a>
 ### `ImagingAPI.disable_streaming`
@@ -6706,9 +6689,10 @@ Raises nothing.
 
 Stop camera streaming, and wait.
 
-After this, `capture_still()` fails until streaming resumes.
-Satisfied with no camera connected: nothing is streaming. Dispatched
-as `enable_streaming` is.
+After this, `ScopeSession.capture_still` is refused
+`'camera_not_streaming'` until `enable_streaming`. Satisfied with
+no camera connected: nothing is streaming. Dispatched as
+`enable_streaming` is.
 
 **Outcomes by REST status**
 
@@ -6727,20 +6711,16 @@ def enable_streaming(self) -> None
 Marks: enters: `lane_call`.  
 Route: `POST /api/v1/scope/imaging/enable_streaming`.
 
-Begin camera streaming -- the public way to start the live feed, and wait.
+Start the camera's live feed, and wait.
 
-After `connect()` the camera is configured but NOT grabbing (the
-camera-lifecycle split); the scope's bring-up makes the one-time
-start. This restarts a feed that was deliberately stopped,
-and is idempotent on a feed already running. Refused, naming the camera,
-when none is connected, or when the start finds it removed. A start
-the camera does not take with the device still present raises its
-fault (`CameraStreamStartFailedError`, with the camera library's
-words), the camera left connected and not streaming; a later call
-tries again.
-The start is one command on the camera's lane, waited for up to the
-lane's geometry bound, since a start of the grab has been measured
-near 11 s on a Pylon body.
+The scope's bring-up starts the feed; this restarts one that was
+stopped (`disable_streaming`) and leaves one already running as it
+is. A start the camera does not take with the device still present
+raises its fault (`CameraStreamStartFailedError`, with the camera
+library's words), the camera left connected and not streaming; a
+later call tries again. The start is one command on the camera's
+lane, waited for up to 30 s, since a start has been measured near
+11 s on a Pylon body.
 
 **Raises**
 
@@ -6854,23 +6834,14 @@ significant_bits: int  # property
 Marks: reads (changes nothing).  
 Route: `GET /api/v1/scope/imaging/significant_bits`.
 
-Meaningful payload bits of frames the current camera delivers.
+The depth of the frames the camera delivers now, in bits.
 
-The depth a single captured frame should be scaled / tagged by (12 for a
-Mono12 sensor, 8 for an 8-bit one); it follows `set_image_mode`. A
-summed frame carries the bits the sum can reach and is not described
-by this -- `CapturedStill.significant_bits` answers for it. The deepest the
-camera offers is `capabilities.camera_max_significant_bits`.
-
-Derived from the HELD pixel format (the one the camera last reported
-or took)
-via the driver's own depth rule (`significant_bits_for_format`, so
-a constant-depth driver like FX2 stays authoritative), not a live
-driver read: a transient format-read failure once made a 12-bit
-camera report depth 16 here, so a fully blown frame passed the
-saturation evidence check at 0.0% and files were stamped at the
-wrong depth. A frame you are HOLDING carries its own depth
-(`Frame.significant_bits`; `CapturedStill.significant_bits` for a capture).
+12 for a 12-bit pixel format, 8 for an 8-bit one; it follows
+`set_image_mode`, answered from the pixel format the camera last
+reported or took, with no camera read. A frame states its own
+(`Frame.significant_bits`), and so does a summed still
+(`CapturedStill.significant_bits`). The deepest the camera offers
+is `capabilities.camera_max_significant_bits`.
 
 **Raises**
 

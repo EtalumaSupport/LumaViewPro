@@ -436,10 +436,9 @@ class FrameDelivered:
 
 
 class ImagingAPI:
-    """Imaging sub-API: the capture. Owns the grab, the capture's record,
-    the frame listeners, the stream check, the scale bar and the
-    capture/focus events. The camera's settings and state are
-    ``CameraAPI``'s, which this holds and calls.
+    """Live frames: frame listeners, streaming on and off, the delivered
+    rate, and whether a frame counts after a change. A still is
+    ``ScopeSession.capture_still``; the camera's settings are ``CameraAPI``'s.
     """
 
     def __init__(self, scope: Lumascope, camera: CameraAPI, frame_validity: FrameValidity) -> None:
@@ -2330,23 +2329,14 @@ class ImagingAPI:
     @api
     @property
     def significant_bits(self) -> int:
-        """Meaningful payload bits of frames the current camera delivers.
+        """The depth of the frames the camera delivers now, in bits.
 
-        The depth a single captured frame should be scaled / tagged by (12 for a
-        Mono12 sensor, 8 for an 8-bit one); it follows ``set_image_mode``. A
-        summed frame carries the bits the sum can reach and is not described
-        by this -- ``CapturedStill.significant_bits`` answers for it. The deepest the
-        camera offers is ``capabilities.camera_max_significant_bits``.
-
-        Derived from the HELD pixel format (the one the camera last reported
-        or took)
-        via the driver's own depth rule (``significant_bits_for_format``, so
-        a constant-depth driver like FX2 stays authoritative), not a live
-        driver read: a transient format-read failure once made a 12-bit
-        camera report depth 16 here, so a fully blown frame passed the
-        saturation evidence check at 0.0% and files were stamped at the
-        wrong depth. A frame you are HOLDING carries its own depth
-        (``Frame.significant_bits``; ``CapturedStill.significant_bits`` for a capture).
+        12 for a 12-bit pixel format, 8 for an 8-bit one; it follows
+        ``set_image_mode``, answered from the pixel format the camera last
+        reported or took, with no camera read. A frame states its own
+        (``Frame.significant_bits``), and so does a summed still
+        (``CapturedStill.significant_bits``). The deepest the camera offers
+        is ``capabilities.camera_max_significant_bits``.
 
         Raises:
             HardwareCommandRefusedError: ``'not_connected'``, the scope has no
@@ -2355,25 +2345,26 @@ class ImagingAPI:
         driver = self._driver
         if driver is None:
             raise _camera_not_connected('significant_bits')
+        # The held format through the driver's own depth rule, never a live
+        # read: a transient format-read failure once made a 12-bit camera
+        # report 16 here, so a blown frame passed the saturation check at 0%
+        # and files were stamped at the wrong depth. The driver's rule keeps
+        # a constant-depth camera (the FX2) its own answer.
         return driver.significant_bits_for_format(self._camera.pixel_format)
 
     # --- Streaming control ---
     @api(admitted_by=(Admission.LANE_CALL,))
     def enable_streaming(self) -> None:
-        """Begin camera streaming -- the public way to start the live feed, and wait.
+        """Start the camera's live feed, and wait.
 
-        After ``connect()`` the camera is configured but NOT grabbing (the
-        camera-lifecycle split); the scope's bring-up makes the one-time
-        start. This restarts a feed that was deliberately stopped,
-        and is idempotent on a feed already running. Refused, naming the camera,
-        when none is connected, or when the start finds it removed. A start
-        the camera does not take with the device still present raises its
-        fault (``CameraStreamStartFailedError``, with the camera library's
-        words), the camera left connected and not streaming; a later call
-        tries again.
-        The start is one command on the camera's lane, waited for up to the
-        lane's geometry bound, since a start of the grab has been measured
-        near 11 s on a Pylon body.
+        The scope's bring-up starts the feed; this restarts one that was
+        stopped (``disable_streaming``) and leaves one already running as it
+        is. A start the camera does not take with the device still present
+        raises its fault (``CameraStreamStartFailedError``, with the camera
+        library's words), the camera left connected and not streaming; a
+        later call tries again. The start is one command on the camera's
+        lane, waited for up to 30 s, since a start has been measured near
+        11 s on a Pylon body.
 
         Raises:
             HardwareCommandRefusedError: ``'not_connected'``, naming the
@@ -2404,9 +2395,10 @@ class ImagingAPI:
     def disable_streaming(self) -> None:
         """Stop camera streaming, and wait.
 
-        After this, ``capture_still()`` fails until streaming resumes.
-        Satisfied with no camera connected: nothing is streaming. Dispatched
-        as ``enable_streaming`` is.
+        After this, ``ScopeSession.capture_still`` is refused
+        ``'camera_not_streaming'`` until ``enable_streaming``. Satisfied with
+        no camera connected: nothing is streaming. Dispatched as
+        ``enable_streaming`` is.
 
         Raises:
             Nothing.
@@ -2707,8 +2699,8 @@ class ImagingAPI:
         reads 0, never the last rate seen.
 
         Returns:
-            DeliveredRate: Frames and link bytes per second; ``NOT_DELIVERING``
-                (both 0) when nothing was delivered in the last window.
+            DeliveredRate: Frames and link bytes per second; both 0 when
+                nothing was delivered in the last window.
 
         Raises:
             Nothing.
@@ -2906,28 +2898,13 @@ class ImagingAPI:
         listener: Callable[[Frame], None],
         name: str | None = None,
     ) -> None:
-        """Register a per-frame listener fired on every successful grab.
+        """Call ``listener(frame)`` with every frame the camera delivers.
 
-        The in-process listener underneath the recordings and the
-        live-processing registry; a listener added here keeps no health
-        record.
-        The supplied handler is wrapped in a budget enforcer
-        (``HANDLER_BUDGET_MS`` per call; ``HANDLER_DROP_K`` consecutive
-        over-budget or raising invocations remove it, reported once as a
-        ``FrameHandlerRemovedError`` warning). The listener's signature is
-        ``listener(frame)``, the camera's ``Frame`` record
-        (``Frame``: ``image``, ``seq``, ``stored``,
-        ``arrived_ns``, ``wall_ns``, ``significant_bits``, ``chunks``);
-        runs on the SDK
-        callback thread (Pylon ``PylonImageGrab`` / IDS grab loop /
-        simulated delivery thread). Listeners MUST NOT block -- heavy work belongs
-        on an executor.
-
-        Args:
-            listener: Per-frame handler. Signature ``listener(frame)``.
-            name: Display name for log + notification messages on
-                  over-budget / auto-removal. Defaults to the handler's
-                  qualname.
+        ``frame`` is the camera's ``Frame`` record. The listener runs on the
+        camera's delivery thread and must not block: hand heavy work to a
+        thread of your own. Each call has 24 ms. A listener that overruns
+        it 30 calls in a row, or raises 30 calls in a row, is removed and
+        reported once (``FrameHandlerRemovedError``).
 
         The record is shared across all listeners, the preview and a
         capture, and is read-only: ``frame.image`` refuses a write
@@ -2936,9 +2913,12 @@ class ImagingAPI:
         change. Draw on your own copy. Keeping the record is safe: no later
         frame changes it.
 
-        Registration is idempotent for the same callable -- a second
-        call with the same ``listener`` is a no-op (the original wrapper +
-        name are kept).
+        Adding a listener already added is a no-op: its first name is kept.
+
+        Args:
+            listener: Called as ``listener(frame)``.
+            name: The listener's name in the log and in the report of its
+                removal; None, the default, names it by its qualified name.
 
         Raises:
             HardwareCommandRefusedError: ``'not_connected'``, naming the

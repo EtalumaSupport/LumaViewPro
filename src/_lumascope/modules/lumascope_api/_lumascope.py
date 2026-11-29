@@ -499,8 +499,9 @@ class Lumascope:
             (``DiagnosticsAPI``).
         illumination: The LEDs: which channel is lit, and lighting and
             darkening them (``IlluminationAPI``).
-        imaging: The capture: the grab, the frame listeners and the scale
-            bar (``ImagingAPI``).
+        imaging: Live frames: frame listeners, streaming, the delivered rate
+            and whether a frame counts after a change; a still is
+            ``ScopeSession.capture_still`` (``ImagingAPI``).
         motion: The stage, focus and turret: moves, homes and positions
             (``MotionAPI``).
         runtime_state: The user configuration the scope acts on -- labware,
