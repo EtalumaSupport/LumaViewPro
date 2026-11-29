@@ -109,8 +109,9 @@ import pytest
 
 from _lumascope.lib.lumascope_error import LumascopeError
 from _lumascope.modules import wire_encoding
-from _lumascope.modules.api_surface import API, Admission, api, entries_of
+from _lumascope.modules.api_surface import API, Admission, api, entries_of, own_doc
 from _lumascope.modules.image_utils import FILE_FACTS, FactKind
+from _lumascope.rest.events import STREAM_EVENTS
 from tests.api_reference import (
     PRIVATE_PATH,
     REFERENCE,
@@ -428,10 +429,9 @@ def _names_the_source_defines() -> set[str]:
 _UNANCHORED_TODAY = Words({
     'AccordionItem', 'CameraNodeHasNoValue', 'CatalogChannel', 'Color', 'ControllerTaking',
     'FrameValidity', 'HandOver', 'SKIP_FRAMES', 'SUM_COUNT_RANGE', 'TIMING_MICROSCOPE', 'body',
-    'clamped', 'close', 'create_protocol', 'delivered_counts', 'delivered_frame_record', 'encode',
-    'failed_writes', 'grab_record', 'has', 'invalidate', 'is_connected', 'job_ended', 'key',
-    'load_lvp_settings', 'longest_stop_s', 'lost', 'noun', 'objective_short_name', 'pending',
-    'query', 'read_cell_count_image', 'report_outcome', 'reset', 'save_image', 'seconds',
+    'close', 'create_protocol', 'delivered_counts', 'delivered_frame_record', 'encode',
+    'grab_record', 'invalidate', 'is_connected', 'load_lvp_settings', 'longest_stop_s', 'noun',
+    'objective_short_name', 'query', 'read_cell_count_image', 'report_outcome', 'save_image',
     'serve_beside', 'set_exception', 'set_result', 'unregister', 'wait',
 })  # fmt: skip
 
@@ -441,13 +441,17 @@ def test_every_project_name_the_reference_shows_is_anchored(
 ) -> None:
     """A backticked bare name the code defines sends a reader looking for it:
     the reference anchors it, as an entry or a member, or it is a word the
-    entry itself defines, a parameter, a closed value, a reason or a saved
-    file's key. Any other is a name from inside the code the reader cannot
-    look up (``grab_record``, ``HANDLER_BUDGET_MS``)."""
+    entry itself defines, a parameter, an outcome's attribute, a closed
+    value, a reason, an event the stream sends or a saved file's key. Any
+    other is a name from inside the code the reader cannot look up
+    (``grab_record``, ``HANDLER_BUDGET_MS``)."""
     anchors = set(_ANCHOR.findall(rendered))
     words = anchors | {anchor.rsplit('.', 1)[-1] for anchor in anchors}
     words |= {r for cls in outcome_classes().values() for r in getattr(cls, 'causes', None) or {}}
-    words |= set(FILE_FACTS)
+    words |= {
+        a for cls in outcome_classes().values() for a in entries_of(own_doc(cls), 'Attributes')
+    }
+    words |= set(FILE_FACTS) | set(STREAM_EVENTS)
     words |= {
         str(said)
         for closed in (*sections.closed, Admission, FactKind)
