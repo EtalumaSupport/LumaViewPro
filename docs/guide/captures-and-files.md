@@ -179,12 +179,18 @@ records the timestamps and where they came from, whether the camera held the
 channel's settings, and the frame-validity judgments. An OME-TIFF keeps the
 exposure and position in its OME `Plane` and the rest in a `MapAnnotation`
 (namespace `etaluma.com/lvp`). A plain TIFF carries the same keys as JSON, its
-`Plane` block, in its second `ImageDescription`. Those are the typed record
-LumaViewPro reads back. Every file also
-carries the record as a person reads it, plain `key = value` pairs (a plain
+`Plane` block, in its second `ImageDescription`. Every file also
+carries the record as a person reads it, its view: plain `key = value` pairs (a plain
 TIFF's first `ImageDescription`, an ImageJ TIFF's `Info`), which an image
 viewer lists with the file's metadata (in Fiji, the Bio-Formats importer's
-*Display metadata*). Its keys are the API's words where the API has one fact
+*Display metadata*).
+
+**The view a program reads.** A program reads the view: its keys are the
+API's words, the same in every container, and the reference's saved-file
+facts table gives each one's unit. The typed record is LumaViewPro's own, its
+names OME's and LumaViewPro's, kept for the readers that parse it, so a view
+key and its Plane name can differ in one file (`camera_timestamp_tick_hz` and
+`TimestampCameraTickHz`). The view's keys are the API's words where the API has one fact
 for them (`exposure_ms`, `z_um`, `held_channel`), and differ where the file
 states a fact its own way: `plate_pos_mm.x` and `.y` the pair a `SavedStill`
 states as `x_mm` and `y_mm`,
@@ -195,11 +201,10 @@ keys its currents by LED address (`illumination_by_address_ma`). The channel and
 filter set, whatever channel was imaged. Every key, its unit, what a sum
 does to it, its name in the Plane block and every key an older file states
 it under is the reference's [saved-file
-facts](../api-reference.md#saved-file-facts). The Plane block keeps its own
-names, OME's and LumaViewPro's, for the readers that parse it, so a view key
-and its Plane name can differ in one file (`camera_timestamp_tick_hz` and
-`TimestampCameraTickHz`). A fact the frame did not know is
-absent, never a stand-in. Three keys need their meaning. `channel_display` is
+facts](../api-reference.md#saved-file-facts). A fact the frame did not know is
+absent, never a stand-in.
+
+**What a key means.** Three keys need their meaning. `channel_display` is
 the unit's name (`Green`) in a capture by a build through 4.0.0-beta38 and the channel's label
 (`488 nm`) in one since; a derived
 file states its inputs' value, so a file's value is its capture's meaning,
