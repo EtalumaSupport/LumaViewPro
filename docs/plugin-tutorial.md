@@ -6,11 +6,6 @@ The plugin platform documented in this file is the 4.x plugin
 contract: what this tutorial teaches freezes with the API at `4.0.0`, and
 is pre-release until then, as the guide's preface says
 ([`api-guide.md`](api-guide.md)).
-`ctx.plugins.post_processing` operates on saved files. `ctx.plugins.ui`
-has one mount point, `left_sidebar.accordion`.
-`ctx.plugins.live_processing` is a per-frame listener on the live camera
-stream. A plugin cannot add REST routes
-([The reserved namespace](#the-reserved-namespace)).
 
 ---
 
@@ -35,7 +30,7 @@ Four namespaces are defined for 4.x:
 | `ui` | Adds widgets at named mount points | live; one mount point (`left_sidebar.accordion`) |
 | `post_processing` | Operates on saved capture folders | live; this tutorial's subject |
 | `live_processing` | Per-frame listeners on the live camera stream | live; see **Live frame listeners** below |
-| `rest` | HTTP sub-routers mounted under `/plugins/<name>/` | reserved; raises on registration |
+| `rest` | HTTP sub-routers mounted under `/plugins/<name>/` | reserved: a plugin cannot add REST routes in this release |
 
 This tutorial covers `post_processing` end-to-end. The other three
 are under **Lifecycle and namespaces**: **UI mounts**, **Live frame
@@ -154,7 +149,7 @@ def unregister(ctx: Any) -> None:
 | `capabilities` | no | Tuple of dotted paths the plugin uses (`scope.imaging`, `scope.camera`). A declaration only: not read, and not sandbox-enforced, in 4.x. |
 | `author` | no | Free-form. |
 | `url` | no | Free-form. |
-| `auto_run_on_protocol_complete` | no | `post_processing` only. `True` hands your processor the folder of every Full Protocol run; see **After a protocol**. Defaults to `False`. |
+| `auto_run_on_protocol_complete` | no | `post_processing` only. `True` hands your processor the folder of every run `start_protocol` starts, whoever started it; no other run is handed on. See **After a protocol**. Defaults to `False`. |
 
 `PluginSpec` is a frozen dataclass; attempting to mutate a field
 after construction raises.
@@ -168,7 +163,7 @@ errors a loaded plugin raised while the host called it.
 | Field | Meaning |
 |---|---|
 | `success` | True if the processor completed. When the host ran it (**After a protocol**), False is reported to the person as your plugin's failure, with your `message`. |
-| `outputs` | Tuple of absolute paths of the files the processor wrote. When the host ran it, its log says how many and the folder they share. |
+| `outputs` | Tuple of absolute paths of the files the processor wrote, a tuple and not a list (a list is not refused, but leaves the frozen record unhashable). When the host ran it, its log says how many and the folder they share, without normalizing them. |
 | `message` | One-line summary for the person using the microscope; no internal IDs or exception class names. Logged when the host's run succeeds, shown when it fails. |
 
 `ProcessorResult` is also a frozen dataclass.
@@ -214,6 +209,9 @@ pip install -e /path/to/hello_postproc
 A plugin you install needs LumaViewPro run from source: the installed
 app loads its built-in plugins alone. A `ui` widget is mounted only in
 the window; the headless REST server loads the plugin and mounts nothing.
+A plugin runs on the package versions LumaViewPro's `requirements.txt`
+pins: a dependency of yours that moves one makes every start refuse
+(`PackagesNotAsPinnedError`, naming the package).
 
 Restart LumaViewPro. At startup its session iterates entry points,
 imports each one, reads its `spec`, checks `requires_lvp_version`
@@ -315,8 +313,8 @@ built-in:
 A plugin that did not load is recorded with its reason, for
 `session.plugin_health` and the tech-support report.
 
-An installed plugin claiming a built-in's name keeps it; the built-in
-is the one reported as not loaded.
+An installed plugin claiming a built-in's name (the one built-in,
+`stitcher`) keeps it; the built-in is the one reported as not loaded.
 
 Each step's failure leaves the rest of the app intact. The one report
 when discovery ends says, for each plugin, `The "<name>" plugin did not
@@ -332,28 +330,26 @@ calls its `unregister(ctx)`; a session's
 caught and logged at WARNING; shutdown is not blocked by a plugin's
 teardown failure. It runs before the hardware is disconnected: a plugin
 driving the scope stops that work here and waits, bounded, for it to
-put the scope back.
+put the scope back. A run of your own that starts on one thread and ends
+on a worker you start is held inside `with ctx.plugin_run_in_flight():`,
+entered before the worker starts and left as it ends, so `live_work` names
+it and the close waits for it.
 
 Reverse order matters when plugin B was registered after plugin A
 and depends on resources A exposes -- B comes down first.
 
-### Settings change
-
-No plugin is notified of a settings change (plugin API level 9): the session
-saves every accepted write itself, and `on_settings_changed` is not
-called. A plugin that needs a setting reads it when it needs it
-(`ctx.setting('video.max_fps')`).
-
 ### After a protocol (optional)
 
 If your post-processing spec sets `auto_run_on_protocol_complete=True`,
-your processor is handed the folder of every Full Protocol run, whoever
-started it, once its images are written and its hyperstack build has
-ended. A run whose images are not all written is handed to no
-processor. It runs on the post-processing lane, apart from the run: the
-scope takes the next run while it works. From there it may call the
-session's post-processing members; a blocking call to a camera, motion
-or file member raises.
+your processor is handed the folder of every run `start_protocol` starts,
+whoever started it, once its images are written and its hyperstack build has
+ended; no other run is handed on. A run whose images are not all written is
+handed to no processor. It runs on the post-processing lane, apart from the
+run: the scope takes the next run while it works. From there a session
+post-processing build runs inline, on the lane it is already on. A member
+that waits for the scope -- a camera, motion or file call -- is refused
+(`BlockingCallRefusedError`, `'blocking_on_worker'`); read the held state
+instead, such as `ctx.scope.camera.exposure_ms`.
 
 ### UI mounts
 
@@ -366,7 +362,12 @@ string; the one mount point is `left_sidebar.accordion`
 host calls it once the window's widget tree exists, not at
 registration, and adds what it returns to the accordion; a builder
 that raises is reported as your plugin's failure, and the rest of the
-window still comes up.
+window still comes up. The builder and your widget's handlers run on the
+UI thread, where a member that waits is refused (`BlockingCallRefusedError`,
+`'wait_on_ui_thread'`): start the work with its `start_` form and hear its
+end. A handler's exception is reported as your plugin's failure and the
+window goes on; an exception in a thread your plugin starts is yours to
+catch, since the host only logs it.
 
 ```python
 def register(ctx):
@@ -387,7 +388,7 @@ alike. The registry forwards to `scope.imaging.add_frame_listener`
 under your plugin's name, so the log names your plugin when the
 handler runs over its budget or raises. The host removes it when it
 unloads your plugin, before it calls your `unregister(ctx)`, so your
-`unregister` does not remove it. This is the door for a listener that
+`unregister` does not remove it. This is the way to add a listener that
 lives as long as your plugin; a listener for a single action, one
 characterization or one measurement, is added with
 `scope.imaging.add_frame_listener(handler, name=...)` and removed by
@@ -422,7 +423,7 @@ plugin fail to load, and serve what it needs through `post_processing`,
 
 ---
 
-## The doors a plugin uses
+## What a plugin calls
 
 What a plugin calls today, whatever a row of
 [`plugin-api-levels.md`](plugin-api-levels.md) once taught. Every
@@ -436,8 +437,8 @@ starts from the session, `ctx`, as every caller does.
   (`ctx.capture_still`), a saved still and a recording
   (`ctx.manual_capture`, `ctx.manual_recording`), protocols and their runs
   (`ctx.create_empty_protocol`, `ctx.load_protocol`, `ctx.protocol_runner()`),
-  the scope's clock (`ctx.host_steady_ns()`) and the level
-  (`ctx.plugin_api_level`).
+  the scope's clock (`ctx.host_steady_ns()`), a run of the plugin's own
+  (`ctx.plugin_run_in_flight()`) and the level (`ctx.plugin_api_level`).
 - **The hardware**, `ctx.scope.<api>`: `motion` (a position to keep,
   `positions_to_keep`; the axes, `axis_positions`), `illumination`, `camera`,
   `imaging` (whether a frame would count, `changes_in_force`,
@@ -450,9 +451,11 @@ starts from the session, `ctx`, as every caller does.
   `ctx.plugins.live_processing.register`, and one for a single action
   through `scope.imaging.add_frame_listener`; a position, turret or LED
   listener through `scope.motion.add_position_listener`,
-  `add_turret_listener` and `scope.illumination.add_led_listener`. Each is
-  called on the thread that caused the change, so UI work goes to the UI
-  thread.
+  `add_turret_listener` and `scope.illumination.add_led_listener`; a
+  settings change through `ctx.add_settings_listener`, called with the
+  paths a write stored, whoever wrote them. Each is called on the thread
+  that caused the change, so UI work goes to the UI thread
+  ([Threads](guide/python.md#events-and-listeners)).
 - **Logging**: the `LVP` logger, or a name under it (`LVP.<plugin>`).
 
 ---
@@ -496,17 +499,15 @@ contract.
 
 Your `spec.requires_lvp_version` excludes the running LumaViewPro. Either
 loosen the requirement (`>=4.0.0`), update LumaViewPro, or accept
-that your plugin is gated to a future LumaViewPro. The host strips
-pre-release suffixes (`-beta8`, `-rc1`) before comparing, so
-`>=4.0.0` matches `4.0.0-beta8`.
+that your plugin is gated to a future LumaViewPro.
 
 ### Startup notification: `The "foo" plugin did not load: its register() raised <ExceptionType>: <message>`
 
 Your `register(ctx)` raised. The host removed whatever it had
 registered before the exception -- nothing of the plugin is mounted,
 run or called -- and then called your `unregister(ctx)` for any other
-cleanup.
-Read the log for the full traceback; common causes are typos in the
+cleanup. The notification names the exception and its message; read the
+log for the full traceback. Common causes are typos in the
 spec (e.g. `capabilities=("scope.imaging",)` vs `capabilities="scope.imaging"`), or
 your processor closing over a missing module-level binding.
 
@@ -514,42 +515,14 @@ your processor closing over a missing module-level binding.
 
 `ctx.plugins.post_processing` calls processors with three positional
 arguments: `(input_dir: str, manifest: dict, output_dir: str)`. A
-processor declared `def _process(self, ...)` (forgot to `@staticmethod`
-the bound method) or with a different positional shape will raise at
-invocation time, not at registration. Match the signature in the
-hello-world example above.
-
-### `ProcessorResult` constructor errors
-
-`ProcessorResult` is a frozen dataclass. The most common slip is
-passing a list where a tuple is declared:
-
-```python
-# Wrong -- a list does not raise here, but the record declares a tuple,
-# and a frozen record holding a list is neither hashable nor frozen.
-ProcessorResult(success=True, outputs=[summary_path])
-
-# Right
-ProcessorResult(success=True, outputs=(summary_path,))
-```
-
-Pass absolute paths in `outputs`; the host logs how many there are and
-the folder they share, without normalizing them.
+method registered from its class (`MyProcessor._process`, where an
+instance's `processor._process` was meant), or a callable of a different
+positional shape, raises when the host calls it, not at registration.
+Match the signature in the hello-world example above.
 
 ---
 
 ## Next steps
-
-- For hardware-side context -- LED, motion, capture, protocol APIs
-  your processor can read about (post-processors operate on saved
-  files, not live hardware, but understanding what produced the
-  files helps) -- see the guide, [`api-guide.md`](api-guide.md),
-  and every member in [`api-reference.md`](api-reference.md).
-- For per-frame listeners (running on the live stream, not after a
-  run), see **Live frame listeners** above and
-  [Live frames](guide/python.md#live-frames) in the guide.
-- HTTP endpoints under `/plugins/<name>/` are not yet available; the
-  namespace name is reserved.
 
 If something this tutorial promised doesn't work, or if you hit a
 case the API can't express, file an issue against
