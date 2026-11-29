@@ -6191,15 +6191,13 @@ CameraSettingLimits | None: The range; None with no camera.
 Reached through `session.scope.diagnostics`; on the wire, `/api/v1/scope/diagnostics/`.  
 Held in: [`Lumascope.diagnostics`](#Lumascope.diagnostics).
 
-Diagnostics sub-API. Forwards to Lumascope composition root.
+Reads for support and monitoring: the boards' identity, the camera's
+link and temperatures, the host's USB devices.
 
-Every member that transmits runs on its device's lane, so while a run, a
-diagnostic or a home holds the scope it is refused to anyone not acting under
-the holder's taking. The one exception is the camera temperature read,
-which the lane admits whatever holds: it changes nothing a holder
-depends on, and the temperature log keeps running through a run. The
-board commands go on the IO lane through the motion API's dispatcher,
-the lane's one blocking dispatch with a wait bound.
+Each answers while a run, a diagnostic or a home holds the scope: the
+boards' identity is the one they reported when they connected, the
+camera's reads are admitted on its lane whatever holds the scope, and
+the USB census asks the host, not the scope.
 
 | Member | Summary |
 |---|---|
@@ -6239,9 +6237,8 @@ Raises nothing.
 
 The motor board's identity.
 
-Served from what FULLINFO and INFO cached at connect, never re-queried
-over the serial bus: identity is fixed for the life of a connection,
-and this is read for every saved frame's metadata.
+The identity the board reported when it connected, with no board
+read: it is fixed for the life of a connection.
 
 **Returns**
 
@@ -6259,11 +6256,7 @@ Route: `GET /api/v1/scope/diagnostics/read_camera_link`.
 
 Read the camera's link, live.
 
-Runs on the camera lane, admitted whatever holds the scope, like the
-temperature read: the reads are node reads that must not interleave
-with a camera write, and a run does not stop them. It waits behind
-what is queued there, up to 170 s, which a long summed capture or an
-engineering diagnostic ahead of it can outlast.
+Waits behind queued camera work, up to 170 s.
 
 **Returns**
 
@@ -6290,11 +6283,7 @@ Route: `GET /api/v1/scope/diagnostics/read_camera_temperatures_degc`.
 
 Get all camera temperature sensor readings.
 
-Runs on the camera lane, admitted whatever holds the scope: the read
-sets the camera's temperature selector, which must not interleave
-with another camera write, but a run does not stop it. It waits
-behind what is queued there, up to 170 s, which a long summed capture
-or an engineering diagnostic ahead of it can outlast.
+Waits behind queued camera work, up to 170 s.
 
 **Returns**
 
@@ -10755,7 +10744,7 @@ answer, or a reply that could not be read.
 
 - <a id="MotorBoardInfo.command_set"></a>`command_set`: `MotorCommandSet | None` -- `MotorCommandSet.TEXT` for a board with a text command channel; None for one without (the TMCM-6110, which speaks binary datagrams) and for no board.
 - <a id="MotorBoardInfo.firmware_date"></a>`firmware_date`: `str | None` -- The date INFO carried.
-- <a id="MotorBoardInfo.firmware_version"></a>`firmware_version`: `str | None` -- The parsed version, or `ORIGINAL_FIRMWARE` (`'original'`) for a board that answered INFO with no version string.
+- <a id="MotorBoardInfo.firmware_version"></a>`firmware_version`: `str | None` -- The parsed version, or `'original'` for a board that answered INFO with no version string.
 - <a id="MotorBoardInfo.model"></a>`model`: `str | None` -- The scope model the board itself reports (`'LS850T'`).
 - <a id="MotorBoardInfo.serial_number"></a>`serial_number`: `str | None` -- The board's serial number.
 

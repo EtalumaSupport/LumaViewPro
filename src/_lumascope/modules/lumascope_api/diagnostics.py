@@ -324,9 +324,8 @@ class MotorBoardInfo:
     Attributes:
         model: The scope model the board itself reports (``'LS850T'``).
         serial_number: The board's serial number.
-        firmware_version: The parsed version, or ``ORIGINAL_FIRMWARE``
-            (``'original'``) for a board that answered INFO with no version
-            string.
+        firmware_version: The parsed version, or ``'original'`` for a
+            board that answered INFO with no version string.
         firmware_date: The date INFO carried.
         command_set: ``MotorCommandSet.TEXT`` for a board with a text command
             channel; None for one without (the TMCM-6110, which speaks binary
@@ -417,15 +416,13 @@ def _refuse_led_verb(command: str) -> None:
 
 
 class DiagnosticsAPI:
-    """Diagnostics sub-API. Forwards to Lumascope composition root.
+    """Reads for support and monitoring: the boards' identity, the camera's
+    link and temperatures, the host's USB devices.
 
-    Every member that transmits runs on its device's lane, so while a run, a
-    diagnostic or a home holds the scope it is refused to anyone not acting under
-    the holder's taking. The one exception is the camera temperature read,
-    which the lane admits whatever holds: it changes nothing a holder
-    depends on, and the temperature log keeps running through a run. The
-    board commands go on the IO lane through the motion API's dispatcher,
-    the lane's one blocking dispatch with a wait bound.
+    Each answers while a run, a diagnostic or a home holds the scope: the
+    boards' identity is the one they reported when they connected, the
+    camera's reads are admitted on its lane whatever holds the scope, and
+    the USB census asks the host, not the scope.
     """
 
     # Wait bounds past the command's own serial timeout: queue time behind
@@ -443,11 +440,7 @@ class DiagnosticsAPI:
     def read_camera_temperatures_degc(self) -> dict[str, float] | None:
         """Get all camera temperature sensor readings.
 
-        Runs on the camera lane, admitted whatever holds the scope: the read
-        sets the camera's temperature selector, which must not interleave
-        with another camera write, but a run does not stop it. It waits
-        behind what is queued there, up to 170 s, which a long summed capture
-        or an engineering diagnostic ahead of it can outlast.
+        Waits behind queued camera work, up to 170 s.
 
         Returns:
             dict[str, float] | None: Each sensor's temperature in degC, by
@@ -479,11 +472,7 @@ class DiagnosticsAPI:
     def read_camera_link(self) -> CameraLink | None:
         """Read the camera's link, live.
 
-        Runs on the camera lane, admitted whatever holds the scope, like the
-        temperature read: the reads are node reads that must not interleave
-        with a camera write, and a run does not stop them. It waits behind
-        what is queued there, up to 170 s, which a long summed capture or an
-        engineering diagnostic ahead of it can outlast.
+        Waits behind queued camera work, up to 170 s.
 
         Returns:
             CameraLink | None: The link, each field None where the camera
@@ -518,11 +507,7 @@ class DiagnosticsAPI:
         reset. The clock is the one a capture maps onto the host's
         (``imaging.map_camera_clock``), latched now.
 
-        Runs on the camera lane, admitted whatever holds the scope, like the
-        temperature read: the latch must not interleave with another camera
-        command, and a run does not stop it. It waits behind what is queued
-        there, up to 170 s, which a long summed capture or an engineering
-        diagnostic ahead of it can outlast.
+        Waits behind queued camera work, up to 170 s.
 
         Returns:
             float | None: The seconds since the camera's last power-up or
@@ -567,11 +552,7 @@ class DiagnosticsAPI:
         ``camera.read_frame_rate_fps``, the sensor's temperatures
         ``diagnostics.read_camera_temperatures_degc``.
 
-        Runs on the camera lane, admitted whatever holds the scope, like the
-        temperature read: a node read must not interleave with a camera
-        write, and a run does not stop it. It waits behind what is queued
-        there, up to 170 s, which a long summed capture or an engineering
-        diagnostic ahead of it can outlast.
+        Waits behind queued camera work, up to 170 s.
 
         Args:
             name: The node's name, as the camera's SDK names it.
@@ -1657,9 +1638,8 @@ class DiagnosticsAPI:
     def motor_info(self) -> MotorBoardInfo:
         """The motor board's identity.
 
-        Served from what FULLINFO and INFO cached at connect, never re-queried
-        over the serial bus: identity is fixed for the life of a connection,
-        and this is read for every saved frame's metadata.
+        The identity the board reported when it connected, with no board
+        read: it is fixed for the life of a connection.
 
         Returns:
             MotorBoardInfo: Each field None when unknown, all of them with

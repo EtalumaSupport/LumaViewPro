@@ -427,12 +427,12 @@ def _names_the_source_defines() -> set[str]:
 # set only shrinks: a name rewritten away must leave it, and a new one fails.
 _UNANCHORED_TODAY = Words({
     'AccordionItem', 'CameraNodeHasNoValue', 'CatalogChannel', 'Color', 'ControllerTaking',
-    'FrameValidity', 'HandOver', 'ORIGINAL_FIRMWARE', 'SKIP_FRAMES', 'SUM_COUNT_RANGE',
-    'TIMING_MICROSCOPE', 'body', 'clamped', 'close', 'create_protocol', 'delivered_counts',
-    'delivered_frame_record', 'encode', 'failed_writes', 'grab_record', 'has', 'invalidate',
-    'is_connected', 'job_ended', 'key', 'load_lvp_settings', 'longest_stop_s', 'lost', 'noun',
-    'objective_short_name', 'pending', 'query', 'read_cell_count_image', 'report_outcome', 'reset',
-    'save_image', 'seconds', 'serve_beside', 'set_exception', 'set_result', 'unregister', 'wait',
+    'FrameValidity', 'HandOver', 'SKIP_FRAMES', 'SUM_COUNT_RANGE', 'TIMING_MICROSCOPE', 'body',
+    'clamped', 'close', 'create_protocol', 'delivered_counts', 'delivered_frame_record', 'encode',
+    'failed_writes', 'grab_record', 'has', 'invalidate', 'is_connected', 'job_ended', 'key',
+    'load_lvp_settings', 'longest_stop_s', 'lost', 'noun', 'objective_short_name', 'pending',
+    'query', 'read_cell_count_image', 'report_outcome', 'reset', 'save_image', 'seconds',
+    'serve_beside', 'set_exception', 'set_result', 'unregister', 'wait',
 })  # fmt: skip
 
 
