@@ -125,7 +125,7 @@ class SensorExposure:
             gain: every lit channel's and the light from outside the scope;
             0 for an unlit field. In the simulator's own scale: the exposure
             in s, times the gain as a factor, times this is the frame's
-            brightness, 1.0 the specimen at its own grey levels.
+            brightness, 1.0 the specimen at its own gray levels.
         light_by_channel: The light each lit channel puts on the sample per
             second of exposure at unity gain: each of its lit addresses'
             current times its layer's light per mA-second, summed, keyed by
