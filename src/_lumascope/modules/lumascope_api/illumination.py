@@ -1335,14 +1335,15 @@ class IlluminationAPI:
     def leds_off(self) -> None:
         """Turn off all LEDs, and wait for it.
 
-        Whatever holds the LEDs, every one is turned off: any lease is
-        ignored. With an LED controller connected the board's all-off is
-        written whatever the API believes lit; without one, it is satisfied
-        when nothing is believed lit.
+        With an LED controller connected the board's all-off is written
+        whatever the API believes lit; without one, it is satisfied when
+        nothing is believed lit.
 
         Raises:
             HardwareCommandRefusedError: ``'not_connected'``, a channel
-                believed lit and no LED controller connected to darken it.
+                believed lit and no LED controller connected to darken it;
+                ``'exclusive_activity_running'``, a run, a diagnostic or a
+                home holds the scope. Nothing was sent.
             BoardNoReplyError: the board did not answer; whether each LED
                 is lit is unknown.
             BoardPortFailedError: the board's port failed during the write;
