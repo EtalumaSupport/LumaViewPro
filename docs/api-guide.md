@@ -12,16 +12,20 @@ it rather than repeating it. The guide is this page and the files under
 > renamed, moved or removed. Most likely to move are the REST surface (its
 > routes, handles, jobs, problems and event stream) and the protocol members
 > and file columns. If you build on the API before `4.0.0`, **contact Etaluma
-> support**, so we can consult you before a structural change. From `4.0.0`, a
-> 4.x release changes the API only as the [Changelog](#changelog)'s rules
-> allow: an addition or a behavior change at a minor version, never a rename
-> or removal without a deprecation cycle. Each change is recorded there. What freezes is what the
-> [API reference](api-reference.md) lists, the [setting paths](api-reference.md#settings)
-> among them, and the plugin contract
-> ([Plugins](#plugins)), with one exception: the simulator's surface,
-> [`SimulationAPI`](api-reference.md#SimulationAPI), may change in any 4.x
-> release ([The simulator](guide/simulator.md#the-simulator)). Etaluma's bench and support
-> members are not in the reference and are outside the freeze.
+> support**, so we can consult you before a structural change.
+
+**What freezes.** From `4.0.0`, a 4.x release changes the API only as the
+[Changelog](#changelog)'s rules allow: an addition or a behavior change at a
+minor version, never a rename or removal without a deprecation cycle. Each
+change is recorded there. What freezes is what the
+[API reference](api-reference.md) lists, the
+[setting paths](api-reference.md#settings) among them, and the plugin contract
+([Plugins](#plugins)), with one exception: the simulator's surface --
+[`SimulationAPI`](api-reference.md#SimulationAPI),
+[`SimulatedScope`](api-reference.md#SimulatedScope) (the `simulated=` of
+`create`) and every type only those two take, hold or return -- may change in
+any 4.x release ([The simulator](guide/simulator.md#the-simulator)). Etaluma's
+bench and support members are not in the reference and are outside the freeze.
 
 **Contents.** [What LumaViewPro is](#what-lumaviewpro-is) ·
 [Supported Lumascopes](#supported-lumascopes) ·
@@ -51,8 +55,8 @@ needs only a running server.
 To start, bring a session up on the simulator, which needs no microscope
 ([Bringing a session up in Python](guide/python.md#bringing-a-session-up-in-python),
 `simulate=True`), or start a simulated server
-([Serving it](guide/rest.md#serving-it), `--simulate`). Where your settings,
-captures and logs live is in the same two places.
+([Serving it](guide/rest.md#serving-it), `--simulate`); each also says where
+your settings, captures and logs live.
 
 ## Supported Lumascopes
 
@@ -86,7 +90,7 @@ sensor, not the scope: every FX2 model answers `MT9P031-LS620`.
 - **Channels.** `BF` brightfield, `PC` phase contrast, `DF` darkfield, `Ex405`,
   `Ex488` and `Ex589` fluorescence named for its excitation wavelength in nm, and
   `Lumi` luminescence, which lights no LED. The FX2 models label brightfield
-  "BF-Phase". The release also knows `Ex550` and `Ex640`. Which channels the
+  "BF-Phase". Which channels the
   attached scope has, and which LEDs each drives, is `scope.channel_identity`
   ([Illumination](guide/light-and-camera.md#illumination)).
 - **EL-0940 models** have one mainboard carrying the LED controller and the
@@ -113,8 +117,9 @@ the window or run without one, has one route per member.
   the start form's job instead. Each part's commands, from every caller, run one at a time, in order.
 - **A call that works returns its value; every other outcome is a typed
   exception** with a `reason`. It is raised to the caller or reported to
-  listeners. It is a refusal (nothing was done), a fault (something broke) or a
-  notice (something the caller should know, a stopped move among them).
+  listeners. It is a refusal (nothing was done), a fault (something broke), a
+  notice (something the caller should know, a stopped move among them) or
+  quiet (an expected answer, such as a wait that ran out).
 - **One client at a time may take the control session.** Work holds the scope
   for its length: a run, a home, a recording or a diagnostic
   ([The holders](guide/concepts.md#the-holders)).
@@ -123,11 +128,18 @@ The detail is [concepts.md](guide/concepts.md).
 
 ## The map
 
-For every task, read [concepts.md](guide/concepts.md) first. Then read
+A first program: run [`first_still.py`](api_examples/first_still.py) on the
+simulator, as [its README](api_examples/README.md) says, and change it from
+there. For every task, read four sections of [concepts.md](guide/concepts.md)
+first: [Words this guide uses](guide/concepts.md#words-this-guide-uses),
+[Outcomes](guide/concepts.md#outcomes),
+[Bringing a session up](guide/concepts.md#bringing-a-session-up) and
+[Who may act](guide/concepts.md#who-may-act). Then read
 [python.md](guide/python.md) if your program calls the API from Python, in its
-own process or as a plugin, or [rest.md](guide/rest.md) if it calls over HTTP.
-Then read the files the task's row names; each links to the others where it
-needs them. Every member, field and outcome is in the
+own process or as a plugin, or [rest.md](guide/rest.md) if it calls over HTTP;
+over HTTP, [A walkthrough](guide/rest.md#a-walkthrough) is the fast path, a
+worked session with `curl`. Then read the files the task's row names; each
+links to the others, and to the rest of concepts.md, where it needs them. Every member, field and outcome is in the
 [API reference](api-reference.md), which the files link into by anchor.
 [`api_examples/`](api_examples) holds a Python script per task, each with a
 `.sh` twin that does the same over REST with `curl`; its
@@ -142,10 +154,10 @@ every Python block of this guide. The one block it does not run is the server in
 | Move the stage, the focus or the turret, by stage position or on the plate | `home`, `move_z`, `move_xy`, `move_to_well`, `move_turret`, `start_move_z`; `axis_limits` bounds every move | | [motion.md](guide/motion.md) |
 | Light a channel; set the camera | `session.show_channel`, the channel a capture is named for; `led_on`, `leds_off`; `session.set_channel_settings`; `set_exposure_ms`, `set_gain_db` | `channel_settings` | [light-and-camera.md](guide/light-and-camera.md) |
 | Take a still or a recording; download a file | `session.capture_still`, `session.manual_capture.start_save_still`, `session.manual_recording.start`; the record a saved file carries | `first_still` | [light-and-camera.md](guide/light-and-camera.md), [captures-and-files.md](guide/captures-and-files.md) |
-| Run a scan or a protocol; build a stack, stitch, composite or video from its folder | `create_empty_protocol`, `add_step`, `session.protocol_runner()` (`start_single_scan`, `start_protocol`), `post_processing.build` | `scan`, `z_stack_saved`, `stop_a_run` | [runs.md](guide/runs.md) |
+| Run a scan, a protocol, an autofocus or a z-stack; follow it; build a stack, stitch, composite or video from its folder | `create_empty_protocol`, `add_step`, `session.protocol_runner()` (`start_single_scan`, `start_protocol`, `start_autofocus`, `start_zstack`), the run's `Operation.progress()`, `post_processing.build` | `scan`, `z_stack_saved`, `stop_a_run` | [runs.md](guide/runs.md) |
 | Take the control session, so no other client writes ([Who may act](guide/concepts.md#who-may-act)) | `take_control`, `acting_in_control`, `end_control`; over REST, the `Control-Session` header ([The control session](guide/rest.md#the-control-session)) | `control_session` | [concepts.md](guide/concepts.md), [python.md](guide/python.md), [rest.md](guide/rest.md) |
 | Hear outcomes, events and live frames ([Hearing outcomes](guide/python.md#hearing-outcomes), [The event stream](guide/rest.md#the-event-stream)) | `add_outcome_listener`, `add_frame_listener`; `GET /api/v1/events`, `GET /api/v1/live` | | [python.md](guide/python.md), [rest.md](guide/rest.md) |
-| Test against the simulator, or inject a fault | `simulate=True`, `scope.simulation` | `refusals_and_faults` | [simulator.md](guide/simulator.md) |
+| Test against the simulator, or inject a fault; test a REST client without a server | `simulate=True`, `scope.simulation`; `TestClient(build_app(session))` ([Testing a client without a server](guide/rest.md#testing-a-client-without-a-server)) | `refusals_and_faults` | [simulator.md](guide/simulator.md), [rest.md](guide/rest.md) |
 | Drive the scope from another acquisition engine (Micro-Manager, pymmcore-plus, a lab's own sequencer) | `capture_still(exposed_after_call=True)`, `set_exposure_ms`, `led_on` | | [outside-engines.md](guide/outside-engines.md), [light-and-camera.md](guide/light-and-camera.md) |
 | Serve REST, on this computer or for a client on another; learn it from a worked session with `curl` ([Serving it](guide/rest.md#serving-it), [A walkthrough](guide/rest.md#a-walkthrough), [Serving another computer](guide/rest.md#serving-another-computer)) | `python -m lumascope.rest`, `build_server` | the walkthrough | [rest.md](guide/rest.md) |
 | Write a plugin | `PluginSpec`, `ctx.plugins.<namespace>.register` | | [plugin-tutorial.md](plugin-tutorial.md), [python.md](guide/python.md) |
@@ -184,6 +196,8 @@ change to them keeps to these lines.
 
 Every change to the API after `4.0.0`, recorded in the same commit as the
 change. Before `4.0.0` the API is fluid by design, and nothing is recorded here.
+Every 4.x release serves the REST API at `/api/v1`. Your program reads the
+version it runs against as `session.app_version` (`GET /api/v1/app_version`).
 
 | Version | Date | Type | Member | Change |
 |---|---|---|---|---|
