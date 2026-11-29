@@ -47,14 +47,12 @@ _REQUIRED_SETTINGS_KEYS = frozenset(
 
 
 class SettingsFileError(Fault, ValueError):
-    """A settings file exists but could not be turned into a settings dict.
+    """A settings file exists but could not be turned into a settings dict."""
 
-    Subclasses ValueError deliberately: `load_lvp_settings` routes a bad
-    `current.json` to the shipped template by catching
-    `(JSONDecodeError, ValueError)`, and a sibling of that family would
-    escape the catch and turn every recoverable failure into a startup
-    crash.
-    """
+    # A ValueError on purpose: load_lvp_settings routes a bad current.json to
+    # the shipped template by catching (JSONDecodeError, ValueError), and a
+    # sibling of that family would escape the catch and turn every
+    # recoverable failure into a startup crash.
 
     causes: ClassVar[dict[str, RefusalCause | None]] = {'settings_file_unreadable': None}
     title = 'Settings File Unreadable'

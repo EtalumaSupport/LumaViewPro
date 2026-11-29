@@ -2496,19 +2496,19 @@ class ScopeSession:
 
     @api(admitted_by=(Admission.GUARDED_WRITE,))
     def apply_remedy(self, remedy: RemedyName) -> 'int | tuple[UsbIdentityBindings, ...]':
-        """Take the action a refusal named as its remedy, and return its answer.
+        """Take the action an outcome named as its remedy, and return its answer.
 
         The one place a remedy's name becomes an action, and the one door to
-        each remedy: the GUI's offer and a REST caller answer a refusal
+        each remedy: the GUI's offer and a REST caller answer an outcome
         through this. A name arrives as data -- the ``member`` of the
-        ``Remedy`` a refusal carried, sent back by its caller -- and only a
+        ``Remedy`` an outcome carried, sent back by its caller -- and only a
         ``RemedyName`` is taken, so only the remedies listed here are
         reachable through it. The remedy still decides whether it applies
         now, and refuses if not.
 
         Args:
             remedy: The name of the remedy taken, the ``member`` of the
-                ``Remedy`` the refusal carried: ``recover_file_writer`` gives up on a finished
+                ``Remedy`` the outcome carried: ``recover_file_writer`` gives up on a finished
                 run's unwritten images and unlocks its stuck file writer;
                 ``repair_camera_driver`` installs LumaViewPro's driver for a
                 Lumascope Classic and binds its USB identities to it, on the

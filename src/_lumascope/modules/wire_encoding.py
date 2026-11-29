@@ -133,7 +133,7 @@ _HOST_FILLED = {'Callable', 'ProgressCallback', 'RunEvents'}
 
 
 class NoWireFormError(Fault, TypeError):
-    """A value whose type has no wire form reached ``encode``."""
+    """A value whose type has no wire form was to be sent over the wire."""
 
     causes: typing.ClassVar[dict[str, RefusalCause | None]] = {'no_wire_form': None}
     title = 'No Wire Form'

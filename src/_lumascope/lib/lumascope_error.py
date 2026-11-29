@@ -26,7 +26,7 @@ class RefusalCause(StrEnum):
     ``REQUEST``, 503 for ``RESTART``) and never from the exception's base: a
     ``ValueError`` can be refused for the scope's state, as a live folder on
     an unplugged drive is. A string enum, so the value crosses a wire as
-    itself.
+    itself: a REST problem carries it as ``cause``.
 
     Attributes:
         STATE: The scope's state refused it -- a run is live, an axis is not

@@ -462,7 +462,7 @@ Owns the shared, GUI-independent state for one microscope session.
 | [`add_step`](#ScopeSession.add_step) | Add a step to `protocol` from this session's settings and live position. |
 | [`app_version`](#ScopeSession.app_version) | The application's version, `4.0.0-beta36`; None where the build has none. |
 | [`apply_focus_to_channel_steps`](#ScopeSession.apply_focus_to_channel_steps) | Save the live Z as `channel`'s focus and as the Z of its every step. |
-| [`apply_remedy`](#ScopeSession.apply_remedy) | Take the action a refusal named as its remedy, and return its answer. |
+| [`apply_remedy`](#ScopeSession.apply_remedy) | Take the action an outcome named as its remedy, and return its answer. |
 | [`apply_tiling`](#ScopeSession.apply_tiling) | Expand each step of `protocol` not yet tiled into the tile grid `tiling`, as Apply does. |
 | [`apply_zstacking`](#ScopeSession.apply_zstacking) | Expand every step of `protocol` not already in a stack into the stored z-stack. |
 | [`assign_turret_objective`](#ScopeSession.assign_turret_objective) | Bind `objective_id` to the turret's `slot`: a person saying which glass the slot holds. |
@@ -817,19 +817,19 @@ def apply_remedy(self, remedy: RemedyName) -> int | tuple[UsbIdentityBindings, .
 Marks: enters: `guarded_write`.  
 Route: `POST /api/v1/apply_remedy`.
 
-Take the action a refusal named as its remedy, and return its answer.
+Take the action an outcome named as its remedy, and return its answer.
 
 The one place a remedy's name becomes an action, and the one door to
-each remedy: the GUI's offer and a REST caller answer a refusal
+each remedy: the GUI's offer and a REST caller answer an outcome
 through this. A name arrives as data -- the `member` of the
-`Remedy` a refusal carried, sent back by its caller -- and only a
+`Remedy` an outcome carried, sent back by its caller -- and only a
 `RemedyName` is taken, so only the remedies listed here are
 reachable through it. The remedy still decides whether it applies
 now, and refuses if not.
 
 **Args**
 
-- `remedy`: The name of the remedy taken, the `member` of the `Remedy` the refusal carried: `recover_file_writer` gives up on a finished run's unwritten images and unlocks its stuck file writer; `repair_camera_driver` installs LumaViewPro's driver for a Lumascope Classic and binds its USB identities to it, on the scope PC's desktop, where Windows asks for an administrator's approval.
+- `remedy`: The name of the remedy taken, the `member` of the `Remedy` the outcome carried: `recover_file_writer` gives up on a finished run's unwritten images and unlocks its stuck file writer; `repair_camera_driver` installs LumaViewPro's driver for a Lumascope Classic and binds its USB identities to it, on the scope PC's desktop, where Windows asks for an administrator's approval.
 
 **Returns**
 
@@ -12209,20 +12209,20 @@ What a manual recording's operation answers once it is done.
 A record ([`to_dict()`](#to_dict)).  
 Held in: [`Notification.remedy`](#Notification.remedy), [`Outcome.remedy`](#Outcome.remedy), [`PartStatus.remedy`](#PartStatus.remedy).
 
-The one action that answers a refusal, offered to whoever was refused.
+The one action that answers an outcome, a refusal's or a fault's, offered to whoever met it.
 
-Data, not a callable: the channel that refuses cannot reach the member that
-answers (a run's engine refuses; the Session recovers), and a REST caller
-receives the remedy as a name it can send back. The Session is the one
-place a name becomes an action (`ScopeSession.apply_remedy`). The offer's
-prompt is the refusal's own title and message, so its words live in one
-place.
+Data, not a callable: what raises the outcome cannot reach the member
+that answers it (a run's engine refuses; the Session recovers), and a
+REST caller receives the remedy as data and sends its `member` back
+(`ScopeSession.apply_remedy`), the one place a name becomes an action.
+The offer's prompt is the outcome's own title and message, so its words
+live in one place.
 
 **Fields**
 
 - <a id="Remedy.cancel_text"></a>`cancel_text`: `str` -- The words that decline it and leave things as they are.
 - <a id="Remedy.confirm_text"></a>`confirm_text`: `str` -- The words that take the remedy, naming what it costs.
-- <a id="Remedy.member"></a>`member`: `RemedyName` -- The remedy that answers the refusal, which the Session applies.
+- <a id="Remedy.member"></a>`member`: `RemedyName` -- The remedy that answers the outcome, which the Session applies.
 
 <a id="RunEnded"></a>
 ## `lumascope.RunEnded`
@@ -14053,7 +14053,7 @@ a server answers from the declaration (REST: 409 for `STATE`, 422 for
 `REQUEST`, 503 for `RESTART`) and never from the exception's base: a
 `ValueError` can be refused for the scope's state, as a live folder on
 an unplugged drive is. A string enum, so the value crosses a wire as
-itself.
+itself: a REST problem carries it as `cause`.
 
 **Attributes**
 
@@ -14071,7 +14071,7 @@ itself.
 Held in: [`Remedy.member`](#Remedy.member).  
 Taken by: [`ScopeSession.apply_remedy`](#ScopeSession.apply_remedy).
 
-The remedies a refusal can name, each one the Session applies (`ScopeSession.apply_remedy`).
+The remedies an outcome can name, each one the Session applies (`ScopeSession.apply_remedy`).
 
 - `recover_file_writer`
 - `repair_camera_driver`
@@ -14671,14 +14671,12 @@ Nothing moves past it: the operations that clear the state it guards,
 the whole-scope home and the Z home, drive without passing the gate.
 The turret home parks Z, which is a move, so it is refused too.
 
-The message is written for the person at the scope, because the
-GUI's background lane shows a typed error's message as the popup
-body; it names every axis in one sentence so one refusal of a
-several-axis gesture reads as one.
+The message names every axis in one sentence, so a refusal of a
+several-axis move reads as one.
 
 **Attributes**
 
-- `reason`: `'position_unknown'`.
+- `reason`: `'position_unknown'`; a home answers it (`MotionAPI.start_home`, or the startup motion, `ScopeSession.run_application_session`).
 
 `axes_without_position` is published, so a REST problem carries the
 axes beside the words, as a run's `ProtocolRunRefusedError` does.
@@ -14899,8 +14897,7 @@ A refusal; bases `Refusal`, `Exception`.
 A camera setting asked for by name is a node the camera has that holds no value to read.
 
 Declined before the value is asked: the camera's node is not a value
-node (`CameraNodeHasNoValue`), so nothing broke and a read of it, as
-sent, never answers.
+node, so nothing broke and a read of it, as sent, never answers.
 
 **Attributes**
 
@@ -14927,6 +14924,7 @@ The camera did not come up; the heading and the advice follow the cause.
 **Attributes**
 
 - `reason`: `'port_in_use'` -- the part was found and its port could not be opened, most often because another program holds it. `'not_detected'` -- no driver found the part on USB. These two are the hardware registry's own causes, the LED board's too. `'camera_driver_unavailable'` -- no camera was found, and a camera driver this scope could be using did not load on this installation. `'camera_firmware_missing'` -- the firmware file a Classic's driver uploads to the camera is not installed. `'camera_driver_unusable'` -- Windows has a Classic on no driver, on a package not LumaViewPro's, or on LumaViewPro's and did not start it (a problem code). `'camera_not_initialized'` -- the camera was found and could not be opened, one another application holds included, or did not come up for any other hardware cause before its open. `'camera_setup_failed'` -- the camera was found and opened, and setting it up failed; no cable or other program explains that. `'camera_bring_up_failed'` -- LumaViewPro's own code failed while bringing the camera up; nothing says the camera is at fault.
+- `remedy`: Repair (`'repair_camera_driver'`) for a `'camera_driver_unusable'` camera the Session can repair: an installed Windows build carrying the Classic driver package; None otherwise.
 
 Reasons `camera_bring_up_failed`, `camera_driver_unavailable`, `camera_driver_unusable`, `camera_firmware_missing`, `camera_not_initialized`, `camera_setup_failed`, `not_detected`, `port_in_use`: no cause, REST 500.
 
@@ -15020,8 +15018,8 @@ A notice; bases `Notice`, `Exception`.
 The camera took far longer to stop streaming than any exposure explains.
 
 Told once a session, by the imaging API's stream check, the first time
-the session's longest stop (the driver's `longest_stop_s`) outlasts the
-camera's maximum exposure by the check's margin, and kept on
+the session's longest stop of the camera outlasts its maximum exposure
+by the check's margin, and kept on
 `Status.slow_camera_stop` for a client that was not listening. The
 change that stopped the camera completed; every frame-size, binning or
 pixel-format change stops it again, and on a camera that stalls once each
@@ -15737,8 +15735,8 @@ under the setting it started with.
 
 A motion or LED command for hardware the scope does not have raises it
 too, and `missing` names the part: `'not_connected'` when the model
-has a motor controller and none is connected, whose remedy is the cable,
-or when no LED controller is connected; `'axis_absent'` when the
+has a motor controller and none is connected, whose remedy is the cable
+and a restart, or when no LED controller is connected; `'axis_absent'` when the
 scope does not have the motion part -- a Z-only scope asked for X, a
 scope with no turret asked for one, a manual scope asked for any
 motion; `'not_on_this_scope'` when it does not have another part -- an
@@ -15763,7 +15761,7 @@ log.
 
 **Attributes**
 
-- `reason`: Machine-readable refusal code. `'exclusive_activity_running'`, `'not_connected'`, `'camera_not_streaming'`, `'lid_open_before_motion'` and `'stage_unpowered_before_motion'` are explained by `ProtocolRunRefusedError`, which carries them as the same fact. Of the commands, only a home is refused `'stage_unpowered_before_motion'`: a move is not checked against the stage's power. `'capture_in_flight'` -- an earlier still has not finished. `'home_in_flight'` -- another home holds the scope. `'home_not_stoppable'` -- a home drives on a motor controller that cannot stop one. `'scope_disconnected'` -- the scope's lanes are closed, so it takes no command until the application restarts. `'monitor_ended'` -- the motion monitor has ended, so nothing would judge the move. `'position_unread'` -- the move's drive needs a position the motor controller did not report: the relative base, or Z for the backlash approach. `'axis_absent'` -- the scope does not have the motion part asked for. `'not_on_this_scope'` -- the scope does not have another part asked for, such as an LED channel or fan control. `'activity_ended'` -- the command was made under an activity that has ended. `'not_the_activity'` -- a command only the activity holding the scope makes was made by a caller outside it. `'other_led_lit'` -- a capture held at a channel would be lit by another LED, which `RecordingRefusedError` explains as the same fact. `'channel_not_shown'` -- a still was asked of a channel other than the shown one.
+- `reason`: Machine-readable refusal code. `'exclusive_activity_running'`, `'not_connected'`, `'camera_not_streaming'`, `'lid_open_before_motion'` and `'stage_unpowered_before_motion'` are explained by `ProtocolRunRefusedError`, which carries them as the same fact. Of the commands, only a home is refused `'stage_unpowered_before_motion'`: a move is not checked against the stage's power. `'capture_in_flight'` -- an earlier still has not finished. `'home_in_flight'` -- another home holds the scope. `'home_not_stoppable'` -- a home drives on a motor controller that cannot stop one. `'scope_disconnected'` -- the scope's lanes are closed, so it takes no command until the application restarts. `'monitor_ended'` -- the motion monitor has ended, so nothing would judge the move. `'position_unread'` -- the move's drive needs a position the motor controller did not report: the relative base, or Z for the backlash approach. `'axis_absent'` -- the scope does not have the motion part asked for. `'not_on_this_scope'` -- the scope does not have another part asked for, such as an LED channel or fan control. `'activity_ended'` -- the command was made under an activity that has ended. `'not_the_activity'` -- a command only the activity holding the scope makes was made by a caller outside it. `'other_led_lit'` -- a capture held at a channel would be lit by another LED, which `RecordingRefusedError` explains as the same fact. `'channel_not_shown'` -- a still was asked of a channel other than the shown one; `ScopeSession.show_channel` shows it.
 - `member`: The member or task that was refused, for the log.
 
 `holder`, `holder_trigger` and `missing` are published.
@@ -15930,9 +15928,9 @@ A fault; bases `Fault`, `CaptureError`.
 
 An image could not be written to disk.
 
-Raised by `save_image` from the `OSError` of the write -- a missing
-or read-only folder, a full disk, a denied permission -- so the words
-point at the disk. A failure before the write (encoding, metadata)
+Raised from the `OSError` of an image's write -- a missing or
+read-only folder, a full disk, a denied permission -- so the words point
+at the disk. A failure before the write (encoding, metadata)
 is not this and propagates as itself.
 
 **Attributes**
@@ -16322,7 +16320,7 @@ Reasons `no_hardware`, `no_hardware_driver_unavailable`: no cause, reported, nev
 
 A fault; bases `Fault`, `TypeError`.
 
-A value whose type has no wire form reached `encode`.
+A value whose type has no wire form was to be sent over the wire.
 
 Reason `no_wire_form`: no cause, REST 500.
 
@@ -16369,7 +16367,7 @@ a stored one the catalog does not hold, is not known to be mounted.
 
 **Attributes**
 
-- `reason`: `'slot_unknown'` -- the turret is in no known slot: it has not been homed or moved since its slot was last lost, or a turret command is still under way. The sentence names the two remedies that work in both: wait for the turret, or home the scope. A turret home or move is not one of them, since the motion gate refuses both while any axis has no known position. `'slot_unassigned'` -- the slot in the light path has no objective assigned. `'not_in_catalog'` -- the slot in the light path is assigned an objective that is not in the objective catalog. `'none_selected'` -- no objective has been confirmed, as on a scope with no turret before a person says which objective is installed.
+- `reason`: `'slot_unknown'` -- the turret is in no known slot: it has not been homed or moved since its slot was last lost, or a turret command is still under way. The sentence names the two remedies that work in both: wait for the turret, or home the scope. A turret home or move is not one of them, since the motion gate refuses both while any axis has no known position. `'slot_unassigned'` -- the slot in the light path has no objective assigned. `'not_in_catalog'` -- the slot in the light path is assigned an objective that is not in the objective catalog. `'none_selected'` -- no objective has been confirmed, as on a scope with no turret before a person says which objective is installed; `ScopeSession.confirm_objective` answers it.
 - `slot`: The slot in the light path, or None when that is what is unknown.
 
 Reasons `none_selected`, `not_in_catalog`, `slot_unassigned`, `slot_unknown`: cause state, REST 409.
@@ -16379,15 +16377,11 @@ Reasons `none_selected`, `not_in_catalog`, `slot_unassigned`, `slot_unknown`: ca
 
 A refusal; bases `Refusal`, `RuntimeError`.
 
-An operation's `set_result` or `set_exception` was called by code holding it.
+Code holding an operation tried to settle it: to set its result or its exception.
 
-Only its producer settles an operation: a holder's settle would forge
-the outcome every other holder reads, and make the producer's own settle
-fail where it is made -- on a run's delivery, a recording's finish, a
-move's monitor. It refuses the accident and the casual forge, not a
-determined caller: code in the same process can settle through the base
-class, as the producers do. Still a `RuntimeError`, as a Future's own
-refusal of a second settle is.
+Only the work behind an operation settles it, so every holder reads the
+outcome the work had. A `RuntimeError`, as a Future's own refusal of
+a second settle is.
 
 **Attributes**
 
@@ -16535,7 +16529,7 @@ A fault; bases `Fault`, `PluginError`.
 A run's post-processing by a plugin did not run: the plugin was unloaded first.
 
 The session's close unloads plugins before it waits for the work under
-way, because a plugin's `unregister` is what stops its own work; a
+way, because unloading a plugin is what stops its own work; a
 run that finishes during that wait -- or after a host unloaded the
 plugins itself -- then hands its folder to processors no longer loaded. The folder and its images are complete; only the
 plugin's processing of it is missing, so the person is told which run
@@ -16814,7 +16808,7 @@ prints it prints what the GUI shows.
 
 **Attributes**
 
-- `reason`: Machine-readable refusal code for callers that map refusals to responses (REST status codes, UI branches). `'already_running'` -- a run already holds the scope. `'exclusive_activity_running'` -- another exclusive activity, such as a diagnostic, a home or a run, holds the scope, and the work asked for is not made under it. `'recording_active'` -- a video recording is in progress, or a previous one is still finishing. `'files_writing'` -- the last run is still writing its files. `'files_writing_stalled'` -- the last run's file writer has stopped making progress, and has to be recovered before a new run starts. `'post_processing_running'` -- a build is on the post-processing lane, and a capture never overlaps one. `'autofocus_running'` -- an autofocus sweep from a run that has ended did not stop, and still occupies the autofocus thread. `'not_connected'` -- a part the work needs is not connected, and none reconnects during a session; the boards are `unconnected_parts`. `'camera_not_streaming'` -- the camera is connected and delivers no frames. `'camera_not_delivering'` -- the run has a video step and no Recording max FPS, and no delivered rate of the camera's was measured within the run start's wait, so the disk the step will write cannot be sized. `'frame_size_unknown'` -- the run saves images and the camera's frame size or depth is not known, so what it will write cannot be sized. `'disk_space_insufficient'` -- free space at the save location is below what starting needs: what the whole run will write, and never less than the floor every start shares, which the message states. `'capture_location_unusable'` -- the run's save location cannot hold the run folder, or its free space cannot be read. `'position_unknown'` -- an axis this scope has does not know its position, so the scope has to be homed first, before a run starts or a step is added or updated; the axes are `axes_without_position`. `'lid_open_before_motion'` -- the stage's lid is open, so the stage refuses to move. `'stage_unpowered_before_motion'` -- the stage has no power. `'no_acquiring_channel'` -- no channel, or not the step's, is set to acquire, so there is no step to make. `'channel_already_in_add'` -- another step added with this one already takes the channel, and steps added together are one composite with one image per channel. `'composite_two_transmitted_channels'` -- a composite run has more than one transmitted channel set to capture. `'composite_video_channel'` -- a composite run has a channel set to capture video; a composite merges still images. `'turret_slot_ambiguous'` -- a step recorded no turret slot, and its objective is assigned to two or more; answered by `point_steps_at_turret_slot`. `'turret_slot_reassigned'` -- the turret slot a step recorded now holds another objective. `'turret_objectives_unassigned'` -- the protocol uses an objective no turret slot is assigned. `'objective_not_mounted'` -- on a scope with no turret, the protocol names an objective other than the selected one. `'sequence_name_invalid'` -- the run's name is a path: it holds a separator or a drive, or is `..`. `'empty_protocol'` -- the protocol has no steps. `'validation_failed'` -- the protocol's steps fail the pre-run validation; the message names the errors. `'composite_needs_two_channels'` -- a composite run has fewer than two channels set to capture. `'tiling_unknown'` -- the tile grid asked for is not one this installation offers. `'tiling_scale_unknown'` -- the scope cannot report its pixel size, so a tile grid's spacing is unknown. `'zstack_not_configured'` -- a z-stack's range or step size is not greater than zero. `'already_tiled'` -- every step of the protocol is tiled already, so a grid has no step to tile. `'objective_not_in_catalog'` -- a step being tiled names an objective the scope's catalog does not hold, so its tile spacing is unknown. `'tiles_outside_travel'` -- tiles of the grid fall outside the stage's travel. `'zslices_outside_travel'` -- z-slices of the stack fall outside Z's travel. `'positions_outside_travel'` -- steps of the protocol, a step being added, or a scan's return position fall outside the stage's travel. `'camera_range_unread'` -- the camera's gain and exposure range could not be read after its last readout change, so no step's value can be held to it; it is read again at the next binning, frame size or pixel format change. `'positions_unreachable'` -- the work needs motion on an axis this scope has no motor for. `'step_position_missing'` -- steps have no position on an axis this scope moves, having been recorded on a scope without it, or a step being added was given none there. `'not_on_this_scope'` -- steps take a channel this scope does not have, as `HardwareCommandRefusedError` explains it (`missing`: the first such channel's part; the words name every one, and the steps). `'channel_unknown'` -- steps name a channel no release has, a typo or a hand edit. `'objectives_require_turret'` -- the protocol changes objective between steps, and this scope has no turret to change it. `'objective_not_given'` -- a protocol with a channel set to acquire was built from a configuration that names no objective. `'focus_not_given'` -- a channel has no saved focus, and the configuration names no current Z to image it at. `'overlap_out_of_range'` -- the tile overlap is outside 0 to 50 percent. `'values_out_of_range'` -- channel settings the protocol would store hold values no channel setting takes; the message names each.
+- `reason`: Machine-readable refusal code for callers that map refusals to responses (REST status codes, UI branches). `'already_running'` -- a run already holds the scope; its `Operation.stop()` ends it (over REST, `DELETE /api/v1/jobs/{id}`), or wait for it. `'exclusive_activity_running'` -- another exclusive activity, such as a diagnostic, a home or a run, holds the scope, and the work asked for is not made under it. `'recording_active'` -- a video recording is in progress, or a previous one is still finishing. `'files_writing'` -- the last run is still writing its files; wait on its `Operation.files`. `'files_writing_stalled'` -- the last run's file writer has stopped making progress, and has to be recovered before a new run starts. `'post_processing_running'` -- a build is on the post-processing lane, and a capture never overlaps one. `'autofocus_running'` -- an autofocus sweep from a run that has ended did not stop, and still occupies the autofocus thread. `'not_connected'` -- a part the work needs is not connected, and none reconnects during a session (its cable, then a restart); the boards are `unconnected_parts`. `'camera_not_streaming'` -- the camera is connected and delivers no frames; `ImagingAPI.enable_streaming` starts it. `'camera_not_delivering'` -- the run has a video step and no Recording max FPS, and no delivered rate of the camera's was measured within the run start's wait, so the disk the step will write cannot be sized. `'frame_size_unknown'` -- the run saves images and the camera's frame size or depth is not known, so what it will write cannot be sized. `'disk_space_insufficient'` -- free space at the save location is below what starting needs: what the whole run will write, and never less than the floor every start shares, which the message states. `'capture_location_unusable'` -- the run's save location cannot hold the run folder, or its free space cannot be read. `'position_unknown'` -- an axis this scope has does not know its position, so the scope has to be homed first, before a run starts or a step is added or updated; the axes are `axes_without_position`. `'lid_open_before_motion'` -- the stage's lid is open, so the stage refuses to move. `'stage_unpowered_before_motion'` -- the stage has no power. `'no_acquiring_channel'` -- no channel, or not the step's, is set to acquire, so there is no step to make. `'channel_already_in_add'` -- another step added with this one already takes the channel, and steps added together are one composite with one image per channel. `'composite_two_transmitted_channels'` -- a composite run has more than one transmitted channel set to capture. `'composite_video_channel'` -- a composite run has a channel set to capture video; a composite merges still images. `'turret_slot_ambiguous'` -- a step recorded no turret slot, and its objective is assigned to two or more; answered by `point_steps_at_turret_slot`. `'turret_slot_reassigned'` -- the turret slot a step recorded now holds another objective. `'turret_objectives_unassigned'` -- the protocol uses an objective no turret slot is assigned. `'objective_not_mounted'` -- on a scope with no turret, the protocol names an objective other than the selected one. `'sequence_name_invalid'` -- the run's name is a path: it holds a separator or a drive, or is `..`. `'empty_protocol'` -- the protocol has no steps. `'validation_failed'` -- the protocol's steps fail the pre-run validation; the message names the errors. `'composite_needs_two_channels'` -- a composite run has fewer than two channels set to capture. `'tiling_unknown'` -- the tile grid asked for is not one this installation offers. `'tiling_scale_unknown'` -- the scope cannot report its pixel size, so a tile grid's spacing is unknown. `'zstack_not_configured'` -- a z-stack's range or step size is not greater than zero. `'already_tiled'` -- every step of the protocol is tiled already, so a grid has no step to tile. `'objective_not_in_catalog'` -- a step being tiled names an objective the scope's catalog does not hold, so its tile spacing is unknown. `'tiles_outside_travel'` -- tiles of the grid fall outside the stage's travel. `'zslices_outside_travel'` -- z-slices of the stack fall outside Z's travel. `'positions_outside_travel'` -- steps of the protocol, a step being added, or a scan's return position fall outside the stage's travel. `'camera_range_unread'` -- the camera's gain and exposure range could not be read after its last readout change, so no step's value can be held to it; it is read again at the next binning, frame size or pixel format change. `'positions_unreachable'` -- the work needs motion on an axis this scope has no motor for. `'step_position_missing'` -- steps have no position on an axis this scope moves, having been recorded on a scope without it, or a step being added was given none there. `'not_on_this_scope'` -- steps take a channel this scope does not have, as `HardwareCommandRefusedError` explains it (`missing`: the first such channel's part; the words name every one, and the steps). `'channel_unknown'` -- steps name a channel no release has, a typo or a hand edit. `'objectives_require_turret'` -- the protocol changes objective between steps, and this scope has no turret to change it. `'objective_not_given'` -- a protocol with a channel set to acquire was built from a configuration that names no objective. `'focus_not_given'` -- a channel has no saved focus, and the configuration names no current Z to image it at. `'overlap_out_of_range'` -- the tile overlap is outside 0 to 50 percent. `'values_out_of_range'` -- channel settings the protocol would store hold values no channel setting takes; the message names each.
 - `message`: The sentence; the same text as the exception's message.
 - `remedy`: The action that answers this refusal, or None. A stalled file writer has one (recover it); a writer still making progress does not, since its files will land.
 
@@ -17086,13 +17080,9 @@ The refusal kind; bases `LumascopeError`.
 
 A request the scope declined: nothing broke, and the person who asked can act on it.
 
-Mixed into an exception whose message is written for that person. The
-background executor shows a refusal as a warning under `title`, in the
-exception's own words, and logs one line for it with no traceback: an
-ERROR and a traceback say something went wrong, and a refusal is a
-designed outcome. Unmarked, a refusal raised inside a background task
-read as a crash -- "Background operation failed" over its message, and a
-traceback in the errors log.
+Mixed into an exception whose message is written for that person. It is
+shown as a warning under `title`, in its own words, and logged as one
+line with no traceback: a refusal is a designed outcome, not a crash.
 
 Every reason a refusal carries maps to its `RefusalCause`, listed
 under its class in Outcomes: whether the same request could succeed
@@ -17478,12 +17468,6 @@ Reasons `block`, `has_member`, `host_only`, `installation_only`, `model_named_by
 A fault; bases `Fault`, `ValueError`.
 
 A settings file exists but could not be turned into a settings dict.
-
-Subclasses ValueError deliberately: `load_lvp_settings` routes a bad
-`current.json` to the shipped template by catching
-`(JSONDecodeError, ValueError)`, and a sibling of that family would
-escape the catch and turn every recoverable failure into a startup
-crash.
 
 Reason `settings_file_unreadable`: no cause, REST 500.
 

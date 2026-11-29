@@ -110,7 +110,7 @@ def kept_clause(recording_format: 'RecordingFormat') -> str:
 
 
 class RemedyName(StrEnum):
-    """The remedies a refusal can name, each one the Session applies (``ScopeSession.apply_remedy``)."""
+    """The remedies an outcome can name, each one the Session applies (``ScopeSession.apply_remedy``)."""
 
     RECOVER_FILE_WRITER = 'recover_file_writer'
     REPAIR_CAMERA_DRIVER = 'repair_camera_driver'
@@ -119,17 +119,17 @@ class RemedyName(StrEnum):
 @api_fields('member', 'confirm_text', 'cancel_text')
 @dataclass(frozen=True)
 class Remedy:
-    """The one action that answers a refusal, offered to whoever was refused.
+    """The one action that answers an outcome, a refusal's or a fault's, offered to whoever met it.
 
-    Data, not a callable: the channel that refuses cannot reach the member that
-    answers (a run's engine refuses; the Session recovers), and a REST caller
-    receives the remedy as a name it can send back. The Session is the one
-    place a name becomes an action (``ScopeSession.apply_remedy``). The offer's
-    prompt is the refusal's own title and message, so its words live in one
-    place.
+    Data, not a callable: what raises the outcome cannot reach the member
+    that answers it (a run's engine refuses; the Session recovers), and a
+    REST caller receives the remedy as data and sends its ``member`` back
+    (``ScopeSession.apply_remedy``), the one place a name becomes an action.
+    The offer's prompt is the outcome's own title and message, so its words
+    live in one place.
 
     Attributes:
-        member: The remedy that answers the refusal, which the Session applies.
+        member: The remedy that answers the outcome, which the Session applies.
         confirm_text: The words that take the remedy, naming what it costs.
         cancel_text: The words that decline it and leave things as they are.
     """
@@ -142,13 +142,9 @@ class Remedy:
 class Refusal(LumascopeError):  # noqa: N818 -- a kind of outcome, not an error
     """A request the scope declined: nothing broke, and the person who asked can act on it.
 
-    Mixed into an exception whose message is written for that person. The
-    background executor shows a refusal as a warning under ``title``, in the
-    exception's own words, and logs one line for it with no traceback: an
-    ERROR and a traceback say something went wrong, and a refusal is a
-    designed outcome. Unmarked, a refusal raised inside a background task
-    read as a crash -- "Background operation failed" over its message, and a
-    traceback in the errors log.
+    Mixed into an exception whose message is written for that person. It is
+    shown as a warning under ``title``, in its own words, and logged as one
+    line with no traceback: a refusal is a designed outcome, not a crash.
 
     Every reason a refusal carries maps to its ``RefusalCause``, listed
     under its class in Outcomes: whether the same request could succeed
@@ -605,8 +601,8 @@ class CameraStopStalledNotice(Notice, Exception):  # noqa: N818 -- a notice, not
     """The camera took far longer to stop streaming than any exposure explains.
 
     Told once a session, by the imaging API's stream check, the first time
-    the session's longest stop (the driver's ``longest_stop_s``) outlasts the
-    camera's maximum exposure by the check's margin, and kept on
+    the session's longest stop of the camera outlasts its maximum exposure
+    by the check's margin, and kept on
     ``Status.slow_camera_stop`` for a client that was not listening. The
     change that stopped the camera completed; every frame-size, binning or
     pixel-format change stops it again, and on a camera that stalls once each
@@ -1311,6 +1307,10 @@ class CameraNotAvailableError(Fault, BringUpError):
             setting it up failed; no cable or other program explains that.
             ``'camera_bring_up_failed'`` -- LumaViewPro's own code failed while
             bringing the camera up; nothing says the camera is at fault.
+        remedy: Repair (``'repair_camera_driver'``) for a
+            ``'camera_driver_unusable'`` camera the Session can repair: an
+            installed Windows build carrying the Classic driver package; None
+            otherwise.
     """
 
     _WORDS: ClassVar[dict[str, tuple[str, str]]] = {
@@ -1878,7 +1878,8 @@ class ObjectiveUnknownError(Refusal, ConfigError):
             light path is assigned an objective that is not in the objective
             catalog. ``'none_selected'`` -- no objective has been
             confirmed, as on a scope with no turret before a person says
-            which objective is installed.
+            which objective is installed; ``ScopeSession.confirm_objective``
+            answers it.
         slot: The slot in the light path, or None when that is what is
             unknown.
     """
@@ -2391,13 +2392,16 @@ class ProtocolRunRefusedError(Refusal, ProtocolError):
     Attributes:
         reason: Machine-readable refusal code for callers that map
             refusals to responses (REST status codes, UI branches).
-            ``'already_running'`` -- a run already holds the scope.
+            ``'already_running'`` -- a run already holds the scope; its
+            ``Operation.stop()`` ends it (over REST, ``DELETE
+            /api/v1/jobs/{id}``), or wait for it.
             ``'exclusive_activity_running'`` -- another exclusive activity,
             such as a diagnostic, a home or a run, holds the scope, and the
             work asked for is not made under it.
             ``'recording_active'`` -- a video recording is in progress, or
             a previous one is still finishing.
-            ``'files_writing'`` -- the last run is still writing its files.
+            ``'files_writing'`` -- the last run is still writing its files;
+            wait on its ``Operation.files``.
             ``'files_writing_stalled'`` -- the last run's file writer has
             stopped making progress, and has to be recovered before a new
             run starts. ``'post_processing_running'`` -- a build is on the
@@ -2405,10 +2409,12 @@ class ProtocolRunRefusedError(Refusal, ProtocolError):
             ``'autofocus_running'`` -- an autofocus sweep from a run that
             has ended did not stop, and still occupies the autofocus
             thread. ``'not_connected'`` -- a part the work needs is not
-            connected, and none reconnects during a session; the boards are
+            connected, and none reconnects during a session (its cable,
+            then a restart); the boards are
             ``unconnected_parts``.
             ``'camera_not_streaming'`` -- the camera is connected and
-            delivers no frames. ``'camera_not_delivering'`` -- the run has
+            delivers no frames; ``ImagingAPI.enable_streaming`` starts it.
+            ``'camera_not_delivering'`` -- the run has
             a video step and no Recording max FPS, and no delivered rate
             of the camera's was measured within the run start's wait, so
             the disk the step will write cannot be sized.
@@ -3451,9 +3457,9 @@ class VideoNotFinishedError(Fault, CaptureError):
 class ImageSaveError(Fault, CaptureError):
     """An image could not be written to disk.
 
-    Raised by ``save_image`` from the ``OSError`` of the write -- a missing
-    or read-only folder, a full disk, a denied permission -- so the words
-    point at the disk. A failure before the write (encoding, metadata)
+    Raised from the ``OSError`` of an image's write -- a missing or
+    read-only folder, a full disk, a denied permission -- so the words point
+    at the disk. A failure before the write (encoding, metadata)
     is not this and propagates as itself.
 
     Attributes:
@@ -4303,7 +4309,7 @@ class PluginProcessorSkippedError(Fault, PluginError):
     """A run's post-processing by a plugin did not run: the plugin was unloaded first.
 
     The session's close unloads plugins before it waits for the work under
-    way, because a plugin's ``unregister`` is what stops its own work; a
+    way, because unloading a plugin is what stops its own work; a
     run that finishes during that wait -- or after a host unloaded the
     plugins itself -- then hands its folder to processors no longer loaded. The folder and its images are complete; only the
     plugin's processing of it is missing, so the person is told which run
@@ -4355,8 +4361,8 @@ class HardwareCommandRefusedError(Refusal, Exception):
 
     A motion or LED command for hardware the scope does not have raises it
     too, and ``missing`` names the part: ``'not_connected'`` when the model
-    has a motor controller and none is connected, whose remedy is the cable,
-    or when no LED controller is connected; ``'axis_absent'`` when the
+    has a motor controller and none is connected, whose remedy is the cable
+    and a restart, or when no LED controller is connected; ``'axis_absent'`` when the
     scope does not have the motion part -- a Z-only scope asked for X, a
     scope with no turret asked for one, a manual scope asked for any
     motion; ``'not_on_this_scope'`` when it does not have another part -- an
@@ -4406,7 +4412,8 @@ class HardwareCommandRefusedError(Refusal, Exception):
             it. ``'other_led_lit'`` -- a capture held at a channel
             would be lit by another LED, which ``RecordingRefusedError``
             explains as the same fact. ``'channel_not_shown'`` -- a still was
-            asked of a channel other than the shown one.
+            asked of a channel other than the shown one;
+            ``ScopeSession.show_channel`` shows it.
         member: The member or task that was refused, for the log.
         holder: The kind of activity holding the scope, when known.
         holder_trigger: The holding run's starter, for a run (``'gui'``,
@@ -5402,13 +5409,13 @@ class AxisStateUnknownError(Refusal, Exception):
     the whole-scope home and the Z home, drive without passing the gate.
     The turret home parks Z, which is a move, so it is refused too.
 
-    The message is written for the person at the scope, because the
-    GUI's background lane shows a typed error's message as the popup
-    body; it names every axis in one sentence so one refusal of a
-    several-axis gesture reads as one.
+    The message names every axis in one sentence, so a refusal of a
+    several-axis move reads as one.
 
     Attributes:
-        reason: ``'position_unknown'``.
+        reason: ``'position_unknown'``; a home answers it
+            (``MotionAPI.start_home``, or the startup motion,
+            ``ScopeSession.run_application_session``).
         axes_without_position: Every refused axis, mapped to its
             ``AxisState``, in the scope's axis order; never empty.
 
@@ -6111,8 +6118,7 @@ class CameraNodeNotReadableError(Refusal, Exception):
     """A camera setting asked for by name is a node the camera has that holds no value to read.
 
     Declined before the value is asked: the camera's node is not a value
-    node (``CameraNodeHasNoValue``), so nothing broke and a read of it, as
-    sent, never answers.
+    node, so nothing broke and a read of it, as sent, never answers.
 
     Attributes:
         reason: The kind of node. ``'command'`` -- a command, which is
@@ -6245,15 +6251,11 @@ class AlreadyStartedError(Refusal, RuntimeError):
 
 
 class OperationSettleRefusedError(Refusal, RuntimeError):
-    """An operation's ``set_result`` or ``set_exception`` was called by code holding it.
+    """Code holding an operation tried to settle it: to set its result or its exception.
 
-    Only its producer settles an operation: a holder's settle would forge
-    the outcome every other holder reads, and make the producer's own settle
-    fail where it is made -- on a run's delivery, a recording's finish, a
-    move's monitor. It refuses the accident and the casual forge, not a
-    determined caller: code in the same process can settle through the base
-    class, as the producers do. Still a ``RuntimeError``, as a Future's own
-    refusal of a second settle is.
+    Only the work behind an operation settles it, so every holder reads the
+    outcome the work had. A ``RuntimeError``, as a Future's own refusal of
+    a second settle is.
 
     Attributes:
         reason: ``'settled_by_its_producer'``.

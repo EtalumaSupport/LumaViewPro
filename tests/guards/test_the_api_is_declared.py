@@ -427,12 +427,11 @@ def _names_the_source_defines() -> set[str]:
 # docstring rewrites in its own words or the reference comes to anchor. The
 # set only shrinks: a name rewritten away must leave it, and a new one fails.
 _UNANCHORED_TODAY = Words({
-    'AccordionItem', 'CameraNodeHasNoValue', 'CatalogChannel', 'Color', 'ControllerTaking',
-    'FrameValidity', 'HandOver', 'SKIP_FRAMES', 'SUM_COUNT_RANGE', 'TIMING_MICROSCOPE', 'body',
-    'close', 'create_protocol', 'delivered_counts', 'delivered_frame_record', 'encode',
-    'grab_record', 'invalidate', 'is_connected', 'load_lvp_settings', 'longest_stop_s', 'noun',
-    'objective_short_name', 'query', 'read_cell_count_image', 'report_outcome', 'save_image',
-    'serve_beside', 'set_exception', 'set_result', 'unregister', 'wait',
+    'AccordionItem', 'CatalogChannel', 'Color', 'ControllerTaking', 'FrameValidity', 'HandOver',
+    'SKIP_FRAMES', 'SUM_COUNT_RANGE', 'TIMING_MICROSCOPE', 'body', 'close', 'create_protocol',
+    'delivered_counts', 'delivered_frame_record', 'grab_record', 'invalidate', 'is_connected',
+    'noun', 'objective_short_name', 'query', 'read_cell_count_image', 'report_outcome',
+    'serve_beside', 'unregister', 'wait',
 })  # fmt: skip
 
 
