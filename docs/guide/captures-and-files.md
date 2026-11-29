@@ -162,7 +162,10 @@ reach, its record's `significant_bits` -- 12 for a 12-bit `SCIENTIFIC` frame,
 16 for a `SCALED` one -- so divide by `(1 << significant_bits) - 1` to scale
 it. Every TIFF also carries it in private tag 65123, and an OME-TIFF in its
 schema's `SignificantBits`, so a reader that knows neither LumaViewPro's record
-nor OME still finds it. A still's or a run's image also carries private tag
+nor OME still finds it. A `SavedStill` states the frame's depth, not the
+file's: its `significant_bits` is 12 for a 12-bit frame in every mode, and its
+`statistics` are in those counts, so a `SCALED` file's values are them
+shifted left by `16 - significant_bits` bits (16 times them, for 12). A still's or a run's image also carries private tag
 65124: the depth one frame's white is at. For a single frame it is the same as
 65123 (8 and 8 for an 8-bit still). For a full-depth sum it is lower: the sum
 states the bits it can reach, 14 for four 12-bit frames, and 65124 is 12. Every sum states
