@@ -14,19 +14,13 @@ LumaViewPro controls the **Etaluma Lumascope** family of inverted fluorescence m
 
 ### Microscope Models
 
-| Model | Stage | Turret | Description |
-|-------|-------|--------|-------------|
-| **Lumi** | Z only | No | Luminescence-only imager |
-| **LS820** | Z only | No | Fixed-stage fluorescence microscope |
-| **LS850** | XYZ | No | Motorized XY stage |
-| **LS850T** | XYZ + Turret | 4-position | Full-featured with objective turret |
-| **OEM Modules** | Configurable | Configurable | Etaluma optics modules for integration into custom instruments |
+Every shipped Lumascope is supported, the Classics (LS460, LS560, LS620, LS720) included: what each model has is the guide's [Supported Lumascopes](docs/api-guide.md#supported-lumascopes) table. Etaluma's OEM optics modules are configured per unit.
 
 ### Capabilities
 
 - **LED Illumination** -- Up to 6 channels: three fluorescence channels, each named for its excitation (405 / 488 / 589 nm on the stock filterset); Brightfield, Phase Contrast, Darkfield; Luminescence mode
 - **Motion Control** -- Motorized X/Y stage, Z focus, and 4-position objective turret (model-dependent)
-- **Camera** -- Basler (pylon) or IDS (IDS peak) camera with 12-bit depth, configurable ROI, binning, gain, and exposure
+- **Camera** -- Basler (pylon) or IDS (IDS peak) camera with 12-bit depth, configurable ROI, binning, gain, and exposure; on a Classic, its built-in camera
 
 ## Software Overview
 
