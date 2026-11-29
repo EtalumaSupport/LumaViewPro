@@ -536,8 +536,7 @@ class ProtocolsAPI:
                 message=(
                     f'Another step added with this one already takes {channel}, and steps '
                     f'added together are one composite with one image per channel. '
-                    f'Open the drawer of the channel this step takes, or add {channel} '
-                    'as a new step.'
+                    f'Add {channel} as a new step.'
                 ),
             )
 
@@ -571,8 +570,10 @@ class ProtocolsAPI:
             ProtocolRunRefusedError: an axis does not know its position
                 (``'position_unknown'``), or the channel the step takes is
                 not set to acquire (``'no_acquiring_channel'``, as an add), or
-                another step of the same add already takes that channel
-                (``'channel_already_in_add'``). The step is unchanged.
+                ``channel`` is already taken by another step made by the same
+                ``add_step`` call, since steps added together are one composite,
+                one image per channel (``'channel_already_in_add'``). The step
+                is unchanged.
             StepEditRefusedError: ``'step_value_refused'``, the step is a
                 slice of a z-stack and ``channel`` is not its channel (raised
                 by the protocol). The step is unchanged.
