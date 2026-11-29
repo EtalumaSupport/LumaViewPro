@@ -10,9 +10,11 @@ shipped `LS850`), so on the shipped settings the simulated scope is an LS850.
 Its camera is `SimulatedCamera-3840x2160` on an EL-0940 model, and the FX2
 camera on a Classic.
 
-The simulator's own surface, `scope.simulation`, is outside what `4.0.0`
-freezes: it may change in any 4.x release. It carries no version of its own:
-it ships with the release.
+The simulator's surface -- `SimulationAPI` (`scope.simulation`),
+`SimulatedScope` (the `simulated=` of `create`) and every type only those two
+take, hold or return -- is outside what `4.0.0` freezes: it may change in any
+4.x release ([the hub](../api-guide.md)). It carries no version of its own: it
+ships with the release.
 
 ### Tiers
 
@@ -63,6 +65,8 @@ member's own fault, and its arguments, are in the
 | `slow_next_stop` | camera | camera | refused |
 | `refuse_led_write`, `bind_camera_usb_driver` | refused | refused | FX2 |
 
+On a Classic the TMCM-6110 is `Board.MOTOR` and the FX2 `Board.LED`.
+
 `hold_axis` halts the axis's next move part of the way and returns an
 operation done once it has halted there (over REST, a job). So a caller acts
 on a move while it travels, without a clock. The move travels on after
@@ -72,7 +76,8 @@ raises `HoldEndedError`.
 A fault is armed for the next command, not the one in flight. A removed camera,
 an unplugged or silenced FX2 and a reboot under way stay as they are after
 `clear()`, as on a real scope. A board that found its cable pulled is plugged
-back in, but stays disconnected until it is reconnected.
+back in, but stays disconnected for the rest of the session, as a real one
+does: nothing reconnects a part during a session.
 `exposed_under(frame)`, in-process, is a read, not a fault. It answers the
 settings the simulated camera's sensor exposed a frame under, so a test judges a frame by
 what made it, never by its pixels.
@@ -97,6 +102,7 @@ scope.camera.set_gain_db(2.0)               # not_connected, until a restart
 ```
 
 ```python model=LS720
+# A Classic's TMCM-6110: the simulated LS720, simulated=SimulatedScope(model='LS720').
 scope.simulation.interlock(lid_open=True)
 print(scope.motion.read_interlocks())
 ```
@@ -110,26 +116,35 @@ scope.motion.move_xy(x_um=1000.0)           # lid_open_before_motion
 `create` also arms a fault before bring-up, so what bring-up does with it is
 what a test sees. The simulated scope is one record,
 [`SimulatedScope`](../api-reference.md#SimulatedScope), passed as
-`create(simulate=True, simulated=...)`. Among its fields, `model` builds the
-scope as another model than the settings declare, and `camera_present=False`
-brings it up with no camera. `slide` puts a Ronchi ruling on the stage in place
-of the cells, `camera_stall` stops the camera's frames for a while, and
-`file_stall` stalls the save drive. `refused_camera_writes` and
-`refused_camera_reads` have the camera refuse a setting's writes or fail its
-reads from bring-up on, so bring-up meets them. LumaViewPro takes them as
-`--sim-refused-camera-write=NODE,ANSWER[,COUNT]` and
-`--sim-refused-camera-read=NODE,ANSWER[,COUNT]`. On a Classic,
-`camera_usb_bindings` starts the FX2 on another driver, on none, or on
-LumaViewPro's with a Windows problem code. Bring-up then refuses its camera as
-on a PC whose driver went wrong, and reports it once, by the camera's notice
-with Repair's cause. A simulated scope's USB census,
-`scope.diagnostics.read_usb_census()`, is its own parts, never the host's
-devices. `unidentified_usb_devices` adds devices whose descriptor
-Windows could not read, as Device Manager lists them. `unit_config` takes a unit's own `motorconfig.json`, an
-OEM unit's included, and brings the scope up as that unit: under the name its
-board reports, on the axes the file marks present, with its optics and
-travel. The simulated motor firmware boots the file, so it runs on the
-`firmware` and `realistic` simulator tiers, on a model with an EL-0940 motor
-board, and is refused anywhere else. `python -m lumascope.rest` takes only
-`--simulate`, so a REST client has none of them. Over REST the faults are at
+`create(settings, simulate=True, simulated=SimulatedScope(model='LS850T'))`.
+Its fields, each with its reference entry:
+
+- `model` builds the scope as another model than the settings declare.
+- `camera_present=False` brings it up with no camera.
+- `slide` puts a Ronchi ruling on the stage in place of the cells.
+- `camera_stall` stops the camera's frames for a while; `file_stall` stalls
+  the save drive.
+- `refused_camera_writes` and `refused_camera_reads` have the camera refuse a
+  setting's writes or fail its reads from bring-up on, so bring-up meets
+  them. LumaViewPro takes them as
+  `--sim-refused-camera-write=NODE,ANSWER[,COUNT]` and
+  `--sim-refused-camera-read=NODE,ANSWER[,COUNT]`.
+- `camera_usb_bindings`, on a Classic, starts the FX2 on another driver, on
+  none, or on LumaViewPro's with a Windows problem code. Bring-up then reports
+  the camera's fault once, as on a PC whose driver went wrong:
+  `CameraNotAvailableError` `'camera_driver_unusable'`, whose `remedy` is
+  `repair_camera_driver` only on an installed Windows build.
+- `unidentified_usb_devices` adds devices whose descriptor Windows could not
+  read, as Device Manager lists them. A simulated scope's USB census,
+  `scope.diagnostics.read_usb_census()`, is its own parts, never the host's
+  devices.
+- `unit_config` takes a unit's own `motorconfig.json`, an OEM unit's included,
+  and brings the scope up as that unit: under the name its board reports, on
+  the axes the file marks present, with its optics and travel. The simulated
+  motor firmware boots the file, so it runs on the `firmware` and `realistic`
+  tiers, on a model with an EL-0940 motor board, and is refused anywhere else.
+
+`python -m lumascope.rest --simulate` takes no `SimulatedScope`, so a REST
+client has none of them; the server reads the tier from its source folder's
+settings ([Serving it](rest.md#serving-it)). Over REST the faults are at
 `/api/v1/scope/simulation/<member>`.
