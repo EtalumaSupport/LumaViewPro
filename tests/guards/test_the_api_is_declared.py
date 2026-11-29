@@ -428,9 +428,9 @@ def _names_the_source_defines() -> set[str]:
 # set only shrinks: a name rewritten away must leave it, and a new one fails.
 _UNANCHORED_TODAY = Words({
     'AccordionItem', 'CatalogChannel', 'Color', 'ControllerTaking', 'FrameValidity', 'HandOver',
-    'SKIP_FRAMES', 'SUM_COUNT_RANGE', 'TIMING_MICROSCOPE', 'body', 'close', 'create_protocol',
+    'SKIP_FRAMES', 'TIMING_MICROSCOPE', 'body', 'close', 'create_protocol',
     'delivered_counts', 'delivered_frame_record', 'grab_record', 'invalidate', 'is_connected',
-    'noun', 'objective_short_name', 'query', 'read_cell_count_image', 'report_outcome',
+    'noun', 'objective_short_name', 'query', 'read_cell_count_image',
     'serve_beside', 'unregister', 'wait',
 })  # fmt: skip
 
@@ -490,6 +490,25 @@ def test_every_parameter_is_described(marked: dict[str, Marked]) -> None:
     assert not undescribed, (
         f'{len(undescribed)} members take a parameter their docstring has no Args: entry for:\n'
         + ''.join(f'  {key}: {names}\n' for key, names in undescribed.items())
+    )
+
+
+def test_a_raises_section_names_each_class_once(marked: dict[str, Marked]) -> None:
+    """A reader, or a script, that finds a class's bullet finds every reason it is raised for there."""
+    twice = {}
+    for key, item in sorted(marked.items()):
+        if item.field:
+            continue
+        doc = inspect.getdoc(
+            item.value if isinstance(item.value, property) else member_function(item.value)
+        )
+        try:
+            entries_of(doc or '', 'Raises')
+        except ValueError as given_twice:
+            twice[key] = str(given_twice)
+    assert not twice, (
+        f'{len(twice)} members list one class in two Raises bullets; join its reasons in one:\n'
+        + ''.join(f'  {key}: {words}\n' for key, words in twice.items())
     )
 
 

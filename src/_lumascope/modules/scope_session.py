@@ -569,7 +569,7 @@ class Status:
 @api_fields('paths')
 @dataclasses.dataclass(frozen=True)
 class SettingsChanged:
-    """Settings one write stored, told once the write has let go of the store.
+    """Settings one write stored, told once the write has finished.
 
     Attributes:
         paths: The dotted paths stored, each once, in the order stored.
@@ -750,7 +750,10 @@ def _read_only(value):
     'disable_metrics',
 )
 class ScopeSession:
-    """Owns the shared, GUI-independent state for one microscope session.
+    """One microscope session: ``create`` brings the scope up, ``shutdown`` ends it.
+
+    Session things are its members; hardware is ``scope``
+    (``session.scope.<api>``).
 
     Attributes:
         manual_capture: The manual still, one at a time, captured and saved
@@ -1283,9 +1286,9 @@ class ScopeSession:
     def take_back_control(self) -> ControlSession | None:
         """End whatever control session is held, and stop the run or recording taken in it, as ``end_control``.
 
-        The person at the scope taking it back without naming it -- the
-        GUI's Take back control press and its close, which hold no id. Kept
-        off the wire: a client ends only the session whose id it was told.
+        For the person at the scope, who holds no id (the window's Take
+        back control). Kept off the wire: a client ends only the session
+        whose id it was told.
 
         Returns:
             The session ended, or None when none was held.
@@ -1366,7 +1369,7 @@ class ScopeSession:
     @api(sets='engineering_mode', admitted_by=(Admission.GUARDED_WRITE,))
     @_guarded_write
     def set_engineering_mode(self, enabled: bool) -> None:
-        """Turn engineering mode on or off; the one writer of ``engineering_mode``.
+        """Turn engineering mode on or off.
 
         A plugin may turn it on when the host loads plugins. A run already
         prepared keeps the mode it was prepared with.
@@ -1397,10 +1400,10 @@ class ScopeSession:
     def held_by_other(self, run: 'Operation | None' = None) -> bool:
         """Whether the scope is held by anything but *run*, the operation a run member returned.
 
-        What a run control grays on while leaving its own run's Stop live
-        (``live_work`` names what holds the scope). A held control session
-        holds it for every caller, its holder included, as ``controls_lock``
-        counts one (``control`` names it).
+        What to check before offering a second run, while ``run`` itself
+        stays stoppable (``live_work`` names what holds the scope). A held
+        control session holds it for every caller, its holder included, as
+        ``controls_lock`` counts one (``control`` names it).
 
         Args:
             run: The operation a run member returned, whose own hold is not
@@ -1419,12 +1422,10 @@ class ScopeSession:
         Every ``ProtocolRunner`` start is a run: a scan, a protocol, a
         composite, an autofocus, a z-stack. A client that learns of a run
         from the ``status`` edges -- one the GUI, a script or the SDK
-        started -- reads it here, and on the wire it is that run's one job,
-        whoever reads it: its progress, its outcome and its ``job_ended``,
-        which a run already ended tells at the read. Live or ended, since a
-        run goes idle before its operation settles, and one short against
-        the client's round trip would otherwise end unread. Its per-step
-        events stay with its starter.
+        started -- reads it here. Over REST it answers the run's job id,
+        whoever started the run; a run that has already ended answers its
+        job with its outcome, so a short run is not missed. Its per-step
+        events go only to its starter.
 
         A POST, not a read: it hands out a running call. A finished job a
         client deleted answers 404 on its id.
@@ -1459,10 +1460,9 @@ class ScopeSession:
         being taken and saved (``manual_capture``'s), a sum with the frames
         it still has to take. Each item says how much it has left,
         a build how far it has got, and a run's images the write that is
-        stuck, once one is. Read lock-free, owner by owner, from any
-        thread; its ``lifecycle`` is ``CLOSING`` while the close runs and
-        ``CLOSED`` once the session has shut down, read once from the claim.
-        A wire client reads it in ``status``.
+        stuck, once one is. Read from any thread; its ``lifecycle`` is
+        ``CLOSING`` while the close runs and ``CLOSED`` once the session has
+        shut down. A wire client reads it in ``status``.
 
         Raises:
             Nothing.
@@ -1654,12 +1654,11 @@ class ScopeSession:
     @api(admitted_by=(Admission.GUARDED_WRITE,))
     @_guarded_write
     def discard_pending_video(self) -> None:
-        """Drop every video frame still queued in either drain, loudly.
+        """Drop every video frame not yet written, a manual recording's and a run's.
 
-        The one escape from waiting on the video frames ``live_work`` lists
-        -- a recording's file, a run's video -- for a close or any caller;
-        each file is finished with what was written, and frames already on
-        disk stay.
+        For a close or any caller that will not wait on the video frames
+        ``live_work`` lists; each file is finished with the frames already
+        on disk.
 
         Raises:
             Nothing.
@@ -1684,10 +1683,9 @@ class ScopeSession:
         The run surface is held by a run by its kind, a diagnostic as one (a
         characterization and the support report share its claim), a home,
         a finished run's files still writing, or a control session; the
-        whole surface also by a live manual recording. The one rule every
-        lock read reads; a wire client reads it in ``status``. It locks for
-        the holder of a control session too: it is the GUI's editing
-        policy, and the GUI is never the holder.
+        whole surface also by a live manual recording. A wire client reads
+        it in ``status``. It locks for the holder of a control session too:
+        it is the GUI's editing policy, and the GUI is never the holder.
 
         Raises:
             Nothing.
@@ -1709,7 +1707,7 @@ class ScopeSession:
     @api(in_process=True)
     @property
     def something_to_stop(self) -> bool:
-        """Whether a press of STOP (``MotionAPI.stop_motion``) has anything to stop now: what lights the GUI's STOP.
+        """Whether ``MotionAPI.stop_motion`` has anything to stop now (the window's STOP lights on it).
 
         True while anything holds the scope -- a run, a home, a diagnostic,
         a manual recording -- or a run is starting or unwinding with no
@@ -1762,12 +1760,10 @@ class ScopeSession:
 
     @api(in_process=True, event=Status)
     def add_status_listener(self, listener: Callable[[], None]) -> None:
-        """Register a listener told at each run-state edge, the edges ``status`` changes at, and level-sync it.
+        """Call ``listener()`` once now and again at each change of ``status``'s run state.
 
-        The immediate call is the level republish: transitions are
-        edges, and a listener registered after a grant would otherwise
-        never see it. A wire client is sent the session's ``status`` at
-        each edge, in the order the edges happen: every field read at the
+        Over REST, the event stream sends the session's ``status`` at each
+        change, in the order the changes happen: every field read at the
         edge but the camera's, which is asked just after; a field that
         changes with no edge (an axis, a part, the camera) is as of that
         edge.
@@ -1909,19 +1905,11 @@ class ScopeSession:
         on_progress: ProgressCallback | None = None,
         drawing_gpu: DrawingGpu | None = None,
     ) -> 'ScopeSession':
-        """Create a session, constructing defaults for any missing components.
+        """Build a session and bring its scope up.
 
-        This is the one composition path: the GUI, REST and scripts all
-        build their session here, passing what only a host knows as the
-        keyword arguments below. The factory builds the scope, so every
-        session's scope is brought up the one way. The session's data folder
-        and catalogs are always its scope's.
-
-        Every session gets the threads the GUI runs. Around the scope's IO
-        and CAMERA lanes, it starts its own FILE and post-processing lanes,
-        a worker pool, a diagnostics worker and the thread that runs
-        protocols. The display thread is built but not started: a host with
-        a display starts it.
+        The GUI, REST and scripts all build their session here, passing what
+        only a host knows as the keyword arguments below. The session's data
+        folder and catalogs are its scope's.
 
         A process that has not started its logging starts the log folder
         here, as ``load_user_settings`` does; ``lumascope.configure_logging``
@@ -1943,29 +1931,29 @@ class ScopeSession:
                 is held to the ranges a write is.
             source_path: The data folder the factory builds the scope on;
                 None (the default) is the installation's own folder.
-            simulate: build a simulated scope (the model from
+            simulate: Build a simulated scope (the model from
                 ``settings['microscope']``, the motor board's tier from
                 ``settings['simulator_tier']``).
-            warn_pre_release: whether this construction fires the
+            warn_pre_release: Whether this construction fires the
                 pre-release FutureWarning -- the factory's own call and the
                 scope constructor's. A host that ships with the API passes
                 False; a separately shipped caller leaves the default.
-            engineering_mode: the session's engineering mode to begin with;
+            engineering_mode: The session's engineering mode to begin with;
                 a plugin may turn it on when the host loads plugins.
-            no_engineering: ``load_plugins`` leaves out the installed
-                plugin named ``etaluma_engineering`` before it is imported,
-                as if it were not installed: Etaluma's own bench switch, and
-                a caller leaves it False.
-            simulated: the scope a simulated session is built as and the
+            no_engineering: For Etaluma's own builds; a caller leaves it
+                False. True makes ``load_plugins`` leave out the installed
+                plugin named ``etaluma_engineering``, as if it were not
+                installed.
+            simulated: The scope a simulated session is built as and the
                 faults it shows from bring-up on (``SimulatedScope``, the
                 simulator surface's); None (the default) is the declared
                 model with no fault. Refused unless ``simulate``.
-            outcome_listener: heard from before the scope is built, so it
+            outcome_listener: Heard from before the scope is built, so it
                 hears what bring-up reports; the session's
                 ``add_outcome_listener`` says what it receives. A factory
                 that raises takes it back; otherwise the session's
                 ``shutdown()`` does.
-            settings_file: the file the session saves its settings to,
+            settings_file: The file the session saves its settings to,
                 one second after the first unsaved write and once at
                 ``shutdown()``, whole or not at all; the hosts name the
                 installation's ``user_settings_file(source_path)``. None (the default)
@@ -1975,14 +1963,14 @@ class ScopeSession:
                 provisional or when the scope found no hardware at
                 bring-up. Saving starts once the scope is up, so a factory
                 that raises writes no file.
-            on_progress: told before each of bring-up's steps (each part
+            on_progress: Told before each of bring-up's steps (each part
                 connected, then the scope configured), with the share of
                 the steps already done, 0 to 75, and the step's words, on
                 this call's thread, so a caller running this off its UI
                 thread can say what bring-up is doing. A raise from it is a
                 raise from here, and the teardown runs as for any other.
                 None (the default) reports the steps to the log only.
-            drawing_gpu: the GPU the host's window draws on, as its OpenGL
+            drawing_gpu: The GPU the host's window draws on, as its OpenGL
                 context names it, read on the thread that owns the context;
                 the startup reading judges it against the discrete GPU of a
                 PC Windows types as hybrid. None (the default) for a host with no
@@ -2498,13 +2486,10 @@ class ScopeSession:
     def apply_remedy(self, remedy: RemedyName) -> 'int | tuple[UsbIdentityBindings, ...]':
         """Take the action an outcome named as its remedy, and return its answer.
 
-        The one place a remedy's name becomes an action, and the one door to
-        each remedy: the GUI's offer and a REST caller answer an outcome
-        through this. A name arrives as data -- the ``member`` of the
-        ``Remedy`` an outcome carried, sent back by its caller -- and only a
-        ``RemedyName`` is taken, so only the remedies listed here are
-        reachable through it. The remedy still decides whether it applies
-        now, and refuses if not.
+        The GUI's offer and a REST caller answer an outcome through this,
+        sending back the ``member`` of the ``Remedy`` the outcome carried;
+        only the remedies listed below are taken. The remedy still decides
+        whether it applies now, and refuses if not.
 
         Args:
             remedy: The name of the remedy taken, the ``member`` of the
@@ -2594,8 +2579,8 @@ class ScopeSession:
         """Every channel of the release and the color it is shown and written
         in, as red, green and blue weights, each 0 to 1.
 
-        The one read of a channel's color: every capture, recording, build
-        and view takes it from here, the run and each build as it starts.
+        Every capture, recording, build and view takes a channel's color
+        from here, the run and each build as it starts.
         A channel's ``display_color`` setting, a ``'#rrggbb'`` color at full
         brightness, overrides its color; null is no override. Without one,
         a channel this unit carries takes the unit's color (its record's,
@@ -2623,11 +2608,14 @@ class ScopeSession:
         """Where ``channel``'s manual exposure and illumination sliders stop.
 
         Display hints for a control, never a bound: a typed value may exceed
-        either, up to what the camera or the LED board can be asked for,
-        which their writers refuse past. The illumination maximum is None for
-        a channel with no LED on this scope; the camera's maxima are None
-        while its range is not known (``CameraAPI.setting_limits`` raises),
-        and the illumination maximum is answered whatever the camera's.
+        either, up to the camera's or the LED board's limit; past it the
+        write sets the limit and tells ``ValueClampedNotice``. In-process
+        only: a wire client reads the bounds in
+        ``scope.camera.setting_limits`` and ``scope.capabilities.led_max_ma``.
+        The illumination maximum is None for a channel with no LED on this
+        scope; the camera's maxima are None while its range is not known
+        (``CameraAPI.setting_limits`` raises), and the illumination maximum
+        is answered whatever the camera's.
 
         Args:
             channel: The channel read.
@@ -2899,14 +2887,15 @@ class ScopeSession:
         """Write a protocol to a file, with this session's Layer Settings.
 
         The block holds each channel set to acquire an image or a video, with
-        the values its controls hold now; the GUI's Load puts them back.
+        the values its controls hold now; loading the file puts them back
+        (the window's Load).
         What the GUI opens at its next start-up is not changed: a
         script's scratch save is not the person's protocol.
 
         The protocol then has no unsaved changes, its file is this one, and
         its Layer Settings are the block written (``Protocol.has_unsaved_changes``,
         ``Protocol.file_path``, ``Protocol.channel_settings``), so a run's copy
-        of the file and the GUI's Load read what was saved.
+        of the file and a load of it read what was saved.
 
         Args:
             protocol: The protocol whose steps are written.
@@ -3203,7 +3192,7 @@ class ScopeSession:
         sum_iteration_callback: Callable[[SumProgress], None] | None = None,
         exposed_after_call: bool = False,
     ) -> CapturedStill:
-        """Capture a frame-valid image and hand it back with its record.
+        """Take one image and hand it back with its record; nothing is saved (``manual_capture.start_save_still`` saves one).
 
         In-process: a CapturedStill has no wire form. On the wire it is
         ``POST /api/v1/still``, at the camera's own depth, taking every
@@ -3212,15 +3201,14 @@ class ScopeSession:
         bytes; a Python caller is handed the array.
 
         Args:
-            channel: The shown channel, whose stored exposure, gain and
-                auto-gain the camera holds for the grab, put on in the
-                capture's own camera-lane task; no other channel is taken, so
-                the camera holds the shown channel after it. After a raw camera
-                write (``CameraAPI.set_gain_db``, ``set_exposure_ms``,
-                ``apply``) the camera holds no channel's settings, and none are
-                written: the raw values stand, and the record's
-                ``held_channel`` is None. None (the default) captures with the
-                camera as set.
+            channel: Must name the shown channel (else
+                ``'channel_not_shown'``): the camera takes that channel's
+                stored exposure, gain and auto-gain for the frame, and keeps
+                them. After a raw camera write (``CameraAPI.set_gain_db``,
+                ``set_exposure_ms``, ``apply``) the camera holds no channel's
+                settings, and none are written: the raw values stand, and the record's
+                ``held_channel`` is None. None (the default) takes the camera
+                as it is set.
             force_to_8bit: Convert the image to 8 bits; False keeps the
                 camera's depth (``CapturedStill.significant_bits``).
             accept_dark: Skip the dark-frame judgment: a frame with
@@ -3235,12 +3223,12 @@ class ScopeSession:
             all_ones_check: Measure the frame's saturation: a blown frame is
                 grabbed again once and, blown again, kept; the record carries
                 the fraction either way. False leaves both None.
-            timeout_s: How long, in seconds, each grab keeps taking frames
-                for one that passes its checks, from 0 to 30 days.
-            frames_summed: How many frames are summed into the image; above 100
-                (``SUM_COUNT_RANGE``), 100 are, the record's ``frames_summed``
-                says 100, and the capture, once taken, reports one
-                ``ValueClampedNotice``.
+            timeout_s: Seconds each grab keeps taking frames for one that
+                passes its checks, once the stale frames are passed over, from
+                0 to 30 days; 0, the default, gives each grab one try.
+            frames_summed: How many frames are summed into the image; above
+                100, 100 are, the record's ``frames_summed`` says 100, and the
+                capture, once taken, reports one ``ValueClampedNotice``.
             sum_delay_s: The wait, in seconds, between summed frames.
             sum_iteration_callback: Called after each summed frame with how
                 far the sum has got (``SumProgress``), on the camera's lane;
@@ -3322,14 +3310,13 @@ class ScopeSession:
         period_s: float | None = None,
         duration_s: float | None = None,
     ) -> 'Protocol':
-        """Build a protocol from this session's settings, as the GUI's New does.
+        """Build a protocol from this session's settings (the window's New).
 
         One step per acquiring channel at every well of the session's labware,
-        at the current objective, tiled and z-stacked as asked. The
-        protocols API refuses the build when no channel acquires, where an
-        empty protocol would otherwise come back for a click that meant
-        steps; a labware with no wells still gives an empty protocol, which
-        ``add_step`` fills at the current position.
+        at the current objective, tiled and z-stacked as asked. The build
+        is refused when no channel acquires, rather than answering an empty
+        protocol; a labware with no wells still gives an empty protocol,
+        which ``add_step`` fills at the current position.
 
         Args:
             tiling: The tile grid at each well, a grid the installation's
@@ -3419,8 +3406,8 @@ class ScopeSession:
 
         One step per channel whose ``acquire`` is set, at the live stage
         position on the protocol's plate, with the current objective, in
-        the settings' channel order, as Add Step does in LumaViewPro's
-        window. It is refused when nothing would be added.
+        the settings' channel order (the window's Add Step). It is refused
+        when nothing would be added.
 
         Returns the inserted step names, in protocol order: each stack's
         slices when stacked.
@@ -3547,8 +3534,9 @@ class ScopeSession:
             ProtocolRunRefusedError: ``'position_unknown'``, an axis
                 does not know its position; ``'no_acquiring_channel'``,
                 ``channel`` is not set to acquire; ``'channel_already_in_add'``,
-                another step of the same add already takes that channel. The
-                step is unchanged.
+                ``channel`` is already taken by another step made by the same
+                ``add_step`` call: steps added together are one composite, one
+                image per channel. The step is unchanged.
             StepEditRefusedError: ``'step_value_refused'``, the step is a
                 slice of a z-stack and ``channel`` is not its channel: a
                 slice's place in its stack is measured from its channel's
@@ -3612,12 +3600,10 @@ class ScopeSession:
     @api(admitted_by=(Admission.GUARDED_WRITE,))
     @_guarded_write
     def save_bookmark(self, axes: 'Iterable[StageAxis]') -> PlateLocation:
-        """Save where the stage is on ``axes`` as the bookmark, as the bookmark buttons do.
+        """Save where the stage is on ``axes`` as the bookmark (the window's bookmark buttons).
 
         X and Y are stored in plate millimeters on the selected plate, Z in
-        micrometers: the frame the go-to-bookmark moves read them in. The
-        writer of ``bookmark``'s X and Y; the GUI's Set All Bookmarks also
-        writes its Z.
+        micrometers: the frame the go-to-bookmark moves read them in.
 
         Args:
             axes: The axes saved, each ``'X'``, ``'Y'`` or ``'Z'``; an axis
@@ -3668,8 +3654,8 @@ class ScopeSession:
     def bookmark(self) -> PlateLocation:
         """The bookmark: X and Y in plate millimeters on the selected plate, Z in micrometers.
 
-        What ``save_bookmark`` and the GUI's Set All Bookmarks stored, in the
-        frame the go-to-bookmark moves read it in.
+        What ``save_bookmark`` stored (or the window's Set All Bookmarks), in
+        the frame the go-to-bookmark moves read it in.
 
         Raises:
             Nothing.
@@ -3680,7 +3666,7 @@ class ScopeSession:
 
     @api(stop='Operation.stop', admitted_by=(Admission.LANE_CALL,))
     def start_go_to_bookmark(self, axes: 'Iterable[StageAxis]') -> 'Operation[None]':
-        """Start ``axes`` moving to the bookmark, as the go-to-bookmark buttons do; return the started moves.
+        """Start ``axes`` moving to the bookmark; return the started moves (the window's go-to-bookmark buttons).
 
         Reads ``bookmark`` for the axes given, as ``save_bookmark`` wrote
         them: X and Y in mm on the selected plate (``start_move_to_plate``,
@@ -3769,7 +3755,7 @@ class ScopeSession:
 
     @api(stop='Operation.stop', admitted_by=(Admission.LANE_CALL,))
     def start_go_to_channel_focus(self, channel: str) -> 'Operation[None]':
-        """Start Z moving to ``channel``'s saved focus, as the Go To Focus button does; return the started move.
+        """Start Z moving to ``channel``'s saved focus; return the started move (the window's Go To Focus).
 
         Reads the focus ``channel_settings`` answers as ``focus_z_um`` and
         moves Z there (``MotionAPI.start_move_z``). A channel whose focus
@@ -3911,7 +3897,7 @@ class ScopeSession:
     @api(admitted_by=(Admission.GUARDED_WRITE,))
     @_guarded_write
     def delete_step(self, protocol: 'Protocol', step_index: int) -> None:
-        """Remove step ``step_index`` from ``protocol``, as the Delete button does.
+        """Remove step ``step_index`` from ``protocol``.
 
         Args:
             protocol: The protocol the step is removed from.
@@ -3969,9 +3955,7 @@ class ScopeSession:
         period_s: float,
         duration_s: float,
     ) -> None:
-        """Give ``protocol`` a new period and duration in seconds, as its two fields do.
-
-        One scan is 0 for both.
+        """Set ``protocol``'s period and duration, in seconds; 0 for both is one scan.
 
         Args:
             protocol: The protocol rescheduled.
@@ -4102,7 +4086,7 @@ class ScopeSession:
     @api(admitted_by=(Admission.GUARDED_WRITE,))
     @_guarded_write
     def apply_tiling(self, protocol: 'Protocol', tiling: str) -> None:
-        """Expand each step of ``protocol`` not yet tiled into the tile grid ``tiling``, as Apply does.
+        """Expand each step of ``protocol`` not yet tiled into the tile grid ``tiling``.
 
         Steps already tiled keep their tiles. The tiles are spaced for the
         configured frame, binning and tile overlap, laid out on the
@@ -4179,8 +4163,6 @@ class ScopeSession:
         ``result()``: the step's channel goes on the camera while the stage
         travels; see ``start_go_to_step`` for what going to a step does and
         refuses. A refusal names ``go_to_step``.
-        Both waits run in this caller's thread, so the IO lane takes other
-        work meanwhile.
 
         Args:
             protocol: The protocol whose step is gone to.
@@ -4202,7 +4184,9 @@ class ScopeSession:
             ConfigurationDefectError: ``'channels_unresolved'``, as
                 ``start_go_to_step``. Nothing changes.
             CameraSettingRejected: ``'camera_read_failed'``, as
-                ``start_go_to_step``. Nothing changes.
+                ``start_go_to_step``, and nothing changes; or the camera did
+                not take a setting of the step's channel (its ``reason`` says
+                how), and the moves started are stopped.
             AxisStateUnknownError: as ``start_go_to_step``. Nothing changes.
             PositionOutOfRangeError: as ``start_go_to_step``; any move
                 already started is stopped, nothing else changes.
@@ -4216,21 +4200,18 @@ class ScopeSession:
                 ``'lid_open_mid_move'``, the lid was opened while it moved;
                 ``'superseded'``, another move or a home took an axis first.
                 The channel and the preview are the step's.
-            CameraSettingRejected: the camera did not take a setting of the
-                step's channel (its ``reason`` says how); the moves started
-                are stopped.
             MotorStopFailedError: a move already started could not be
                 stopped, as ``start_go_to_step``.
             BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on
-                the UI thread, whose form is ``start_go_to_step``. Nothing
-                was started.
+                the UI thread; call either form from a worker. Nothing was
+                started.
         """
         self._start_go_to_step(protocol, step_index, 'go_to_step').result()
 
     @api(stop='Operation.stop', admitted_by=(Admission.LANE_CALL, Admission.GUARDED_WRITE))
     @_guarded_write
     def start_go_to_step(self, protocol: 'Protocol', step_index: int) -> 'Operation[None]':
-        """Start going to step ``step_index`` of ``protocol``, as a click on a step does.
+        """Start going to step ``step_index`` of ``protocol`` (the window's click on a step).
 
         One task on the scope's IO lane: the axes are asked once whether
         they know their position; the turret turns to the step's objective
@@ -4248,21 +4229,21 @@ class ScopeSession:
         when all arrived and raises the first that did not, in X, Y, Z
         order, as ``MotionAPI.start_move_z`` says; its
         ``stop()`` stops the moves still under way. ``go_to_step`` waits on
-        it. A person's click is a gesture and does not wait; a fault on the
-        way is the motion monitor's to report. Only the axes this scope has
+        it. A caller that does not wait hears a fault on the way from the
+        motion monitor, which reports it. Only the axes this scope has
         are moved: a manual scope moves nothing, does the rest and returns
         an operation already done.
 
-        A repeat of the step this session last went to (a re-click, a
-        re-typed number) does everything but the preview: a channel the
-        person lit or put out in between stays as they left it, and when
+        A repeat of the step this session last went to does everything but
+        the preview: a channel the person lit or put out in between stays as
+        they left it, and when
         another channel was shown meanwhile the step's channel is shown again,
         lit or dark as the shown channel was.
 
         Once that task has run, the step's channel's stored settings go on
         the camera before this returns, so a still asked after
         it is taken at the step's settings. It waits on the camera lane, so
-        it is refused on the UI thread; a click calls it from a worker.
+        it is refused on the UI thread: call it from a worker.
 
         Args:
             protocol: The protocol whose step is gone to.
@@ -4278,29 +4259,23 @@ class ScopeSession:
                 ``'turret_slot_reassigned'`` or ``'turret_slot_ambiguous'``,
                 the slot the step meant is no longer one slot carrying it;
                 without a turret ``'objective_not_mounted'``, it is not the
-                selected objective. Nothing changes.
-            ArgumentRefusedError: ``'channel_unknown'``, the step's color is
-                not a channel. Nothing changes.
-            HardwareCommandRefusedError: ``'not_on_this_scope'``, this scope has
-                no channel of the step's color. Nothing changes.
-            ProtocolRunRefusedError: ``'values_out_of_range'``, a value
-                the step would store in its channels is outside its channel
+                selected objective. ``'values_out_of_range'``, a value the
+                step would store in its channels is outside its channel
                 setting's range, each named by column and bound. Nothing
                 changes. A value past the hardware's limit is stored at the
                 limit and told (``ValueClampedNotice``).
-            ArgumentRefusedError: ``'gain_range_inverted'``, the step turns
+            ArgumentRefusedError: ``'channel_unknown'``, the step's color is
+                not a channel; ``'gain_range_inverted'``, the step turns
                 auto-gain on while the stored auto-gain range has its minimum
                 gain above its maximum. Nothing changes.
             ConfigurationDefectError: ``'channels_unresolved'``, this scope's
                 channels could not be resolved. Nothing changes.
-            CameraSettingRejected: ``'camera_read_failed'``, the camera's gain
-                and exposure range could not be read after its last readout
-                change, naming the step's gain and exposure. Nothing changes.
             AxisStateUnknownError: an axis the step moves does not know
                 its position. Nothing changes.
-            HardwareCommandRefusedError: ``'not_connected'``, this scope's
-                motor controller or camera is not connected, or its LED
-                controller is not and the step's preview would light;
+            HardwareCommandRefusedError: ``'not_on_this_scope'``, this scope
+                has no channel of the step's color; ``'not_connected'``, this
+                scope's motor controller or camera is not connected, or its
+                LED controller is not and the step's preview would light;
                 ``'exclusive_activity_running'``, a run, a diagnostic or a
                 home holds the scope, or a manual recording runs and the
                 step's channel is not the shown one or its preview would
@@ -4313,9 +4288,12 @@ class ScopeSession:
                 ``MotionAPI.start_move_z``.
             MoveStoppedError: ``'stopped'``, ``'lid_open_mid_move'`` or
                 ``'superseded'``, the turret's move to the step's slot was ended.
-            CameraSettingRejected: the camera did not take a setting of the
-                step's channel (its ``reason`` says how); the moves started
-                are stopped, and the channel and the preview are the step's.
+            CameraSettingRejected: ``'camera_read_failed'``, the camera's gain
+                and exposure range could not be read after its last readout
+                change, naming the step's gain and exposure, and nothing
+                changes; or the camera did not take a setting of the step's
+                channel (its ``reason`` says how), and the moves started are
+                stopped, the channel and the preview the step's.
             MotorStopFailedError: a move already started could not be
                 stopped: the board did not take the STOP, or the move did not
                 settle after it.
@@ -4769,17 +4747,16 @@ class ScopeSession:
 
     @api(in_process=True, event=SettingsChanged)
     def add_settings_listener(self, listener: Callable[[tuple[str, ...]], None]) -> None:
-        """Tell ``listener`` ``(paths)`` each time a write stores settings, once it has let go of the store.
+        """Call ``listener(paths)`` after each write that stores settings.
 
         Whoever wrote them -- the GUI, a client, a script, the camera
         storing what it applied.
 
         Args:
-            listener: Called as ``listener(paths)``, ``paths`` the dotted
-                paths one hold stored, together: a member that writes
-                several settings tells them once. Called on the writer's
-                thread, outside the settings lock, so a GUI listener
-                schedules its drawing.
+            listener: Called as ``listener(paths)``, ``paths`` every
+                dotted path that write stored: a member that writes several
+                settings calls once. Called on the writer's thread, outside
+                the settings lock, so a GUI listener schedules its drawing.
 
         Raises:
             Nothing.
@@ -4812,7 +4789,7 @@ class ScopeSession:
         ``light_shown_channel`` and ``go_to_step``, and a run's step when it
         moves the shown channel. Every LED change, whoever made it -- a raw
         LED write, a run's light, its end policy -- is an ``led`` event
-        (``add_led_listener``).
+        (``scope.illumination.add_led_listener``).
 
         Args:
             listener: Called as ``listener(channel, lit)``, the channel now
@@ -4839,17 +4816,19 @@ class ScopeSession:
 
     @api(reads=True)
     def protocol_size_advisory(self, protocol: 'Protocol') -> 'ProtocolSizeAdvisory | None':
-        """Ask a protocol whether it is large enough to warn the user about.
+        """Warn before a protocol of more than 10,000 steps: its size for one scan and for the full run.
 
-        The one size estimate a client asks for: the settings the estimate
-        needs (the image mode and output format, whether video is saved as
-        frames, and the global FPS limit) are the session's, resolved the way
-        the run path resolves them; a frame is sized at the camera's frame
-        size and depth now, and a video step at the limit, else at the rate
-        the camera is delivering now, as the run's start sizes them.
+        Sized from the session's settings at the camera's frame size and
+        depth now, a video step at the frame-rate limit, else at the rate
+        the camera is delivering now, as a run's start sizes it.
 
         Args:
-            protocol: The protocol sized, a scan of it and a full run of it.
+            protocol: The protocol sized.
+
+        Returns:
+            A ``ProtocolSizeAdvisory``, or None for 10,000 steps or fewer.
+            Advisory only: a run too large for its disk is refused at its
+            start (``'disk_space_insufficient'``).
 
         Raises:
             Nothing.
@@ -4918,9 +4897,9 @@ class ScopeSession:
     def setting(self, path: str) -> 'SettingValue':
         """A copy of one setting, named by its dotted path: ``'jpg_quality'``, ``'video.max_fps'``.
 
-        Taken under the lock, so it is never a value part-way through a
-        write; a copy, so changing it changes no setting (``update_settings``
-        and the Session's members do). The value is the stored one, in the
+        Never a value part-way through a write; a copy, so changing it
+        changes no setting (``update_settings`` and the Session's members
+        do). The value is the stored one, in the
         store's own shape: ``setting('stage_offset')`` is ``{'x': x_um, 'y': y_um}``
         in um.
 
@@ -5372,7 +5351,7 @@ class ScopeSession:
     def set_live_folder(self, folder: str) -> None:
         """Make ``folder`` the live folder, where captures and runs are saved.
 
-        The one writer of ``live_folder``, stored as it is at load.
+        Stored in ``live_folder`` as a load stores it.
 
         Args:
             folder: The folder's path; one given relative to the installation
@@ -5403,8 +5382,7 @@ class ScopeSession:
     def live_folder_path(self, name: str) -> pathlib.Path:
         """The absolute path that ``name``, a name under the live folder, names.
 
-        The one door from a wire caller's path argument to the file system:
-        a REST bridge passes every path a caller gives through this, so the
+        A REST bridge passes every path a caller gives through this, so the
         caller reaches the live folder and nothing beside it. A Python or GUI
         caller passes any path straight to the member it calls. The live
         folder is not created here: one that is missing is an unplugged drive
@@ -5737,12 +5715,9 @@ class ScopeSession:
     def select_model(self, model: str) -> None:
         """Save the operator's scope model, for a scope that does not report its own.
 
-        The running scope is not changed: its capabilities are fixed at
-        construction, so re-resolving its channels for the new model would
-        leave one scope carrying two models -- the new one in its channels,
-        the old one in its capabilities and its saved files. A scope whose
-        motor board does not name its model (a Classic FX2) is brought up as
-        the selection at its next start. A scope whose board names its model
+        The running scope is not changed. A scope whose motor board does
+        not name its model (a Classic FX2) is brought up as the selection at
+        its next start. A scope whose board names its model
         (``ChannelIdentity.model_named_by_board``) runs as the board's model
         at every start, so no selection applies to it and none is taken
         there; the saved one stays as it was.
@@ -6025,7 +6000,10 @@ class ScopeSession:
         force. In the scope's channel order. A limit not known caps nothing:
         no camera, or the camera's range not read
         (``CameraAPI.setting_limits`` raises), for gain and exposure; no LED
-        board, for current.
+        board, for current. A wire client asks per value: ``channel_settings``
+        against ``scope.camera.applied_gain_db_for`` and
+        ``applied_exposure_ms_for`` (``capped``), and ``illumination_ma``
+        against ``scope.capabilities.led_max_ma``.
 
         Raises:
             Nothing.
@@ -6459,9 +6437,9 @@ class ScopeSession:
     @api
     @property
     def plugin_api_level(self) -> int:
-        """What this LumaViewPro does that a plugin may rely on.
+        """The plugin API level, an integer that rises with each addition a plugin may rely on.
 
-        Each level's additions are listed in plugin-api-levels.md.
+        Each level's additions: [plugin-api-levels.md](plugin-api-levels.md).
 
         Raises:
             Nothing.
@@ -6532,36 +6510,15 @@ class ScopeSession:
     @api
     @property
     def objective_question(self) -> 'ObjectiveQuestion | None':
-        """Does the objective need confirming? The question, or None.
+        """The question to ask a person before a capture can be stamped with an objective, or None when none is owed.
 
-        A read, for any host: the GUI renders the answer as a popup, a
-        REST caller reads it as state. Two ways the session cannot know
-        what is in the light path: no person has confirmed the objective
-        for this scope's light path (never on this install -- the settings
-        template ships a default that would otherwise set image scale
-        silently forever -- or only on a scope that differed in having a
-        turret, or, with no turret, for another objective than the stored
-        one, which a replaced stored id leaves:
-        ``runtime_state.objective_confirmed``), or, on a turret scope
-        (``capabilities.has_turret``, the declared model's answer when the
-        board did not come up, so a stale objective does not pass unasked
-        then), the slot in the light path
-        has no assignment. The slot is the live one
-        (``motion.turret_status``), so an answer names the glass that is
-        actually in the light path.
-
-        Four conditions withhold an owed question, each leaving one log
-        line per call so a bundle can say why nothing was asked: with no
-        hardware there is nothing in the light path and no capture to
-        stamp; while settings are provisional nothing is saved, so an
-        answer given now would be lost -- the host re-asks when they
-        resolve; while an activity holds the scope, or a control session
-        is held by someone other than the caller, the answer is refused
-        too (``confirm_objective``), so asking would only ask again after
-        each refusal -- the host re-asks when the hold or the session
-        ends. No line is
-        logged for a returned question: the renderer logs its own show,
-        and a polled read must not log per poll.
+        Owed when no person has confirmed the objective for this scope's
+        light path, or the turret slot in the light path has no objective.
+        Withheld (None) with no hardware, while settings are provisional,
+        while an activity holds the scope, or while another client holds
+        the control session: an answer would be refused or lost, so ask
+        again when that ends. Answer through
+        ``confirm_objective(question.proposed, slot=question.turret_slot)``.
 
         Raises:
             ObjectiveUnknownError: ``'slot_unknown'``, the objective is not
@@ -6612,21 +6569,22 @@ class ScopeSession:
     def current_slot_objective_question(self) -> ObjectiveQuestion:
         """The objective question for the turret slot in the light path, owed or not.
 
-        A person asking to say which objective is installed in the current
-        slot: to change an assignment, or to name a slot nothing is assigned
-        to, at any time rather than only when ``objective_question`` owes it.
-        The question is that read's, proposing the slot's assignment, so an
-        unchanged answer leaves the slot as it is. The answer goes back
+        Ask, at any time, which objective is in the turret slot in the light
+        path -- to change its assignment or to give an unassigned slot one --
+        where ``objective_question`` asks only when it is owed. The question
+        is that read's, proposing the slot's assignment, so an unchanged
+        answer leaves the slot as it is. The answer goes back
         through ``confirm_objective`` with the slot the question names, which
         is the slot written even if the turret has moved since. On a scope
         without a turret the question names no slot and proposes the
         selected objective once one has been confirmed, the catalog
         default before.
 
-        A hold or provisional settings refuse nothing here: the answer's own
-        write refuses a change under a hold, and a write while settings are
-        provisional is kept in memory like any other setting's, and not
-        saved (``bring_up_record.settings_set_aside``).
+        This read refuses nothing during a run or with provisional
+        settings; the answer's write does refuse a change while an activity
+        holds the scope, and one made while settings are provisional is kept
+        in memory like any other setting's, and not saved
+        (``bring_up_record.settings_set_aside``).
 
         Raises:
             ObjectiveUnknownError: ``'slot_unknown'``, the slot in the light
@@ -6789,7 +6747,8 @@ class ScopeSession:
     def start_select_objective(self, objective_id: str) -> Operation[bool]:
         """Start the pick ``select_objective`` makes, without waiting for the turret; returns its ``Operation``.
 
-        For a caller that must not block for a turret change -- a button.
+        For a caller that must not block for a turret change, such as a
+        UI thread.
         Every refusal ``select_objective`` makes is made before this
         returns. On a turret scope the operation is the turret change
         (``MotionAPI.start_move_turret``), done with True once it has
@@ -6910,8 +6869,7 @@ class ScopeSession:
     def select_labware(self, labware_id: str) -> bool:
         """Make ``labware_id`` the current plate. Returns whether it changed.
 
-        The one writer of the active labware for every host: the plate the
-        settings name, which the scope reads.
+        The plate the settings name, which the scope reads.
 
         The name is stored in the catalog's spelling: a plate renamed
         since a protocol or settings file named it is accepted under the old
@@ -7143,8 +7101,7 @@ class ScopeSession:
     def set_scale_bar_enabled(self, enabled: bool) -> None:
         """Draw the scale bar on captured images, or stop, and store it.
 
-        The one writer of ``scale_bar.enabled``, which the imaging API reads
-        at each capture.
+        Stored in ``scale_bar.enabled``, which each capture reads.
 
         Args:
             enabled: True draws the scale bar on captured images; False does
@@ -7227,14 +7184,15 @@ class ScopeSession:
 
     @api
     def protocol_runner(self) -> 'ProtocolRunner':
-        """The session's one ProtocolRunner (memoized).
+        """The session's run starter: its members start a scan, a protocol, a composite, an autofocus or a z-stack.
 
-        Wraps the session-composed sequenced-capture engine; repeated
-        calls return the same instance. The accessor takes no
-        arguments: every dependency (engine, executors, autofocus
-        pair) is session composition, so there is nothing per-call to
-        configure -- and nothing for a second caller's differing
-        configuration to silently lose.
+        ``start_single_scan``, ``start_protocol``, ``start_composite``,
+        ``start_autofocus``, ``start_autofocus_all_steps`` and
+        ``start_zstack``. Every call answers the same runner. Over REST it
+        answers a handle (``{"handle": ..., "type": "ProtocolRunner"}``),
+        whose members are its routes, such as
+        ``/api/v1/handles/ProtocolRunner/{handle_id}/start_protocol``; a POST
+        because it hands out a handle.
 
         Raises:
             Nothing.
@@ -7344,16 +7302,9 @@ class ScopeSession:
         images given up on, counted and reported. While it waits the close
         logs what it waits for.
 
-        Then the settings the session ended with are saved, once. Then the
-        teardown. The session stops keeping the computer awake, its timers
-        stop, and its autofocus thread stops. The LEDs are turned off
-        through the IO lane while its worker is alive and it takes work.
-        The session's threads stop next: the display and protocol threads
-        first, then the FILE and post-processing lanes, the worker pool and
-        the diagnostics worker. Then the scope disconnects: it shuts its IO and CAMERA
-        lanes, then turns the LEDs off and stops motion. Last, the moves'
-        callbacks finish and the outcome listeners are removed. A headless
-        host gets the same teardown the GUI gets.
+        Then the settings are saved once, the LEDs turned off, motion
+        stopped, and the scope disconnected; the outcome listeners are
+        removed last.
 
         Callable from any thread, a run's ``run_ended`` handler included.
         One close runs: a call on another thread while it runs waits for it
@@ -7536,18 +7487,13 @@ class ScopeSession:
     ) -> 'Operation[None]':
         """Start the standard startup motion without waiting for it; returns its ``Operation``.
 
-        The one implementation of the startup motion for every host:
-        the App's launch and its reconnect handler once open-coded the
-        same ALL-axis home + turret-positioning pair, and the two
-        copies drifted.
-
         The motion, in order:
 
-        1. home ALL axes via ``move_home``: Z, T, X, Y, each the board
+        1. home every axis (``MotionAPI.home``): Z, T, X, Y, each the board
            has; a Z-only board homes Z alone.
 
-        2. (when ``self.scope.capabilities.has_turret`` is True) move T
-           to position 1; the active objective is then slot 1's
+        2. on a scope with a turret (``scope.capabilities.has_turret``),
+           move T to position 1; the active objective is then slot 1's
            assignment.
 
         3. on the simulator, place the stage at its sample plane.
@@ -7564,21 +7510,16 @@ class ScopeSession:
         runs to its end and nothing after it moves -- and nothing once the
         motion has ended.
 
-        A failed home is reported (``report_outcome``) and ends the motion
-        without the turret move -- an absolute move against a reference the
-        home did not establish; the operation settles with None. A refusal
-        that is not for the hardware's state is a defect, and settles the
-        operation with it.
-
-        The motion's end, however it ends, and a skip end bring-up's log
-        window: the serial, camera and api traffic until then is kept in
-        ``bringup.log``.
+        A failed home is reported as an outcome (``add_outcome_listener``
+        hears it) and ends the motion without the turret move -- an absolute
+        move against a reference the home did not establish; the operation
+        settles with None.
 
         ``disable_homing=True`` skips every step: no startup motion on any
         axis. The turret is left where it is, like the stage axes, in no
         known slot -- positioning it without a home would be an absolute
-        move against a reference the caller asked us not to establish. The
-        skip is the requested behavior, so it is logged, not signaled.
+        move against a reference the caller asked not to establish. The
+        skip is logged, and no outcome is told.
 
         A scope whose model has no motor board (``scope.motion_expected``
         False) has nothing to home, so it issues no startup motion either;
@@ -7741,8 +7682,7 @@ class ScopeSession:
 
         ``start_application_session``, waited for: returns when the startup
         motion has ended and the scope is free, and raises what its
-        operation would. Headless / REST callers use this exact call to apply the
-        standard startup orchestration without copy-pasting from the App.
+        operation would.
 
         Args:
             disable_homing: If True, issue no startup motion at all.

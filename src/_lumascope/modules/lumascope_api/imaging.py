@@ -1480,7 +1480,9 @@ class ImagingAPI:
                 whole number of at least 1; ``'not_a_number'`` or
                 ``'out_of_range'``, a time is not a wait from 0 to 30 days, or
                 the wait for the capture and every frame of its sum together
-                is longer. Nothing reached the camera.
+                is longer; given ``channel``, ``'channel_unknown'``,
+                ``channel`` is no channel, or its stored auto-gain bounds are
+                ones the arm cannot read. Nothing reached the camera.
             CaptureFailedError: ``'no_frame'``, the camera delivered none
                 within its grab window; ``'deadline_expired'``, changes kept
                 landing until the deadline passed; ``'no_fresh_frame'``,
@@ -1499,9 +1501,6 @@ class ImagingAPI:
                 scope has no ``channel``, a run, a diagnostic or a home holds
                 the scope, or ``'other_led_lit'``, an LED other than its
                 channel's is lit.
-            ArgumentRefusedError: given ``channel``, ``'channel_unknown'``,
-                ``channel`` is no channel; or its stored auto-gain bounds are
-                ones the arm cannot read. Nothing reached the camera.
             ConfigurationDefectError: given ``channel``,
                 ``'channels_unresolved'``, this scope's channels could not be
                 resolved. Nothing reached the camera.

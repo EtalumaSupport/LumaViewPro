@@ -184,10 +184,17 @@ class ManualCaptureController:
         crosshairs: bool = False,
         events: RunEvents | None = None,
     ) -> 'Operation[tuple[SavedStill, ...]]':
-        """Capture one still and save it; returns at once.
+        """Take one still and save it into the live folder; returns at once with its operation (``ScopeSession.capture_still`` hands back the array instead).
 
-        The still is named for the shown channel and taken with its stored
-        settings held, refused while another LED is lit.
+        The still is named for the shown channel (``session.show_channel``),
+        read as its frame is taken, and refused while another LED is lit. The
+        camera holds that channel's stored settings for the frame and after
+        it; after a raw camera write it keeps the written values, and the
+        frame's record says no channel was held. The file is rendered in
+        false color when that channel's stored ``false_color`` is on, gray
+        when it is off -- how the file is rendered, never what it says was
+        imaged. In the session's engineering mode the name carries the turret
+        slot.
 
         Args:
             bullseye: Also save a copy with the bullseye color map.
@@ -201,51 +208,44 @@ class ManualCaptureController:
                 waits for it, so it must not block. A handler's raise is
                 reported once and fails nothing. None for none.
 
-        The still is named for the shown channel (``session.show_channel``),
-        read as its frame is taken, and the camera holds that channel's
-        stored settings for the frame and after it; after a raw camera
-        write it keeps the written values, and the frame's record says no
-        channel was held. The file is rendered in false color when that
-        channel's stored ``false_color`` is on, gray when it is off -- how
-        the file is rendered, never what it says was imaged. In the session's
-        engineering mode the name carries the turret slot.
-
         Returns:
             An ``Operation`` whose result is a ``SavedStill`` per file
-            written, the unmarked file first: its file and the
-            instrument's record of it. Done once the still has let go of the camera lane's
-            guard, so a second still asked then is not refused. The
-            still is on the camera lane when this returns, so a run started
-            after it waits for it when it is running or was put on an idle
-            lane. A still has no stop: ``stop()`` does nothing. The
-            operation raises what the
-            capture raised: ``ObjectiveUnknownError`` when the objective in
-            the light path is unknown (nothing captured),
-            ``LiveFolderPathRefusedError`` (reason
-            ``'capture_location_unusable'``) when the live folder cannot
-            take the still, ``CaptureFailedError`` when no frame passed,
-            with the capture's own reason (``ScopeSession.capture_still``);
-            ``HardwareCommandRefusedError`` (reason ``'not_connected'``)
-            when the camera is absent or was removed during the still,
-            ``'camera_not_streaming'`` when its feed is stopped,
-            ``'other_led_lit'`` when an LED other than the shown channel's is
-            lit before the frame or lit it (nothing is saved), and
-            ``'exclusive_activity_running'`` when a run took the scope
-            while the still was queued behind other camera work, waiting or
-            running when it was put on the lane, or when a recording runs and
-            the camera would have to change channels for the still (nothing is
-            written then, and the recording is unchanged), and
-            ``'scope_disconnected'`` when the scope disconnected before the
-            still started; ``LaneCallStillRunningError`` when it has not
-            finished within the bound a capture and its write are given
-            (``'call_overran'``), or the scope disconnected while it ran
-            (``'lane_closed'``): the still may yet be taken and saved, its
-            file logged when it is, and a second still is refused
-            ``'capture_in_flight'`` until then.
+            written, the unmarked file first: its file and the instrument's
+            record of it. A still has no stop: ``stop()`` does nothing.
 
         Raises:
-            HardwareCommandRefusedError: reason ``'capture_in_flight'``,
-                while an earlier still has not finished.
+            HardwareCommandRefusedError: ``'capture_in_flight'``, an earlier
+                still has not finished; the call raises it. The operation
+                raises ``'not_connected'``, the camera is absent or was
+                removed during the still; ``'camera_not_streaming'``, its feed
+                is stopped; ``'other_led_lit'``, an LED other than the shown
+                channel's is lit before the frame or lit it, and nothing is
+                saved; ``'exclusive_activity_running'``, a run took the scope
+                while the still was queued behind other camera work, or a
+                recording runs and the camera would have to change channels
+                for the still (nothing is written, and the recording is
+                unchanged); ``'scope_disconnected'``, the scope disconnected
+                before the still started.
+            ObjectiveUnknownError: no one can say which objective is in the
+                light path, so the still would carry no scale: on a turret
+                scope ``'slot_unknown'``, ``'slot_unassigned'`` or
+                ``'not_in_catalog'``, the slot in the light path is not known,
+                has no objective, or has one the catalog lacks; without a
+                turret ``'none_selected'``, no objective has been confirmed.
+                Nothing is captured; the operation raises it, never the call.
+            LiveFolderPathRefusedError: ``'capture_location_unusable'``, the
+                live folder cannot take the still; the operation raises it,
+                never the call.
+            CaptureFailedError: no frame passed, with the capture's own
+                reason (``ScopeSession.capture_still``); the operation raises
+                it, never the call.
+            LaneCallStillRunningError: ``'call_overran'``, the still has not
+                finished within the bound a capture and its write are given,
+                or ``'lane_closed'``, the scope disconnected while it ran: the
+                still may yet be taken and saved, its file logged when it is,
+                and a second still is refused until then (the
+                ``HardwareCommandRefusedError`` above); the operation raises
+                it, never the call.
         """
         if not self._in_flight.acquire(blocking=False):
             raise HardwareCommandRefusedError('capture_in_flight', _MEMBER)

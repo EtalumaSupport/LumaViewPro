@@ -148,7 +148,7 @@ _guarded_write = guarded_write(lambda controller: controller._claim)
 
 
 class ManualRecordingController:
-    """One manual-recording flow: snapshot, record, drain, finish."""
+    """The manual recording: start it, stop it, and read how far its saving has got; one at a time."""
 
     def __init__(
         self,
@@ -258,7 +258,11 @@ class ManualRecordingController:
     @api
     @property
     def is_recording(self) -> bool:
-        """True while cadence selection is open.
+        """True from ``start`` until the recording stops taking frames.
+
+        It stops at ``stop``, or at an end ``RecordingFinished.end_reason``
+        names, such as the duration limit (``video.max_duration_s``), the disk
+        running short, a lost or stalled camera, a failed write.
 
         Raises:
             Nothing.
@@ -268,7 +272,7 @@ class ManualRecordingController:
     @api
     @property
     def is_draining(self) -> bool:
-        """True while queued frames are still being written.
+        """True while frames already taken are still being written, after the recording has stopped taking them.
 
         Raises:
             Nothing.
@@ -278,7 +282,7 @@ class ManualRecordingController:
     @api
     @property
     def pending_writes(self) -> int:
-        """Frames enqueued but not yet on disk.
+        """Frames taken but not yet on disk.
 
         Raises:
             Nothing.
@@ -326,17 +330,14 @@ class ManualRecordingController:
 
     @api(stop='Operation.stop', admitted_by=(Admission.LANE_CALL, Admission.LANE_OVERRIDE))
     def start(self) -> 'Operation[RecordingFinished]':
-        """Snapshot configuration and open a recording; returns its operation.
+        """Start a recording of the shown channel into the live folder; returns its operation.
 
-        Channel IDENTITY (what was imaged) and false-color RENDERING (how
-        it is displayed) are independent. Identity is recorded on every
-        frame; only rendering is conditional. Collapsing the two is what
-        made a brightfield hyperstack impossible to build, since the
-        toggle being off left the channel unnamed. The channel is the shown
-        channel (``session.show_channel``), read once the recording
-        holds the scope, when no light can change and the shown channel cannot
-        move; a start that would make the name false is refused. The
-        frames are rendered in false color when that channel's stored
+        Reads ``video.max_fps``, ``video.max_duration_s``,
+        ``video_recording_format`` and the live folder as it starts. The
+        channel is the shown channel (``session.show_channel``), read once
+        the recording holds the scope, when no light can change and the
+        shown channel cannot move; a start that would make the name false is
+        refused. The frames are rendered in false color when that channel's stored
         ``false_color`` is on, gray when it is off.
 
         Returns:
@@ -738,14 +739,11 @@ class ManualRecordingController:
 
     @api(is_stop=True)
     def stop(self) -> None:
-        """Close selection; the drain and finish continue on their own.
+        """Stop taking frames; frames already taken are still written.
 
-        Every caller of this -- the Record button, app close, a REST or SDK client
-        -- is the user stopping the recording, so its
-        ``RecordingFinished.end_reason`` is ``STOPPED``. The controller's
-        own enders (the duration backstop, the
-        disk floor, a lost camera) name their own, and no caller can write
-        one of those into the manifest.
+        The operation ``start`` returned is done once the file is finished.
+        Its ``RecordingFinished.end_reason`` is ``STOPPED``; a recording
+        that ends on its own names its own end.
 
         Raises:
             Nothing.
