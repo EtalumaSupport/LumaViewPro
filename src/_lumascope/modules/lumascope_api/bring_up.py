@@ -150,8 +150,9 @@ class Substitution:
     What becomes of the saved value is the setting's own rule, not this
     record's: the record says what was saved and what ran. The binning the
     camera delivered at is stored in the saved binning's place, with the
-    frame it belongs to, and so is a saved frame the camera cannot run,
-    refitted as the API fits one; the saved image mode stays saved.
+    frame it belongs to, and a saved frame the camera cannot run is stored
+    refitted, as ``CameraAPI.set_frame_size`` would fit it; the saved image
+    mode stays saved.
 
     Attributes:
         setting: What was substituted: ``'binning'``, ``'frame'``, or the

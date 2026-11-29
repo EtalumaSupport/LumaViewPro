@@ -194,7 +194,7 @@ class CellCounts:
     Attributes:
         num_cells: The regions the method kept.
         total_object_area_px2: Their area, in square pixels.
-        total_object_area_um2: Their area, in square microns; None when the
+        total_object_area_um2: Their area, in square um; None when the
             image was counted in pixels, with no scale.
         total_object_intensity: Their area in pixels times their mean
             intensity in percent of full scale, so it does not change with
@@ -243,7 +243,7 @@ class SizeSliderStops:
 
     Attributes:
         positions: The slider positions of the stops, ascending.
-        sizes: The size each stop stands for, in microns (square microns
+        sizes: The size each stop stands for, in um (square um
             for an area), or in pixels when the image has no scale.
         reach: The largest size the image can hold; the slider goes no
             further than its position.
@@ -296,7 +296,7 @@ class CellCountSizeScale:
     """The scale an image is counted at, and what its size sliders stand for.
 
     Attributes:
-        pixels_per_um: The pixels per micron the count measures at, or None
+        pixels_per_um: The pixels per um the count measures at, or None
             when it counts in pixels.
         area: The area slider's stops.
         perimeter: The perimeter slider's stops.
@@ -1404,7 +1404,7 @@ class PostProcessingAPI:
         Read on the caller's thread, not the post-processing lane, so a
         form taking a method does not wait behind a build. A file saved
         before the count read each image's scale carries the old fixed
-        default of 1.0 pixels per micron, which the load drops, saying so
+        default of 1.0 pixels per um, which the load drops, saying so
         once.
 
         Args:
@@ -1472,13 +1472,13 @@ class PostProcessingAPI:
             method: The cell-count method the image is counted by.
             shape: The image's rows and columns (and channels), or None for
                 no image yet, when a slider position stands for its own size.
-            pixel_size_um: The image's own scale in microns per pixel, or
+            pixel_size_um: The image's own scale in um per pixel, or
                 None when it states none.
 
         Raises:
             PostProcessingRefusedError: reason ``invalid_setting``, *shape*
                 is not an image's rows and columns, each at least one, or
-                *pixel_size_um* is not a positive number of microns.
+                *pixel_size_um* is not a positive number of um per pixel.
         """
         from _lumascope.modules.post_processing import cell_count_scale, size_slider_stops
 
@@ -1535,14 +1535,14 @@ class PostProcessingAPI:
                 (``read_cell_count_image`` reads all three from a file), so a
                 form that adjusts the method reads no file.
             method: The cell-count method to count by.
-            pixel_size_um: The scale the image states, in microns per pixel,
+            pixel_size_um: The scale the image states, in um per pixel,
                 or None when it states none.
 
         Raises:
             PostProcessingRefusedError: ``'no_scale'``, the image is
                 counted in pixels and *method* bounds an area or a
-                perimeter, which are in microns; ``'invalid_setting'``,
-                *pixel_size_um* is not a positive number of microns.
+                perimeter, which are in um; ``'invalid_setting'``,
+                *pixel_size_um* is not a positive number of um per pixel.
             ArgumentRefusedError: ``'out_of_range'``, the image's
                 *significant_bits* is outside 1 to 16, the depths a frame's
                 16-bit container holds; ``'channel_unknown'``, its *channel*

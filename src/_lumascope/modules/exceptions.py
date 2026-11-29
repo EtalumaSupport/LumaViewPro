@@ -653,7 +653,7 @@ def _the_host_read(reading: 'HostReading') -> str:
 class CellCountScaleDroppedNotice(Notice, Exception):  # noqa: N818 -- a notice, not an error
     """A method file saved before the count read each image's own scale.
 
-    Every such file carries the old default of 1.0 pixels per micron, which
+    Every such file carries the old default of 1.0 pixels per um, which
     described no image, so the load drops it and the count measures each
     image at its own scale. A person who meant 1.0 types it again.
     """
@@ -2952,7 +2952,7 @@ class PostProcessingRefusedError(Refusal, CaptureError):
             nothing a count could count, or a recording where stills are
             needed. ``'no_images'`` -- the folder holds no image files.
             ``'no_scale'`` -- the image states no scale, so it is counted in
-            pixels, and the method filters a size in microns.
+            pixels, and the method filters a size in um.
             ``'output_outside_folder'`` -- the folder's protocol names a
             step whose output would be written outside the folder.
             ``'protocol_data_unreadable'`` -- the folder's protocol data

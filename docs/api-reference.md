@@ -4394,11 +4394,11 @@ methods bound get most of the travel.
 
 - `method`: The cell-count method the image is counted by.
 - `shape`: The image's rows and columns (and channels), or None for no image yet, when a slider position stands for its own size.
-- `pixel_size_um`: The image's own scale in microns per pixel, or None when it states none.
+- `pixel_size_um`: The image's own scale in um per pixel, or None when it states none.
 
 **Raises**
 
-- `PostProcessingRefusedError`: reason `invalid_setting`, *shape* is not an image's rows and columns, each at least one, or *pixel_size_um* is not a positive number of microns.
+- `PostProcessingRefusedError`: reason `invalid_setting`, *shape* is not an image's rows and columns, each at least one, or *pixel_size_um* is not a positive number of um per pixel.
 
 **Outcomes by REST status**
 
@@ -4702,7 +4702,7 @@ The cell-count method saved in the file at *path*.
 Read on the caller's thread, not the post-processing lane, so a
 form taking a method does not wait behind a build. A file saved
 before the count read each image's scale carries the old fixed
-default of 1.0 pixels per micron, which the load drops, saying so
+default of 1.0 pixels per um, which the load drops, saying so
 once.
 
 **Args**
@@ -4751,11 +4751,11 @@ the image's color, brightened to full, and orange on gray.
 
 - `image`: The pixels the caller holds, with their depth and channel (`read_cell_count_image` reads all three from a file), so a form that adjusts the method reads no file.
 - `method`: The cell-count method to count by.
-- `pixel_size_um`: The scale the image states, in microns per pixel, or None when it states none.
+- `pixel_size_um`: The scale the image states, in um per pixel, or None when it states none.
 
 **Raises**
 
-- `PostProcessingRefusedError`: `'no_scale'`, the image is counted in pixels and *method* bounds an area or a perimeter, which are in microns; `'invalid_setting'`, *pixel_size_um* is not a positive number of microns.
+- `PostProcessingRefusedError`: `'no_scale'`, the image is counted in pixels and *method* bounds an area or a perimeter, which are in um; `'invalid_setting'`, *pixel_size_um* is not a positive number of um per pixel.
 - `ArgumentRefusedError`: `'out_of_range'`, the image's *significant_bits* is outside 1 to 16, the depths a frame's 16-bit container holds; `'channel_unknown'`, its *channel* is not one of this release's channels.
 
 **Outcomes**
@@ -9573,11 +9573,11 @@ Which regions a count keeps, each bound checked as the filters are built.
 
 **Fields**
 
-- <a id="CellCountFilters.area_um2"></a>`area_um2`: `FilterBounds = FilterBounds()` -- A region's area, in square microns.
+- <a id="CellCountFilters.area_um2"></a>`area_um2`: `FilterBounds = FilterBounds()` -- A region's area, in square um.
 - <a id="CellCountFilters.intensity_max_pct"></a>`intensity_max_pct`: `FilterBounds = FilterBounds(min=0, max=100)` -- A region's brightest pixel, in percent of full scale.
 - <a id="CellCountFilters.intensity_mean_pct"></a>`intensity_mean_pct`: `FilterBounds = FilterBounds(min=0, max=100)` -- A region's mean pixel, in percent of full scale.
 - <a id="CellCountFilters.intensity_min_pct"></a>`intensity_min_pct`: `FilterBounds = FilterBounds(min=0, max=100)` -- A region's darkest pixel, in percent of full scale.
-- <a id="CellCountFilters.perimeter_um"></a>`perimeter_um`: `FilterBounds = FilterBounds()` -- A region's perimeter, in microns.
+- <a id="CellCountFilters.perimeter_um"></a>`perimeter_um`: `FilterBounds = FilterBounds()` -- A region's perimeter, in um.
 - <a id="CellCountFilters.sphericity"></a>`sphericity`: `FilterBounds = FilterBounds(min=0.0, max=1.0)` -- How round a region is, 4 pi times its area over its perimeter squared: 1 for a circle, toward 0 for a long or ragged one, -1 for a region with no perimeter.
 
 <a id="CellCountImage"></a>
@@ -9617,7 +9617,7 @@ size filter, so an image that states none is counted in pixels.
 
 - <a id="CellCountMethod.filters"></a>`filters`: `CellCountFilters = CellCountFilters()` -- Which regions are kept.
 - <a id="CellCountMethod.fluorescent_mode"></a>`fluorescent_mode`: `bool = True` -- Bright cells on a dark field; False inverts the image first.
-- <a id="CellCountMethod.pixels_per_um"></a>`pixels_per_um`: `float | None = None` -- The scale every image is counted at, in camera pixels per micron; None counts each image at its own scale.
+- <a id="CellCountMethod.pixels_per_um"></a>`pixels_per_um`: `float | None = None` -- The scale every image is counted at, in camera pixels per um; None counts each image at its own scale.
 - <a id="CellCountMethod.threshold_pct"></a>`threshold_pct`: `float = 20` -- The brightness that separates a cell from the field, in percent of full scale.
 
 <a id="CellCountPreview"></a>
@@ -9661,7 +9661,7 @@ The scale an image is counted at, and what its size sliders stand for.
 
 - <a id="CellCountSizeScale.area"></a>`area`: `SizeSliderStops` -- The area slider's stops.
 - <a id="CellCountSizeScale.perimeter"></a>`perimeter`: `SizeSliderStops` -- The perimeter slider's stops.
-- <a id="CellCountSizeScale.pixels_per_um"></a>`pixels_per_um`: `float | None` -- The pixels per micron the count measures at, or None when it counts in pixels.
+- <a id="CellCountSizeScale.pixels_per_um"></a>`pixels_per_um`: `float | None` -- The pixels per um the count measures at, or None when it counts in pixels.
 
 <a id="CellCounts"></a>
 ## `lumascope.CellCounts`
@@ -9675,7 +9675,7 @@ What a cell count measured in one image: the values of its row in `results.csv`.
 
 - <a id="CellCounts.num_cells"></a>`num_cells`: `int` -- The regions the method kept.
 - <a id="CellCounts.total_object_area_px2"></a>`total_object_area_px2`: `float` -- Their area, in square pixels.
-- <a id="CellCounts.total_object_area_um2"></a>`total_object_area_um2`: `float | None` -- Their area, in square microns; None when the image was counted in pixels, with no scale.
+- <a id="CellCounts.total_object_area_um2"></a>`total_object_area_um2`: `float | None` -- Their area, in square um; None when the image was counted in pixels, with no scale.
 - <a id="CellCounts.total_object_intensity"></a>`total_object_intensity`: `float` -- Their area in pixels times their mean intensity in percent of full scale, so it does not change with the scale.
 
 <a id="Change"></a>
@@ -12139,7 +12139,7 @@ What a manual recording's operation answers once it is done.
 
 **Fields**
 
-- <a id="RecordingFinished.end_reason"></a>`end_reason`: `RecordingEndReason | None` -- Why frame selection ended, the manifest's `end_reason`; None when the recording never got as far as recording.
+- <a id="RecordingFinished.end_reason"></a>`end_reason`: `RecordingEndReason | None` -- Why the recording stopped taking frames, the manifest's `end_reason`; None when the recording never got as far as recording.
 - <a id="RecordingFinished.files"></a>`files`: `tuple[Path, ...]` -- Every file the recording wrote: its frames' TIFFs in frame order, or its MP4, then its manifest, then its hyperstack. A file not written is not named: a manifest or a hyperstack that failed is told on its own; an MP4 whose close failed is named, as it is the only copy of what was captured. Empty when nothing was written, or when the finish failed before the recording's result was read (`RecordingFinalizeError`).
 - <a id="RecordingFinished.save_wait_s"></a>`save_wait_s`: `float | None` -- Seconds saving ran on after the recording ended; None when its backlog was discarded or it has no measured result.
 
@@ -12184,7 +12184,7 @@ A `run_ended` event, sent once the run has let go of the scope and its outcome h
 In-process only: `files_written`, `frame_captured`, `run_ended`, `scan_ended`, `scan_started`, `step_started`, `video_progress` have no wire form.  
 Taken by: [`ManualCaptureController.start_save_still`](#ManualCaptureController.start_save_still), [`ProtocolRunner.run_autofocus`](#ProtocolRunner.run_autofocus), [`ProtocolRunner.run_autofocus_all_steps`](#ProtocolRunner.run_autofocus_all_steps), [`ProtocolRunner.run_composite`](#ProtocolRunner.run_composite), [`ProtocolRunner.run_protocol`](#ProtocolRunner.run_protocol), [`ProtocolRunner.run_single_scan`](#ProtocolRunner.run_single_scan), [`ProtocolRunner.run_zstack`](#ProtocolRunner.run_zstack), [`ProtocolRunner.start_autofocus`](#ProtocolRunner.start_autofocus), [`ProtocolRunner.start_autofocus_all_steps`](#ProtocolRunner.start_autofocus_all_steps), [`ProtocolRunner.start_composite`](#ProtocolRunner.start_composite), [`ProtocolRunner.start_protocol`](#ProtocolRunner.start_protocol), [`ProtocolRunner.start_single_scan`](#ProtocolRunner.start_single_scan), [`ProtocolRunner.start_zstack`](#ProtocolRunner.start_zstack).
 
-The handlers a run calls as it goes, each optional; a misspelt one fails here.
+The handlers a run calls as it goes, each optional; a misspelled one raises `TypeError` here.
 
 Every event but `frame_captured` arrives on the thread that sends it,
 unless `on_ui_thread` is set: then through the process's UI dispatcher
@@ -12204,12 +12204,12 @@ event elsewhere builds the record from them.
 
 **Fields**
 
-- <a id="RunEvents.files_written"></a>`files_written`: `Callable[[pathlib.Path | None, FilesOutcome], object] | None = None` -- `(run_dir, files)` once the run's last image write has landed: `files` is `FilesOutcome.WRITTEN`, or `INCOMPLETE` when some of its images are not on disk.
+- <a id="RunEvents.files_written"></a>`files_written`: `Callable[[pathlib.Path | None, FilesOutcome], object] | None = None` -- `(run_dir, outcome)` once the run's last image write has landed: `outcome` is `FilesOutcome.WRITTEN`, or `INCOMPLETE` when some of its images are not on disk.
 - <a id="RunEvents.frame_captured"></a>`frame_captured`: `Callable[[np.ndarray, int, int, str], object] | None = None` -- `(image, frames_summed, frame_significant_bits, channel)` for each captured frame whose write was handed to the run's writer, once it was: the frame as the file gets it (a sum when summing), read-only, and the channel it was taken for. Delivered on the run's own thread, which waits for it, so it must not block; a GUI renders and shows it.
 - <a id="RunEvents.on_ui_thread"></a>`on_ui_thread`: `bool = False` -- Whether the handlers above but `frame_captured` run on the UI dispatcher's thread. A GUI sets it for handlers that draw; the default runs each on the sending thread.
 - <a id="RunEvents.run_ended"></a>`run_ended`: `Callable[[RunOutcome, pathlib.Path | None, Protocol], object] | None = None` -- `(outcome, run_dir, protocol)` once the run has let go of the scope and its outcome has settled: for every run at the release, for a composite once its merge settles, which may be before or after its `files_written`. `run_dir` is None for a run that saved nothing.
 - <a id="RunEvents.scan_ended"></a>`scan_ended`: `Callable[[int, int, float | None], object] | None = None` -- `(scan_index, scans_remaining, period_s)` as a scan ends, a stopped one included: how many remain after it.
-- <a id="RunEvents.scan_started"></a>`scan_started`: `Callable[[int, int, float | None], object] | None = None` -- `(scan_index, scans_remaining, period_s)` as a scan begins: the scan's index from 0, how many scans remain with this one, and the protocol's period in seconds.
+- <a id="RunEvents.scan_started"></a>`scan_started`: `Callable[[int, int, float | None], object] | None = None` -- `(scan_index, scans_remaining, period_s)` as a scan begins: the scan's index from 0, how many scans remain with this one, and the protocol's period in seconds, 0 or None for one scan.
 - <a id="RunEvents.step_started"></a>`step_started`: `Callable[[int], object] | None = None` -- `(step_index)` as each step begins, step 0 included, the index read at the step.
 - <a id="RunEvents.video_progress"></a>`video_progress`: `Callable[[VideoProgress], object] | None = None` -- `(progress)`, a `VideoProgress`, as a video step records and writes.
 
@@ -12237,21 +12237,15 @@ A record ([`to_dict()`](#to_dict)).
 Returned by: [`ProtocolRunner.run_autofocus`](#ProtocolRunner.run_autofocus), [`ProtocolRunner.run_autofocus_all_steps`](#ProtocolRunner.run_autofocus_all_steps), [`ProtocolRunner.run_composite`](#ProtocolRunner.run_composite), [`ProtocolRunner.run_protocol`](#ProtocolRunner.run_protocol), [`ProtocolRunner.run_single_scan`](#ProtocolRunner.run_single_scan), [`ProtocolRunner.run_zstack`](#ProtocolRunner.run_zstack), [`ProtocolRunner.start_autofocus`](#ProtocolRunner.start_autofocus), [`ProtocolRunner.start_autofocus_all_steps`](#ProtocolRunner.start_autofocus_all_steps), [`ProtocolRunner.start_composite`](#ProtocolRunner.start_composite), [`ProtocolRunner.start_protocol`](#ProtocolRunner.start_protocol), [`ProtocolRunner.start_single_scan`](#ProtocolRunner.start_single_scan), [`ProtocolRunner.start_zstack`](#ProtocolRunner.start_zstack), [`ScopeSession.last_run`](#ScopeSession.last_run).  
 Held in: [`RunEnded.outcome`](#RunEnded.outcome), [`RunEvents.run_ended`](#RunEvents.run_ended).
 
-How a run ended, and what its merge produced.
+How a run ended, and what it produced.
 
-The first four fields say how the run ended, as whatever ended it
-recorded (`status`, `reason`, `title`, `message`), with the boards a
-disconnect lost (`unconnected_parts`) and the axes a lost position
-left unplaced (`axes_without_position`); the next three describe
-the merge, the next the autofocus characterization data, the next
-the focus a standalone autofocus chose, then what the run captured, which steps putting the scope back after it
-did not finish, whether a scan's focus was written into the caller's
-protocol, which steps' autofocus did not focus, and last how long the
-run's end waited for its videos to save. A
-non-composite run carries no artifact_path and no merge_reason under
-whatever status it ended in, and a run that saved
-no autofocus data carries no autofocus_data_path, so a caller reads one
-shape for every run kind.
+`status`, `reason`, `title` and `message` say how it ended;
+`unconnected_parts` and `axes_without_position` say what a
+disconnect or a lost position left. A composite's merge is
+`artifact_path`, `merge_reason` and `merge_failure`; an
+autofocus's result is `autofocus_z_um`, `autofocus_data_path` and
+`focus_written`. Every run kind has every field, None or empty where
+it does not apply, so a caller reads one shape.
 
 **Fields**
 
@@ -12264,11 +12258,11 @@ shape for every run kind.
 - <a id="RunOutcome.focus_failures"></a>`focus_failures`: `tuple[FocusFailure, ...]` -- Each step whose autofocus did not focus (no usable focus score, a window past Z's travel, a sweep that raised), once however many scans it did not focus in, in the order of the scan it first did not, then of the step: a capture protocol captured it at its fallback focus, an autofocus scan left its focus as it was. A scan run again that focuses the step clears that scan's failure. Empty when every autofocus focused, and for a run with none.
 - <a id="RunOutcome.focus_written"></a>`focus_written`: `bool | None` -- Whether the focus the run found was saved where it was asked to save it: an autofocus scan's into the protocol the caller named, a standalone autofocus's as the focus of the channel it focused. None for a run asked to save no focus, which includes a standalone autofocus lent a diagnostic's claim. False when it was asked and saved none, and the protocol or the channel's focus is unchanged: the scan focused no step, or the protocol's steps changed during it (reported once, as 'Focus Not Saved'); the standalone autofocus chose no Z, or its save was refused (reported once, as the refusal).
 - <a id="RunOutcome.merge_failure"></a>`merge_failure`: `str | None` -- The reason of the outcome the merge failed with (`'write_batch_timeout'`, ...), its own class's word, for `MERGE_ERROR` when it had one; None otherwise.
-- <a id="RunOutcome.merge_reason"></a>`merge_reason`: `MergeReason | None` -- Why the MERGE produced no file. None on success and on every run that has no merge, so a caller can branch on artifact_path and still log one field.
+- <a id="RunOutcome.merge_reason"></a>`merge_reason`: `MergeReason | None` -- Why the merge produced no file. None on success and on every run that has no merge, so a caller can branch on artifact_path and still log one field.
 - <a id="RunOutcome.message"></a>`message`: `str` -- The sentence a user reads.
-- <a id="RunOutcome.reason"></a>`reason`: `RunEndReason` -- Why the RUN ended.
+- <a id="RunOutcome.reason"></a>`reason`: `RunEndReason` -- Why the run ended.
 - <a id="RunOutcome.status"></a>`status`: `RunStatus` -- How the run ended.
-- <a id="RunOutcome.title"></a>`title`: `str` -- Short human sentence, suitable as a popup heading.
+- <a id="RunOutcome.title"></a>`title`: `str` -- A short heading for `message`.
 - <a id="RunOutcome.unconnected_parts"></a>`unconnected_parts`: `tuple[Board, ...]` -- The boards found disconnected when the run ended `'camera_disconnected'` or `'hardware_disconnected'`, each by its `Board`; empty for every other reason.
 - <a id="RunOutcome.video_save_wait_s"></a>`video_save_wait_s`: `float | None` -- Seconds the run's end waited for its video steps to finish saving, when every step finished having written every frame it kept; None when nothing was waited for, or when a step did not finish, was discarded or lost a frame.
 
@@ -12312,8 +12306,8 @@ place a JPG's channel, position and frame are stated.
 - <a id="SavedStill.objective_id"></a>`objective_id`: `str` -- The objective in the light path when it was taken.
 - <a id="SavedStill.output_format"></a>`output_format`: `OutputFormat` -- The format it was saved in; never the hyperstack, which a single capture has no meaning for.
 - <a id="SavedStill.record"></a>`record`: `FrameRecord` -- The instrument's account of the frame (`FrameRecord`); an overlay copy carries its frame's.
-- <a id="SavedStill.significant_bits"></a>`significant_bits`: `int` -- The depth of the array saved: the frame's as captured, or 8 for an overlay copy, the frame's 8-bit rendering. A scaled encoding stores the frame left-justified in its file.
-- <a id="SavedStill.statistics"></a>`statistics`: `ImageStatistics` -- The values of the array saved, in its counts at `significant_bits`.
+- <a id="SavedStill.significant_bits"></a>`significant_bits`: `int` -- The frame's depth as captured (12 for a 12-bit frame), or 8 for an overlay copy, the frame's 8-bit rendering. It is not the file's depth: a `SCALED` file stores the frame left-justified in 16 bits and its own record states 16; read the file's record to scale the file's values.
+- <a id="SavedStill.statistics"></a>`statistics`: `ImageStatistics` -- The frame's values as captured, in counts at `significant_bits`; a `SCALED` file's values are these times 2 ** (16 - `significant_bits`).
 - <a id="SavedStill.well_label"></a>`well_label`: `str | None` -- The well at that position; None off the plate's wells, on a plate with none, or at an unknown position.
 - <a id="SavedStill.x_mm"></a>`x_mm`: `float | None` -- The X on the plate where it was taken, in mm; None when the axis had no reference.
 - <a id="SavedStill.y_mm"></a>`y_mm`: `float | None` -- The Y on the plate, likewise.
@@ -12437,7 +12431,7 @@ gain its pixels were made at.
 - <a id="SensorExposure.frame_id"></a>`frame_id`: `int` -- The camera's frame counter, as the frame's `FrameID` chunk carries it.
 - <a id="SensorExposure.gain_db"></a>`gain_db`: `float` -- The gain applied.
 - <a id="SensorExposure.illumination_ma"></a>`illumination_ma`: `float` -- The LED current lighting the sample, summed over the lit addresses; 0 for an unlit field.
-- <a id="SensorExposure.light"></a>`light`: `float` -- The light on the sample per second of exposure at unity gain: every lit channel's and the light from outside the scope; 0 for an unlit field.
+- <a id="SensorExposure.light"></a>`light`: `float` -- The light on the sample per second of exposure at unity gain: every lit channel's and the light from outside the scope; 0 for an unlit field. In the simulator's own scale: the exposure in s, times the gain as a factor, times this is the frame's brightness, 1.0 the specimen at its own grey levels.
 - <a id="SensorExposure.outside_light_ma"></a>`outside_light_ma`: `float` -- The light from outside the scope on the sample, as the camera's reference LED lit at this current would make it; 0 when there is none (`SimulationAPI.light_outside`).
 - <a id="SensorExposure.pixel_size_um"></a>`pixel_size_um`: `float | None` -- The objective's image scale the frame was drawn at, micrometers of stage per sensor pixel at binning 1; None when no objective or no optics are known, and the frame is drawn at the scene's nominal scale.
 - <a id="SensorExposure.started_ticks"></a>`started_ticks`: `int` -- The camera's clock when the exposure started, as the frame's `Timestamp` chunk carries it.
@@ -12619,7 +12613,7 @@ What a size slider's positions stand for: between two stops, a size in proportio
 
 - <a id="SizeSliderStops.positions"></a>`positions`: `tuple[float, ...]` -- The slider positions of the stops, ascending.
 - <a id="SizeSliderStops.reach"></a>`reach`: `float` -- The largest size the image can hold; the slider goes no further than its position.
-- <a id="SizeSliderStops.sizes"></a>`sizes`: `tuple[float, ...]` -- The size each stop stands for, in microns (square microns for an area), or in pixels when the image has no scale.
+- <a id="SizeSliderStops.sizes"></a>`sizes`: `tuple[float, ...]` -- The size each stop stands for, in um (square um for an area), or in pixels when the image has no scale.
 
 <a id="SizeSliderStops.positions_of"></a>
 ### `SizeSliderStops.positions_of`
@@ -12746,14 +12740,15 @@ Delivered by: [`ScopeSession.add_status_listener`](#ScopeSession.add_status_list
 
 What the scope is doing, in one read, for a client that has just connected.
 
-Each field is read from its owner, one after another rather than under
-one lock, so two fields can describe slightly different moments: an
-axis can read HOMING in `axes` a moment before the home appears in
-`live_work`.
+`ScopeSession.status` reads it now; the event stream's `status`
+event carries it as read at a run-state edge. Each field is read from
+its owner, one after another rather than under one lock, so two fields
+can describe slightly different moments: an axis can read HOMING in
+`axes` a moment before the home appears in `live_work`.
 
 **Fields**
 
-- <a id="Status.axes"></a>`axes`: `dict[StageAxis, AxisPosition]` -- Each stage axis's state and position, None where the position is not known (`MotionAPI.axis_positions`): X, Y and Z, in um. An axis whose state is `moving` or `homing` is moving now; with `turret`, the read of whether anything moves.
+- <a id="Status.axes"></a>`axes`: `dict[StageAxis, AxisPosition]` -- Each stage axis's state and position, None where the position is not known (`MotionAPI.axis_positions`): X, Y and Z, in um. Moving now: an axis whose state is `moving` or `homing`, or `turret` in either.
 - <a id="Status.camera_streaming"></a>`camera_streaming`: `bool | None` -- Whether the camera is grabbing frames, asked of the camera itself (`ImagingAPI.read_streaming`); None when the camera did not answer, the failure reported in the log at each ask.
 - <a id="Status.control"></a>`control`: `ControlSession | None` -- The control session held, None when none is (`ScopeSession.control`).
 - <a id="Status.host_reading"></a>`host_reading`: `HostReading | None` -- This PC's resources as read over the session's startup (`ScopeSession.host_reading`); None until the startup motion has ended.
@@ -12761,7 +12756,7 @@ axis can read HOMING in `axes` a moment before the home appears in
 - <a id="Status.lock"></a>`lock`: `ControlsLock` -- Which of a person's controls the Session locks, and why (`ScopeSession.controls_lock`): its editing policy, not a refusal.
 - <a id="Status.run_refused"></a>`run_refused`: `ProtocolRunRefusedError | None` -- The refusal a run's start would give now for the scope's state alone, None when the state refuses none. None does not promise a run starts: the protocol, an axis's position, the camera feed and the interlocks are judged when the run is asked.
 - <a id="Status.slow_camera_stop"></a>`slow_camera_stop`: `SlowCameraStop | None` -- The camera's slow stop (`SlowCameraStop`): the first stop this session that outlasted the camera's maximum exposure by 5 s, told then as `CameraStopStalledNotice`. None until one is told.
-- <a id="Status.something_to_stop"></a>`something_to_stop`: `bool` -- Whether a press of STOP has anything to stop (`ScopeSession.something_to_stop`); as of the last run-state edge, as `axes` is, so a client watching moves reads them from its position and turret events.
+- <a id="Status.something_to_stop"></a>`something_to_stop`: `bool` -- Whether a press of STOP has anything to stop (`ScopeSession.something_to_stop`). A `status` event's is as of its run-state edge, as its `axes` are; to follow moves, watch the position and turret events.
 - <a id="Status.turret"></a>`turret`: `TurretStatus | None` -- The turret's state and slot (`MotionAPI.turret_status`), None on a scope with no turret; `moving` or `homing` while it turns.
 
 <a id="StepFrames"></a>
@@ -12851,8 +12846,9 @@ A saved setting the camera could not take, and what bring-up used instead.
 What becomes of the saved value is the setting's own rule, not this
 record's: the record says what was saved and what ran. The binning the
 camera delivered at is stored in the saved binning's place, with the
-frame it belongs to, and so is a saved frame the camera cannot run,
-refitted as the API fits one; the saved image mode stays saved.
+frame it belongs to, and a saved frame the camera cannot run is stored
+refitted, as `CameraAPI.set_frame_size` would fit it; the saved image
+mode stays saved.
 
 **Fields**
 
@@ -12961,7 +12957,7 @@ to one of these steps are refused.
 - <a id="TurretSlotQuestion.choices"></a>`choices`: `tuple[int, ...]` -- The slots that hold `objective_id` now, ascending.
 - <a id="TurretSlotQuestion.objective_id"></a>`objective_id`: `str` -- The objective the steps name.
 - <a id="TurretSlotQuestion.reassigned_step_indexes"></a>`reassigned_step_indexes`: `tuple[int, ...]` -- Those of `step_indexes` whose recorded slot now holds another objective; the others recorded no slot.
-- <a id="TurretSlotQuestion.step_indexes"></a>`step_indexes`: `tuple[int, ...]` -- The indexes of the steps the answer points, ascending.
+- <a id="TurretSlotQuestion.step_indexes"></a>`step_indexes`: `tuple[int, ...]` -- The indexes of the steps the answer points at, ascending.
 
 <a id="TurretStatus"></a>
 ## `lumascope.TurretStatus`
@@ -13189,7 +13185,7 @@ A step that ends before it records sends no phase and no `ENDED`.
 **Fields**
 
 - <a id="VideoProgress.elapsed_s"></a>`elapsed_s`: `float | None = None` -- Seconds recorded so far, never past `total_s`; None outside `RECORDING`.
-- <a id="VideoProgress.phase"></a>`phase`: `VideoPhase` -- `RECORDING`, `WRITING` or `ENDED`. `ENDED` follows once any recording or writing phase, on every path that had one.
+- <a id="VideoProgress.phase"></a>`phase`: `VideoPhase` -- `RECORDING`, `WRITING` or `ENDED`. `ENDED` is sent once, after the last `RECORDING` or `WRITING` event, however the step ends.
 - <a id="VideoProgress.progress_pct"></a>`progress_pct`: `float | None = None` -- The percentage of the recorded frames written so far; None outside `WRITING`.
 - <a id="VideoProgress.total_s"></a>`total_s`: `float | None = None` -- The step's recording duration in seconds; None outside `RECORDING`.
 
@@ -13337,7 +13333,7 @@ def outcome_of(exception: BaseException) -> Outcome
 Marks: in-process.  
 Raises nothing.
 
-What *exception* is, as its type says: the one reading of an outcome's kind and words.
+The `Outcome` for *exception*: its kind, title, words and remedy, as the API reports them.
 
 **Args**
 
@@ -15182,7 +15178,7 @@ A notice; bases `Notice`, `Exception`.
 
 A method file saved before the count read each image's own scale.
 
-Every such file carries the old default of 1.0 pixels per micron, which
+Every such file carries the old default of 1.0 pixels per um, which
 described no image, so the load drops it and the count measures each
 image at its own scale. A person who meant 1.0 types it again.
 
@@ -16603,7 +16599,7 @@ has less free than a run needs to start (`'disk_space_insufficient'`).
 **Attributes**
 
 - `operation`: The operation's name as a person reads it ("Stitch").
-- `reason`: Machine-readable refusal code. `'axis_not_plottable'` -- a graph's X or Y names a column of the results file that axis cannot take. `'collision'` -- every image group would write an output under a name another group's output shares, so nothing could be built. `'excluded_inputs'` -- the folder holds only derived outputs, which the build does not take as input. `'fit_impossible'` -- the graphed values cannot give the trendline asked for. `'graph_incomplete'` -- a graph was asked for without a results file, an X axis and a Y axis. `'invalid_path'` -- no folder was given to process. `'invalid_setting'` -- a setting of the build is not one it can use, such as no build chosen, an image shape or scale that is not one, or a playback rate below 1 frame per second. `'manifest_unreadable'` -- a recording's details file is there but cannot be opened, is not JSON, or holds a fact that is not its kind, so the video would build without the color and rate it records. `'method_invalid'` -- the cell-count method holds something the count cannot use. `'method_unreadable'` -- the cell-count method file cannot be read, is not JSON, or has no metadata naming its type and version. `'no_data'` -- the folder holds images, but not the data this operation needs: no Z-stack for a z-projection, no recording frames for a video, nothing a count could count, or a recording where stills are needed. `'no_images'` -- the folder holds no image files. `'no_scale'` -- the image states no scale, so it is counted in pixels, and the method filters a size in microns. `'output_outside_folder'` -- the folder's protocol names a step whose output would be written outside the folder. `'protocol_data_unreadable'` -- the folder's protocol data could not be loaded. `'results_unreadable'` -- the cell-count results file cannot be read as one LumaViewPro writes. `'unsupported_source_format'` -- the source images are not TIFF or OME-TIFF, which the build re-reads. `'exclusive_activity_running'`, `'files_writing'`, `'files_writing_stalled'` and `'disk_space_insufficient'` (the drive the build writes on has less free than a run needs to start), as `ProtocolRunRefusedError` explains them, `'capture_location_unusable'` (the free space where the build would write cannot be read), as `CaptureLocationError` explains it, `'unreadable'`, as `InputFramesUnusableError` explains it, and `'names_exhausted'`, as `CaptureLocationError` explains it (a cell count's results and every numbered name after them), are the same facts.
+- `reason`: Machine-readable refusal code. `'axis_not_plottable'` -- a graph's X or Y names a column of the results file that axis cannot take. `'collision'` -- every image group would write an output under a name another group's output shares, so nothing could be built. `'excluded_inputs'` -- the folder holds only derived outputs, which the build does not take as input. `'fit_impossible'` -- the graphed values cannot give the trendline asked for. `'graph_incomplete'` -- a graph was asked for without a results file, an X axis and a Y axis. `'invalid_path'` -- no folder was given to process. `'invalid_setting'` -- a setting of the build is not one it can use, such as no build chosen, an image shape or scale that is not one, or a playback rate below 1 frame per second. `'manifest_unreadable'` -- a recording's details file is there but cannot be opened, is not JSON, or holds a fact that is not its kind, so the video would build without the color and rate it records. `'method_invalid'` -- the cell-count method holds something the count cannot use. `'method_unreadable'` -- the cell-count method file cannot be read, is not JSON, or has no metadata naming its type and version. `'no_data'` -- the folder holds images, but not the data this operation needs: no Z-stack for a z-projection, no recording frames for a video, nothing a count could count, or a recording where stills are needed. `'no_images'` -- the folder holds no image files. `'no_scale'` -- the image states no scale, so it is counted in pixels, and the method filters a size in um. `'output_outside_folder'` -- the folder's protocol names a step whose output would be written outside the folder. `'protocol_data_unreadable'` -- the folder's protocol data could not be loaded. `'results_unreadable'` -- the cell-count results file cannot be read as one LumaViewPro writes. `'unsupported_source_format'` -- the source images are not TIFF or OME-TIFF, which the build re-reads. `'exclusive_activity_running'`, `'files_writing'`, `'files_writing_stalled'` and `'disk_space_insufficient'` (the drive the build writes on has less free than a run needs to start), as `ProtocolRunRefusedError` explains them, `'capture_location_unusable'` (the free space where the build would write cannot be read), as `CaptureLocationError` explains it, `'unreadable'`, as `InputFramesUnusableError` explains it, and `'names_exhausted'`, as `CaptureLocationError` explains it (a cell count's results and every numbered name after them), are the same facts.
 - `remedy`: The file writer's recovery, for `'files_writing_stalled'`; else None.
 
 `holder` and `holder_trigger` are published, so a REST problem

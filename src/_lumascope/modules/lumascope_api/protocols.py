@@ -98,7 +98,7 @@ class TurretSlotQuestion:
 
     Attributes:
         objective_id: The objective the steps name.
-        step_indexes: The indexes of the steps the answer points, ascending.
+        step_indexes: The indexes of the steps the answer points at, ascending.
         reassigned_step_indexes: Those of ``step_indexes`` whose recorded slot now holds
             another objective; the others recorded no slot.
         choices: The slots that hold ``objective_id`` now, ascending.

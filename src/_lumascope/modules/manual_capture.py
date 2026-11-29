@@ -83,15 +83,18 @@ class SavedStill:
         z_um: The focus position, in um, likewise.
         well_label: The well at that position; None off the plate's wells,
             on a plate with none, or at an unknown position.
-        significant_bits: The depth of the array saved: the frame's as
-            captured, or 8 for an overlay copy, the frame's 8-bit rendering.
-            A scaled encoding stores the frame left-justified in its file.
+        significant_bits: The frame's depth as captured (12 for a 12-bit
+            frame), or 8 for an overlay copy, the frame's 8-bit rendering.
+            It is not the file's depth: a ``SCALED`` file stores the frame
+            left-justified in 16 bits and its own record states 16; read the
+            file's record to scale the file's values.
         output_format: The format it was saved in; never the hyperstack, which
             a single capture has no meaning for.
         record: The instrument's account of the frame (``FrameRecord``); an
             overlay copy carries its frame's.
-        statistics: The values of the array saved, in its counts at
-            ``significant_bits``.
+        statistics: The frame's values as captured, in counts at
+            ``significant_bits``; a ``SCALED`` file's values are these times
+            2 ** (16 - ``significant_bits``).
     """
 
     file: pathlib.Path

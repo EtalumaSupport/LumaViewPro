@@ -181,8 +181,7 @@ class RunEnding:
             its member, and any other word fails where the ending is made.
         reason: Why the run ended; a plain string of the set is taken as
             its member, and any other word fails where the ending is made.
-        title: Short human sentence, suitable as a popup heading: the
-            reason's heading.
+        title: A short heading for ``message``: the reason's heading.
         message: The sentence a user reads. Never a raw exception
             string -- those go to the log, not into a field a remote
             caller serializes.
@@ -499,26 +498,20 @@ class CaptureTally:
 )
 @dataclasses.dataclass(frozen=True)
 class RunOutcome:
-    """How a run ended, and what its merge produced.
+    """How a run ended, and what it produced.
 
-    The first four fields say how the run ended, as whatever ended it
-    recorded (``status``, ``reason``, ``title``, ``message``), with the boards a
-    disconnect lost (``unconnected_parts``) and the axes a lost position
-    left unplaced (``axes_without_position``); the next three describe
-    the merge, the next the autofocus characterization data, the next
-    the focus a standalone autofocus chose, then what the run captured, which steps putting the scope back after it
-    did not finish, whether a scan's focus was written into the caller's
-    protocol, which steps' autofocus did not focus, and last how long the
-    run's end waited for its videos to save. A
-    non-composite run carries no artifact_path and no merge_reason under
-    whatever status it ended in, and a run that saved
-    no autofocus data carries no autofocus_data_path, so a caller reads one
-    shape for every run kind.
+    ``status``, ``reason``, ``title`` and ``message`` say how it ended;
+    ``unconnected_parts`` and ``axes_without_position`` say what a
+    disconnect or a lost position left. A composite's merge is
+    ``artifact_path``, ``merge_reason`` and ``merge_failure``; an
+    autofocus's result is ``autofocus_z_um``, ``autofocus_data_path`` and
+    ``focus_written``. Every run kind has every field, None or empty where
+    it does not apply, so a caller reads one shape.
 
     Attributes:
         status: How the run ended.
-        reason: Why the RUN ended.
-        title: Short human sentence, suitable as a popup heading.
+        reason: Why the run ended.
+        title: A short heading for ``message``.
         message: The sentence a user reads.
         unconnected_parts: The boards found disconnected when the run
             ended ``'camera_disconnected'`` or ``'hardware_disconnected'``,
@@ -528,7 +521,7 @@ class RunOutcome:
             empty for every other reason.
         artifact_path: The file the merge produced, where it landed; None
             when it produced none, and on every run that has no merge.
-        merge_reason: Why the MERGE produced no file. None on success and
+        merge_reason: Why the merge produced no file. None on success and
             on every run that has no merge, so a caller can branch on
             artifact_path and still log one field.
         merge_failure: The reason of the outcome the merge failed with

@@ -514,10 +514,11 @@ class ControlsLock:
 class Status:
     """What the scope is doing, in one read, for a client that has just connected.
 
-    Each field is read from its owner, one after another rather than under
-    one lock, so two fields can describe slightly different moments: an
-    axis can read HOMING in ``axes`` a moment before the home appears in
-    ``live_work``.
+    ``ScopeSession.status`` reads it now; the event stream's ``status``
+    event carries it as read at a run-state edge. Each field is read from
+    its owner, one after another rather than under one lock, so two fields
+    can describe slightly different moments: an axis can read HOMING in
+    ``axes`` a moment before the home appears in ``live_work``.
 
     Attributes:
         live_work: Everything the session is still doing
@@ -528,17 +529,17 @@ class Status:
         control: The control session held, None when none is
             (``ScopeSession.control``).
         something_to_stop: Whether a press of STOP has anything to stop
-            (``ScopeSession.something_to_stop``); as of the last run-state
-            edge, as ``axes`` is, so a client watching moves reads them
-            from its position and turret events.
+            (``ScopeSession.something_to_stop``). A ``status`` event's is as
+            of its run-state edge, as its ``axes`` are; to follow moves,
+            watch the position and turret events.
         run_refused: The refusal a run's start would give now for the
             scope's state alone, None when the state refuses none. None does not
             promise a run starts: the protocol, an axis's position, the
             camera feed and the interlocks are judged when the run is asked.
         axes: Each stage axis's state and position, None where the
             position is not known (``MotionAPI.axis_positions``): X, Y and
-            Z, in um. An axis whose state is ``moving`` or ``homing`` is
-            moving now; with ``turret``, the read of whether anything moves.
+            Z, in um. Moving now: an axis whose state is ``moving`` or
+            ``homing``, or ``turret`` in either.
         turret: The turret's state and slot (``MotionAPI.turret_status``),
             None on a scope with no turret; ``moving`` or ``homing`` while
             it turns.

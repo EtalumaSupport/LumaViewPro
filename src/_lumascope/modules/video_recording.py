@@ -349,7 +349,7 @@ class RecordingFinished:
     """What a manual recording's operation answers once it is done.
 
     Attributes:
-        end_reason: Why frame selection ended, the manifest's
+        end_reason: Why the recording stopped taking frames, the manifest's
             ``end_reason``; None when the recording never got as far as
             recording.
         save_wait_s: Seconds saving ran on after the recording ended; None

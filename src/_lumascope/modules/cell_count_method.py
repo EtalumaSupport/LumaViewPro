@@ -137,8 +137,8 @@ class CellCountFilters:
     """Which regions a count keeps, each bound checked as the filters are built.
 
     Attributes:
-        area_um2: A region's area, in square microns.
-        perimeter_um: A region's perimeter, in microns.
+        area_um2: A region's area, in square um.
+        perimeter_um: A region's perimeter, in um.
         sphericity: How round a region is, 4 pi times its area over its
             perimeter squared: 1 for a circle, toward 0 for a long or ragged
             one, -1 for a region with no perimeter.
@@ -179,7 +179,7 @@ class CellCountMethod:
 
     Attributes:
         pixels_per_um: The scale every image is counted at, in camera
-            pixels per micron; None counts each image at its own scale.
+            pixels per um; None counts each image at its own scale.
         fluorescent_mode: Bright cells on a dark field; False inverts the
             image first.
         threshold_pct: The brightness that separates a cell from the field,

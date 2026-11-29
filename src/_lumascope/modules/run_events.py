@@ -47,8 +47,9 @@ class VideoProgress:
     A step that ends before it records sends no phase and no ``ENDED``.
 
     Attributes:
-        phase: ``RECORDING``, ``WRITING`` or ``ENDED``. ``ENDED`` follows once
-            any recording or writing phase, on every path that had one.
+        phase: ``RECORDING``, ``WRITING`` or ``ENDED``. ``ENDED`` is sent
+            once, after the last ``RECORDING`` or ``WRITING`` event, however
+            the step ends.
         elapsed_s: Seconds recorded so far, never past ``total_s``; None
             outside ``RECORDING``.
         total_s: The step's recording duration in seconds; None outside
@@ -175,7 +176,7 @@ class FilesWritten:
 )
 @dataclasses.dataclass(frozen=True, kw_only=True)
 class RunEvents:
-    """The handlers a run calls as it goes, each optional; a misspelt one fails here.
+    """The handlers a run calls as it goes, each optional; a misspelled one raises ``TypeError`` here.
 
     Every event but ``frame_captured`` arrives on the thread that sends it,
     unless ``on_ui_thread`` is set: then through the process's UI dispatcher
@@ -192,7 +193,8 @@ class RunEvents:
     Attributes:
         scan_started: ``(scan_index, scans_remaining, period_s)`` as a scan
             begins: the scan's index from 0, how many scans remain with
-            this one, and the protocol's period in seconds.
+            this one, and the protocol's period in seconds, 0 or None for
+            one scan.
         scan_ended: ``(scan_index, scans_remaining, period_s)`` as a scan
             ends, a stopped one included: how many remain after it.
         step_started: ``(step_index)`` as each step begins, step 0 included,
@@ -210,8 +212,8 @@ class RunEvents:
             release, for a composite once its merge settles, which may be
             before or after its ``files_written``. ``run_dir`` is None for a run that
             saved nothing.
-        files_written: ``(run_dir, files)`` once the run's last image write
-            has landed: ``files`` is ``FilesOutcome.WRITTEN``, or
+        files_written: ``(run_dir, outcome)`` once the run's last image write
+            has landed: ``outcome`` is ``FilesOutcome.WRITTEN``, or
             ``INCOMPLETE`` when some of its images are not on disk.
         on_ui_thread: Whether the handlers above but ``frame_captured``
             run on the UI dispatcher's thread. A GUI sets it for handlers
