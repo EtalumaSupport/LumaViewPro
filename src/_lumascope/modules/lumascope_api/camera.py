@@ -615,7 +615,7 @@ def _refuse_unless_restorable(snapshot: dict) -> None:
     at each write, against the range in force once the geometry is back.
 
     Raises:
-        ArgumentRefusedError: ``'not_a_number'`` or ``'wrong_kind'``, naming
+        ArgumentRefusedError: ``'not_a_number'`` or ``'out_of_range'``, naming
             the setting, a frame side by its axis.
     """
     for setting in ('gain_db', 'exposure_ms', 'black_level'):
@@ -2019,7 +2019,7 @@ class CameraAPI:
 
         Raises:
             ArgumentRefusedError: ``'not_a_number'``, the gain is not a
-                finite number; ``'wrong_kind'``, it is below 0. Nothing was
+                finite number; ``'out_of_range'``, it is below 0. Nothing was
                 sent to the camera.
             CameraSettingRejected: A live driver refused the gain or raised
                 from the write (chained). It carries the words its reporter
@@ -2074,7 +2074,7 @@ class CameraAPI:
 
         Raises:
             ArgumentRefusedError: ``'not_a_number'``, the exposure is not a
-                finite number; ``'wrong_kind'``, it is 0 or below. Nothing
+                finite number; ``'out_of_range'``, it is 0 or below. Nothing
                 was sent to the camera.
             CameraSettingRejected: A live driver refused the exposure or
                 raised from the write (chained). It carries the words its
@@ -2144,8 +2144,8 @@ class CameraAPI:
             ArgumentRefusedError: ``'not_offered'``, a ``mode`` other than
                 those two: a one-shot is not set here. ``'missing_key'``,
                 ``CONTINUOUS`` without ``settings``; ``'not_read'``, ``OFF``
-                with them. ``'not_a_number'`` or ``'wrong_kind'``, one of
-                the settings is not a number or is outside its range;
+                with them. ``'not_a_number'``, one of the settings is not a
+                number; ``'out_of_range'``, one is outside its range;
                 ``'gain_range_inverted'``, their minimum gain is above their
                 maximum. Nothing is sent.
         """
@@ -2830,7 +2830,7 @@ class CameraAPI:
             limits, floored to even sides.
 
         Raises:
-            ArgumentRefusedError: ``'wrong_kind'``, a side is 0 or below.
+            ArgumentRefusedError: ``'out_of_range'``, a side is 0 or below.
                 Nothing reaches the camera or is saved.
             HardwareCommandRefusedError: ``'exclusive_activity_running'``, a
                 run, a diagnostic, a home or a recording holds the scope (a
@@ -2883,7 +2883,7 @@ class CameraAPI:
         restore's saved frame alike.
 
         Raises:
-            ArgumentRefusedError: ``'not_a_number'`` or ``'wrong_kind'``, a
+            ArgumentRefusedError: ``'not_a_number'`` or ``'out_of_range'``, a
                 side that is no size (``_held_to_range``).
             CameraSettingRejected: ``'camera_read_failed'``, the binning
                 could not be read.
@@ -3499,7 +3499,7 @@ class CameraAPI:
                 (``capabilities.camera_supports_black_level`` is False).
                 Nothing reached the camera.
             ArgumentRefusedError: ``'not_a_number'``, ``level`` is not a
-                finite number; ``'wrong_kind'``, it is below 0. Nothing was
+                finite number; ``'out_of_range'``, it is below 0. Nothing was
                 sent to the camera.
             CameraSettingRejected: The camera refused it, as a camera holding
                 its black level automatically does, or raised from the write
@@ -4418,7 +4418,7 @@ class CameraAPI:
             HardwareCommandRefusedError: ``'not_connected'``, naming the
                 camera: none is connected and the snapshot holds a setting
                 to restore, or the restore found it removed.
-            ArgumentRefusedError: ``'not_a_number'`` or ``'wrong_kind'``, a
+            ArgumentRefusedError: ``'not_a_number'`` or ``'out_of_range'``, a
                 gain, exposure, black level or frame side in the snapshot
                 that its setter refuses, naming it (a frame side by its
                 axis). Nothing was written.
@@ -4936,7 +4936,7 @@ class CameraAPI:
                 ``CONTINUOUS`` without ``auto_gain_settings``; ``'not_read'``,
                 ``auto_gain_settings`` with any other ``auto_gain``;
                 ``'not_a_number'``, one of the settings, the gain or the
-                exposure is not a finite number; ``'wrong_kind'``, the gain
+                exposure is not a finite number; ``'out_of_range'``, the gain
                 is below 0, the exposure 0 or below, or one of the settings
                 outside its range; ``'gain_range_inverted'``, the settings'
                 minimum gain is above their maximum. Nothing was written.

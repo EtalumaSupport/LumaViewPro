@@ -1159,9 +1159,9 @@ class ImagingAPI:
             once the bound runs out first.
 
         Raises:
-            ArgumentRefusedError: ``'wrong_kind'``, a ``frames_summed`` that is
-                not a whole number of at least 1; ``'out_of_range'``, one
-                above ``SUM_COUNT_RANGE``'s 100; ``'not_a_number'`` or
+            ArgumentRefusedError: ``'not_a_number'`` or ``'out_of_range'``, a
+                ``frames_summed`` that is not a whole number of at least 1,
+                or one above ``SUM_COUNT_RANGE``'s 100; ``'not_a_number'`` or
                 ``'out_of_range'``, a ``timeout_s`` or ``sum_delay_s`` that is
                 no wait.
             HardwareCommandRefusedError: the lane is closed, or a run, a
@@ -1476,7 +1476,7 @@ class ImagingAPI:
             camera and (H, W, 3) for a color one, and its record.
 
         Raises:
-            ArgumentRefusedError: ``'wrong_kind'``, ``frames_summed`` is not a
+            ArgumentRefusedError: ``'out_of_range'``, ``frames_summed`` is not a
                 whole number of at least 1; ``'not_a_number'`` or
                 ``'out_of_range'``, a time is not a wait from 0 to 30 days, or
                 the wait for the capture and every frame of its sum together
@@ -1588,8 +1588,8 @@ class ImagingAPI:
                 are budgeted here, before they are owed.
 
         Raises:
-            ArgumentRefusedError: ``'wrong_kind'``, ``'not_a_number'`` or
-                ``'out_of_range'``, as ``submit_still`` says.
+            ArgumentRefusedError: ``'not_a_number'`` or ``'out_of_range'``, as
+                ``submit_still`` says.
         """
         refuse_unless_count(sum_count, 'frames_summed')
         refuse_outside(sum_count, 'frames_summed', SUM_COUNT_RANGE)
@@ -2190,7 +2190,7 @@ class ImagingAPI:
             with no channel's false color applied.
 
         Raises:
-            ArgumentRefusedError: ``'wrong_kind'``, ``frames_summed`` is not a
+            ArgumentRefusedError: ``'out_of_range'``, ``frames_summed`` is not a
                 whole number of at least 1; ``'not_a_number'`` or
                 ``'out_of_range'``, a time is not a wait from 0 to 30 days, or
                 the wait for every frame of the sum together is longer.

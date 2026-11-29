@@ -3244,7 +3244,7 @@ class ScopeSession:
 
         Raises:
             ArgumentRefusedError: ``'channel_unknown'``, ``channel`` is not a
-                channel; ``'wrong_kind'``, ``frames_summed`` is not a whole number
+                channel; ``'out_of_range'``, ``frames_summed`` is not a whole number
                 of at least 1; ``'not_a_number'`` or ``'out_of_range'``, a time is not a wait
                 from 0 to 30 days, or the wait for the capture
                 and every frame of its sum together is longer. Nothing is
