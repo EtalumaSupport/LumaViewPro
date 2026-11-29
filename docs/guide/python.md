@@ -341,7 +341,8 @@ a host with a window, they are refused (`'wait_on_ui_thread'`) until the
 operation is done, as every waiting member is. A still's `stop()` does nothing, and a move's or a
 home's stop can be refused or fail as `stop_motion()` can. In-process each run
 also has a waiting form (`run_single_scan`, `run_protocol`, ...). Over REST a run
-is a job ([Jobs](rest.md#jobs)).
+is a job ([Jobs](rest.md#jobs)). An `asyncio` program waits for one off its
+event loop: `outcome = await asyncio.to_thread(running.result)`.
 
 ```python
 import threading
