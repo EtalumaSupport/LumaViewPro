@@ -166,10 +166,10 @@ class AutoGainSettings:
         min_gain_db: The lowest gain the loop may set, in dB, 0 or more.
         max_gain_db: The highest gain the loop may set, in dB, at least
             ``min_gain_db``.
-        max_exposure_ms: The longest exposure the loop may set, in ms; None
-            for the camera's own longest.
+        max_exposure_ms: The longest exposure the loop may set, in ms, above
+            0; None for the camera's own longest.
         min_exposure_ms: The exposure at or below which a lock is
-            ``AT_MINIMUM``, in ms; None for no floor.
+            ``AT_MINIMUM``, in ms, above 0; None for no floor.
     """
 
     target_brightness: float

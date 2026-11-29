@@ -9318,9 +9318,9 @@ minimum gain above the maximum, `'gain_range_inverted'`.
 
 **Fields**
 
-- <a id="AutoGainSettings.max_exposure_ms"></a>`max_exposure_ms`: `float | None = None` -- The longest exposure the loop may set, in ms; None for the camera's own longest.
+- <a id="AutoGainSettings.max_exposure_ms"></a>`max_exposure_ms`: `float | None = None` -- The longest exposure the loop may set, in ms, above 0; None for the camera's own longest.
 - <a id="AutoGainSettings.max_gain_db"></a>`max_gain_db`: `float` -- The highest gain the loop may set, in dB, at least `min_gain_db`.
-- <a id="AutoGainSettings.min_exposure_ms"></a>`min_exposure_ms`: `float | None = None` -- The exposure at or below which a lock is `AT_MINIMUM`, in ms; None for no floor.
+- <a id="AutoGainSettings.min_exposure_ms"></a>`min_exposure_ms`: `float | None = None` -- The exposure at or below which a lock is `AT_MINIMUM`, in ms, above 0; None for no floor.
 - <a id="AutoGainSettings.min_gain_db"></a>`min_gain_db`: `float` -- The lowest gain the loop may set, in dB, 0 or more.
 - <a id="AutoGainSettings.target_brightness"></a>`target_brightness`: `float` -- The brightness the loop drives the frame to, a fraction of full scale: above 0, at most 1.
 
