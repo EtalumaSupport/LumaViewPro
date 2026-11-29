@@ -4366,8 +4366,9 @@ class HardwareCommandRefusedError(Refusal, Exception):
     relative base, or Z for the backlash approach. Nothing was driven and
     the axis keeps its state.
     So does a move or a home the stage's own interlock refused before
-    anything moved (``INTERLOCK_REASONS``): the lid is open, or the stage
-    has no power; the refused axis is where it was, its position known.
+    anything moved: ``'lid_open_before_motion'``, the lid is open, or
+    ``'stage_unpowered_before_motion'``, the stage has no power; the refused
+    axis is where it was, its position known.
     A capture asked of a camera that is connected but not streaming is
     refused ``'camera_not_streaming'``: nothing can deliver its frame.
 

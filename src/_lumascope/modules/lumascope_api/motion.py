@@ -225,8 +225,9 @@ Interlock.__doc__ = """A stage hardware interlock. Either one, open, refuses a h
 
     Its value is also the reason the driver's fault carries when the
     interlock stops a command, which stays a string, as every reason does;
-    a command it stopped before anything moved is refused with its
-    ``REFUSED_BEFORE_MOTION`` reason.
+    a command it stopped before anything moved is refused
+    (``HardwareCommandRefusedError``) with a reason of its own,
+    ``'lid_open_before_motion'`` or ``'stage_unpowered_before_motion'``.
     """
 
 
@@ -324,7 +325,14 @@ class TurretChanged:
 
 
 class MotionAPI:
-    """Motion sub-API. Owns the motion state and every stage, focus and turret body."""
+    """The stage (X and Y), focus (Z) and turret: moves, homes and positions.
+
+    X, Y and Z are in um, a plate position in mm (``move_to_plate``,
+    ``move_to_well``), the turret by slot. A move's ``start_*`` form returns
+    an ``Operation`` to wait on or stop (over REST, a job); its blocking
+    form, ``move_*`` or ``home``, waits and is in-process only.
+    ``stop_motion`` stops every axis and ends the live run.
+    """
 
     _MOTION_POLL_INTERVAL = 0.02  # the sleep between polls, not their period
     # How long an axis may sit MOVING with the motor board disconnected
@@ -1080,10 +1088,8 @@ class MotionAPI:
     def stop_motion(self) -> None:
         """Stop all in-flight motor moves.
 
-        Idempotent. Uses the firmware-side ``STOP`` command, which the motor
-        controller implements as ``motorstop`` (target=actual on all axes).
-        It does not wait behind the lane, so a stop reaches the board while
-        a move holds the lane.
+        Idempotent. Each axis stops where it is. The stop does not wait
+        behind queued moves, so it reaches the board while a move drives.
 
         A home is stopped only on a board that can take a STOP while it
         homes (the LS720's); on any other, a Stop while the home drives is
@@ -1102,7 +1108,7 @@ class MotionAPI:
                 Nothing was sent.
             MotorStopFailedError: the board did not take the STOP, so the
                 stage may still be moving. Chained from the driver's
-                error. The stop generation has moved regardless.
+                error. The moves asked before it are withheld regardless.
         """
         logger.info(f'[SCOPE API ] stop_motion pressed by {current_caller().words}')
         self._stop_motion_while(lambda: True, marks=True, pressed=True)
@@ -2299,14 +2305,10 @@ class MotionAPI:
         user should wait; an UNKNOWN one has lost its reference, and its
         user must home.
 
-        Offered as a question rather than only as an exception: a caller
-        whose move is optional -- one that should be skipped rather than
-        attempted on an axis whose position was never established -- could
-        otherwise only discover the answer by provoking the refusal and
-        catching it, which is indistinguishable from swallowing a real one.
-        Stricter than a move's own refusal by one state: a HOMING axis is
-        answered here, because its reference is still being established,
-        while a move lets it drive so the home can finish.
+        A caller whose move is optional asks here and skips the move, in
+        place of provoking the refusal. A HOMING axis is answered here,
+        since its reference is still being established, though a move lets
+        it drive so the home can finish.
 
         A scope with no axes answers nothing: it has no position to lose,
         so nothing about it is unknown.
@@ -2342,10 +2344,6 @@ class MotionAPI:
         With the motor board lost every axis is UNKNOWN, with no position.
         No serial I/O.
 
-        The state lock is taken first and the cache lock inside it. Every
-        path that nests the two takes them in this order, so it cannot meet
-        its reverse.
-
         Returns:
             dict[StageAxis, AxisPosition]: Stage axis to (state, position), in
                 the scope's axis order.
@@ -2354,6 +2352,8 @@ class MotionAPI:
             Nothing.
         """
         lost = self._board_lost()
+        # The state lock first and the cache lock inside it: every path that
+        # nests the two takes them in this order, so it cannot meet its reverse.
         with self._axis_state_lock:
             states = dict(self._axis_state)
             with self._pos_cache_lock:
@@ -3120,7 +3120,7 @@ class MotionAPI:
         """Start X and Y moving to ``at`` on the selected plate; return the started moves.
 
         ``at`` is in mm from the plate's top-left, at the live stage
-        offset, the number a person types into a position box. An axis that
+        offset. An axis that
         is None is left where it is, a move under way on it included, so a
         caller moving X alone leaves Y alone. The axes given are asked once
         whether they know their position and are started on one task of the
@@ -3602,9 +3602,9 @@ class MotionAPI:
 
         Args:
             z_um: Where Z goes, in um.
-            overshoot_enabled: None for the API's approach from below; True or False
-                forces the approach on or off, for a bench script measuring the
-                backlash.
+            overshoot_enabled: Whether Z approaches the target from below,
+                taking the backlash the same way each time; None, the
+                default, approaches from below.
             ignore_limits: True to drive past Z's configured travel,
                 never past the motor's safety limit. In-process only: a wire
                 request that sends it is refused as ``invalid_request``.
@@ -3704,14 +3704,14 @@ class MotionAPI:
         """Start Z moving by a distance, in um; return the started move.
 
         The distance is added to Z's board target, so a move still under
-        way is added to. A move by a distance takes no approach from below;
-        ``overshoot_enabled`` is the bench script's override, as for
-        ``start_move_z``.
+        way is added to. A move by a distance takes no approach from below
+        unless ``overshoot_enabled`` asks for one.
 
         Args:
             dz_um: How far Z moves, in um.
-            overshoot_enabled: None for no approach from below; True or False forces it
-                on or off, for a bench script.
+            overshoot_enabled: Whether Z approaches the target from below,
+                taking the backlash the same way each time; None, the
+                default, does not.
 
         Returns:
             The move's ``Operation``, as ``start_move_z``'s.
@@ -3748,8 +3748,9 @@ class MotionAPI:
 
         Args:
             dz_um: How far Z moves, in um.
-            overshoot_enabled: None for no approach from below; True or False forces it
-                on or off, for a bench script.
+            overshoot_enabled: Whether Z approaches the target from below,
+                taking the backlash the same way each time; None, the
+                default, does not.
 
         Raises:
             ArgumentRefusedError: ``'not_a_number'``, as
@@ -3796,7 +3797,7 @@ class MotionAPI:
             axis: The axis to jog: ``'X'``, ``'Y'`` or ``'Z'``.
             steps: How many steps, signed: ``1`` or ``-1`` for one step up
                 or down, a fraction or a multiple for a gesture that scales
-                it (scroll-to-focus's speed).
+                it.
             coarse: True for the coarse step, False for the fine one.
 
         Returns:
@@ -3934,6 +3935,11 @@ class MotionAPI:
         or when the driver stops waiting for a board that has stopped
         answering; either ends it in ``HomingFaultError``.
 
+        While it runs, the home holds the scope as a run does: every other
+        request to the scope is refused, naming the home, until it ends.
+        Asked by an activity that already holds the scope (a diagnostic), it
+        runs as that activity's work and takes no claim of its own.
+
         Args:
             axis: ``'Z'`` homes the Z axis only. ``'T'`` homes the turret
                 (parks Z at 0, homes T, restores Z), and is refused while
@@ -3989,12 +3995,6 @@ class MotionAPI:
             ConfigurationDefectError: ``'scope_not_composed'``, ``put_back``
                 is None on a scope no session composes, which has no setting
                 to read; nothing was asked of the scope.
-
-        While it runs, the home holds the scope as a run
-        does: every other request to the scope is refused, naming the home,
-        and the controls lock until it ends. Asked by an activity that
-        already holds the scope (the support report's diagnostic), it runs
-        as that activity's work and takes no claim of its own.
         """
         refuse_waiting_on_ui_thread('home')
         impl = self._home_body(axis)
@@ -4172,16 +4172,19 @@ class MotionAPI:
         Raises:
             HardwareCommandRefusedError: ``'not_connected'`` or
                 ``'axis_absent'``, no motor controller or no turret, refused
-                before Z is parked, with nothing driven or recorded; or a
-                recording holds the scope: its frames carry the pixel size of
-                the objective it started with.
+                before Z is parked, with nothing driven or recorded; or
+                ``'exclusive_activity_running'``, a run, a diagnostic, a home
+                or a recording holds the scope (a recording's frames carry the
+                pixel size of the objective it started with).
             AxisStateUnknownError: The turret position is unknown.
             PositionOutOfRangeError: The slot is not a whole number 1 to 4.
-            MoveFaultError: The Z park, the turret move or the Z restore did
-                not arrive and its axis is UNKNOWN, as ``start_move_z`` lists
-                the reasons; or ``'driver_failed'``, the board did not take a
-                command. The slot is unknown afterwards, whichever of the
-                three it was.
+            MoveFaultError: ``'driver_failed'``, the board did not take a
+                command; or the Z park, the turret move or the Z restore did
+                not arrive and its axis is UNKNOWN, the motion monitor's
+                ``'stalled'``, ``'board_lost'``,
+                ``'position_unread_after_move'``, ``'status_unread'`` or
+                ``'monitor_ended_mid_move'``, or ``'faulted'``. The slot is
+                unknown afterwards, whichever of the three it was.
             MoveStoppedError: ``'stopped'``, a stop ended one of the three;
                 ``'lid_open_mid_move'``, the lid was opened while it moved;
                 ``'superseded'``, another move or a home took its axis first.
@@ -4216,9 +4219,9 @@ class MotionAPI:
 
         Raises:
             HardwareCommandRefusedError: ``'not_connected'`` or
-                ``'axis_absent'``, no motor controller or no turret; or a
-                run, a diagnostic, a home or a recording holds the scope.
-                Nothing was driven.
+                ``'axis_absent'``, no motor controller or no turret; or
+                ``'exclusive_activity_running'``, a run, a diagnostic, a home
+                or a recording holds the scope. Nothing was driven.
             PositionOutOfRangeError: The slot is not a whole number 1 to 4.
                 Nothing was driven.
         """
