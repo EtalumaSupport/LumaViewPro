@@ -10,11 +10,15 @@ events and listeners, and operations. A still as an image,
 ### Where it runs
 
 The API is the `lumascope` package in LumaViewPro's
-source; the installed app keeps it inside its program file, where no other
+source, not published to PyPI; the installed app keeps it inside its program file, where no other
 Python reaches it. Get the source and run its install script, as LumaViewPro's
-[README](https://github.com/EtalumaSupport/LumaViewPro#getting-started) says
+[README](https://github.com/EtalumaSupport/LumaViewPro#quick-install) says
 (Python 3.12 or 3.13): the script makes `lumascope` importable by the Python
-it installed into, and that Python runs your program. A Python it did not
+it installed into, and that Python runs your program. On macOS and Linux the
+script installs into `venv/` in the source folder, so run your program with
+`venv/bin/python`; on Windows it installs into the Python 3.12 or 3.13 it
+finds and names (`Using: ...`), or into `venv\` with `--venv`, run as
+`venv\Scripts\python`. A Python it did not
 install into fails at the import, `ModuleNotFoundError: No module named
 'lumascope'`. A Python whose installed packages are not the ones
 `requirements.txt` pins is refused at the import, `PackagesNotAsPinnedError`.
@@ -129,6 +133,17 @@ it. Logging is configured once per process: a call asking for another logging
 than the process already has is refused (`LoggingConfigurationRefusedError`,
 `'logging_configured_otherwise'`), and changes nothing.
 
+**The support bundle.** What Etaluma support asks for is
+`session.make_support_report(output_dir=...)`: a ZIP of the boards', motors'
+and camera's answers, the data folder and the logs, written into `output_dir`.
+It takes minutes, and its hardware steps hold the scope as a diagnostic does;
+started while a run holds the scope, it skips them and says so in the ZIP.
+`session.make_logs_zip(output_dir=...)` zips the logs, the data folder and the
+settings alone, touching no hardware and holding nothing. Each answers a
+[`SupportReportSaved`](../api-reference.md#SupportReportSaved), the ZIP's
+`path`. Over REST each is its `start_` form, a job, and `output_dir` is a name
+in the live folder; the ZIP is downloaded from `GET /api/v1/files/<name>`.
+
 ### Hearing bring-up
 
 Bring-up has happened by the time `create` returns. What
@@ -172,6 +187,11 @@ its window stays live.
 
 ### Shutting down
 
+Call `session.shutdown()` at the end of every program, in a `finally`. A
+process that exits without it still turns the LEDs off, stops motion and
+disconnects, but waits for no file still being written and, with
+`settings_file`, loses a setting written in its last second.
+
 `session.shutdown()` first finishes what the session is doing:
 it stops a live run and recording, then waits for their files and any
 post-processing to be written. Then it turns the LEDs off, stops motion and
@@ -196,7 +216,8 @@ outcome listener in the process, as a
 [`Notification`](../api-reference.md#Notification). That includes an outcome
 nobody asked for, and a notice that answers a call you just made (`solicited`
 True), such as the model saved for the next start. `shown` is whether it is for
-display now. An outcome muted when it happened -- during an unattended run, at
+display now. An outcome muted when it happened -- during an unattended run (a
+scan or a protocol, or a run under a `claim=`), at
 shutdown, or the same title shown less than 10 s before -- arrives with `shown`
 False. It arrives again, with the same `outcome_id` and `shown` True, if it is
 later shown. A program that displays opens only the shown ones; one that records keeps
@@ -251,8 +272,8 @@ scope.imaging.remove_frame_listener(on_frame)
 ## Events and listeners
 
 Each change the scope makes is delivered to the listeners registered for it,
-and over REST as an event on the event stream -- but the frame events, which
-the live view carries. The
+and over REST as an event on the event stream -- but a live frame, which the
+live view carries, and a run's `frame_captured`, whose images are its files. The
 [events table](../api-reference.md#events) lists every event, the member that
 delivers it, its record (the callback's arguments, in order) and how it
 reaches a REST client. Each `add_*_listener` has its `remove_*_listener`.
@@ -273,7 +294,8 @@ scope.motion.remove_position_listener(on_position)
 ```
 
 **Threads.** A listener is called on the thread that made the change: the
-IO lane for a move or an LED, the camera's thread for a frame. So a listener
+IO lane or the motion monitor for a move, the IO lane for an LED, the camera's
+thread for a frame. So a listener
 returns quickly, and does not call back into the API and wait. A listener's
 raise is reported once and the other listeners are still called, so a listener
 need not guard itself. A host with a window tells the process once, before its
@@ -293,10 +315,14 @@ arguments, `(image, frames_summed, frame_significant_bits, channel)`, the last
 the channel the frame was taken for. A still (`manual_capture.start_save_still`) takes
 `events` as well and sends `frame_captured` alone, once its file is written.
 
-**Levels and edges.** The run-state listener is a level: it is called once at
-registration with the state now, then on every change, so a display that
-registers late is not wrong. Every other listener hears changes from its
-registration on; read the current value first.
+**Levels and edges.** `session.add_status_listener` is a level: its listener
+is called with no arguments once at registration, then at every run-state
+change, and reads `session.status`, so a display that registers late is not
+wrong. Every other listener hears changes from its registration on; read the
+current value first. A run you did not start -- the window's, another
+script's -- is `session.last_run()` (`POST /api/v1/last_run`), the last run's
+operation, live or ended, None before any run: its progress and its end, not
+its per-step events, which stay with its starter.
 
 ## Operations
 
