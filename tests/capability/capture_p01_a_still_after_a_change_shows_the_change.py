@@ -1,4 +1,4 @@
-"""A still taken right after an LED change or a Z move shows the scene after it.
+"""A still taken right after an LED change, a gain change or a Z move shows the scene after it.
 
 The capture readiness row: a capture waits until every change is met by its
 source's rule (``capabilities.frame_rules``, the camera's timing record when
@@ -13,9 +13,18 @@ them.
 2. LED off -> on, ``--trials`` times: a dark still, the shown channel lit at
    its stored current, one still at once (``session.capture_still``), then
    ``--later`` stills of the lit scene.
-3. Z by ``--dz`` and back, ``--trials`` times each way: a still before,
+3. The shown channel's gain up by ``--dgain`` and back, ``--trials``
+   times each way: a still before, ``set_channel_settings`` (the shown
+   channel's camera takes it before it is stored), one still at once, then
+   ``--later`` stills.
+4. Z by ``--dz`` and back, ``--trials`` times each way: a still before,
    ``move_z_by`` (it returns once Z has arrived), one still at once, then
    ``--later`` stills.
+
+Each kept still's judgment names who counted each frame toward its change
+(``Credit.by``: the capture's drain, a grab, or the frame's delivery), the
+figure ``<trial>.counted_by``; on a scope this is each SDK's own delivery
+thread counting.
 
 Each trial's figures are the distance from the kept still to the last later
 still, the distance between the last two later stills (the scene's own
@@ -63,6 +72,7 @@ def _arguments():
     parser.add_argument('--trials', type=int, default=5)
     parser.add_argument('--later', type=int, default=5)
     parser.add_argument('--dz', type=float, default=100.0, help='um')
+    parser.add_argument('--dgain', type=float, default=6.0, help='dB')
     parser.add_argument('--z', type=float, default=None, help='the focus Z, um; bring-up homes it')
     parser.add_argument(
         '--x', type=float, default=None, help='the sample, plate mm; bring-up homes it'
@@ -100,6 +110,10 @@ def _trial(name, session, channel, before, change, source, later, measures):
     after = [session.capture_still(channel).image for _ in range(later)]
     judgment = _judgment(kept, source)
     figure(f'{name}.frames_after', judgment.frames_after if judgment else None)
+    figure(
+        f'{name}.counted_by',
+        [credit.by.value for credit in judgment.change.credits] if judgment else None,
+    )
     check(
         f'{name}: the kept still counts for the {source.value} change',
         judgment is not None and judgment.counts,
@@ -196,6 +210,21 @@ def main():
                 args.later,
                 ('pixel', 'band'),
             )
+
+        gain_db = stored['gain_db']
+        for trial in range(args.trials):
+            for name, to_db in (('up', gain_db + args.dgain), ('down', gain_db)):
+                before = session.capture_still(channel).image
+                _trial(
+                    f'gain.{trial}.{name}',
+                    session,
+                    channel,
+                    before,
+                    lambda db=to_db: session.set_channel_settings(channel, gain_db=db),
+                    FrameValiditySource.GAIN,
+                    args.later,
+                    ('pixel', 'band'),
+                )
 
         for trial in range(args.trials):
             for sign in (1, -1):
