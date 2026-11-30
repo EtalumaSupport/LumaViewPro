@@ -715,7 +715,13 @@ class SimulationAPI:
     @api(admitted_by=(Admission.GUARDED_WRITE,))
     @_guarded_write
     def replug(self, board: Board) -> None:
-        """The board's cable goes back in: it is found again.
+        """The board's cable goes back in.
+
+        A board that found its cable pulled stays disconnected for the rest
+        of the session, as a real one does: nothing reconnects a part during
+        a session. A running scope's board finds it at once: a move after an
+        ``unplug`` is ``'board_lost'`` with or without a ``replug`` between,
+        and every command after that ``'not_connected'``.
 
         Args:
             board: ``MOTOR`` or ``LED``, a board this scope has.
@@ -1340,9 +1346,10 @@ class SimulationAPI:
         """Every injected fault taken back, newest first: drops, holds,
         refused writes and stalls lifted, boards plugged back in and
         answering, faults out of the hardware. A board that found its cable
-        pulled is plugged in but stays disconnected until it is reconnected,
-        as a real one does. A removed camera, an FX2 unplugged or
-        silenced, and a reboot under way are not undone, as on a real scope.
+        pulled is plugged in but stays disconnected for the rest of the
+        session, as a real one does: nothing reconnects a part during a
+        session. A removed camera, an FX2 unplugged or silenced, and a
+        reboot under way are not undone, as on a real scope.
 
         Raises:
             ArgumentRefusedError: ``'needs_simulated_scope'``.

@@ -8463,7 +8463,7 @@ it ships with the release.
 |---|---|
 | [`answer_model`](#SimulationAPI.answer_model) | The motor board names `model` as its own, until `clear`. |
 | [`bind_camera_usb_driver`](#SimulationAPI.bind_camera_usb_driver) | Windows binds a USB identity of the simulated FX2 to `service`, with `problem_code`. |
-| [`clear`](#SimulationAPI.clear) | Every injected fault taken back, newest first: drops, holds, refused writes and stalls lifted, boards plugged back in and answering, faults out of the hardware. A board that found its cable pulled is plugged in but stays disconnected until it is reconnected, as a real one does. A removed camera, an FX2 unplugged or silenced, and a reboot under way are not undone, as on a real scope. |
+| [`clear`](#SimulationAPI.clear) | Every injected fault taken back, newest first: drops, holds, refused writes and stalls lifted, boards plugged back in and answering, faults out of the hardware. A board that found its cable pulled is plugged in but stays disconnected for the rest of the session, as a real one does: nothing reconnects a part during a session. A removed camera, an FX2 unplugged or silenced, and a reboot under way are not undone, as on a real scope. |
 | [`delay_delivery`](#SimulationAPI.delay_delivery) | The camera's frames are stored `frames` behind their hand-over from now on, as through a driver queue that has fallen behind. |
 | [`delay_reply`](#SimulationAPI.delay_reply) | The board's next reply comes `delay_s` seconds late. |
 | [`drop_replies`](#SimulationAPI.drop_replies) | The board answers nothing to its next `count` commands. |
@@ -8479,7 +8479,7 @@ it ships with the release.
 | [`refuse_led_write`](#SimulationAPI.refuse_led_write) | The LED board refuses its next `count` writes and stays on the bus. |
 | [`refuse_stream_start`](#SimulationAPI.refuse_stream_start) | The camera refuses its next `count` stream starts and stays on the bus. |
 | [`remove_camera`](#SimulationAPI.remove_camera) | The camera leaves the bus, as a real one does when removed. |
-| [`replug`](#SimulationAPI.replug) | The board's cable goes back in: it is found again. |
+| [`replug`](#SimulationAPI.replug) | The board's cable goes back in. |
 | [`silence`](#SimulationAPI.silence) | The board answers no command from now on, until `unsilence`. |
 | [`slow_next_stop`](#SimulationAPI.slow_next_stop) | The camera's next stream stop takes `stop_s` to return, as a stalled 1.1.0 daA3840's does. |
 | [`stall_stream`](#SimulationAPI.stall_stream) | The camera's stream delivers no frame for a while, staying connected and grabbing. |
@@ -8573,9 +8573,10 @@ Route: `POST /api/v1/scope/simulation/clear`.
 Every injected fault taken back, newest first: drops, holds,
 refused writes and stalls lifted, boards plugged back in and
 answering, faults out of the hardware. A board that found its cable
-pulled is plugged in but stays disconnected until it is reconnected,
-as a real one does. A removed camera, an FX2 unplugged or
-silenced, and a reboot under way are not undone, as on a real scope.
+pulled is plugged in but stays disconnected for the rest of the
+session, as a real one does: nothing reconnects a part during a
+session. A removed camera, an FX2 unplugged or silenced, and a
+reboot under way are not undone, as on a real scope.
 
 **Raises**
 
@@ -9061,7 +9062,13 @@ def replug(self, board: Board) -> None
 Marks: enters: `guarded_write`.  
 Route: `POST /api/v1/scope/simulation/replug`.
 
-The board's cable goes back in: it is found again.
+The board's cable goes back in.
+
+A board that found its cable pulled stays disconnected for the rest
+of the session, as a real one does: nothing reconnects a part during
+a session. A running scope's board finds it at once: a move after an
+`unplug` is `'board_lost'` with or without a `replug` between,
+and every command after that `'not_connected'`.
 
 **Args**
 
