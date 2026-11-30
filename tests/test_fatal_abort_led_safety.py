@@ -73,7 +73,7 @@ def test_wedge_funnel_order_abort_then_dark_then_notify(monkeypatch, centre_post
     monkeypatch.setattr('_lumascope.modules.protocol_image_writer.WRITE_STALL_FATAL_S', 0.0)
     file_io_executor = MagicMock()
     file_io_executor.in_flight_task_stalled.return_value = True
-    file_io_executor.describe_running_task.return_value = "write_capture 'x' 32s in flight"
+    file_io_executor.running_work.return_value = ('x', 32.0)
 
     record = MagicMock()
     record.mark_target_unresponsive.side_effect = lambda: _event('latch')

@@ -290,8 +290,9 @@ def _a_closed_batch_still_writing(*, stuck_write=None):
     """The last run's write batch, closed with one write outstanding.
 
     A real batch over a stand-in lane that never runs the write, so the
-    batch stays draining; ``stuck_write`` names a write in flight past the
-    stall threshold, for the stalled answer.
+    batch stays draining; ``stuck_write`` is a write in flight past the
+    stall threshold, as the lane's ``running_work`` gives it (its file and
+    seconds), for the stalled answer.
     """
     lane = MagicMock()
     lane.in_flight_task_stalled.return_value = stuck_write is not None

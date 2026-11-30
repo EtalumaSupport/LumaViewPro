@@ -416,7 +416,7 @@ def test_prepare_refusal_names_stalled_writer(tmp_path):
     lane = runner.file_io_executor
     lane.put.return_value = ENQUEUED
     lane.in_flight_task_stalled.return_value = True
-    lane.describe_running_task.return_value = "write_capture 'B2_BF' 45s in flight"
+    lane.running_work.return_value = ('B2_BF', 45.0)
     # The last run ended with one write still to land: its files are draining.
     last_run = RunWriteBatch(lane)
     last_run.submit(lambda: None, {}, what='The image B2_BF', pace_until=None)

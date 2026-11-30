@@ -77,7 +77,7 @@ def _batch(
     lane = session.file_io_executor
     lane.put.return_value = ENQUEUED
     lane.in_flight_task_stalled.return_value = stalled
-    lane.describe_running_task.return_value = "write_capture 'B2_BF' 45s in flight"
+    lane.running_work.return_value = ('B2_BF', 45.0)
     lane.running_task = object() if task is None else task
     batch = RunWriteBatch(lane)
     for i in range(writes):
@@ -107,7 +107,7 @@ class TestTheStallIsReported:
         assert stall.title == 'File Writer Stalled'
         assert stall.remedy is not None and stall.remedy.member == 'recover_file_writer'
         assert '3 unsaved image(s)' in stall.message
-        assert "write_capture 'B2_BF'" in stall.message
+        assert "writing 'B2_BF', 45 s in flight" in stall.message
 
     @pytest.mark.slow
     def test_a_different_stuck_write_is_a_new_stall(self, session, centre_posts, scheduler):

@@ -106,7 +106,7 @@ def test_a_build_asked_while_a_runs_files_are_written_is_refused(session, tmp_pa
 def test_a_build_asked_while_a_runs_writer_is_stalled_is_given_its_recovery(session, tmp_path):
     # A stand-in by design, as above, with its one write stuck past the stall.
     runner = session._sequenced_capture_runner
-    stalled = _a_closed_batch_still_writing(stuck_write='frame_0001.tiff')
+    stalled = _a_closed_batch_still_writing(stuck_write=('frame_0001.tiff', 45.0))
     held, runner._write_batch = runner._write_batch, stalled
     try:
         with pytest.raises(PostProcessingRefusedError) as refused:

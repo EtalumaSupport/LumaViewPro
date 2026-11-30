@@ -857,7 +857,7 @@ class TestATakeWaitsForWhatIsStillFinishing:
 
         # A stand-in by design: a closed batch whose write never runs is the
         # simulator's only drain that stays open, here stuck past the stall.
-        stalled = _a_closed_batch_still_writing(stuck_write='frame_0001.tiff')
+        stalled = _a_closed_batch_still_writing(stuck_write=('frame_0001.tiff', 45.0))
         monkeypatch.setattr(sim_session._sequenced_capture_runner, '_write_batch', stalled)
 
         with pytest.raises(ControlSessionRefusedError) as refused:

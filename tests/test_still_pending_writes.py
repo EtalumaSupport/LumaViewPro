@@ -166,6 +166,7 @@ class TestStillPendingWrites:
             monkeypatch.setattr(piw, 'WRITE_BACKLOG_BOUND', 0)
             monkeypatch.setattr(piw, 'WRITE_STALL_FATAL_S', 0.0)
             executor.in_flight_task_stalled.return_value = True
+            executor.running_work.return_value = ('A1_BF', 1.0)
             _submit(writer)
         else:
             _close(writer)
