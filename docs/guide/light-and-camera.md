@@ -47,9 +47,8 @@ Over REST: `POST /api/v1/scope/illumination/led_on` with
 `{"channel": "BF", "illumination_ma": 5.0}` answers the current commanded,
 and `POST /api/v1/scope/illumination/leds_off` with `{}` turns every LED off.
 
-**The API keeps the truth.** The illumination API keeps which LED is lit, at
-what current, and who holds it. The drivers keep nothing. A run, an
-autofocus, a diagnostic or a home holds the LEDs for its length, and a write
+**Who holds the LEDs.** The illumination API keeps which LED is lit, at
+what current, and who holds it. A run, an autofocus, a diagnostic or a home holds the LEDs for its length, and a write
 from anyone else is refused `'exclusive_activity_running'`. While a recording
 runs, lighting an LED that is dark or at 0 mA is refused the same way.
 Changing the current of an LED lit above 0 mA, and turning one off, are open. Work that borrows the

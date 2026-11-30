@@ -469,8 +469,7 @@ above describe them. Each line calls the server through `call`, the first
 lines' helper: it prints the answer, and an answer that is a problem it prints
 to stderr and fails, so a refusal is never read as an id. Each line's
 comment is the status it answers; a handle's or a job's id is read from the
-answer that made it. Every line here is run, in this order, in LumaViewPro's
-test suite.
+answer that made it.
 
 ```bash
 API=http://127.0.0.1:8000/api/v1

@@ -99,9 +99,7 @@ Everything published is imported from one module,
 `lumascope` (`from lumascope import ScopeSession`), and the
 [reference](../api-reference.md) lists every member and field of it. Anything
 under `_lumascope` is internal and may change in any release. A member marked
-*in-process* has no route; its REST form is in [Routes](rest.md#routes). In
-the source, a published member carries the `@api` mark and a published field
-is named in its class's `@api_fields`.
+*in-process* has no route; its REST form is in [Routes](rest.md#routes).
 
 ## Outcomes
 
@@ -432,13 +430,6 @@ its `data/current.json`, with LumaViewPro and the REST server closed.
 - **A program run from source** has the source folder, the one holding
   `lumaviewpro.py`, as its installation
   ([Where it runs](python.md#where-it-runs)).
-
-### One store per fact
-
-Each piece of the scope's state has one owner, and
-every reader asks it: the user's settings are the session's, which LED is lit
-is the illumination API's, where an axis is the motion API's. Nothing keeps a
-copy to fall out of step.
 
 ### Settings by path
 

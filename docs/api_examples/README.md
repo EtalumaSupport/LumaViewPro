@@ -22,11 +22,7 @@ and four of them in a third:
 
 What each one does and prints is at the top of its file. How the API fits
 together is the guide, [`api-guide.md`](../api-guide.md); every
-member is in [`api-reference.md`](../api-reference.md). LumaViewPro's test
-suite runs every Python and REST form and checks what it leaves. It has no
-MATLAB: it checks that every route a MATLAB form calls is served and every key
-it sends or reads is in that route's record. The MATLAB forms are run by hand,
-in MATLAB.
+member is in [`api-reference.md`](../api-reference.md).
 
 ## Running a Python example
 

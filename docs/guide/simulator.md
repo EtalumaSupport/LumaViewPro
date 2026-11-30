@@ -159,9 +159,7 @@ Its fields, each with its reference entry:
   the save drive.
 - `refused_camera_writes` and `refused_camera_reads` have the camera refuse a
   setting's writes or fail its reads from bring-up on, so bring-up meets
-  them. LumaViewPro takes them as
-  `--sim-refused-camera-write=NODE,ANSWER[,COUNT]` and
-  `--sim-refused-camera-read=NODE,ANSWER[,COUNT]`.
+  them.
 - `camera_usb_bindings`, on a Classic, starts the FX2 on another driver, on
   none, or on LumaViewPro's with a Windows problem code. Bring-up then reports
   the camera's fault once, as on a PC whose driver went wrong:

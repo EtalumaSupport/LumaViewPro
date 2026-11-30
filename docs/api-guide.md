@@ -30,8 +30,7 @@ bench and support members are not in the reference and are outside the freeze.
 **Contents.** [What LumaViewPro is](#what-lumaviewpro-is) ·
 [Supported Lumascopes](#supported-lumascopes) ·
 [The architecture at a glance](#the-architecture-at-a-glance) ·
-[The map](#the-map) · [Plugins](#plugins) ·
-[Writing this guide](#writing-this-guide) · [Changelog](#changelog)
+[The map](#the-map) · [Plugins](#plugins) · [Changelog](#changelog)
 
 ## What LumaViewPro is
 
@@ -144,9 +143,6 @@ links to the others, and to the rest of concepts.md, where it needs them. Every 
 [`api_examples/`](api_examples) holds a Python script per task, each with a
 `.sh` twin that does the same over REST with `curl`, and four with a `.m` form
 for MATLAB; its [README](api_examples/README.md) says how to run them.
-LumaViewPro's test suite runs every Python script and `curl` twin on the simulator, with the REST walkthrough and
-every Python block of this guide. The one block it does not run is the server in
-[Serving it](guide/rest.md#serving-it), which serves until it is stopped.
 
 | Task | Start from | Example | Read |
 |---|---|---|---|
@@ -175,28 +171,10 @@ API at `4.0.0`. A plugin cannot add REST routes in this release, and that
 namespace is outside the freeze
 ([The reserved namespace](plugin-tutorial.md#the-reserved-namespace)).
 
-## Writing this guide
-
-How the hub, the files under `guide/` and the examples' README are written. A
-change to them keeps to these lines.
-
-- **Identifiers verbatim.** A class, member, field, reason, route or setting is
-  spelled as the code spells it, in backticks, whatever the lines below say.
-- **US spelling** in prose: color, gray, center, behavior, catalog.
-- **"You" for the reader**, the person writing the program.
-- **One name for one thing**, the name
-  [Words this guide uses](guide/concepts.md#words-this-guide-uses) gives it. A
-  new term goes there before the guide uses it.
-- **Short sentences**: one idea each, about 20 words. A long sentence splits at
-  its semicolons and dashes, and keeps every qualifier it had.
-- **Plain words first, then the contract.** A call that is refused is
-  "refused", with its class and reason, never "won't": the reason is what your
-  program reads.
-
 ## Changelog
 
-Every change to the API after `4.0.0`, recorded in the same commit as the
-change. Before `4.0.0` the API is fluid by design, and nothing is recorded here.
+Every change to the API after `4.0.0` is listed here. Before `4.0.0` the API
+is fluid by design, and nothing is recorded here.
 Every 4.x release serves the REST API at `/api/v1`. Your program reads the
 version it runs against as `session.app_version` (`GET /api/v1/app_version`).
 

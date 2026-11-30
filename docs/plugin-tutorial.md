@@ -444,20 +444,16 @@ camera connected, registration raises and nothing is registered.
 The REST namespace is reserved, and a plugin cannot add REST routes in
 this release, so a shipped plugin registers none. Registering a route
 raises `PluginRegistrationError` (`rest_namespace_reserved`). The
-namespace is outside the 4.0 freeze: a route would take a framework
-router, which has no published type, and what a plugin route looks like
-is not settled. Don't catch and ignore the raise; let your
-plugin fail to load, and serve what it needs through `post_processing`,
+namespace is outside the 4.0 freeze. Don't catch and ignore the raise; let
+your plugin fail to load, and serve what it needs through `post_processing`,
 `live_processing` or `ui`.
 
 ---
 
 ## What a plugin calls
 
-What a plugin calls today, whatever a row of
-[`plugin-api-levels.md`](plugin-api-levels.md) once taught. Every
-name here is published ([the reference](api-reference.md)); anything else
-is not API and may change in any release. A plugin
+What a plugin calls today. Every name here is published
+([the reference](api-reference.md)); anything else is not API and may change in any release. A plugin
 starts from the session, `ctx`, as every caller does.
 
 - **The session's own**: a setting (`ctx.setting(path)`,
