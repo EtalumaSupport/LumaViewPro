@@ -13247,23 +13247,24 @@ def build_server(session: ScopeSession, *, shut_down: Callable[[], None]) -> Ser
 
 Marks: in-process.
 
-The server for `session`'s API: judged, bound and configured here, served by `run()`.
+The server for `session`'s API, bound and configured; its `run()` serves it.
 
-Every host serves through it -- the GUI (`serve_beside`),
-`python -m lumascope.rest`, and a program serving a session it brought up
-itself. Where it serves and whom it admits are `session`'s
-`rest_api` settings, judged first: one address of this computer, and
-when `allowed_clients` lists any, only a client at an address in it
-(`build_app`'s guard). The port is bound and the configuration loaded on the
-caller's thread, so a failure is raised here and nothing serves; uvicorn
-doing either on the server's thread would end that thread instead, with
-the host never told. `run()` serves on the thread that calls it until
-the close: SIGINT, SIGTERM or the host's `close()`.
+Every host serves through it: the window, `python -m lumascope.rest`,
+and a program serving a session it brought up itself. Where it serves
+and whom it admits are `session`'s `rest_api` settings, judged
+first: one address of this computer, and when `allowed_clients`
+lists any, only a client at an address in it. The port is bound and
+the configuration loaded by this call, so a failure is raised here and
+nothing serves.
 
 **Args**
 
 - `session`: The session served, whose `rest_api` settings say where and to whom.
 - `shut_down`: The host's close of `session`, run inside the server's close; the server never closes the session any other way. When `run()` returns with `close_begun` false, the server stopped before it served and the host shuts `session` down itself.
+
+**Returns**
+
+Server: The server, not yet serving. `run()` serves on the thread that calls it until the close: SIGINT, SIGTERM or `close()`. `close()`, called from any other thread, closes the server and, through `shut_down`, the session, and answers True once it has stopped, raising what `shut_down` raised; it answers False when it closed nothing (the server was not serving), and the host shuts `session` down itself. `close_begun` is whether a close began; `close_failed` is what `shut_down` raised, or None. `reach` is how a client reaches it: its `address` and `port`, the count of `allowed_clients` (0 admits every client) and the `url` a client calls, over HTTP under `/api/v1/`.
 
 **Raises**
 

@@ -447,7 +447,7 @@ def _names_the_source_defines() -> set[str]:
 # set only shrinks: a name rewritten away must leave it, and a new one fails.
 _UNANCHORED_TODAY = Words({
     'AccordionItem', 'FrameValidity', 'close', 'is_connected', 'noun', 'read_cell_count_image',
-    'serve_beside', 'unregister', 'wait',
+    'unregister', 'wait',
 })  # fmt: skip
 
 
