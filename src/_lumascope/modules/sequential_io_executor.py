@@ -1443,21 +1443,35 @@ class SequentialIOExecutor:
         return time.monotonic() - started
 
     def describe_running_task(self) -> str:
-        """Name the in-flight task for a stall report: action, target file
-        (the capture's base name rides in the task's ``name`` kwarg), and
-        seconds in flight."""
+        """Name the in-flight task for the log: its action, then ``running_work``'s file and seconds."""
         task = self.running_task
         if task is None:
             return 'no task in flight'
         parts = [getattr(task.action, '__name__', str(task.action))]
-        kwargs = task.kwargs if isinstance(task.kwargs, dict) else {}
-        file_name = kwargs.get('name')
+        file_name, in_flight_s = self._work_of(task)
         if file_name:
             parts.append(f"'{file_name}'")
-        started = self._running_task_started_monotonic
-        if started is not None:
-            parts.append(f'{time.monotonic() - started:.0f}s in flight')
+        if in_flight_s is not None:
+            parts.append(f'{in_flight_s:.0f}s in flight')
         return ' '.join(parts)
+
+    def running_work(self) -> tuple[str | None, float | None] | None:
+        """The task in flight as ``(target file, seconds in flight)``; None when none is.
+
+        What a person is told of a stuck task: the action's name is the
+        code's, so only the log says it (``describe_running_task``). Either
+        part is None when unknown: a task given no ``name``, or one not yet
+        timed.
+        """
+        task = self.running_task
+        return None if task is None else self._work_of(task)
+
+    def _work_of(self, task) -> tuple[str | None, float | None]:
+        # The capture's base name rides in the task's ``name`` kwarg.
+        kwargs = task.kwargs if isinstance(task.kwargs, dict) else {}
+        started = self._running_task_started_monotonic
+        in_flight_s = None if started is None else time.monotonic() - started
+        return kwargs.get('name') or None, in_flight_s
 
     def protocol_start(self, taking: Taking | None = None) -> None:
         """Put the lane in protocol mode for the activity acting under ``taking``.

@@ -90,6 +90,9 @@ class TestTheLaneIsHeld:
                 lambda: any(n.reason == 'file_writer_stalled' for n in centre_posts), 5.0
             ), 'the stall behind the held lane was not reported'
             stall = next(n for n in centre_posts if n.reason == 'file_writer_stalled')
-            assert 'simulated_stuck_write' in stall.message
+            # The stuck task is named by what it writes and for how long; its
+            # function's name is the code's, for the log alone.
+            assert 'has stopped writing its files (a write, ' in stall.message
+            assert 'simulated_stuck_write' not in stall.message
         finally:
             session.shutdown()

@@ -295,7 +295,7 @@ def _a_closed_batch_still_writing(*, stuck_write=None):
     """
     lane = MagicMock()
     lane.in_flight_task_stalled.return_value = stuck_write is not None
-    lane.describe_running_task.return_value = stuck_write
+    lane.running_work.return_value = stuck_write
     batch = RunWriteBatch(lane)
     batch.submit(lambda: None, {}, what='a capture', pace_until=None)
     batch.close()
@@ -854,7 +854,7 @@ class TestTheRefusalFunnel:
             mp.setattr(
                 executor,
                 '_write_batch',
-                _a_closed_batch_still_writing(stuck_write="write_capture 'A1_BF' 45s in flight"),
+                _a_closed_batch_still_writing(stuck_write=('A1_BF', 45.0)),
             )
             return _make_single_step_protocol()
 

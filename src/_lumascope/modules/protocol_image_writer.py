@@ -257,8 +257,13 @@ class RunWriteBatch:
         )
 
     def describe_stuck_write(self) -> str:
-        """The write in flight, named for a stall report."""
-        return self._executor.describe_running_task()
+        """The write in flight as a stall's words name it: its file and its seconds in flight."""
+        work = self._executor.running_work()
+        if work is None:
+            return 'no write in flight'
+        file_name, in_flight_s = work
+        said = f"writing '{file_name}'" if file_name else 'a write'
+        return said if in_flight_s is None else f'{said}, {in_flight_s:.0f} s in flight'
 
     def stall_to_report(self, threshold_s: float) -> bool:
         """True the first time the write in flight is found stalled; False for it after that.

@@ -49,7 +49,7 @@ def _draining(session, *, stalled: bool, writes: int = 1) -> RunWriteBatch:
     lane = session.file_io_executor
     lane.put.return_value = ENQUEUED
     lane.in_flight_task_stalled.return_value = stalled
-    lane.describe_running_task.return_value = "write_capture 'B2_BF' 45s in flight"
+    lane.running_work.return_value = ('B2_BF', 45.0)
     batch = RunWriteBatch(lane)
     for i in range(writes):
         batch.submit(lambda: None, {}, what=f'The image {i}', pace_until=None)

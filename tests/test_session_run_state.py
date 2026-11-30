@@ -29,9 +29,13 @@ def _held_file_lane():
 
     A stand-in by design: the subject is what the session's records say
     while a run's writes are still to land, and a real lane would land them
-    before the test could read the records.
+    before the test could read the records. Its write in flight is not
+    stuck until a test says it is.
     """
-    return MagicMock()
+    lane = MagicMock()
+    lane.in_flight_task_stalled.return_value = False
+    lane.running_work.return_value = None
+    return lane
 
 
 def _draining_run(session, writes=1):
@@ -98,10 +102,10 @@ class TestDerivations:
         batch = _draining_run(session)
         executor = session.file_io_executor
         executor.in_flight_task_stalled.return_value = True
-        executor.describe_running_task.return_value = "write_capture 'A1_BF' 45s in flight"
+        executor.running_work.return_value = ('A1_BF', 45.0)
         (files,) = session.live_work.work
         assert files.kind == live_work.WorkKind.RUN_FILES
-        assert files.stuck_write == "write_capture 'A1_BF' 45s in flight"
+        assert files.stuck_write == "writing 'A1_BF', 45 s in flight"
         executor.in_flight_task_stalled.assert_called_once_with(WRITE_STALL_FATAL_S)
         batch.abandon('the test is over')
 
@@ -112,7 +116,7 @@ class TestDerivations:
         batch = _draining_run(session)
         executor = session.file_io_executor
         executor.in_flight_task_stalled.return_value = False
-        executor.describe_running_task.return_value = "write_capture 'A1_BF' 2s in flight"
+        executor.running_work.return_value = ('A1_BF', 2.0)
         (files,) = session.live_work.work
         assert files.kind == live_work.WorkKind.RUN_FILES
         assert files.stuck_write is None
