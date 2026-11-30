@@ -203,6 +203,21 @@ def _names(text: str) -> set[str]:
     return found
 
 
+def _callback_arguments(text: str) -> set[str]:
+    """Every name an annotation's text uses as an argument of a ``Callable`` in it."""
+    inside = set()
+    for node in ast.walk(ast.parse(text, mode='eval')):
+        if (
+            isinstance(node, ast.Subscript)
+            and isinstance(node.value, ast.Name)
+            and node.value.id == 'Callable'
+            and isinstance(node.slice, ast.Tuple)
+            and isinstance(node.slice.elts[0], ast.List)
+        ):
+            inside |= {n for arg in node.slice.elts[0].elts for n in _names(ast.unparse(arg))}
+    return inside
+
+
 def member_function(value: object) -> typing.Callable | None:
     """The function a member's value calls: a property's getter, a classmethod's function; None for a field."""
     if isinstance(value, property):
@@ -343,9 +358,13 @@ def _index(marked: dict[str, Marked], universe: dict[str, type], aliases: dict[s
         if function is not None:
             answers |= {name for name, _ in raises_of(inspect.getdoc(function) or '')}
         for edge, text in _edges(item):
+            handed = _callback_arguments(text) if edge == 'parameter' else set()
             for used in sorted(_names(text) & universe.keys()):
-                if key not in named_by[used][edge]:
-                    named_by[used][edge].append(key)
+                # A parameter that is a callback taking the record hands
+                # the record out; the member does not take one.
+                named = 'callback' if used in handed else edge
+                if key not in named_by[used][named]:
+                    named_by[used][named].append(key)
         record = None if item.field else event_of(item.value)
         if record is not None:
             delivers[record.__name__].append(key)
@@ -431,16 +450,23 @@ def _reached(cls: type, index: _Index) -> list[str]:
             f'A wire client holds one as a handle: `{PREFIX}/handles/{cls.__name__}/{{handle_id}}/`.'
         )
     named = index.named_by.get(cls.__name__, {})
+    delivered = index.delivers.get(cls.__name__, [])
     for edge, words in (
         ('return', 'Returned by'),
         ('field', 'Held in'),
         ('parameter', 'Taken by'),
+        ('callback', 'Handed to a callback of'),
     ):
-        keys = [k for k in named.get(edge, []) if not k.startswith(f'{cls.__name__}.')]
+        # A member or field that delivers the record is named once, as its deliverer.
+        keys = [
+            k
+            for k in named.get(edge, [])
+            if not k.startswith(f'{cls.__name__}.') and k not in delivered
+        ]
         if keys:
             lines.append(f'{words}: {_links(keys)}.')
-    if index.delivers.get(cls.__name__):
-        lines.append(f'Delivered by: {_links(index.delivers[cls.__name__])}.')
+    if delivered:
+        lines.append(f'Delivered by: {_links(delivered)}.')
     return lines
 
 

@@ -9350,7 +9350,7 @@ An axis's travel, in um: a move outside it is refused.
 A record ([`to_dict()`](#to_dict)).  
 Returned by: [`MotionAPI.axis_positions`](#MotionAPI.axis_positions).  
 Held in: [`PositionChanged.at`](#PositionChanged.at), [`Status.axes`](#Status.axes).  
-Taken by: [`MotionAPI.add_position_listener`](#MotionAPI.add_position_listener), [`MotionAPI.remove_position_listener`](#MotionAPI.remove_position_listener).
+Handed to a callback of: [`MotionAPI.add_position_listener`](#MotionAPI.add_position_listener), [`MotionAPI.remove_position_listener`](#MotionAPI.remove_position_listener).
 
 One stage axis's state and its position, read together: X, Y or Z.
 
@@ -10125,7 +10125,8 @@ One step whose autofocus did not focus; the run went on at its fallback Z.
 
 In-process only: `image` has no wire form.  
 Held in: [`FrameDelivered.frame`](#FrameDelivered.frame).  
-Taken by: [`ImagingAPI.add_frame_listener`](#ImagingAPI.add_frame_listener), [`ImagingAPI.judge_frame`](#ImagingAPI.judge_frame), [`ImagingAPI.remove_frame_listener`](#ImagingAPI.remove_frame_listener), [`LiveProcessingRegistry.register`](#LiveProcessingRegistry.register), [`SimulationAPI.exposed_under`](#SimulationAPI.exposed_under).
+Taken by: [`ImagingAPI.judge_frame`](#ImagingAPI.judge_frame), [`SimulationAPI.exposed_under`](#SimulationAPI.exposed_under).  
+Handed to a callback of: [`ImagingAPI.add_frame_listener`](#ImagingAPI.add_frame_listener), [`ImagingAPI.remove_frame_listener`](#ImagingAPI.remove_frame_listener), [`LiveProcessingRegistry.register`](#LiveProcessingRegistry.register).
 
 One delivered frame and the facts known when it was stored.
 
@@ -10703,7 +10704,7 @@ One namespace's registered plugins and their failures, read once.
 ## `lumascope.Notification`
 
 A record ([`to_dict()`](#to_dict)).  
-Taken by: [`ScopeSession.add_outcome_listener`](#ScopeSession.add_outcome_listener), [`ScopeSession.create`](#ScopeSession.create), [`ScopeSession.remove_outcome_listener`](#ScopeSession.remove_outcome_listener).  
+Handed to a callback of: [`ScopeSession.create`](#ScopeSession.create), [`ScopeSession.remove_outcome_listener`](#ScopeSession.remove_outcome_listener).  
 Delivered by: [`ScopeSession.add_outcome_listener`](#ScopeSession.add_outcome_listener).
 
 Immutable notification payload delivered to listeners.
@@ -12849,7 +12850,7 @@ mode stays saved.
 ## `lumascope.SumProgress`
 
 A record ([`to_dict()`](#to_dict)).  
-Taken by: [`ScopeSession.capture_still`](#ScopeSession.capture_still).
+Handed to a callback of: [`ScopeSession.capture_still`](#ScopeSession.capture_still).
 
 How far a sum has got: handed to `sum_iteration_callback` after each frame it keeps.
 
@@ -12954,7 +12955,7 @@ to one of these steps are refused.
 A record ([`to_dict()`](#to_dict)).  
 Returned by: [`MotionAPI.turret_status`](#MotionAPI.turret_status).  
 Held in: [`Status.turret`](#Status.turret), [`TurretChanged.at`](#TurretChanged.at).  
-Taken by: [`MotionAPI.add_turret_listener`](#MotionAPI.add_turret_listener), [`MotionAPI.remove_turret_listener`](#MotionAPI.remove_turret_listener).
+Handed to a callback of: [`MotionAPI.add_turret_listener`](#MotionAPI.add_turret_listener), [`MotionAPI.remove_turret_listener`](#MotionAPI.remove_turret_listener).
 
 The turret's state and the slot in the light path, read together.
 
@@ -13164,7 +13165,6 @@ delivers, or samples down to the one global limit (`video.max_fps`).
 ## `lumascope.VideoProgress`
 
 A record ([`to_dict()`](#to_dict)).  
-Held in: [`RunEvents.video_progress`](#RunEvents.video_progress).  
 Delivered by: [`RunEvents.video_progress`](#RunEvents.video_progress).
 
 Where a video step is, as its `video_progress` event says.
@@ -13663,7 +13663,8 @@ How a home fails, as the EL-0940 firmware's simulated hardware takes it.
 <a id="HomeTarget"></a>
 ### `lumascope.HomeTarget`
 
-Taken by: [`MotionAPI.home`](#MotionAPI.home), [`MotionAPI.start_home`](#MotionAPI.start_home), [`ScopeSession.run_application_session`](#ScopeSession.run_application_session), [`ScopeSession.start_application_session`](#ScopeSession.start_application_session).
+Taken by: [`MotionAPI.home`](#MotionAPI.home), [`MotionAPI.start_home`](#MotionAPI.start_home).  
+Handed to a callback of: [`ScopeSession.run_application_session`](#ScopeSession.run_application_session), [`ScopeSession.start_application_session`](#ScopeSession.start_application_session).
 
 What a home takes: Z, the turret, or every axis the board has.
 
@@ -13737,7 +13738,7 @@ all (the FX2's LED peripheral) answers None.
 ### `lumascope.LedState`
 
 Held in: [`LedReading.state`](#LedReading.state).  
-Taken by: [`IlluminationAPI.add_led_listener`](#IlluminationAPI.add_led_listener), [`IlluminationAPI.remove_led_listener`](#IlluminationAPI.remove_led_listener).
+Handed to a callback of: [`IlluminationAPI.add_led_listener`](#IlluminationAPI.add_led_listener), [`IlluminationAPI.remove_led_listener`](#IlluminationAPI.remove_led_listener).
 
 What an LED address is doing, as far as the API can vouch for it.
 
@@ -14110,7 +14111,8 @@ The slide a simulated scope is brought up with.
 
 Returned by: [`MotionAPI.axis_positions`](#MotionAPI.axis_positions), [`MotionAPI.positions_to_keep`](#MotionAPI.positions_to_keep), [`MotionAPI.target_positions`](#MotionAPI.target_positions).  
 Held in: [`MissingPart.axis`](#MissingPart.axis), [`PositionChanged.axis`](#PositionChanged.axis), [`Status.axes`](#Status.axes).  
-Taken by: [`MotionAPI.add_position_listener`](#MotionAPI.add_position_listener), [`MotionAPI.jog_step_um`](#MotionAPI.jog_step_um), [`MotionAPI.positions_to_keep`](#MotionAPI.positions_to_keep), [`MotionAPI.remove_position_listener`](#MotionAPI.remove_position_listener), [`MotionAPI.start_jog`](#MotionAPI.start_jog), [`ScopeSession.save_bookmark`](#ScopeSession.save_bookmark), [`ScopeSession.start_go_to_bookmark`](#ScopeSession.start_go_to_bookmark).
+Taken by: [`MotionAPI.jog_step_um`](#MotionAPI.jog_step_um), [`MotionAPI.positions_to_keep`](#MotionAPI.positions_to_keep), [`MotionAPI.start_jog`](#MotionAPI.start_jog), [`ScopeSession.save_bookmark`](#ScopeSession.save_bookmark), [`ScopeSession.start_go_to_bookmark`](#ScopeSession.start_go_to_bookmark).  
+Handed to a callback of: [`MotionAPI.add_position_listener`](#MotionAPI.add_position_listener), [`MotionAPI.remove_position_listener`](#MotionAPI.remove_position_listener).
 
 A stage axis, X, Y or Z: an axis with a position in um.
 
