@@ -3226,7 +3226,9 @@ class MotionAPI:
                 ``'axis_absent'``, ``'lid_open_before_motion'`` or ``'monitor_ended'``, as
                 ``start_move_to_plate``.
             AxisStateUnknownError: As ``start_move_to_plate``.
-            MoveFaultError: As ``start_move_to_plate``.
+            MoveFaultError: ``'driver_failed'`` or ``'board_lost'``, as
+                ``start_move_to_plate``.
+            MotorStopFailedError: as ``start_move_to_plate``.
         """
         given = _plate_axes_given(at)
         return self._dispatch_motion(
@@ -3257,8 +3259,15 @@ class MotionAPI:
                 ``'axis_absent'``, ``'lid_open_before_motion'`` or ``'monitor_ended'``, as
                 ``start_move_to_plate``.
             AxisStateUnknownError: As ``start_move_to_plate``.
-            MoveFaultError: As ``move_to_plate``.
-            MoveStoppedError: As ``move_to_plate``.
+            MoveFaultError: ``'driver_failed'``, the board did not take a
+                command; or an axis did not arrive and is UNKNOWN, the motion
+                monitor's ``'stalled'``, ``'board_lost'``,
+                ``'position_unread_after_move'``, ``'status_unread'`` or
+                ``'monitor_ended_mid_move'``, or ``'faulted'``; see ``start_move_z``.
+            MoveStoppedError: ``'stopped'``, a stop ended a move;
+                ``'lid_open_mid_move'``, the lid was opened while it moved;
+                ``'superseded'``, another move or a home took an axis first.
+            MotorStopFailedError: as ``start_move_to_plate``.
             BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on
                 the UI thread, whose form is ``start_move_to_plate_nearest``.
                 Nothing was driven.
@@ -3316,7 +3325,9 @@ class MotionAPI:
                 ``start_move_to_plate``.
             PositionOutOfRangeError: As ``start_move_to_plate``.
             AxisStateUnknownError: As ``start_move_to_plate``.
-            MoveFaultError: As ``start_move_to_plate``.
+            MoveFaultError: ``'driver_failed'`` or ``'board_lost'``, as
+                ``start_move_to_plate``.
+            MotorStopFailedError: as ``start_move_to_plate``.
         """
 
         def targets() -> tuple[tuple[str, float], ...]:
@@ -3354,6 +3365,7 @@ class MotionAPI:
             MoveStoppedError: ``'stopped'``, a stop ended a move;
                 ``'lid_open_mid_move'``, the lid was opened while it moved;
                 ``'superseded'``, another move or a home took an axis first.
+            MotorStopFailedError: as ``start_move_to_plate``.
             BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on
                 the UI thread, whose form is ``start_move_to_well``.
                 Nothing was driven.
@@ -3984,17 +3996,24 @@ class MotionAPI:
                 driven.
             AxisStateUnknownError: for ``'T'``, an axis of the scope has no
                 known position; nothing was driven. ``'ALL'`` recovers it.
-            MoveFaultError: for ``'T'``, the Z park before the turret's home
-                or the Z restore after it failed; the turret keeps its state
+            MoveFaultError: for ``'T'``, ``'driver_failed'``, the board did
+                not take a command; or the Z park before the turret's home or
+                the Z restore after it did not arrive and Z is UNKNOWN, the
+                motion monitor's ``'stalled'``, ``'board_lost'``,
+                ``'position_unread_after_move'``, ``'status_unread'`` or
+                ``'monitor_ended_mid_move'``, or ``'faulted'``; see
+                ``start_move_z``. The turret keeps its state
                 and slot when it was never driven, else it is UNKNOWN. A
                 park refused before Z moved is a ``HardwareCommandRefusedError``,
                 above. After a home that succeeded, the put-back's turret
                 change or Z move did not arrive; every homed axis keeps the
                 position the home established.
-            MoveStoppedError: for ``'T'``, a Stop ended the Z park or the Z
-                restore, the turret as for ``MoveFaultError``; or a Stop
-                ended the put-back after a home that succeeded, every homed
-                axis keeping the position the home established.
+            MoveStoppedError: for ``'T'``, ``'stopped'``, a Stop ended the Z
+                park or the Z restore, or ``'lid_open_mid_move'``, the lid was
+                opened while Z moved, the turret as for ``MoveFaultError``; or
+                either ended the put-back after a home that succeeded, every
+                homed axis keeping the position the home established. The
+                home holds the scope, so no other move takes Z from it.
             ConfigurationDefectError: ``'scope_not_composed'``, ``put_back``
                 is None on a scope no session composes, which has no setting
                 to read; nothing was asked of the scope.

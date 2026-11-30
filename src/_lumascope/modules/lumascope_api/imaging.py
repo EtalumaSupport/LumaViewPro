@@ -1505,8 +1505,12 @@ class ImagingAPI:
                 ``'channels_unresolved'``, this scope's channels could not be
                 resolved. Nothing reached the camera.
             CameraSettingRejected: given ``channel``, the camera did not take
-                one of its settings (its ``reason`` says how); nothing was
-                captured.
+                one of its settings: ``'camera_rejected'``, it refused one or
+                its driver raised from the write (chained);
+                ``'camera_no_answer'``, it answered neither of two tries, so
+                whether it took it is not known; ``'camera_read_failed'``, the
+                camera's gain and exposure range could not be read, so none
+                was sent. Nothing was captured.
         """
         refuse_unless_count(frames_summed, 'frames_summed')
         asked_sum, sum_count = frames_summed, self._sum_held_to_range(frames_summed)

@@ -21,7 +21,11 @@ import pytest
 from fastapi.testclient import TestClient
 
 from _lumascope.lib.lumascope_error import Fault
-from _lumascope.modules.exceptions import HardwareCommandRefusedError, ProtocolRunRefusedError
+from _lumascope.modules.exceptions import (
+    HardwareCommandRefusedError,
+    MoveFaultError,
+    ProtocolRunRefusedError,
+)
 from _lumascope.modules.scope_session import ScopeSession
 from _lumascope.rest import problems
 from _lumascope.rest.app import build_app
@@ -61,6 +65,22 @@ def test_each_reason_an_entry_quotes_is_described_under_the_status_it_answers(de
     # A start form answers the faults of its command at the call; the move's
     # own faults end its operation, read from its job.
     assert refusals['500']['MoveFaultError'] == ['driver_failed', 'board_lost']
+
+
+def test_a_well_move_names_the_stop_it_could_not_send(described):
+    """A move to a well drives X and Y as one request, as ``start_move_xy`` does, so a Y
+    that fails after X was driven stops X, and a STOP the board does not take is raised."""
+    refusals = _refusals(described, '/api/v1/scope/motion/start_move_to_well')
+
+    assert 'MotorStopFailedError' in refusals['500']
+
+
+def test_a_step_move_names_every_fault_of_the_turret_move_it_waits_on(described):
+    """Going to a step turns the turret to the step's slot and waits for it, so any way that
+    move fails reaches the call, not only a command the board did not take."""
+    refusals = _refusals(described, '/api/v1/start_go_to_step')
+
+    assert set(refusals['500']['MoveFaultError']) == set(MoveFaultError.causes)
 
 
 def test_a_bench_read_has_no_route(described):

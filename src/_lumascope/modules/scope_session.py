@@ -1096,7 +1096,12 @@ class ScopeSession:
                 reported once instead. Still a ``RuntimeError``.
             CameraSettingRejected: at the end of a block that ended
                 cleanly, the camera did not take a shown channel's setting
-                as it was put back. The claim is released. When the block
+                as it was put back: ``'camera_rejected'``, it refused one or
+                its driver raised from the write (chained);
+                ``'camera_no_answer'``, it answered neither of two tries, so
+                whether it took it is not known; ``'camera_read_failed'``, the
+                camera's gain and exposure range could not be read, so none
+                was sent. The claim is released. When the block
                 raised, its own exception is raised and this is reported
                 once instead.
             HardwareCommandRefusedError: ``'not_connected'``, naming the
@@ -3083,9 +3088,13 @@ class ScopeSession:
                 recording keeps the light it started under). Nothing is
                 stored.
             CameraSettingRejected: the shown channel's camera did not take
-                its gain, exposure or auto-gain; or a gain or exposure, on any
-                channel, while the camera's gain and exposure range is unread,
-                naming them, none sent. Nothing is stored.
+                its gain, exposure or auto-gain, ``'camera_rejected'``, it
+                refused one or its driver raised from the write (chained), or
+                ``'camera_no_answer'``, it answered neither of two tries, so
+                whether it took it is not known; or ``'camera_read_failed'``,
+                a gain or exposure, on any channel, while the camera's gain
+                and exposure range is unread, naming them, none sent. Nothing
+                is stored.
             ProtocolRunRefusedError: ``'positions_unreachable'``, a focus on a
                 scope with no Z axis.
             PositionOutOfRangeError: a focus outside Z's travel.
@@ -3271,8 +3280,12 @@ class ScopeSession:
                 frame came but the camera did not answer a read of the gain,
                 exposure or black level its record needs, so it was not kept.
             CameraSettingRejected: given ``channel``, the camera did not take
-                one of its settings (its ``reason`` says how); nothing was
-                captured.
+                one of its settings: ``'camera_rejected'``, it refused one or
+                its driver raised from the write (chained);
+                ``'camera_no_answer'``, it answered neither of two tries, so
+                whether it took it is not known; ``'camera_read_failed'``, the
+                camera's gain and exposure range could not be read, so none
+                was sent. Nothing was captured.
         """
         for name, value in (('timeout_s', timeout_s), ('sum_delay_s', sum_delay_s)):
             refuse_unless_wait_s(value, name)
@@ -4186,8 +4199,9 @@ class ScopeSession:
                 ``start_go_to_step``. Nothing changes.
             CameraSettingRejected: ``'camera_read_failed'``, as
                 ``start_go_to_step``, and nothing changes; or the camera did
-                not take a setting of the step's channel (its ``reason`` says
-                how), and the moves started are stopped.
+                not take a setting of the step's channel, ``'camera_rejected'``
+                or ``'camera_no_answer'``, as ``start_go_to_step``, and the
+                moves started are stopped.
             AxisStateUnknownError: as ``start_go_to_step``. Nothing changes.
             PositionOutOfRangeError: as ``start_go_to_step``; any move
                 already started is stopped, nothing else changes.
@@ -4284,8 +4298,12 @@ class ScopeSession:
             PositionOutOfRangeError: the step lies outside an axis's travel;
                 any move already started is stopped, nothing else changes.
             MoveFaultError: ``'driver_failed'``, the board did not take an
-                axis's command, and any move already started is stopped; or
-                the turret's move to the step's slot did not arrive; see
+                axis's command, and any move already started is stopped;
+                ``'board_lost'``, the board is no longer connected; or the
+                turret's move to the step's slot did not arrive and the turret
+                is UNKNOWN, the motion monitor's ``'stalled'``,
+                ``'position_unread_after_move'``, ``'status_unread'`` or
+                ``'monitor_ended_mid_move'``, or ``'faulted'``; see
                 ``MotionAPI.start_move_z``.
             MoveStoppedError: ``'stopped'``, ``'lid_open_mid_move'`` or
                 ``'superseded'``, the turret's move to the step's slot was ended.
@@ -4293,8 +4311,11 @@ class ScopeSession:
                 and exposure range could not be read after its last readout
                 change, naming the step's gain and exposure, and nothing
                 changes; or the camera did not take a setting of the step's
-                channel (its ``reason`` says how), and the moves started are
-                stopped, the channel and the preview the step's.
+                channel, ``'camera_rejected'``, it refused one or its driver
+                raised from the write (chained), or ``'camera_no_answer'``,
+                it answered neither of two tries, so whether it took it is not
+                known; the moves started are stopped, the channel and the
+                preview the step's.
             MotorStopFailedError: a move already started could not be
                 stopped: the board did not take the STOP, or the move did not
                 settle after it.
@@ -4650,7 +4671,12 @@ class ScopeSession:
             ConfigurationDefectError: ``'channels_unresolved'``, this scope's
                 channels could not be resolved.
             CameraSettingRejected: the camera did not take a setting of the
-                channel (its ``reason`` says how); its LEDs are already shown.
+                channel: ``'camera_rejected'``, it refused one or its driver
+                raised from the write (chained); ``'camera_no_answer'``, it
+                answered neither of two tries, so whether it took it is not
+                known; ``'camera_read_failed'``, the camera's gain and
+                exposure range could not be read, so none was sent. Its LEDs
+                are already shown.
         """
         self.scope.channel_identity.refuse_unless_on_scope(channel, 'show_channel', then='be shown')
         with self._a_channel_change(channel, 'show_channel'):
@@ -4733,8 +4759,12 @@ class ScopeSession:
             ConfigurationDefectError: ``'channels_unresolved'``, this scope's
                 channels could not be resolved.
             CameraSettingRejected: the camera did not take a setting of the
-                channel (its ``reason`` says how); its LED is already lit or
-                dark.
+                channel: ``'camera_rejected'``, it refused one or its driver
+                raised from the write (chained); ``'camera_no_answer'``, it
+                answered neither of two tries, so whether it took it is not
+                known; ``'camera_read_failed'``, the camera's gain and
+                exposure range could not be read, so none was sent. Its LED
+                is already lit or dark.
         """
         channel = self._shown_channel
         self.scope.channel_identity.refuse_unless_on_scope(
@@ -4991,7 +5021,12 @@ class ScopeSession:
                 the minimum gain above the maximum. Nothing is stored, and
                 the camera keeps its arm.
             CameraSettingRejected: the shown channel's camera did not take
-                the auto-gain bound. Nothing is stored.
+                the auto-gain bound: ``'camera_rejected'``, it refused it or
+                its driver raised from the write (chained);
+                ``'camera_no_answer'``, it answered neither of two tries, so
+                whether it took it is not known; ``'camera_read_failed'``, the
+                camera's range, which the arm's exposure ceiling is held to,
+                could not be read, so nothing was sent. Nothing is stored.
             HardwareCommandRefusedError: ``'exclusive_activity_running'``, a
                 home holds the scope and the shown channel's camera would take
                 the write. Nothing is stored.
@@ -6728,8 +6763,12 @@ class ScopeSession:
                 written or moved; or the turret move's own refusal,
                 ``'not_connected'`` or ``'axis_absent'``, nothing moved.
             AxisStateUnknownError: The turret has not been homed.
-            MoveFaultError: The Z park, the turret move or the Z restore
-                did not arrive (see ``MotionAPI.start_move_z``); the slot is
+            MoveFaultError: ``'driver_failed'``, the board did not take a
+                command; or the Z park, the turret move or the Z restore did
+                not arrive and its axis is UNKNOWN, the motion monitor's
+                ``'stalled'``, ``'board_lost'``, ``'position_unread_after_move'``,
+                ``'status_unread'`` or ``'monitor_ended_mid_move'``, or
+                ``'faulted'``; see ``MotionAPI.start_move_z``. The slot is
                 unknown afterwards.
             MoveStoppedError: ``'stopped'``, ``'lid_open_mid_move'`` or
                 ``'superseded'``, the Z park, the turret move or the Z

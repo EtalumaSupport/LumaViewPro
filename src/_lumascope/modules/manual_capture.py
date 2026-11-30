@@ -240,8 +240,10 @@ class ManualCaptureController:
                 live folder cannot take the still; the operation raises it,
                 never the call.
             CaptureFailedError: no frame passed, with the capture's own
-                reason (``ScopeSession.capture_still``); the operation raises
-                it, never the call.
+                reason (``ScopeSession.capture_still``): ``'no_frame'``,
+                ``'deadline_expired'``, ``'no_fresh_frame'``,
+                ``'chunk_rejected'`` or ``'record_read_failed'``; the
+                operation raises it, never the call.
             LaneCallStillRunningError: ``'call_overran'``, the still has not
                 finished within the bound a capture and its write are given,
                 or ``'lane_closed'``, the scope disconnected while it ran: the

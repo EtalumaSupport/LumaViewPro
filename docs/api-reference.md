@@ -1061,7 +1061,7 @@ CapturedStill: The image and the instrument's record of its frame.
 - `HardwareCommandRefusedError`: `'not_on_this_scope'`, this scope has no `channel`; `'not_connected'`, naming the camera, with none connected or one removed during the capture; `'camera_not_streaming'`, its feed is stopped; `'channel_not_shown'`, `channel` is not the shown channel, nothing captured; `'other_led_lit'`, given `channel`, an LED other than its own is lit before the grab (nothing captured) or lit the frame; `'exclusive_activity_running'`, a run, a diagnostic or a home holds the scope and this call is not made under it.
 - `ConfigurationDefectError`: `'channels_unresolved'`, this scope's channels could not be resolved. Nothing is captured.
 - `CaptureFailedError`: `'no_frame'`, the camera delivered none within its grab window; `'deadline_expired'`, changes kept landing until the deadline passed; `'no_fresh_frame'`, frames came but none within the grab's bound counted for the `setting` changed; `'chunk_rejected'`, frames counted but none at the `setting` asked; `'record_read_failed'`, a frame came but the camera did not answer a read of the gain, exposure or black level its record needs, so it was not kept.
-- `CameraSettingRejected`: given `channel`, the camera did not take one of its settings (its `reason` says how); nothing was captured.
+- `CameraSettingRejected`: given `channel`, the camera did not take one of its settings: `'camera_rejected'`, it refused one or its driver raised from the write (chained); `'camera_no_answer'`, it answered neither of two tries, so whether it took it is not known; `'camera_read_failed'`, the camera's gain and exposure range could not be read, so none was sent. Nothing was captured.
 
 **Outcomes**
 
@@ -1496,7 +1496,7 @@ The held claim.
 - `DiagnosticRefusedError`: `'exclusive_activity_running'`, a run, a recording, a home or another diagnostic holds the scope. Nothing was taken.
 - `ControlSessionRefusedError`: `'control_session_held'`, a control session is held by someone else. Nothing was taken.
 - `ClaimStillLentError`: `'claim_still_lent'`, at the end of a block that ended cleanly, a run under this claim was still live after the wait; the claim is released when the run ends. When the block raised, its own exception is raised and this is reported once instead. Still a `RuntimeError`.
-- `CameraSettingRejected`: at the end of a block that ended cleanly, the camera did not take a shown channel's setting as it was put back. The claim is released. When the block raised, its own exception is raised and this is reported once instead.
+- `CameraSettingRejected`: at the end of a block that ended cleanly, the camera did not take a shown channel's setting as it was put back: `'camera_rejected'`, it refused one or its driver raised from the write (chained); `'camera_no_answer'`, it answered neither of two tries, so whether it took it is not known; `'camera_read_failed'`, the camera's gain and exposure range could not be read, so none was sent. The claim is released. When the block raised, its own exception is raised and this is reported once instead.
 - `HardwareCommandRefusedError`: `'not_connected'`, naming the camera, when it leaves as the settings are put back after a clean block. The claim is released. After a raised block this is reported once instead.
 
 **Outcomes**
@@ -1611,7 +1611,7 @@ refuses. A refusal names `go_to_step`.
 - `ArgumentRefusedError`: `'channel_unknown'` or `'gain_range_inverted'`, as `start_go_to_step`. Nothing changes.
 - `HardwareCommandRefusedError`: `'not_on_this_scope'`, `'not_connected'` or `'exclusive_activity_running'`, as `start_go_to_step`. Nothing changes.
 - `ConfigurationDefectError`: `'channels_unresolved'`, as `start_go_to_step`. Nothing changes.
-- `CameraSettingRejected`: `'camera_read_failed'`, as `start_go_to_step`, and nothing changes; or the camera did not take a setting of the step's channel (its `reason` says how), and the moves started are stopped.
+- `CameraSettingRejected`: `'camera_read_failed'`, as `start_go_to_step`, and nothing changes; or the camera did not take a setting of the step's channel, `'camera_rejected'` or `'camera_no_answer'`, as `start_go_to_step`, and the moves started are stopped.
 - `AxisStateUnknownError`: as `start_go_to_step`. Nothing changes.
 - `PositionOutOfRangeError`: as `start_go_to_step`; any move already started is stopped, nothing else changes.
 - `MoveFaultError`: `'driver_failed'`, the board did not take a command, and any move already started is stopped; or an axis did not arrive and is UNKNOWN, the motion monitor's `'stalled'`, `'board_lost'`, `'position_unread_after_move'`, `'status_unread'` or `'monitor_ended_mid_move'`, or `'faulted'`; see `MotionAPI.start_move_z`.
@@ -1631,7 +1631,7 @@ refuses. A refusal names `go_to_step`.
 - [`PositionOutOfRangeError`](#PositionOutOfRangeError): `position_out_of_range`
 - [`BlockingCallRefusedError`](#BlockingCallRefusedError): `wait_on_ui_thread`, `blocking_on_worker`, `blocking_inline`
 - [`ConfigurationDefectError`](#ConfigurationDefectError): `channels_unresolved`
-- [`CameraSettingRejected`](#CameraSettingRejected): `camera_read_failed`
+- [`CameraSettingRejected`](#CameraSettingRejected): `camera_read_failed`, `camera_rejected`, `camera_no_answer`
 - [`MoveFaultError`](#MoveFaultError): `driver_failed`, `stalled`, `board_lost`, `position_unread_after_move`, `status_unread`, `monitor_ended_mid_move`, `faulted`
 - [`MotorStopFailedError`](#MotorStopFailedError): `motor_stop_failed`
 - [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
@@ -1695,9 +1695,9 @@ it is refused on the UI thread: call it from a worker.
 - `AxisStateUnknownError`: an axis the step moves does not know its position. Nothing changes.
 - `HardwareCommandRefusedError`: `'not_on_this_scope'`, this scope has no channel of the step's color; `'not_connected'`, this scope's motor controller or camera is not connected, or its LED controller is not and the step's preview would light; `'exclusive_activity_running'`, a run, a diagnostic or a home holds the scope, or a manual recording runs and the step's channel is not the shown one or its preview would light an LED not lit above 0 mA. Nothing changes.
 - `PositionOutOfRangeError`: the step lies outside an axis's travel; any move already started is stopped, nothing else changes.
-- `MoveFaultError`: `'driver_failed'`, the board did not take an axis's command, and any move already started is stopped; or the turret's move to the step's slot did not arrive; see `MotionAPI.start_move_z`.
+- `MoveFaultError`: `'driver_failed'`, the board did not take an axis's command, and any move already started is stopped; `'board_lost'`, the board is no longer connected; or the turret's move to the step's slot did not arrive and the turret is UNKNOWN, the motion monitor's `'stalled'`, `'position_unread_after_move'`, `'status_unread'` or `'monitor_ended_mid_move'`, or `'faulted'`; see `MotionAPI.start_move_z`.
 - `MoveStoppedError`: `'stopped'`, `'lid_open_mid_move'` or `'superseded'`, the turret's move to the step's slot was ended.
-- `CameraSettingRejected`: `'camera_read_failed'`, the camera's gain and exposure range could not be read after its last readout change, naming the step's gain and exposure, and nothing changes; or the camera did not take a setting of the step's channel (its `reason` says how), and the moves started are stopped, the channel and the preview the step's.
+- `CameraSettingRejected`: `'camera_read_failed'`, the camera's gain and exposure range could not be read after its last readout change, naming the step's gain and exposure, and nothing changes; or the camera did not take a setting of the step's channel, `'camera_rejected'`, it refused one or its driver raised from the write (chained), or `'camera_no_answer'`, it answered neither of two tries, so whether it took it is not known; the moves started are stopped, the channel and the preview the step's.
 - `MotorStopFailedError`: a move already started could not be stopped: the board did not take the STOP, or the move did not settle after it.
 - `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread. Nothing was started.
 
@@ -1712,7 +1712,7 @@ raise goes on as it is.
 
 - 409: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `turret_objectives_unassigned`, `turret_slot_reassigned`, `turret_slot_ambiguous`, `objective_not_mounted`; [`AxisStateUnknownError`](#AxisStateUnknownError): `position_unknown`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `exclusive_activity_running`; [`MoveStoppedError`](#MoveStoppedError): `stopped`, `lid_open_mid_move`, `superseded`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
 - 422: [`StepNotFoundError`](#StepNotFoundError): `no_such_step`; [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `step_position_missing`, `values_out_of_range`; [`ArgumentRefusedError`](#ArgumentRefusedError): `channel_unknown`, `gain_range_inverted`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_on_this_scope`, `activity_ended`; [`PositionOutOfRangeError`](#PositionOutOfRangeError): `position_out_of_range`
-- 500: [`ConfigurationDefectError`](#ConfigurationDefectError): `channels_unresolved`; [`MoveFaultError`](#MoveFaultError): `driver_failed`; [`CameraSettingRejected`](#CameraSettingRejected): `camera_read_failed`; [`MotorStopFailedError`](#MotorStopFailedError): `motor_stop_failed`; [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
+- 500: [`ConfigurationDefectError`](#ConfigurationDefectError): `channels_unresolved`; [`MoveFaultError`](#MoveFaultError): `driver_failed`, `board_lost`, `stalled`, `position_unread_after_move`, `status_unread`, `monitor_ended_mid_move`, `faulted`; [`CameraSettingRejected`](#CameraSettingRejected): `camera_read_failed`, `camera_rejected`, `camera_no_answer`; [`MotorStopFailedError`](#MotorStopFailedError): `motor_stop_failed`; [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
 - 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_connected`, `scope_disconnected`; [`SessionClosingError`](#SessionClosingError): `session_closing`
 
 <a id="ScopeSession.held_by_other"></a>
@@ -1858,7 +1858,7 @@ The shown channel now.
 
 - `HardwareCommandRefusedError`: `'not_on_this_scope'`, this scope has no shown channel; `'not_connected'`, naming the LED controller the light needs; or `'exclusive_activity_running'`, a run, a diagnostic or a home holds the scope, or `lit` is True while a manual recording runs and the channel's LED is not lit above 0 mA (a recording keeps the light it started under; nothing is changed). One lit above 0 mA is put at the stored current.
 - `ConfigurationDefectError`: `'channels_unresolved'`, this scope's channels could not be resolved.
-- `CameraSettingRejected`: the camera did not take a setting of the channel (its `reason` says how); its LED is already lit or dark.
+- `CameraSettingRejected`: the camera did not take a setting of the channel: `'camera_rejected'`, it refused one or its driver raised from the write (chained); `'camera_no_answer'`, it answered neither of two tries, so whether it took it is not known; `'camera_read_failed'`, the camera's gain and exposure range could not be read, so none was sent. Its LED is already lit or dark.
 
 **Outcomes by REST status**
 
@@ -2930,7 +2930,7 @@ objective already active is a no-op.
 - `ArgumentRefusedError`: On a turret scope, `'objective_in_several_slots'`, two or more slots hold `objective_id` (`offered`: the slots), or `'turret_objectives_unassigned'`, none does (`offered`: what the slots hold; assign it and ask again). Nothing is moved.
 - `HardwareCommandRefusedError`: A run, a diagnostic or a recording holds the scope (`'exclusive_activity_running'`), nothing written or moved; or the turret move's own refusal, `'not_connected'` or `'axis_absent'`, nothing moved.
 - `AxisStateUnknownError`: The turret has not been homed.
-- `MoveFaultError`: The Z park, the turret move or the Z restore did not arrive (see `MotionAPI.start_move_z`); the slot is unknown afterwards.
+- `MoveFaultError`: `'driver_failed'`, the board did not take a command; or the Z park, the turret move or the Z restore did not arrive and its axis is UNKNOWN, the motion monitor's `'stalled'`, `'board_lost'`, `'position_unread_after_move'`, `'status_unread'` or `'monitor_ended_mid_move'`, or `'faulted'`; see `MotionAPI.start_move_z`. The slot is unknown afterwards.
 - `MoveStoppedError`: `'stopped'`, `'lid_open_mid_move'` or `'superseded'`, the Z park, the turret move or the Z restore was ended; the slot is unknown afterwards.
 
 **Outcomes**
@@ -2942,7 +2942,7 @@ objective already active is a no-op.
 - [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
 - [`CatalogNameRefusedError`](#CatalogNameRefusedError): `objective_not_in_catalog`
 - [`BlockingCallRefusedError`](#BlockingCallRefusedError): `blocking_on_worker`, `blocking_inline`
-- [`MoveFaultError`](#MoveFaultError): `driver_failed`, `faulted`, `stalled`, `monitor_ended_mid_move`, `board_lost`, `position_unread_after_move`, `status_unread`
+- [`MoveFaultError`](#MoveFaultError): `driver_failed`, `stalled`, `board_lost`, `position_unread_after_move`, `status_unread`, `monitor_ended_mid_move`, `faulted`
 - [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
 - [`SessionClosingError`](#SessionClosingError): `session_closing`
 
@@ -3093,7 +3093,7 @@ The channel's settings as stored once the write is done, the lock's values and t
 - `SettingRefusedError`: `'not_offered'`, a field this channel does not carry (stimulation on a channel that does not stimulate); `'wrong_kind'` or `'out_of_range'`, a value its setting does not take, a focus that is not finite among them. The sentence names the field as it was passed (`Ex405's composite_brightness_threshold_pct`); `path` is the setting's (`Ex405.composite_brightness_threshold`).
 - `ConfigurationDefectError`: `'channels_unresolved'`, this scope's channels could not be resolved.
 - `HardwareCommandRefusedError`: `'not_on_this_scope'`, this scope does not have `channel` and the write sets it to acquire, turns its auto-gain on or saves its focus; `'exclusive_activity_running'`, as described above, or the write is the shown channel's illumination, its LED is lit at 0 mA, the value is above 0 mA, and a manual recording runs (a recording keeps the light it started under). Nothing is stored.
-- `CameraSettingRejected`: the shown channel's camera did not take its gain, exposure or auto-gain; or a gain or exposure, on any channel, while the camera's gain and exposure range is unread, naming them, none sent. Nothing is stored.
+- `CameraSettingRejected`: the shown channel's camera did not take its gain, exposure or auto-gain, `'camera_rejected'`, it refused one or its driver raised from the write (chained), or `'camera_no_answer'`, it answered neither of two tries, so whether it took it is not known; or `'camera_read_failed'`, a gain or exposure, on any channel, while the camera's gain and exposure range is unread, naming them, none sent. Nothing is stored.
 - `ProtocolRunRefusedError`: `'positions_unreachable'`, a focus on a scope with no Z axis.
 - `PositionOutOfRangeError`: a focus outside Z's travel.
 
@@ -3438,7 +3438,7 @@ The shown channel now.
 - `ArgumentRefusedError`: `'channel_unknown'`, `channel` is not a channel.
 - `HardwareCommandRefusedError`: `'not_on_this_scope'`, this scope has no `channel`; `'not_connected'`, naming the LED controller the light needs, or the camera when it leaves during the call; or `'exclusive_activity_running'`, a run, a diagnostic or a home holds the scope, or a manual recording runs and `channel` is not the shown one, or its LED would be lit from dark or 0 mA (a recording keeps one channel and the light it started under; nothing is changed).
 - `ConfigurationDefectError`: `'channels_unresolved'`, this scope's channels could not be resolved.
-- `CameraSettingRejected`: the camera did not take a setting of the channel (its `reason` says how); its LEDs are already shown.
+- `CameraSettingRejected`: the camera did not take a setting of the channel: `'camera_rejected'`, it refused one or its driver raised from the write (chained); `'camera_no_answer'`, it answered neither of two tries, so whether it took it is not known; `'camera_read_failed'`, the camera's gain and exposure range could not be read, so none was sent. Its LEDs are already shown.
 
 **Outcomes by REST status**
 
@@ -3921,7 +3921,7 @@ settings has a path.
 - `SettingRefusedError`: `'has_member'`, `path` is owned by a member (named by its path from the session: `scope.camera.set_frame_size` for the camera's); `'host_only'`, its member is not on the wire, so only the application hosting the scope changes it (`live_folder`, `protocol.filepath`), the member named in `member` when it is published, in-process; `'installation_only'`, it is set only by the installation; `'not_a_setting'`, it is not a setting; `'block'`, it names a block; `'wrong_kind'`, `value` is not the setting's kind; `'out_of_range'`, it is outside its range (a `protocol.period` or `protocol.duration` no protocol can run among them). Nothing is written.
 - `ConfigurationDefectError`: `'channels_unresolved'`, the write is an auto-gain bound the shown channel's camera takes and this scope's channels could not be resolved. Nothing is stored, and the camera is not changed.
 - `ArgumentRefusedError`: `'gain_range_inverted'`, the write is an auto-gain bound the shown channel's camera takes and leaves the minimum gain above the maximum. Nothing is stored, and the camera keeps its arm.
-- `CameraSettingRejected`: the shown channel's camera did not take the auto-gain bound. Nothing is stored.
+- `CameraSettingRejected`: the shown channel's camera did not take the auto-gain bound: `'camera_rejected'`, it refused it or its driver raised from the write (chained); `'camera_no_answer'`, it answered neither of two tries, so whether it took it is not known; `'camera_read_failed'`, the camera's range, which the arm's exposure ceiling is held to, could not be read, so nothing was sent. Nothing is stored.
 - `HardwareCommandRefusedError`: `'exclusive_activity_running'`, a home holds the scope and the shown channel's camera would take the write. Nothing is stored.
 
 A numpy scalar in `value`, at any depth, is stored as the Python
@@ -4077,14 +4077,14 @@ An `Operation` whose result is a `SavedStill` per file written, the unmarked fil
 - `HardwareCommandRefusedError`: `'capture_in_flight'`, an earlier still has not finished; the call raises it. The operation raises `'not_connected'`, the camera is absent or was removed during the still; `'camera_not_streaming'`, its feed is stopped; `'other_led_lit'`, an LED other than the shown channel's is lit before the frame or lit it, and nothing is saved; `'exclusive_activity_running'`, a run took the scope while the still was queued behind other camera work, or a recording runs and the camera would have to change channels for the still (nothing is written, and the recording is unchanged); `'scope_disconnected'`, the scope disconnected before the still started.
 - `ObjectiveUnknownError`: no one can say which objective is in the light path, so the still would carry no scale: on a turret scope `'slot_unknown'`, `'slot_unassigned'` or `'not_in_catalog'`, the slot in the light path is not known, has no objective, or has one the catalog lacks; without a turret `'none_selected'`, no objective has been confirmed. Nothing is captured; the operation raises it, never the call.
 - `LiveFolderPathRefusedError`: `'capture_location_unusable'`, the live folder cannot take the still; the operation raises it, never the call.
-- `CaptureFailedError`: no frame passed, with the capture's own reason (`ScopeSession.capture_still`); the operation raises it, never the call.
+- `CaptureFailedError`: no frame passed, with the capture's own reason (`ScopeSession.capture_still`): `'no_frame'`, `'deadline_expired'`, `'no_fresh_frame'`, `'chunk_rejected'` or `'record_read_failed'`; the operation raises it, never the call.
 - `LaneCallStillRunningError`: `'call_overran'`, the still has not finished within the bound a capture and its write are given, or `'lane_closed'`, the scope disconnected while it ran: the still may yet be taken and saved, its file logged when it is, and a second still is refused until then (the `HardwareCommandRefusedError` above); the operation raises it, never the call.
 
 **Outcomes by REST status**
 
 - 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `capture_in_flight`, `camera_not_streaming`, `other_led_lit`, `exclusive_activity_running`; [`ObjectiveUnknownError`](#ObjectiveUnknownError): `slot_unknown`, `slot_unassigned`, `not_in_catalog`, `none_selected`; [`LiveFolderPathRefusedError`](#LiveFolderPathRefusedError): `capture_location_unusable`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
 - 422: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `activity_ended`
-- 500: [`CaptureFailedError`](#CaptureFailedError): `no_frame`, `deadline_expired`, `chunk_rejected`, `no_fresh_frame`, `record_read_failed`, `unknown_save_encoding`; [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
+- 500: [`CaptureFailedError`](#CaptureFailedError): `no_frame`, `deadline_expired`, `no_fresh_frame`, `chunk_rejected`, `record_read_failed`; [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
 - 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_connected`, `scope_disconnected`
 
 <a id="ManualRecordingController"></a>
@@ -4311,7 +4311,7 @@ out.
 
 - `LiveFolderPathRefusedError`: `'path_not_found'`, nothing is at `folder`; `'not_a_folder'`, a file is.
 - `PostProcessingRefusedError`: `'invalid_setting'`, no build is chosen, or a chosen build's setting is one its own member refuses, before anything is queued; or the refusal of the build that stopped the call, its `operation` naming it: `'protocol_data_unreadable'`, `'no_images'`, `'unsupported_source_format'`, `'output_outside_folder'`, `'collision'`, `'excluded_inputs'`, `'names_exhausted'` or `'manifest_unreadable'` (a recording's details file that cannot be read). A build with nothing to do is skipped, never raised.
-- `PostProcessingFailedError`: the build that stopped the call did not produce everything; its `operation` names it.
+- `PostProcessingFailedError`: the build that stopped the call did not produce everything; its `operation` names it: `'post_processing_failed'`, it produced nothing; `'post_processing_incomplete'`, it produced part, named in `produced_paths`.
 - `SessionClosingError`: `'session_closing'`, the session's close is running or has finished; nothing was started.
 
 **Outcomes**
@@ -4446,7 +4446,7 @@ The results table, the method file, how many images were counted, each image lef
 - `ArgumentRefusedError`: `'channel_unknown'`, `channel` is not one of this release's channels, before the count is queued.
 - `LiveFolderPathRefusedError`: `'path_not_found'`, nothing is at `folder`; `'not_a_folder'`, a file is.
 - `PostProcessingRefusedError`: `'method_invalid'`, a `method` sent as its fields holds what `CellCountMethod` refuses; `'protocol_data_unreadable'`, the run's record, its protocol or its post-processing record cannot be read, or the protocol is gone; `'names_exhausted'`, every numbered name for the results is taken; `'no_images'`, the folder holds no image file; or its images hold nothing to count (`'no_data'`).
-- `PostProcessingFailedError`: the results or the method could not be written, or some images could not be counted; the results hold every image that was, and the error names the rest.
+- `PostProcessingFailedError`: `'post_processing_failed'`, the results could not be written, or the method before them; `'post_processing_incomplete'`, the results were written and the method after them was not, or some images could not be counted: the results hold every image that was, and the error names the rest.
 - `SessionClosingError`: `'session_closing'`, the session's close is running or has finished; nothing was started.
 
 **Outcomes**
@@ -4550,7 +4550,7 @@ Each derived file, the folder they are in, and the outcome in words.
 
 - `LiveFolderPathRefusedError`: `'path_not_found'`, nothing is at `target`.
 - `PostProcessingRefusedError`: `'unreadable'`, `target` is a file that is not an image Quick Enhance can read; `'no_images'`, a folder that holds no image file; `'no_data'`, a folder whose images are none it can read.
-- `PostProcessingFailedError`: a file could not be enhanced; a folder's images after it are still tried. The disk had no room for an image, its size and 500 MB more, as a run's write is judged: the enhance stopped there, and no image after it was tried.
+- `PostProcessingFailedError`: a file could not be enhanced; a folder's images after it are still tried. The disk had no room for an image, its size and 500 MB more, as a run's write is judged: the enhance stopped there, and no image after it was tried. `'post_processing_failed'`, no image was written; `'post_processing_incomplete'`, some of a folder's were, named in `produced_paths`.
 - `SessionClosingError`: `'session_closing'`, the session's close is running or has finished; nothing was started.
 
 **Outcomes**
@@ -4642,13 +4642,13 @@ The PNG written and the outcome in words.
 - `LiveFolderPathRefusedError`: `'path_not_found'`, nothing is at `results`; `'not_a_file'`, a folder is there or at `path`; `'wrong_extension'`, `path` does not end in `.png` (in any case), which is not added; `'not_a_folder'`, a file is where its folder would be. Nothing is written.
 - `PostProcessingRefusedError`: `'graph_incomplete'`, no `results` file or no `x` or `y` is given; `'results_unreadable'`, the file cannot be graphed; `'axis_not_plottable'`, `x` or `y` is not a column that axis can take; `'fit_impossible'`, the values cannot give the `trendline`. Nothing is written.
 - `ArgumentRefusedError`: `'not_offered'`, the `trendline` is not one `x` and `y` take, offering those they take. Nothing is written.
-- `PostProcessingFailedError`: the folder or the file could not be written; the message names the file and the system's reason, and a graph saved there before is left as it was.
+- `PostProcessingFailedError`: `'post_processing_failed'`, the folder or the file could not be written; the message names the file and the system's reason, and a graph saved there before is left as it was.
 
 **Outcomes by REST status**
 
 - 409: [`PostProcessingRefusedError`](#PostProcessingRefusedError): `exclusive_activity_running`, `files_writing`, `files_writing_stalled`, `disk_space_insufficient`, `capture_location_unusable`
 - 422: [`LiveFolderPathRefusedError`](#LiveFolderPathRefusedError): `path_not_found`, `not_a_file`, `wrong_extension`, `not_a_folder`; [`PostProcessingRefusedError`](#PostProcessingRefusedError): `graph_incomplete`, `results_unreadable`, `axis_not_plottable`, `fit_impossible`; [`ArgumentRefusedError`](#ArgumentRefusedError): `not_offered`
-- 500: [`PostProcessingFailedError`](#PostProcessingFailedError): `post_processing_failed`, `post_processing_incomplete`
+- 500: [`PostProcessingFailedError`](#PostProcessingFailedError): `post_processing_failed`
 
 <a id="PostProcessingAPI.graph_options"></a>
 ### `PostProcessingAPI.graph_options`
@@ -5715,7 +5715,7 @@ never had, with nothing written.
 **Raises**
 
 - `ArgumentRefusedError`: `'not_offered'`, for any other `mode`: a one-shot is not set here. Nothing is sent.
-- `CameraSettingRejected`: The camera refused the change; nothing is shown here. Its `reason` says how.
+- `CameraSettingRejected`: `'camera_rejected'`, the camera refused the change or its driver raised from it (chained); `'camera_no_answer'`, it answered neither of two tries, so whether it took the change is not known. Nothing is shown here.
 - `CameraSettingUnsupportedError`: `'auto_exposure_unsupported'`, turning auto-exposure on for a camera without it.
 - `HardwareCommandRefusedError`: `'not_connected'`, naming the camera, for turning auto-exposure on with no camera connected or one removed during the write; turning it off is satisfied either way.
 
@@ -5723,7 +5723,7 @@ never had, with nothing written.
 
 - 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `exclusive_activity_running`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
 - 422: [`ArgumentRefusedError`](#ArgumentRefusedError): `not_offered`; [`CameraSettingUnsupportedError`](#CameraSettingUnsupportedError): `auto_exposure_unsupported`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `activity_ended`
-- 500: [`CameraSettingRejected`](#CameraSettingRejected): `camera_rejected`, `camera_no_answer`, `camera_read_failed`; [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
+- 500: [`CameraSettingRejected`](#CameraSettingRejected): `camera_rejected`, `camera_no_answer`; [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
 - 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_connected`, `scope_disconnected`
 
 <a id="CameraAPI.set_auto_gain"></a>
@@ -5760,7 +5760,7 @@ that channel uses, is `ScopeSession.set_channel_settings`' `auto_gain`.
 
 **Raises**
 
-- `CameraSettingRejected`: The camera refused the change. Nothing was recorded, and nothing is shown here. Its `reason` says how.
+- `CameraSettingRejected`: `'camera_rejected'`, the camera refused the change or its driver raised from it (chained); `'camera_no_answer'`, it answered neither of two tries, so whether it took the change is not known; `'camera_read_failed'`, the camera's range, which an arm's exposure ceiling is held to, could not be read, so nothing was sent. Nothing was recorded, and nothing is shown here.
 - `CameraSettingUnsupportedError`: `'auto_gain_unsupported'`, turning auto-gain on for a camera without it.
 - `HardwareCommandRefusedError`: `'not_connected'`, naming the camera, for turning auto-gain on with no camera connected or one removed during the write; turning it off is satisfied either way.
 - `ArgumentRefusedError`: `'not_offered'`, a `mode` other than those two: a one-shot is not set here. `'missing_key'`, `CONTINUOUS` without `settings`; `'not_read'`, `OFF` with them. `'not_a_number'`, one of the settings is not a number; `'out_of_range'`, one is outside its range; `'gain_range_inverted'`, their minimum gain is above their maximum. Nothing is sent.
@@ -5805,7 +5805,7 @@ The frame the camera delivers.
 
 - `HardwareCommandRefusedError`: `'exclusive_activity_running'`, a run, a diagnostic, a home or a recording holds the scope (a recording's frames and their pixel size follow the binning it started with). `'not_connected'`, naming the camera, with none connected or one removed during the write. Nothing is saved.
 - `CameraSettingUnsupportedError`: `'binning_unsupported'`, this camera does not offer `size`. Nothing reaches the camera.
-- `CameraSettingRejected`: The camera refused the binning (nothing is saved) or the frame after it (the binning is saved, with the frame the camera reports holding at it, and no frame when it has never reported one). Its `reason` says how.
+- `CameraSettingRejected`: The camera did not take the binning (nothing is saved) or the frame after it (the binning is saved, with the frame the camera reports holding at it, and no frame when it has never reported one): `'camera_rejected'`, it refused the write or its driver raised from it (chained); `'camera_no_answer'`, it answered neither of two tries, so whether it took the write is not known; `'camera_read_failed'`, a read the write needs failed, so that write was not sent.
 
 **Outcomes by REST status**
 
@@ -5847,7 +5847,7 @@ float | None: The black level now in effect, which differs from the request when
 - `HardwareCommandRefusedError`: `'not_connected'`, naming the camera, with none connected or one removed during the write.
 - `CameraSettingUnsupportedError`: `'black_level_unsupported'`, this camera has no black level setting (`capabilities.camera_supports_black_level` is False). Nothing reached the camera.
 - `ArgumentRefusedError`: `'not_a_number'`, `level` is not a finite number; `'out_of_range'`, it is below 0. Nothing was sent to the camera.
-- `CameraSettingRejected`: The camera refused it, as a camera holding its black level automatically does, or raised from the write (chained). Its `reason` says how.
+- `CameraSettingRejected`: `'camera_rejected'`, the camera refused it, as a camera holding its black level automatically does, or its driver raised from the write (chained); `'camera_no_answer'`, it answered neither of two tries, so whether it took the level is not known; `'camera_read_failed'`, the camera did not answer whether it has a black level or its range, so nothing was sent.
 
 **Outcomes by REST status**
 
@@ -5889,14 +5889,14 @@ float | None: The exposure in milliseconds now in effect, which differs from the
 **Raises**
 
 - `ArgumentRefusedError`: `'not_a_number'`, the exposure is not a finite number; `'out_of_range'`, it is 0 or below. Nothing was sent to the camera.
-- `CameraSettingRejected`: A live driver refused the exposure or raised from the write (chained). It carries the words its reporter shows; nothing is shown here. Its `reason` says how; `'camera_read_failed'` includes the camera's range, when its last read failed (`setting_limits`).
+- `CameraSettingRejected`: `'camera_rejected'`, the camera refused the exposure or its driver raised from the write (chained); `'camera_no_answer'`, it answered neither of two tries, so whether it took the exposure is not known; `'camera_read_failed'`, a read the write needs failed, the camera's range among them when its last read failed (`setting_limits`), so nothing was sent. It carries the words its reporter shows; nothing is shown here.
 - `HardwareCommandRefusedError`: `'not_connected'`, naming the camera, with none connected or one removed during the write.
 
 **Outcomes by REST status**
 
 - 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `exclusive_activity_running`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
 - 422: [`ArgumentRefusedError`](#ArgumentRefusedError): `not_a_number`, `out_of_range`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `activity_ended`
-- 500: [`CameraSettingRejected`](#CameraSettingRejected): `camera_read_failed`; [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
+- 500: [`CameraSettingRejected`](#CameraSettingRejected): `camera_rejected`, `camera_no_answer`, `camera_read_failed`; [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
 - 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_connected`, `scope_disconnected`
 
 <a id="CameraAPI.set_frame_size"></a>
@@ -5936,7 +5936,7 @@ The frame the camera delivers: the request, clamped to the limits, floored to ev
 
 - `ArgumentRefusedError`: `'out_of_range'`, a side is 0 or below. Nothing reaches the camera or is saved.
 - `HardwareCommandRefusedError`: `'exclusive_activity_running'`, a run, a diagnostic, a home or a recording holds the scope (a recording's frames are fitted to the geometry it started with). `'not_connected'`, naming the camera, with none connected or one removed during the write. Nothing is saved.
-- `CameraSettingRejected`: The camera refused the frame. Nothing is saved. Its `reason` says how.
+- `CameraSettingRejected`: `'camera_rejected'`, the camera refused the frame or its driver raised from the write (chained); `'camera_no_answer'`, it answered neither of two tries, so whether it took the frame is not known; `'camera_read_failed'`, the camera did not answer its frame grid, so nothing was sent. Nothing is saved.
 
 **Outcomes by REST status**
 
@@ -5983,14 +5983,14 @@ float | None: The gain in dB now in effect, which differs from the request when 
 **Raises**
 
 - `ArgumentRefusedError`: `'not_a_number'`, the gain is not a finite number; `'out_of_range'`, it is below 0. Nothing was sent to the camera.
-- `CameraSettingRejected`: A live driver refused the gain or raised from the write (chained). It carries the words its reporter shows; nothing is shown here. Its `reason` says how; `'camera_read_failed'` includes the camera's range, when its last read failed (`setting_limits`).
+- `CameraSettingRejected`: `'camera_rejected'`, the camera refused the gain or its driver raised from the write (chained); `'camera_no_answer'`, it answered neither of two tries, so whether it took the gain is not known; `'camera_read_failed'`, a read the write needs failed, the camera's range among them when its last read failed (`setting_limits`), so nothing was sent. It carries the words its reporter shows; nothing is shown here.
 - `HardwareCommandRefusedError`: `'not_connected'`, naming the camera, with none connected or one removed during the write.
 
 **Outcomes by REST status**
 
 - 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `exclusive_activity_running`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
 - 422: [`ArgumentRefusedError`](#ArgumentRefusedError): `not_a_number`, `out_of_range`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `activity_ended`
-- 500: [`CameraSettingRejected`](#CameraSettingRejected): `camera_read_failed`; [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
+- 500: [`CameraSettingRejected`](#CameraSettingRejected): `camera_rejected`, `camera_no_answer`, `camera_read_failed`; [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
 - 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_connected`, `scope_disconnected`
 
 <a id="CameraAPI.set_high_conversion_gain"></a>
@@ -6019,7 +6019,7 @@ without the mode is its state, and is saved.
 
 - `HardwareCommandRefusedError`: `'not_connected'`, naming the camera, with none connected or one removed during the write. Nothing is saved.
 - `CameraSettingUnsupportedError`: `'high_conversion_gain_unsupported'`, on, for a camera without the mode. Nothing reaches the camera or is saved.
-- `CameraSettingRejected`: The camera refused it or raised from it (chained). Nothing is saved. Its `reason` says how.
+- `CameraSettingRejected`: `'camera_rejected'`, the camera refused it or its driver raised from it (chained); `'camera_no_answer'`, it answered neither of two tries, so whether it took it is not known; `'camera_read_failed'`, the camera did not answer whether it has the mode, so nothing was sent. Nothing is saved.
 
 **Outcomes by REST status**
 
@@ -6055,7 +6055,7 @@ nothing to apply; the mode is saved and bring-up applies it.
 
 - `ArgumentRefusedError`: `'not_offered'`, `mode` is not an image mode. Nothing is applied or saved.
 - `HardwareCommandRefusedError`: `'exclusive_activity_running'`, a run, a diagnostic, a home or a recording holds the scope (a recording's frames are written at the depth it started with). `'not_connected'`, naming the camera, when it went away between the format query and the apply. Nothing is saved.
-- `CameraSettingRejected`: The camera refused the format. Nothing is saved, so captures are never tagged with a depth the camera is not delivering. Its `reason` says how.
+- `CameraSettingRejected`: `'camera_rejected'`, the camera refused the format or its driver raised from it (chained); `'camera_no_answer'`, it answered neither of two tries, so whether it took the format is not known; `'camera_read_failed'`, the camera did not answer which formats it offers, so nothing was sent. Nothing is saved, so captures are never tagged with a depth the camera is not delivering.
 
 **Outcomes by REST status**
 
@@ -6087,7 +6087,7 @@ the camera took it, as `set_high_conversion_gain` is.
 
 - `HardwareCommandRefusedError`: `'not_connected'`, naming the camera, with none connected or one removed during the write. Nothing is saved.
 - `CameraSettingUnsupportedError`: `'line_noise_reduction_unsupported'`, on, for a camera without the filter. Nothing reaches the camera or is saved.
-- `CameraSettingRejected`: The camera refused it or raised from it (chained). Nothing is saved. Its `reason` says how.
+- `CameraSettingRejected`: `'camera_rejected'`, the camera refused it or its driver raised from it (chained); `'camera_no_answer'`, it answered neither of two tries, so whether it took it is not known; `'camera_read_failed'`, the camera did not answer whether it has the filter, so nothing was sent. Nothing is saved.
 
 **Outcomes by REST status**
 
@@ -7020,8 +7020,8 @@ runs as that activity's work and takes no claim of its own.
 - `HomingFaultError`: the home was driven and did not establish a reference: `'driver_failed'`, the driver raised; `'board_lost'`, the motor board is no longer connected; `'position_unread_after_move'`, a homed axis's position could not be read; `'lid_open'`, the lid was opened while the home moved. The axes it names are UNKNOWN.
 - `HomingStoppedError`: a Stop ended the home. The axes it names are UNKNOWN; none, when the Stop landed before the home was driven.
 - `AxisStateUnknownError`: for `'T'`, an axis of the scope has no known position; nothing was driven. `'ALL'` recovers it.
-- `MoveFaultError`: for `'T'`, the Z park before the turret's home or the Z restore after it failed; the turret keeps its state and slot when it was never driven, else it is UNKNOWN. A park refused before Z moved is a `HardwareCommandRefusedError`, above. After a home that succeeded, the put-back's turret change or Z move did not arrive; every homed axis keeps the position the home established.
-- `MoveStoppedError`: for `'T'`, a Stop ended the Z park or the Z restore, the turret as for `MoveFaultError`; or a Stop ended the put-back after a home that succeeded, every homed axis keeping the position the home established.
+- `MoveFaultError`: for `'T'`, `'driver_failed'`, the board did not take a command; or the Z park before the turret's home or the Z restore after it did not arrive and Z is UNKNOWN, the motion monitor's `'stalled'`, `'board_lost'`, `'position_unread_after_move'`, `'status_unread'` or `'monitor_ended_mid_move'`, or `'faulted'`; see `start_move_z`. The turret keeps its state and slot when it was never driven, else it is UNKNOWN. A park refused before Z moved is a `HardwareCommandRefusedError`, above. After a home that succeeded, the put-back's turret change or Z move did not arrive; every homed axis keeps the position the home established.
+- `MoveStoppedError`: for `'T'`, `'stopped'`, a Stop ended the Z park or the Z restore, or `'lid_open_mid_move'`, the lid was opened while Z moved, the turret as for `MoveFaultError`; or either ended the put-back after a home that succeeded, every homed axis keeping the position the home established. The home holds the scope, so no other move takes Z from it.
 - `ConfigurationDefectError`: `'scope_not_composed'`, `put_back` is None on a scope no session composes, which has no setting to read; nothing was asked of the scope.
 
 **Outcomes**
@@ -7029,12 +7029,12 @@ runs as that activity's work and takes no claim of its own.
 - [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `exclusive_activity_running`, `home_in_flight`, `lid_open_before_motion`, `stage_unpowered_before_motion`, `axis_absent`, `activity_ended`, `not_connected`, `monitor_ended`, `scope_disconnected`
 - [`HomingStoppedError`](#HomingStoppedError): `stopped`
 - [`AxisStateUnknownError`](#AxisStateUnknownError): `position_unknown`
-- [`MoveStoppedError`](#MoveStoppedError): `stopped`, `lid_open_mid_move`, `superseded`
+- [`MoveStoppedError`](#MoveStoppedError): `stopped`, `lid_open_mid_move`
 - [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
 - [`BlockingCallRefusedError`](#BlockingCallRefusedError): `wait_on_ui_thread`, `blocking_on_worker`, `blocking_inline`
 - [`ArgumentRefusedError`](#ArgumentRefusedError): `not_offered`
 - [`HomingFaultError`](#HomingFaultError): `driver_failed`, `board_lost`, `position_unread_after_move`, `lid_open`
-- [`MoveFaultError`](#MoveFaultError): `driver_failed`, `faulted`, `stalled`, `monitor_ended_mid_move`, `board_lost`, `position_unread_after_move`, `status_unread`
+- [`MoveFaultError`](#MoveFaultError): `driver_failed`, `stalled`, `board_lost`, `position_unread_after_move`, `status_unread`, `monitor_ended_mid_move`, `faulted`
 - [`ConfigurationDefectError`](#ConfigurationDefectError): `scope_not_composed`
 - [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
 
@@ -7225,8 +7225,9 @@ The point on the plate the stage went to, in mm; an axis not given is None.
 - `ArgumentRefusedError`: `'plate_frame_axis'` or `'not_a_number'`, as `start_move_to_plate`.
 - `HardwareCommandRefusedError`: `'not_connected'`, `'axis_absent'`, `'lid_open_before_motion'` or `'monitor_ended'`, as `start_move_to_plate`.
 - `AxisStateUnknownError`: As `start_move_to_plate`.
-- `MoveFaultError`: As `move_to_plate`.
-- `MoveStoppedError`: As `move_to_plate`.
+- `MoveFaultError`: `'driver_failed'`, the board did not take a command; or an axis did not arrive and is UNKNOWN, the motion monitor's `'stalled'`, `'board_lost'`, `'position_unread_after_move'`, `'status_unread'` or `'monitor_ended_mid_move'`, or `'faulted'`; see `start_move_z`.
+- `MoveStoppedError`: `'stopped'`, a stop ended a move; `'lid_open_mid_move'`, the lid was opened while it moved; `'superseded'`, another move or a home took an axis first.
+- `MotorStopFailedError`: as `start_move_to_plate`.
 - `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_move_to_plate_nearest`. Nothing was driven.
 
 **Outcomes**
@@ -7237,7 +7238,8 @@ The point on the plate the stage went to, in mm; an axis not given is None.
 - [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
 - [`ArgumentRefusedError`](#ArgumentRefusedError): `plate_frame_axis`, `not_a_number`
 - [`BlockingCallRefusedError`](#BlockingCallRefusedError): `wait_on_ui_thread`, `blocking_on_worker`, `blocking_inline`
-- [`MoveFaultError`](#MoveFaultError): `driver_failed`, `faulted`, `stalled`, `monitor_ended_mid_move`, `board_lost`, `position_unread_after_move`, `status_unread`
+- [`MoveFaultError`](#MoveFaultError): `driver_failed`, `stalled`, `board_lost`, `position_unread_after_move`, `status_unread`, `monitor_ended_mid_move`, `faulted`
+- [`MotorStopFailedError`](#MotorStopFailedError): `motor_stop_failed`
 - [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
 
 <a id="MotionAPI.start_move_to_plate_nearest"></a>
@@ -7273,13 +7275,14 @@ One `Operation` for the moves started, done once every one is; its `result()` is
 - `ArgumentRefusedError`: `'plate_frame_axis'` or `'not_a_number'`, as `start_move_to_plate`.
 - `HardwareCommandRefusedError`: `'not_connected'`, `'axis_absent'`, `'lid_open_before_motion'` or `'monitor_ended'`, as `start_move_to_plate`.
 - `AxisStateUnknownError`: As `start_move_to_plate`.
-- `MoveFaultError`: As `start_move_to_plate`.
+- `MoveFaultError`: `'driver_failed'` or `'board_lost'`, as `start_move_to_plate`.
+- `MotorStopFailedError`: as `start_move_to_plate`.
 
 **Outcomes by REST status**
 
 - 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `lid_open_before_motion`, `exclusive_activity_running`; [`AxisStateUnknownError`](#AxisStateUnknownError): `position_unknown`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
 - 422: [`ArgumentRefusedError`](#ArgumentRefusedError): `plate_frame_axis`, `not_a_number`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `axis_absent`, `activity_ended`
-- 500: [`MoveFaultError`](#MoveFaultError): `driver_failed`, `faulted`, `stalled`, `monitor_ended_mid_move`, `board_lost`, `position_unread_after_move`, `status_unread`; [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
+- 500: [`MoveFaultError`](#MoveFaultError): `driver_failed`, `board_lost`; [`MotorStopFailedError`](#MotorStopFailedError): `motor_stop_failed`; [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
 - 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_connected`, `monitor_ended`, `scope_disconnected`
 
 <a id="MotionAPI.move_to_well"></a>
@@ -7307,6 +7310,7 @@ Move X and Y to the center of `well` on the selected plate, and return once they
 - `AxisStateUnknownError`: As `start_move_to_plate`.
 - `MoveFaultError`: `'driver_failed'`, the board did not take a command; or an axis did not arrive and is UNKNOWN, the motion monitor's `'stalled'`, `'board_lost'`, `'position_unread_after_move'`, `'status_unread'` or `'monitor_ended_mid_move'`, or `'faulted'`; see `start_move_z`.
 - `MoveStoppedError`: `'stopped'`, a stop ended a move; `'lid_open_mid_move'`, the lid was opened while it moved; `'superseded'`, another move or a home took an axis first.
+- `MotorStopFailedError`: as `start_move_to_plate`.
 - `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_move_to_well`. Nothing was driven.
 
 **Outcomes**
@@ -7319,6 +7323,7 @@ Move X and Y to the center of `well` on the selected plate, and return once they
 - [`PositionOutOfRangeError`](#PositionOutOfRangeError): `position_out_of_range`
 - [`BlockingCallRefusedError`](#BlockingCallRefusedError): `wait_on_ui_thread`, `blocking_on_worker`, `blocking_inline`
 - [`MoveFaultError`](#MoveFaultError): `driver_failed`, `stalled`, `board_lost`, `position_unread_after_move`, `status_unread`, `monitor_ended_mid_move`, `faulted`
+- [`MotorStopFailedError`](#MotorStopFailedError): `motor_stop_failed`
 - [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
 
 <a id="MotionAPI.start_move_to_well"></a>
@@ -7348,13 +7353,14 @@ Otherwise as `start_move_to_plate` for both axes.
 - `HardwareCommandRefusedError`: `'not_connected'`, `'axis_absent'`, `'lid_open_before_motion'` or `'monitor_ended'`, as `start_move_to_plate`.
 - `PositionOutOfRangeError`: As `start_move_to_plate`.
 - `AxisStateUnknownError`: As `start_move_to_plate`.
-- `MoveFaultError`: As `start_move_to_plate`.
+- `MoveFaultError`: `'driver_failed'` or `'board_lost'`, as `start_move_to_plate`.
+- `MotorStopFailedError`: as `start_move_to_plate`.
 
 **Outcomes by REST status**
 
 - 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `lid_open_before_motion`, `exclusive_activity_running`; [`AxisStateUnknownError`](#AxisStateUnknownError): `position_unknown`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
 - 422: [`ArgumentRefusedError`](#ArgumentRefusedError): `well_unknown`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `axis_absent`, `activity_ended`; [`PositionOutOfRangeError`](#PositionOutOfRangeError): `position_out_of_range`
-- 500: [`MoveFaultError`](#MoveFaultError): `driver_failed`, `faulted`, `stalled`, `monitor_ended_mid_move`, `board_lost`, `position_unread_after_move`, `status_unread`; [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
+- 500: [`MoveFaultError`](#MoveFaultError): `driver_failed`, `board_lost`; [`MotorStopFailedError`](#MotorStopFailedError): `motor_stop_failed`; [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
 - 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_connected`, `monitor_ended`, `scope_disconnected`
 
 <a id="MotionAPI.move_turret"></a>
@@ -11618,7 +11624,7 @@ The run's RunOutcome: `artifact_path` the merged composite, `status` 'completed'
 - `AxisMovingError`: `'axis_moving'`, as `start_composite`. Nothing was started.
 - `HardwareCommandRefusedError`: `'not_connected'`, as `start_composite`. Nothing was started.
 - `ObjectiveUnknownError`: `'slot_unknown'`, `'slot_unassigned'`, `'not_in_catalog'` or `'none_selected'`, as `start_composite`. Nothing was started.
-- `CompositeFailedError`: The run finished but produced no composite. The error names the machine-readable reason, so a caller can tell an aborted run from a failed merge.
+- `CompositeFailedError`: no composite was produced, so a caller can tell an aborted run from a failed merge: `'run_not_completed'`, the run ended before it completed, its ending in `run_ending`; or the merge produced no file, `'no_run_dir'`, the run has no folder to merge from, `'no_composite_config'`, it carries no composite thresholds, `'merge_failed'`, the merge finished without writing a file, `'merge_error'`, the merge failed, what it failed with in `merge_failure`, `'merge_not_started'`, the merge did not start, or `'cleanup_error'`, the run's cleanup failed while it settled the run's outcome.
 - `RunWaitExpiredError`: `'still_running'`, a `TimeoutError`: `timeout_s` ran out before the run or its merge ended; its `operation` holds the run, still going.
 - `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_composite`. Nothing was started.
 - `ArgumentRefusedError`: `'not_a_number'` or `'out_of_range'`, `timeout_s` is not a wait from 0 to 30 days. Nothing was started.

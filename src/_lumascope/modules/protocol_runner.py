@@ -896,9 +896,17 @@ class ProtocolRunner:
             ObjectiveUnknownError: ``'slot_unknown'``, ``'slot_unassigned'``,
                 ``'not_in_catalog'`` or ``'none_selected'``, as
                 ``start_composite``. Nothing was started.
-            CompositeFailedError: The run finished but produced no composite. The
-                error names the machine-readable reason, so a caller can
-                tell an aborted run from a failed merge.
+            CompositeFailedError: no composite was produced, so a caller can
+                tell an aborted run from a failed merge:
+                ``'run_not_completed'``, the run ended before it completed,
+                its ending in ``run_ending``; or the merge produced no file,
+                ``'no_run_dir'``, the run has no folder to merge from,
+                ``'no_composite_config'``, it carries no composite
+                thresholds, ``'merge_failed'``, the merge finished without
+                writing a file, ``'merge_error'``, the merge failed, what it
+                failed with in ``merge_failure``, ``'merge_not_started'``, the
+                merge did not start, or ``'cleanup_error'``, the run's cleanup
+                failed while it settled the run's outcome.
             RunWaitExpiredError: ``'still_running'``, a ``TimeoutError``:
                 ``timeout_s`` ran out before the run or its merge ended;
                 its ``operation`` holds the run, still going.

@@ -945,7 +945,10 @@ class PostProcessingAPI:
                 nothing to do is
                 skipped, never raised.
             PostProcessingFailedError: the build that stopped the call did not
-                produce everything; its ``operation`` names it.
+                produce everything; its ``operation`` names it:
+                ``'post_processing_failed'``, it produced nothing;
+                ``'post_processing_incomplete'``, it produced part, named in
+                ``produced_paths``.
             SessionClosingError: ``'session_closing'``, the session's close
                 is running or has finished; nothing was started.
         """
@@ -1318,7 +1321,9 @@ class PostProcessingAPI:
                 folder's images after it are still tried. The disk had no
                 room for an image, its size and 500 MB more, as a run's
                 write is judged: the enhance stopped there, and no image
-                after it was tried.
+                after it was tried. ``'post_processing_failed'``, no image
+                was written; ``'post_processing_incomplete'``, some of a
+                folder's were, named in ``produced_paths``.
             SessionClosingError: ``'session_closing'``, the session's close
                 is running or has finished; nothing was started.
         """
@@ -1622,9 +1627,12 @@ class PostProcessingAPI:
                 numbered name for the results is taken;
                 ``'no_images'``, the folder holds no image file; or its images
                 hold nothing to count (``'no_data'``).
-            PostProcessingFailedError: the results or the method could not
-                be written, or some images could not be counted; the results
-                hold every image that was, and the error names the rest.
+            PostProcessingFailedError: ``'post_processing_failed'``, the
+                results could not be written, or the method before them;
+                ``'post_processing_incomplete'``, the results were written and
+                the method after them was not, or some images could not be
+                counted: the results hold every image that was, and the error
+                names the rest.
             SessionClosingError: ``'session_closing'``, the session's close
                 is running or has finished; nothing was started.
         """
@@ -1814,8 +1822,9 @@ class PostProcessingAPI:
             ArgumentRefusedError: ``'not_offered'``, the ``trendline`` is not
                 one ``x`` and ``y`` take, offering those they take. Nothing is
                 written.
-            PostProcessingFailedError: the folder or the file could not be
-                written; the message names the file and the system's reason,
+            PostProcessingFailedError: ``'post_processing_failed'``, the
+                folder or the file could not be written; the message names the
+                file and the system's reason,
                 and a graph saved there before is left as it was.
         """
         if results is None or x is None or y is None:

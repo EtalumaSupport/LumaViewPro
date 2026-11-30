@@ -2019,12 +2019,14 @@ class CameraAPI:
             ArgumentRefusedError: ``'not_a_number'``, the gain is not a
                 finite number; ``'out_of_range'``, it is below 0. Nothing was
                 sent to the camera.
-            CameraSettingRejected: A live driver refused the gain or raised
-                from the write (chained). It carries the words its reporter
-                shows; nothing is shown here.
-                Its ``reason`` says how; ``'camera_read_failed'`` includes
-                the camera's range, when its last read failed
-                (``setting_limits``).
+            CameraSettingRejected: ``'camera_rejected'``, the camera refused
+                the gain or its driver raised from the write (chained);
+                ``'camera_no_answer'``, it answered neither of two tries, so
+                whether it took the gain is not known; ``'camera_read_failed'``,
+                a read the write needs failed, the camera's range among them
+                when its last read failed (``setting_limits``), so nothing was
+                sent. It carries the words its reporter shows; nothing is
+                shown here.
             HardwareCommandRefusedError: ``'not_connected'``, naming the
                 camera, with none connected or one removed during the write.
         """
@@ -2074,12 +2076,14 @@ class CameraAPI:
             ArgumentRefusedError: ``'not_a_number'``, the exposure is not a
                 finite number; ``'out_of_range'``, it is 0 or below. Nothing
                 was sent to the camera.
-            CameraSettingRejected: A live driver refused the exposure or
-                raised from the write (chained). It carries the words its
-                reporter shows; nothing is shown here.
-                Its ``reason`` says how; ``'camera_read_failed'`` includes
-                the camera's range, when its last read failed
-                (``setting_limits``).
+            CameraSettingRejected: ``'camera_rejected'``, the camera refused
+                the exposure or its driver raised from the write (chained);
+                ``'camera_no_answer'``, it answered neither of two tries, so
+                whether it took the exposure is not known;
+                ``'camera_read_failed'``, a read the write needs failed, the
+                camera's range among them when its last read failed
+                (``setting_limits``), so nothing was sent. It carries the
+                words its reporter shows; nothing is shown here.
             HardwareCommandRefusedError: ``'not_connected'``, naming the
                 camera, with none connected or one removed during the write.
         """
@@ -2130,9 +2134,13 @@ class CameraAPI:
                 leaves the camera at the locked values (a protocol step).
 
         Raises:
-            CameraSettingRejected: The camera refused the change. Nothing
-                was recorded, and nothing is shown here.
-                Its ``reason`` says how.
+            CameraSettingRejected: ``'camera_rejected'``, the camera refused
+                the change or its driver raised from it (chained);
+                ``'camera_no_answer'``, it answered neither of two tries, so
+                whether it took the change is not known;
+                ``'camera_read_failed'``, the camera's range, which an arm's
+                exposure ceiling is held to, could not be read, so nothing
+                was sent. Nothing was recorded, and nothing is shown here.
             CameraSettingUnsupportedError: ``'auto_gain_unsupported'``,
                 turning auto-gain on for a camera without it.
             HardwareCommandRefusedError: ``'not_connected'``, naming the
@@ -2540,9 +2548,11 @@ class CameraAPI:
         Raises:
             ArgumentRefusedError: ``'not_offered'``, for any other
                 ``mode``: a one-shot is not set here. Nothing is sent.
-            CameraSettingRejected: The camera refused the change; nothing is
-                shown here.
-                Its ``reason`` says how.
+            CameraSettingRejected: ``'camera_rejected'``, the camera refused
+                the change or its driver raised from it (chained);
+                ``'camera_no_answer'``, it answered neither of two tries, so
+                whether it took the change is not known. Nothing is shown
+                here.
             CameraSettingUnsupportedError: ``'auto_exposure_unsupported'``,
                 turning auto-exposure on for a camera without it.
             HardwareCommandRefusedError: ``'not_connected'``, naming the
@@ -2651,9 +2661,12 @@ class CameraAPI:
             CameraSettingUnsupportedError: ``'high_conversion_gain_unsupported'``,
                 on, for a camera without the mode. Nothing reaches the camera or
                 is saved.
-            CameraSettingRejected: The camera refused it or raised from it
-                (chained). Nothing is saved.
-                Its ``reason`` says how.
+            CameraSettingRejected: ``'camera_rejected'``, the camera refused
+                it or its driver raised from it (chained);
+                ``'camera_no_answer'``, it answered neither of two tries, so
+                whether it took it is not known; ``'camera_read_failed'``,
+                the camera did not answer whether it has the mode, so nothing
+                was sent. Nothing is saved.
         """
         self._dispatch_camera(
             self._saved_after(
@@ -2684,9 +2697,12 @@ class CameraAPI:
             CameraSettingUnsupportedError: ``'line_noise_reduction_unsupported'``,
                 on, for a camera without the filter. Nothing reaches the camera
                 or is saved.
-            CameraSettingRejected: The camera refused it or raised from it
-                (chained). Nothing is saved.
-                Its ``reason`` says how.
+            CameraSettingRejected: ``'camera_rejected'``, the camera refused
+                it or its driver raised from it (chained);
+                ``'camera_no_answer'``, it answered neither of two tries, so
+                whether it took it is not known; ``'camera_read_failed'``,
+                the camera did not answer whether it has the filter, so
+                nothing was sent. Nothing is saved.
         """
         self._dispatch_camera(
             self._saved_after(
@@ -2722,10 +2738,14 @@ class CameraAPI:
                 recording's frames are written at the depth it started with).
                 ``'not_connected'``, naming the camera, when it went away
                 between the format query and the apply. Nothing is saved.
-            CameraSettingRejected: The camera refused the format. Nothing is
-                saved, so captures are never tagged with a depth the camera
-                is not delivering.
-                Its ``reason`` says how.
+            CameraSettingRejected: ``'camera_rejected'``, the camera refused
+                the format or its driver raised from it (chained);
+                ``'camera_no_answer'``, it answered neither of two tries, so
+                whether it took the format is not known;
+                ``'camera_read_failed'``, the camera did not answer which
+                formats it offers, so nothing was sent. Nothing is saved, so
+                captures are never tagged with a depth the camera is not
+                delivering.
         """
         capture_depth = image_mode.resolve_image_mode(mode)['capture_depth']
         target = image_mode.select_capture_pixel_format(
@@ -2771,11 +2791,15 @@ class CameraAPI:
                 connected or one removed during the write. Nothing is saved.
             CameraSettingUnsupportedError: ``'binning_unsupported'``, this
                 camera does not offer ``size``. Nothing reaches the camera.
-            CameraSettingRejected: The camera refused the binning (nothing is
-                saved) or the frame after it (the binning is saved, with the
-                frame the camera reports holding at it, and no frame when it
-                has never reported one).
-                Its ``reason`` says how.
+            CameraSettingRejected: The camera did not take the binning
+                (nothing is saved) or the frame after it (the binning is
+                saved, with the frame the camera reports holding at it, and no
+                frame when it has never reported one): ``'camera_rejected'``,
+                it refused the write or its driver raised from it (chained);
+                ``'camera_no_answer'``, it answered neither of two tries, so
+                whether it took the write is not known;
+                ``'camera_read_failed'``, a read the write needs failed, so
+                that write was not sent.
         """
         self._refuse_unusable_binning(size, 'set_binning')
         # One lane task restarts the grab twice: the binning, then the frame.
@@ -2835,9 +2859,12 @@ class CameraAPI:
                 recording's frames are fitted to the geometry it started with).
                 ``'not_connected'``, naming the camera, with none connected
                 or one removed during the write. Nothing is saved.
-            CameraSettingRejected: The camera refused the frame. Nothing is
-                saved.
-                Its ``reason`` says how.
+            CameraSettingRejected: ``'camera_rejected'``, the camera refused
+                the frame or its driver raised from the write (chained);
+                ``'camera_no_answer'``, it answered neither of two tries, so
+                whether it took the frame is not known;
+                ``'camera_read_failed'``, the camera did not answer its frame
+                grid, so nothing was sent. Nothing is saved.
         """
         delivered, held = self._dispatch_camera(
             self._frame_and_save_impl,
@@ -3499,10 +3526,13 @@ class CameraAPI:
             ArgumentRefusedError: ``'not_a_number'``, ``level`` is not a
                 finite number; ``'out_of_range'``, it is below 0. Nothing was
                 sent to the camera.
-            CameraSettingRejected: The camera refused it, as a camera holding
-                its black level automatically does, or raised from the write
-                (chained).
-                Its ``reason`` says how.
+            CameraSettingRejected: ``'camera_rejected'``, the camera refused
+                it, as a camera holding its black level automatically does, or
+                its driver raised from the write (chained);
+                ``'camera_no_answer'``, it answered neither of two tries, so
+                whether it took the level is not known; ``'camera_read_failed'``,
+                the camera did not answer whether it has a black level or its
+                range, so nothing was sent.
         """
         return self._dispatch_camera(
             self._set_black_level_impl,
@@ -4420,9 +4450,14 @@ class CameraAPI:
                 gain, exposure, black level or frame side in the snapshot
                 that its setter refuses, naming it (a frame side by its
                 axis). Nothing was written.
-            CameraSettingRejected: the camera refused binning, frame size or
-                format, or its compare read failed (``'camera_read_failed'``);
-                the restore stops there, with what the camera holds saved.
+            CameraSettingRejected: the camera did not take the binning, the
+                frame size or the format: ``'camera_rejected'``, it refused
+                the write or its driver raised from it (chained);
+                ``'camera_no_answer'``, it answered neither of two tries, so
+                whether it took the write is not known;
+                ``'camera_read_failed'``, the compare read or a read the
+                write needs failed, so that write was not sent. The restore
+                stops there, with what the camera holds saved.
         """
         return self._dispatch_camera(
             self._restore_camera_state_impl,

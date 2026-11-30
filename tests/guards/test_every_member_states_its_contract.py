@@ -16,9 +16,12 @@ module's marked function among them:
 2. **Under the root.** Each class an entry names is a ``LumascopeError``.
    The nine built-in raises the sections name today are pinned, and the
    pin only shrinks: each is typed after W0.
-3. **A refusal says which.** An entry naming a refusal class with more
-   than one reason names the reason (``'not_connected'``). The
-   entries that do not yet are pinned, and the pin only shrinks.
+3. **An outcome says which.** An entry naming an outcome class with more
+   than one reason, a refusal, a fault or a notice alike, names the
+   reasons (``'not_connected'``): one that names none is published with
+   every reason of its class, which a client codes against. The entries
+   that do not yet are pinned, and the pin only shrinks. Nor does an entry
+   say its ``reason`` says how: what it does not quote is not published.
 4. **Stated.** Every marked member has a section, ``Nothing.`` for one
    that raises nothing, so "has not said" is no state a member can be in;
    each one without is named.
@@ -49,7 +52,6 @@ from _lumascope.modules.api_surface import (
     api,
     raises_of,
 )
-from _lumascope.modules.exceptions import Refusal
 from tests.guards.test_every_outcome_joins_the_root import EXCEPTION_CLASSES, UMBRELLAS
 from tests.marked_set import Marked, marked_members, marked_set
 
@@ -105,7 +107,8 @@ _ROOT = {cls.__name__: cls for cls in EXCEPTION_CLASSES if issubclass(cls, Lumas
 
 
 def _multi_reason(cls: type) -> bool:
-    return issubclass(cls, Refusal) and not isinstance(getattr(cls, 'reason', None), str)
+    """Whether ``cls`` can carry more than one reason: a refusal, a fault or a notice, read from its ``causes``."""
+    return len(getattr(cls, 'causes', None) or {}) > 1
 
 
 def _prose(sections) -> list[str]:
@@ -233,7 +236,7 @@ def test_every_class_named_is_under_the_root():
     )
 
 
-def test_every_refusal_with_several_reasons_names_its_reason():
+def test_every_outcome_with_several_reasons_names_its_reason():
     unnamed = {
         (member, name)
         for member, section in _sections()
@@ -247,6 +250,24 @@ def test_every_refusal_with_several_reasons_names_its_reason():
     assert _REASON_UNNAMED_PINNED - unnamed == set(), (
         f'named now, so take them out of the pin: {sorted(_REASON_UNNAMED_PINNED - unnamed)}'
     )
+
+
+# Words that send the reader to the raised reason for what the entry does
+# not quote: an entry quoting one reason and then saying so published that
+# one alone, for a write the camera could refuse three ways.
+_DEFERS_TO_THE_REASON = re.compile(r'``reason``\s+says\s+how')
+
+
+def test_no_entry_leaves_a_reason_to_its_reason_attribute():
+    """An entry quotes every reason it can meet: a reason it leaves to "its ``reason`` says how" is not published."""
+    deferring = [
+        f'{member}: {name}'
+        for member, section in _sections()
+        if section
+        for name, words in _ENTRY.findall(section)
+        if _DEFERS_TO_THE_REASON.search(words)
+    ]
+    assert deferring == [], 'quote each reason the member can meet:\n' + '\n'.join(deferring)
 
 
 def test_every_member_has_a_section():
