@@ -17,6 +17,9 @@ call() {
     answer=$(curl --fail-with-body -sS "$@") || { printf '%s\n' "$answer" >&2; return 1; }
     printf '%s\n' "$answer"
 }
+# A native jq.exe under Git Bash ends its lines CRLF, and bash keeps the CR
+# in a variable read from it; -b keeps the line ends as jq made them.
+case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) jq() { command jq -b "$@"; } ;; esac
 # A refusal shown on purpose: curl fails on it and the script goes on, so the
 # answer is checked to be the refusal named, or the script fails.
 REFUSAL='if .reason == $reason then . else error("not refused \($reason): \(.)") end'

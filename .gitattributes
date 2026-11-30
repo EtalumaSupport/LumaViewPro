@@ -19,3 +19,7 @@ scripts/appBuild/build_exe/fx2_driver/Lumascope_Classic.cat -text
 # The Classic's Windows libusb is committed as the build workflow produced
 # it; the folder's README names its SHA-256.
 src/_lumascope/drivers/libusb_windows/libusb-1.0.dll -text
+# A shell script keeps LF line ends in every checkout: from a Git for
+# Windows clone made CRLF, bash reads each line's \r into its command, and the
+# script fails at its first one.
+*.sh text eol=lf
