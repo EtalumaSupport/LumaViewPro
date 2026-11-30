@@ -147,7 +147,7 @@ class CellCountFilters:
         intensity_max_pct: A region's brightest pixel, in percent of full scale.
 
     Raises:
-        PostProcessingRefusedError: reason ``method_invalid``, a filter
+        PostProcessingRefusedError: ``'method_invalid'``, a filter
             that is not a ``FilterBounds``, a bound that is not a number or
             None, a sphericity bound outside 0 to 1 or an intensity bound
             outside 0 to 100, or a min above its max; the message names the
@@ -187,11 +187,11 @@ class CellCountMethod:
         filters: Which regions are kept.
 
     Raises:
-        PostProcessingRefusedError: reason ``method_invalid``, a
-            *pixels_per_um* that is not a positive number or None (0 or
+        PostProcessingRefusedError: ``'method_invalid'``, a
+            ``pixels_per_um`` that is not a positive number or None (0 or
             below counts nothing, NaN writes NaN areas), a
-            *fluorescent_mode* that is not True or False, a *threshold_pct* that
-            is not a number from 0 to 100, or *filters* that is not a
+            ``fluorescent_mode`` that is not True or False, a ``threshold_pct`` that
+            is not a number from 0 to 100, or ``filters`` that is not a
             ``CellCountFilters``; the message names the field.
     """
 
@@ -250,7 +250,7 @@ def from_saved_form(saved: object, *, source: str) -> CellCountMethod:
         source: What a refusal calls the form, e.g. naming its file.
 
     Raises:
-        PostProcessingRefusedError: reason ``method_invalid``, a field is
+        PostProcessingRefusedError: ``'method_invalid'``, a field is
             missing (named by its path in the form) or holds what the
             method refuses.
     """

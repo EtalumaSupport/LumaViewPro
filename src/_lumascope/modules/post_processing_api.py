@@ -888,7 +888,7 @@ class PostProcessingAPI:
         video: Video | None = None,
         on_progress: ProgressCallback | None = None,
     ) -> BuildsResult:
-        """Run the chosen builds over *folder* in one call, in the order that
+        """Run the chosen builds over ``folder`` in one call, in the order that
         keeps the data honest: z-project, stitch, composite, video.
 
         A projection is made of raw slices, never of mosaics; a stitched
@@ -899,11 +899,10 @@ class PostProcessingAPI:
         so the call makes the chain's product and its inputs, not every
         combination the folder's images allow: z-project, stitch and
         composite of a 2x2 tiled, 3-slice, 2-channel scan make 8
-        projections, 2 stitched projections and 1 composite, where the three
-        builds run one by one make 36 files. Every chosen build's
-        settings are checked before any build starts, and the call runs as
-        one task on the post-processing lane, so no other build touches the
-        folder between its steps.
+        projections, 2 stitched projections and 1 composite. Every chosen
+        build's settings are checked before any build starts, and the call
+        runs as one task on the post-processing lane, so no other build
+        touches the folder between its steps.
 
         A build with nothing to do in the folder -- video on a single-scan
         run -- is skipped and named in the answer, and the next build takes
@@ -912,8 +911,9 @@ class PostProcessingAPI:
         builds made are in the folder and its record, and the same call made
         again rebuilds nothing already made and resumes at the build that
         stopped, once its cause is gone. One that does not go -- a raw slice
-        missing -- stops the call there every time; build that folder with
-        the members one by one.
+        missing -- stops the call there every time; the later builds can then
+        be made only from the raw captures, by a call that leaves that build
+        out.
 
         Args:
             folder: The folder of a protocol's captures; the builds read it
@@ -932,7 +932,7 @@ class PostProcessingAPI:
 
         Raises:
             LiveFolderPathRefusedError: ``'path_not_found'``, nothing is at
-                *folder*; ``'not_a_folder'``, a file is.
+                ``folder``; ``'not_a_folder'``, a file is.
             PostProcessingRefusedError: ``'invalid_setting'``, no build is
                 chosen, or a chosen build's setting is one its own member
                 refuses, before anything is queued; or the refusal of the
@@ -1287,7 +1287,7 @@ class PostProcessingAPI:
         on_progress: ProgressCallback | None = None,
         on_derived_image: Callable[[np.ndarray, int], None] | None = None,
     ) -> EnhanceResult:
-        """Quick Enhance *target* -- one image, or every image in a folder --
+        """Quick Enhance ``target`` -- one image, or every image in a folder --
         each to its own derived file beside its source.
 
         Each step -- auto-levels, gamma, illumination correction, denoise,
@@ -1309,11 +1309,11 @@ class PostProcessingAPI:
 
         Raises:
             LiveFolderPathRefusedError: ``'path_not_found'``, nothing is at
-                *target*.
-            PostProcessingRefusedError: reason ``unreadable``, *target* is
-                a file that is not an image Quick Enhance can read; reason
-                ``no_images``, a folder that holds no image file; reason
-                ``no_data``, a folder whose images are none it can read.
+                ``target``.
+            PostProcessingRefusedError: ``'unreadable'``, ``target`` is
+                a file that is not an image Quick Enhance can read;
+                ``'no_images'``, a folder that holds no image file;
+                ``'no_data'``, a folder whose images are none it can read.
             PostProcessingFailedError: a file could not be enhanced; a
                 folder's images after it are still tried. The disk had no
                 room for an image, its size and 500 MB more, as a run's
@@ -1399,7 +1399,7 @@ class PostProcessingAPI:
 
     @api(reads=True)
     def load_cell_count_method(self, path: FilePath) -> CellCountMethod:
-        """The cell-count method saved in the file at *path*.
+        """The cell-count method saved in the file at ``path``.
 
         Read on the caller's thread, not the post-processing lane, so a
         form taking a method does not wait behind a build. A file saved
@@ -1412,9 +1412,9 @@ class PostProcessingAPI:
                 writes it.
 
         Raises:
-            PostProcessingRefusedError: reason ``method_unreadable``, the
-                file cannot be read or is not a method file; reason
-                ``method_invalid``, it holds a method the count cannot use.
+            PostProcessingRefusedError: ``'method_unreadable'``, the
+                file cannot be read or is not a method file;
+                ``'method_invalid'``, it holds a method the count cannot use.
                 The message names the file.
         """
         from _lumascope.modules.post_processing import load_cell_count_method
@@ -1423,7 +1423,7 @@ class PostProcessingAPI:
 
     @api
     def save_cell_count_method(self, method: CellCountMethod, path: FilePath) -> None:
-        """Write *method* to *path* as a cell-count method file, which
+        """Write ``method`` to ``path`` as a cell-count method file, which
         ``load_cell_count_method`` reads back.
 
         Written on the caller's thread, as the load is read, and written
@@ -1437,11 +1437,11 @@ class PostProcessingAPI:
 
         Raises:
             LiveFolderPathRefusedError: ``'not_a_file'``, a folder is at
-                *path*; ``'wrong_extension'``, its name does not end in
+                ``path``; ``'wrong_extension'``, its name does not end in
                 ``.json`` (in any case), which is not added; ``'not_a_folder'``,
                 a file is where its folder would be. Nothing is written.
-            PostProcessingRefusedError: reason ``method_invalid``, a
-                *method* sent as its fields holds what ``CellCountMethod``
+            PostProcessingRefusedError: ``'method_invalid'``, a
+                ``method`` sent as its fields holds what ``CellCountMethod``
                 refuses. Nothing is written.
             PostProcessingFailedError: ``'post_processing_failed'``, the
                 disk refused the folder or the write; chained from its
@@ -1460,10 +1460,10 @@ class PostProcessingAPI:
         shape: tuple[int, ...] | None = None,
         pixel_size_um: float | None = None,
     ) -> CellCountSizeScale:
-        """The scale an image of *shape* is counted at by *method*, and what its size sliders stand for.
+        """The scale ``method`` counts an image of ``shape`` at, and what its size sliders stand for.
 
         The scale is the one ``preview_cell_count`` and ``count_cells``
-        measure at: the method's *pixels_per_um*, else *pixel_size_um*, else
+        measure at: the method's ``pixels_per_um``, else ``pixel_size_um``, else
         pixels. Each slider's top stop is the largest size the image holds
         at that scale, and its low end is stretched, so the small sizes most
         methods bound get most of the travel.
@@ -1476,9 +1476,9 @@ class PostProcessingAPI:
                 None when it states none.
 
         Raises:
-            PostProcessingRefusedError: reason ``invalid_setting``, *shape*
+            PostProcessingRefusedError: ``'invalid_setting'``, ``shape``
                 is not an image's rows and columns, each at least one, or
-                *pixel_size_um* is not a positive number of um per pixel.
+                ``pixel_size_um`` is not a positive number of um per pixel.
         """
         from _lumascope.modules.post_processing import cell_count_scale, size_slider_stops
 
@@ -1515,14 +1515,14 @@ class PostProcessingAPI:
         *,
         pixel_size_um: float | None,
     ) -> CellCountPreview:
-        """Count the cells in *image* by *method*, as ``count_cells`` counts
+        """Count the cells in ``image`` by ``method``, as ``count_cells`` counts
         each image of a folder, and answer the outlines and the counts.
 
         Counted on the caller's thread, not the post-processing lane, so a
         form previewing a method while a build or a run goes on is not held
         behind it. The image is measured at the scale ``count_cells`` would
-        measure its file at: the method's *pixels_per_um*, else
-        *pixel_size_um*, else in pixels. An image of a channel is counted as
+        measure its file at: the method's ``pixels_per_um``, else
+        ``pixel_size_um``, else in pixels. An image of a channel is counted as
         that channel's mono, as ``count_cells`` counts its file.
 
         The outlined image is red-green-blue: a mono image in its channel's
@@ -1540,12 +1540,12 @@ class PostProcessingAPI:
 
         Raises:
             PostProcessingRefusedError: ``'no_scale'``, the image is
-                counted in pixels and *method* bounds an area or a
+                counted in pixels and ``method`` bounds an area or a
                 perimeter, which are in um; ``'invalid_setting'``,
-                *pixel_size_um* is not a positive number of um per pixel.
+                ``pixel_size_um`` is not a positive number of um per pixel.
             ArgumentRefusedError: ``'out_of_range'``, the image's
-                *significant_bits* is outside 1 to 16, the depths a frame's
-                16-bit container holds; ``'channel_unknown'``, its *channel*
+                ``significant_bits`` is outside 1 to 16, the depths a frame's
+                16-bit container holds; ``'channel_unknown'``, its ``channel``
                 is not one of this release's channels.
         """
         from _lumascope.modules import image_utils
@@ -1581,8 +1581,8 @@ class PostProcessingAPI:
         channel: str | None = None,
         on_progress: ProgressCallback | None = None,
     ) -> CellCountResult:
-        """Count the cells in the images directly in *folder* by *method*,
-        writing ``results.csv`` into the folder and *method* beside it as
+        """Count the cells in the images directly in ``folder`` by ``method``,
+        writing ``results.csv`` into the folder and ``method`` beside it as
         ``results_method.json``.
 
         In a run's folder (or a folder inside one) only the images the run's
@@ -1610,18 +1610,18 @@ class PostProcessingAPI:
             counted, each image left out and why, and the outcome in words.
 
         Raises:
-            ArgumentRefusedError: ``'channel_unknown'``, *channel* is not
+            ArgumentRefusedError: ``'channel_unknown'``, ``channel`` is not
                 one of this release's channels, before the count is queued.
             LiveFolderPathRefusedError: ``'path_not_found'``, nothing is at
-                *folder*; ``'not_a_folder'``, a file is.
-            PostProcessingRefusedError: reason ``method_invalid``, a
-                *method* sent as its fields holds what ``CellCountMethod``
+                ``folder``; ``'not_a_folder'``, a file is.
+            PostProcessingRefusedError: ``'method_invalid'``, a
+                ``method`` sent as its fields holds what ``CellCountMethod``
                 refuses; ``'protocol_data_unreadable'``, the run's record,
                 its protocol or its post-processing record cannot be read,
                 or the protocol is gone; ``'names_exhausted'``, every
-                numbered name for the results is taken; reason
-                ``no_images``, the folder holds no image file; or its images
-                hold nothing to count (reason ``no_data``).
+                numbered name for the results is taken;
+                ``'no_images'``, the folder holds no image file; or its images
+                hold nothing to count (``'no_data'``).
             PostProcessingFailedError: the results or the method could not
                 be written, or some images could not be counted; the results
                 hold every image that was, and the error names the rest.
@@ -1654,7 +1654,7 @@ class PostProcessingAPI:
             on_progress: As for ``count_cells``.
 
         Raises:
-            ArgumentRefusedError: ``'channel_unknown'``, *channel* is not
+            ArgumentRefusedError: ``'channel_unknown'``, ``channel`` is not
                 one of this release's channels; nothing was queued. Every
                 other refusal and failure ``count_cells`` raises, the
                 operation raises.
@@ -1703,7 +1703,7 @@ class PostProcessingAPI:
     def graph_options(
         self, results: FilePath, *, x: str | None = None, y: str | None = None
     ) -> GraphOptions:
-        """The columns of the cell-count *results* file a graph can take, and
+        """The columns of the cell-count ``results`` file a graph can take, and
         the trendlines the axes given so far take.
 
         Read on the caller's thread, not the post-processing lane, so a form
@@ -1717,9 +1717,9 @@ class PostProcessingAPI:
 
         Raises:
             LiveFolderPathRefusedError: ``'path_not_found'``, nothing is at
-                *results*; ``'not_a_file'``, a folder is.
+                ``results``; ``'not_a_file'``, a folder is.
             PostProcessingRefusedError: ``'results_unreadable'``, the file
-                cannot be graphed; ``'axis_not_plottable'``, *x* or *y* is
+                cannot be graphed; ``'axis_not_plottable'``, ``x`` or ``y`` is
                 not a column that axis can take.
         """
         table = _results_table(results)
@@ -1781,8 +1781,8 @@ class PostProcessingAPI:
         y_label: str | None = None,
         title: str = '',
     ) -> GraphResult:
-        """Save the graph of column *y* against column *x* of the cell-count
-        *results* file to *path* as a PNG.
+        """Save the graph of column ``y`` against column ``x`` of the cell-count
+        ``results`` file to ``path`` as a PNG.
 
         Args:
             results: The cell-count results file, as ``count_cells`` writes
@@ -1791,10 +1791,10 @@ class PostProcessingAPI:
                 folder is made where it sends it.
             x: The column on the X axis; None is refused.
             y: The column on the Y axis; None is refused.
-            trendline: One of the kinds ``graph_options`` names for *x* and
-                *y*, or None for none.
-            x_label: The X axis's label; None labels it with *x*.
-            y_label: The Y axis's label; None labels it with *y*.
+            trendline: One of the kinds ``graph_options`` names for ``x`` and
+                ``y``, or None for none.
+            x_label: The X axis's label; None labels it with ``x``.
+            y_label: The Y axis's label; None labels it with ``y``.
             title: The graph's title; empty for none.
 
         Returns:
@@ -1802,17 +1802,17 @@ class PostProcessingAPI:
 
         Raises:
             LiveFolderPathRefusedError: ``'path_not_found'``, nothing is at
-                *results*; ``'not_a_file'``, a folder is there or at *path*;
-                ``'wrong_extension'``, *path* does not end in ``.png`` (in
+                ``results``; ``'not_a_file'``, a folder is there or at ``path``;
+                ``'wrong_extension'``, ``path`` does not end in ``.png`` (in
                 any case), which is not added; ``'not_a_folder'``, a file is
                 where its folder would be. Nothing is written.
-            PostProcessingRefusedError: ``'graph_incomplete'``, no *results*
-                file or no *x* or *y* is given; ``'results_unreadable'``,
-                the file cannot be graphed; ``'axis_not_plottable'``, *x* or
-                *y* is not a column that axis can take; ``'fit_impossible'``,
-                the values cannot give the *trendline*. Nothing is written.
-            ArgumentRefusedError: ``'not_offered'``, the *trendline* is not
-                one *x* and *y* take, offering those they take. Nothing is
+            PostProcessingRefusedError: ``'graph_incomplete'``, no ``results``
+                file or no ``x`` or ``y`` is given; ``'results_unreadable'``,
+                the file cannot be graphed; ``'axis_not_plottable'``, ``x`` or
+                ``y`` is not a column that axis can take; ``'fit_impossible'``,
+                the values cannot give the ``trendline``. Nothing is written.
+            ArgumentRefusedError: ``'not_offered'``, the ``trendline`` is not
+                one ``x`` and ``y`` take, offering those they take. Nothing is
                 written.
             PostProcessingFailedError: the folder or the file could not be
                 written; the message names the file and the system's reason,

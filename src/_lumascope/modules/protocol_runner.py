@@ -254,16 +254,16 @@ class ProtocolRunner:
         events: RunEvents | None = None,
         claim: HeldClaim | None = None,
     ) -> 'Operation[RunOutcome]':
-        """Autofocus once on *channel*, at the current stage position.
+        """Autofocus once on ``channel``, at the current stage position.
 
         A one-position, one-channel run with autofocus on, saving no images
         and no run artifacts, that leaves the stage at the focus it found.
 
-        The Z it chose is saved as *channel*'s focus, the Z every new step
+        The Z it chose is saved as ``channel``'s focus, the Z every new step
         of the channel is born at, before the run lets go of the scope, so
         it is saved when ``result()`` returns; the outcome's
         ``focus_written`` says whether it was. A run that chose no Z leaves
-        the focus as it was, however it ended. A run under a *claim* saves
+        the focus as it was, however it ended. A run under a ``claim`` saves
         none: it acts inside the caller's activity, which decides what it
         keeps from the outcome's ``autofocus_z_um``.
 
@@ -380,7 +380,7 @@ class ProtocolRunner:
         *,
         events: RunEvents | None = None,
     ) -> 'Operation[RunOutcome]':
-        """Autofocus at every step of *protocol*, and write the focus into it.
+        """Autofocus at every step of ``protocol``, and write the focus into it.
 
         One scan that visits each step with autofocus on, whatever each
         step's own autofocus setting, and captures nothing. Each step whose
@@ -439,7 +439,7 @@ class ProtocolRunner:
         return_to_start: bool = True,
         enable_image_saving: bool = True,
     ) -> 'Operation[RunOutcome]':
-        """Capture a z-stack on *channel*, around the current stage position.
+        """Capture a z-stack on ``channel``, around the current stage position.
 
         The one implementation of a z-stack run, for a script and for
         LumaViewPro's window alike: a one-position, one-channel run that

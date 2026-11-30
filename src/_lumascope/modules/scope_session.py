@@ -1399,7 +1399,7 @@ class ScopeSession:
 
     @api(reads=True)
     def held_by_other(self, run: 'Operation | None' = None) -> bool:
-        """Whether the scope is held by anything but *run*, the operation a run member returned.
+        """Whether the scope is held by anything but ``run``, the operation a run member returned.
 
         What to check before offering a second run, while ``run`` itself
         stays stoppable (``live_work`` names what holds the scope). A held

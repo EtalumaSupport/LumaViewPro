@@ -491,7 +491,7 @@ Session things are its members; hardware is `scope`
 | [`engineering_mode`](#ScopeSession.engineering_mode) | Whether the session runs in engineering mode, as `create` began it or `set_engineering_mode` last set it. |
 | [`go_to_step`](#ScopeSession.go_to_step) | Go to step `step_index` of `protocol`; return once the camera holds the step's channel and the stage has arrived. |
 | [`start_go_to_step`](#ScopeSession.start_go_to_step) | Start going to step `step_index` of `protocol` (the window's click on a step). |
-| [`held_by_other`](#ScopeSession.held_by_other) | Whether the scope is held by anything but *run*, the operation a run member returned. |
+| [`held_by_other`](#ScopeSession.held_by_other) | Whether the scope is held by anything but `run`, the operation a run member returned. |
 | [`host_reading`](#ScopeSession.host_reading) | This PC's resources as read over the session's startup; None until its startup motion has ended. |
 | [`host_steady_ns`](#ScopeSession.host_steady_ns) | The host's steady time now, in nanoseconds. |
 | [`labware_id`](#ScopeSession.labware_id) | The current plate's catalog key, the one `select_labware` selected. |
@@ -1726,7 +1726,7 @@ Marks: reads (changes nothing).
 Route: `GET /api/v1/held_by_other`.  
 Raises nothing.
 
-Whether the scope is held by anything but *run*, the operation a run member returned.
+Whether the scope is held by anything but `run`, the operation a run member returned.
 
 What to check before offering a second run, while `run` itself
 stays stoppable (`live_work` names what holds the scope). A held
@@ -4239,19 +4239,19 @@ The post-processing builds, each run on the post-processing lane.
 
 | Member | Summary |
 |---|---|
-| [`build`](#PostProcessingAPI.build) | Run the chosen builds over *folder* in one call, in the order that keeps the data honest: z-project, stitch, composite, video. |
+| [`build`](#PostProcessingAPI.build) | Run the chosen builds over `folder` in one call, in the order that keeps the data honest: z-project, stitch, composite, video. |
 | [`start_build`](#PostProcessingAPI.start_build) | Start `build` without waiting for it; returns its `Operation`. |
-| [`cell_count_size_scale`](#PostProcessingAPI.cell_count_size_scale) | The scale an image of *shape* is counted at by *method*, and what its size sliders stand for. |
-| [`count_cells`](#PostProcessingAPI.count_cells) | Count the cells in the images directly in *folder* by *method*, writing `results.csv` into the folder and *method* beside it as `results_method.json`. |
+| [`cell_count_size_scale`](#PostProcessingAPI.cell_count_size_scale) | The scale `method` counts an image of `shape` at, and what its size sliders stand for. |
+| [`count_cells`](#PostProcessingAPI.count_cells) | Count the cells in the images directly in `folder` by `method`, writing `results.csv` into the folder and `method` beside it as `results_method.json`. |
 | [`start_count_cells`](#PostProcessingAPI.start_count_cells) | Start `count_cells` without waiting for it; returns its `Operation`. |
 | [`default_cell_count_method`](#PostProcessingAPI.default_cell_count_method) | The default cell-count method, for `count_cells(method=)`: `CellCountMethod()`. |
-| [`enhance`](#PostProcessingAPI.enhance) | Quick Enhance *target* -- one image, or every image in a folder -- each to its own derived file beside its source. |
+| [`enhance`](#PostProcessingAPI.enhance) | Quick Enhance `target` -- one image, or every image in a folder -- each to its own derived file beside its source. |
 | [`start_enhance`](#PostProcessingAPI.start_enhance) | Start `enhance` without waiting for it; returns its `Operation`. |
-| [`graph`](#PostProcessingAPI.graph) | Save the graph of column *y* against column *x* of the cell-count *results* file to *path* as a PNG. |
-| [`graph_options`](#PostProcessingAPI.graph_options) | The columns of the cell-count *results* file a graph can take, and the trendlines the axes given so far take. |
-| [`load_cell_count_method`](#PostProcessingAPI.load_cell_count_method) | The cell-count method saved in the file at *path*. |
-| [`preview_cell_count`](#PostProcessingAPI.preview_cell_count) | Count the cells in *image* by *method*, as `count_cells` counts each image of a folder, and answer the outlines and the counts. |
-| [`save_cell_count_method`](#PostProcessingAPI.save_cell_count_method) | Write *method* to *path* as a cell-count method file, which `load_cell_count_method` reads back. |
+| [`graph`](#PostProcessingAPI.graph) | Save the graph of column `y` against column `x` of the cell-count `results` file to `path` as a PNG. |
+| [`graph_options`](#PostProcessingAPI.graph_options) | The columns of the cell-count `results` file a graph can take, and the trendlines the axes given so far take. |
+| [`load_cell_count_method`](#PostProcessingAPI.load_cell_count_method) | The cell-count method saved in the file at `path`. |
+| [`preview_cell_count`](#PostProcessingAPI.preview_cell_count) | Count the cells in `image` by `method`, as `count_cells` counts each image of a folder, and answer the outlines and the counts. |
+| [`save_cell_count_method`](#PostProcessingAPI.save_cell_count_method) | Write `method` to `path` as a cell-count method file, which `load_cell_count_method` reads back. |
 
 <a id="PostProcessingAPI.build"></a>
 ### `PostProcessingAPI.build`
@@ -4271,7 +4271,7 @@ def build(
 
 Marks: in-process; enters: `post_processing`.
 
-Run the chosen builds over *folder* in one call, in the order that
+Run the chosen builds over `folder` in one call, in the order that
 keeps the data honest: z-project, stitch, composite, video.
 
 A projection is made of raw slices, never of mosaics; a stitched
@@ -4282,11 +4282,10 @@ not consume (an ordinary Add step's image beside a tiled stack) --
 so the call makes the chain's product and its inputs, not every
 combination the folder's images allow: z-project, stitch and
 composite of a 2x2 tiled, 3-slice, 2-channel scan make 8
-projections, 2 stitched projections and 1 composite, where the three
-builds run one by one make 36 files. Every chosen build's
-settings are checked before any build starts, and the call runs as
-one task on the post-processing lane, so no other build touches the
-folder between its steps.
+projections, 2 stitched projections and 1 composite. Every chosen
+build's settings are checked before any build starts, and the call
+runs as one task on the post-processing lane, so no other build
+touches the folder between its steps.
 
 A build with nothing to do in the folder -- video on a single-scan
 run -- is skipped and named in the answer, and the next build takes
@@ -4295,8 +4294,9 @@ raised as that build's own outcome, unchanged; the files the earlier
 builds made are in the folder and its record, and the same call made
 again rebuilds nothing already made and resumes at the build that
 stopped, once its cause is gone. One that does not go -- a raw slice
-missing -- stops the call there every time; build that folder with
-the members one by one.
+missing -- stops the call there every time; the later builds can then
+be made only from the raw captures, by a call that leaves that build
+out.
 
 **Args**
 
@@ -4309,7 +4309,7 @@ the members one by one.
 
 **Raises**
 
-- `LiveFolderPathRefusedError`: `'path_not_found'`, nothing is at *folder*; `'not_a_folder'`, a file is.
+- `LiveFolderPathRefusedError`: `'path_not_found'`, nothing is at `folder`; `'not_a_folder'`, a file is.
 - `PostProcessingRefusedError`: `'invalid_setting'`, no build is chosen, or a chosen build's setting is one its own member refuses, before anything is queued; or the refusal of the build that stopped the call, its `operation` naming it: `'protocol_data_unreadable'`, `'no_images'`, `'unsupported_source_format'`, `'output_outside_folder'`, `'collision'`, `'excluded_inputs'`, `'names_exhausted'` or `'manifest_unreadable'` (a recording's details file that cannot be read). A build with nothing to do is skipped, never raised.
 - `PostProcessingFailedError`: the build that stopped the call did not produce everything; its `operation` names it.
 - `SessionClosingError`: `'session_closing'`, the session's close is running or has finished; nothing was started.
@@ -4382,10 +4382,10 @@ def cell_count_size_scale(
 
 Route: `POST /api/v1/post_processing/cell_count_size_scale`.
 
-The scale an image of *shape* is counted at by *method*, and what its size sliders stand for.
+The scale `method` counts an image of `shape` at, and what its size sliders stand for.
 
 The scale is the one `preview_cell_count` and `count_cells`
-measure at: the method's *pixels_per_um*, else *pixel_size_um*, else
+measure at: the method's `pixels_per_um`, else `pixel_size_um`, else
 pixels. Each slider's top stop is the largest size the image holds
 at that scale, and its low end is stretched, so the small sizes most
 methods bound get most of the travel.
@@ -4398,7 +4398,7 @@ methods bound get most of the travel.
 
 **Raises**
 
-- `PostProcessingRefusedError`: reason `invalid_setting`, *shape* is not an image's rows and columns, each at least one, or *pixel_size_um* is not a positive number of um per pixel.
+- `PostProcessingRefusedError`: `'invalid_setting'`, `shape` is not an image's rows and columns, each at least one, or `pixel_size_um` is not a positive number of um per pixel.
 
 **Outcomes by REST status**
 
@@ -4420,8 +4420,8 @@ def count_cells(
 
 Marks: in-process; enters: `post_processing`.
 
-Count the cells in the images directly in *folder* by *method*,
-writing `results.csv` into the folder and *method* beside it as
+Count the cells in the images directly in `folder` by `method`,
+writing `results.csv` into the folder and `method` beside it as
 `results_method.json`.
 
 In a run's folder (or a folder inside one) only the images the run's
@@ -4443,9 +4443,9 @@ The results table, the method file, how many images were counted, each image lef
 
 **Raises**
 
-- `ArgumentRefusedError`: `'channel_unknown'`, *channel* is not one of this release's channels, before the count is queued.
-- `LiveFolderPathRefusedError`: `'path_not_found'`, nothing is at *folder*; `'not_a_folder'`, a file is.
-- `PostProcessingRefusedError`: reason `method_invalid`, a *method* sent as its fields holds what `CellCountMethod` refuses; `'protocol_data_unreadable'`, the run's record, its protocol or its post-processing record cannot be read, or the protocol is gone; `'names_exhausted'`, every numbered name for the results is taken; reason `no_images`, the folder holds no image file; or its images hold nothing to count (reason `no_data`).
+- `ArgumentRefusedError`: `'channel_unknown'`, `channel` is not one of this release's channels, before the count is queued.
+- `LiveFolderPathRefusedError`: `'path_not_found'`, nothing is at `folder`; `'not_a_folder'`, a file is.
+- `PostProcessingRefusedError`: `'method_invalid'`, a `method` sent as its fields holds what `CellCountMethod` refuses; `'protocol_data_unreadable'`, the run's record, its protocol or its post-processing record cannot be read, or the protocol is gone; `'names_exhausted'`, every numbered name for the results is taken; `'no_images'`, the folder holds no image file; or its images hold nothing to count (`'no_data'`).
 - `PostProcessingFailedError`: the results or the method could not be written, or some images could not be counted; the results hold every image that was, and the error names the rest.
 - `SessionClosingError`: `'session_closing'`, the session's close is running or has finished; nothing was started.
 
@@ -4489,7 +4489,7 @@ raised. A count has no stop: once started it runs to its end.
 
 **Raises**
 
-- `ArgumentRefusedError`: `'channel_unknown'`, *channel* is not one of this release's channels; nothing was queued. Every other refusal and failure `count_cells` raises, the operation raises.
+- `ArgumentRefusedError`: `'channel_unknown'`, `channel` is not one of this release's channels; nothing was queued. Every other refusal and failure `count_cells` raises, the operation raises.
 - `SessionClosingError`: `'session_closing'`, the session's close is running or has finished; nothing was started.
 
 **Outcomes by REST status**
@@ -4527,7 +4527,7 @@ def enhance(
 
 Marks: in-process; enters: `post_processing`.
 
-Quick Enhance *target* -- one image, or every image in a folder --
+Quick Enhance `target` -- one image, or every image in a folder --
 each to its own derived file beside its source.
 
 Each step -- auto-levels, gamma, illumination correction, denoise,
@@ -4548,8 +4548,8 @@ Each derived file, the folder they are in, and the outcome in words.
 
 **Raises**
 
-- `LiveFolderPathRefusedError`: `'path_not_found'`, nothing is at *target*.
-- `PostProcessingRefusedError`: reason `unreadable`, *target* is a file that is not an image Quick Enhance can read; reason `no_images`, a folder that holds no image file; reason `no_data`, a folder whose images are none it can read.
+- `LiveFolderPathRefusedError`: `'path_not_found'`, nothing is at `target`.
+- `PostProcessingRefusedError`: `'unreadable'`, `target` is a file that is not an image Quick Enhance can read; `'no_images'`, a folder that holds no image file; `'no_data'`, a folder whose images are none it can read.
 - `PostProcessingFailedError`: a file could not be enhanced; a folder's images after it are still tried. The disk had no room for an image, its size and 500 MB more, as a run's write is judged: the enhance stopped there, and no image after it was tried.
 - `SessionClosingError`: `'session_closing'`, the session's close is running or has finished; nothing was started.
 
@@ -4619,8 +4619,8 @@ def graph(
 Marks: enters: `post_processing`.  
 Route: `POST /api/v1/post_processing/graph`.
 
-Save the graph of column *y* against column *x* of the cell-count
-*results* file to *path* as a PNG.
+Save the graph of column `y` against column `x` of the cell-count
+`results` file to `path` as a PNG.
 
 **Args**
 
@@ -4628,9 +4628,9 @@ Save the graph of column *y* against column *x* of the cell-count
 - `path`: The PNG to write, its name ending in `.png`; a missing folder is made where it sends it.
 - `x`: The column on the X axis; None is refused.
 - `y`: The column on the Y axis; None is refused.
-- `trendline`: One of the kinds `graph_options` names for *x* and *y*, or None for none.
-- `x_label`: The X axis's label; None labels it with *x*.
-- `y_label`: The Y axis's label; None labels it with *y*.
+- `trendline`: One of the kinds `graph_options` names for `x` and `y`, or None for none.
+- `x_label`: The X axis's label; None labels it with `x`.
+- `y_label`: The Y axis's label; None labels it with `y`.
 - `title`: The graph's title; empty for none.
 
 **Returns**
@@ -4639,9 +4639,9 @@ The PNG written and the outcome in words.
 
 **Raises**
 
-- `LiveFolderPathRefusedError`: `'path_not_found'`, nothing is at *results*; `'not_a_file'`, a folder is there or at *path*; `'wrong_extension'`, *path* does not end in `.png` (in any case), which is not added; `'not_a_folder'`, a file is where its folder would be. Nothing is written.
-- `PostProcessingRefusedError`: `'graph_incomplete'`, no *results* file or no *x* or *y* is given; `'results_unreadable'`, the file cannot be graphed; `'axis_not_plottable'`, *x* or *y* is not a column that axis can take; `'fit_impossible'`, the values cannot give the *trendline*. Nothing is written.
-- `ArgumentRefusedError`: `'not_offered'`, the *trendline* is not one *x* and *y* take, offering those they take. Nothing is written.
+- `LiveFolderPathRefusedError`: `'path_not_found'`, nothing is at `results`; `'not_a_file'`, a folder is there or at `path`; `'wrong_extension'`, `path` does not end in `.png` (in any case), which is not added; `'not_a_folder'`, a file is where its folder would be. Nothing is written.
+- `PostProcessingRefusedError`: `'graph_incomplete'`, no `results` file or no `x` or `y` is given; `'results_unreadable'`, the file cannot be graphed; `'axis_not_plottable'`, `x` or `y` is not a column that axis can take; `'fit_impossible'`, the values cannot give the `trendline`. Nothing is written.
+- `ArgumentRefusedError`: `'not_offered'`, the `trendline` is not one `x` and `y` take, offering those they take. Nothing is written.
 - `PostProcessingFailedError`: the folder or the file could not be written; the message names the file and the system's reason, and a graph saved there before is left as it was.
 
 **Outcomes by REST status**
@@ -4666,7 +4666,7 @@ def graph_options(
 Marks: reads (changes nothing).  
 Route: `GET /api/v1/post_processing/graph_options`.
 
-The columns of the cell-count *results* file a graph can take, and
+The columns of the cell-count `results` file a graph can take, and
 the trendlines the axes given so far take.
 
 Read on the caller's thread, not the post-processing lane, so a form
@@ -4680,8 +4680,8 @@ filling its choices does not wait behind a build.
 
 **Raises**
 
-- `LiveFolderPathRefusedError`: `'path_not_found'`, nothing is at *results*; `'not_a_file'`, a folder is.
-- `PostProcessingRefusedError`: `'results_unreadable'`, the file cannot be graphed; `'axis_not_plottable'`, *x* or *y* is not a column that axis can take.
+- `LiveFolderPathRefusedError`: `'path_not_found'`, nothing is at `results`; `'not_a_file'`, a folder is.
+- `PostProcessingRefusedError`: `'results_unreadable'`, the file cannot be graphed; `'axis_not_plottable'`, `x` or `y` is not a column that axis can take.
 
 **Outcomes by REST status**
 
@@ -4697,7 +4697,7 @@ def load_cell_count_method(self, path: FilePath) -> CellCountMethod
 Marks: reads (changes nothing).  
 Route: `GET /api/v1/post_processing/load_cell_count_method`.
 
-The cell-count method saved in the file at *path*.
+The cell-count method saved in the file at `path`.
 
 Read on the caller's thread, not the post-processing lane, so a
 form taking a method does not wait behind a build. A file saved
@@ -4711,7 +4711,7 @@ once.
 
 **Raises**
 
-- `PostProcessingRefusedError`: reason `method_unreadable`, the file cannot be read or is not a method file; reason `method_invalid`, it holds a method the count cannot use. The message names the file.
+- `PostProcessingRefusedError`: `'method_unreadable'`, the file cannot be read or is not a method file; `'method_invalid'`, it holds a method the count cannot use. The message names the file.
 
 **Outcomes by REST status**
 
@@ -4732,14 +4732,14 @@ def preview_cell_count(
 
 Marks: in-process.
 
-Count the cells in *image* by *method*, as `count_cells` counts
+Count the cells in `image` by `method`, as `count_cells` counts
 each image of a folder, and answer the outlines and the counts.
 
 Counted on the caller's thread, not the post-processing lane, so a
 form previewing a method while a build or a run goes on is not held
 behind it. The image is measured at the scale `count_cells` would
-measure its file at: the method's *pixels_per_um*, else
-*pixel_size_um*, else in pixels. An image of a channel is counted as
+measure its file at: the method's `pixels_per_um`, else
+`pixel_size_um`, else in pixels. An image of a channel is counted as
 that channel's mono, as `count_cells` counts its file.
 
 The outlined image is red-green-blue: a mono image in its channel's
@@ -4755,8 +4755,8 @@ the image's color, brightened to full, and orange on gray.
 
 **Raises**
 
-- `PostProcessingRefusedError`: `'no_scale'`, the image is counted in pixels and *method* bounds an area or a perimeter, which are in um; `'invalid_setting'`, *pixel_size_um* is not a positive number of um per pixel.
-- `ArgumentRefusedError`: `'out_of_range'`, the image's *significant_bits* is outside 1 to 16, the depths a frame's 16-bit container holds; `'channel_unknown'`, its *channel* is not one of this release's channels.
+- `PostProcessingRefusedError`: `'no_scale'`, the image is counted in pixels and `method` bounds an area or a perimeter, which are in um; `'invalid_setting'`, `pixel_size_um` is not a positive number of um per pixel.
+- `ArgumentRefusedError`: `'out_of_range'`, the image's `significant_bits` is outside 1 to 16, the depths a frame's 16-bit container holds; `'channel_unknown'`, its `channel` is not one of this release's channels.
 
 **Outcomes**
 
@@ -4772,7 +4772,7 @@ def save_cell_count_method(self, method: CellCountMethod, path: FilePath) -> Non
 
 Route: `POST /api/v1/post_processing/save_cell_count_method`.
 
-Write *method* to *path* as a cell-count method file, which
+Write `method` to `path` as a cell-count method file, which
 `load_cell_count_method` reads back.
 
 Written on the caller's thread, as the load is read, and written
@@ -4786,8 +4786,8 @@ was.
 
 **Raises**
 
-- `LiveFolderPathRefusedError`: `'not_a_file'`, a folder is at *path*; `'wrong_extension'`, its name does not end in `.json` (in any case), which is not added; `'not_a_folder'`, a file is where its folder would be. Nothing is written.
-- `PostProcessingRefusedError`: reason `method_invalid`, a *method* sent as its fields holds what `CellCountMethod` refuses. Nothing is written.
+- `LiveFolderPathRefusedError`: `'not_a_file'`, a folder is at `path`; `'wrong_extension'`, its name does not end in `.json` (in any case), which is not added; `'not_a_folder'`, a file is where its folder would be. Nothing is written.
+- `PostProcessingRefusedError`: `'method_invalid'`, a `method` sent as its fields holds what `CellCountMethod` refuses. Nothing is written.
 - `PostProcessingFailedError`: `'post_processing_failed'`, the disk refused the folder or the write; chained from its `OSError`, and the words give the system's reason. A method saved there before is kept.
 
 **Outcomes by REST status**
@@ -7821,7 +7821,7 @@ dict[StageAxis, float]: Axis to its position, in the order asked.
 
 **Raises**
 
-- `ArgumentRefusedError`: `'not_offered'`, a name in *axes* is not 'X', 'Y' or 'Z'.
+- `ArgumentRefusedError`: `'not_offered'`, a name in `axes` is not 'X', 'Y' or 'Z'.
 - `HardwareCommandRefusedError`: `'scope_disconnected'` after the scope's shutdown; `'not_connected'` or `'axis_absent'`, an asked axis has no motor behind it.
 - `AxisMovingError`: `'axis_moving'`, naming every asked axis that is moving.
 - `AxisStateUnknownError`: `'position_unknown'`, naming every asked axis that is UNKNOWN or HOMING.
@@ -9569,7 +9569,7 @@ Which regions a count keeps, each bound checked as the filters are built.
 
 **Raises**
 
-- `PostProcessingRefusedError`: reason `method_invalid`, a filter that is not a `FilterBounds`, a bound that is not a number or None, a sphericity bound outside 0 to 1 or an intensity bound outside 0 to 100, or a min above its max; the message names the filter.
+- `PostProcessingRefusedError`: `'method_invalid'`, a filter that is not a `FilterBounds`, a bound that is not a number or None, a sphericity bound outside 0 to 1 or an intensity bound outside 0 to 100, or a min above its max; the message names the filter.
 
 **Fields**
 
@@ -9611,7 +9611,7 @@ size filter, so an image that states none is counted in pixels.
 
 **Raises**
 
-- `PostProcessingRefusedError`: reason `method_invalid`, a *pixels_per_um* that is not a positive number or None (0 or below counts nothing, NaN writes NaN areas), a *fluorescent_mode* that is not True or False, a *threshold_pct* that is not a number from 0 to 100, or *filters* that is not a `CellCountFilters`; the message names the field.
+- `PostProcessingRefusedError`: `'method_invalid'`, a `pixels_per_um` that is not a positive number or None (0 or below counts nothing, NaN writes NaN areas), a `fluorescent_mode` that is not True or False, a `threshold_pct` that is not a number from 0 to 100, or `filters` that is not a `CellCountFilters`; the message names the field.
 
 **Fields**
 
@@ -11473,12 +11473,12 @@ claim.
 | [`run_protocol`](#ProtocolRunner.run_protocol) | `start_protocol`, waited for: returns the run's outcome once it has let go of the scope. |
 | [`run_single_scan`](#ProtocolRunner.run_single_scan) | `start_single_scan`, waited for: returns the run's outcome once it has let go of the scope. |
 | [`run_zstack`](#ProtocolRunner.run_zstack) | `start_zstack`, waited for: returns the run's outcome once it has let go of the scope. |
-| [`start_autofocus`](#ProtocolRunner.start_autofocus) | Autofocus once on *channel*, at the current stage position. |
-| [`start_autofocus_all_steps`](#ProtocolRunner.start_autofocus_all_steps) | Autofocus at every step of *protocol*, and write the focus into it. |
+| [`start_autofocus`](#ProtocolRunner.start_autofocus) | Autofocus once on `channel`, at the current stage position. |
+| [`start_autofocus_all_steps`](#ProtocolRunner.start_autofocus_all_steps) | Autofocus at every step of `protocol`, and write the focus into it. |
 | [`start_composite`](#ProtocolRunner.start_composite) | Assemble a composite run and launch it, returning once committed. |
 | [`start_protocol`](#ProtocolRunner.start_protocol) | Run a full protocol (multiple scans over time). |
 | [`start_single_scan`](#ProtocolRunner.start_single_scan) | Run a single scan through the protocol steps. |
-| [`start_zstack`](#ProtocolRunner.start_zstack) | Capture a z-stack on *channel*, around the current stage position. |
+| [`start_zstack`](#ProtocolRunner.start_zstack) | Capture a z-stack on `channel`, around the current stage position. |
 
 <a id="ProtocolRunner.run_autofocus"></a>
 ### `ProtocolRunner.run_autofocus`
@@ -11805,16 +11805,16 @@ def start_autofocus(
 Marks: stopped by [`Operation.stop`](#Operation.stop); enters: `lane_call`, `lane_override`, `guarded_write`.  
 Route: `POST /api/v1/handles/ProtocolRunner/{handle_id}/start_autofocus`.
 
-Autofocus once on *channel*, at the current stage position.
+Autofocus once on `channel`, at the current stage position.
 
 A one-position, one-channel run with autofocus on, saving no images
 and no run artifacts, that leaves the stage at the focus it found.
 
-The Z it chose is saved as *channel*'s focus, the Z every new step
+The Z it chose is saved as `channel`'s focus, the Z every new step
 of the channel is born at, before the run lets go of the scope, so
 it is saved when `result()` returns; the outcome's
 `focus_written` says whether it was. A run that chose no Z leaves
-the focus as it was, however it ended. A run under a *claim* saves
+the focus as it was, however it ended. A run under a `claim` saves
 none: it acts inside the caller's activity, which decides what it
 keeps from the outcome's `autofocus_z_um`.
 
@@ -11871,7 +11871,7 @@ def start_autofocus_all_steps(
 Marks: stopped by [`Operation.stop`](#Operation.stop); enters: `lane_call`, `lane_override`, `guarded_write`.  
 Route: `POST /api/v1/handles/ProtocolRunner/{handle_id}/start_autofocus_all_steps`.
 
-Autofocus at every step of *protocol*, and write the focus into it.
+Autofocus at every step of `protocol`, and write the focus into it.
 
 One scan that visits each step with autofocus on, whatever each
 step's own autofocus setting, and captures nothing. Each step whose
@@ -12062,7 +12062,7 @@ def start_zstack(
 Marks: stopped by [`Operation.stop`](#Operation.stop); enters: `lane_call`, `lane_override`, `guarded_write`.  
 Route: `POST /api/v1/handles/ProtocolRunner/{handle_id}/start_zstack`.
 
-Capture a z-stack on *channel*, around the current stage position.
+Capture a z-stack on `channel`, around the current stage position.
 
 The one implementation of a z-stack run, for a script and for
 LumaViewPro's window alike: a one-position, one-channel run that
@@ -13229,14 +13229,14 @@ def build_app(session: ScopeSession, *, bound: bool = False) -> fastapi.FastAPI
 
 Marks: in-process.
 
-The application serving *session*'s wire members under `/api/v1/`.
+The application serving `session`'s wire members under `/api/v1/`.
 
 The OpenAPI description is at `/api/v1/openapi.json` and the
 interactive reference at `/docs`. The event stream hears the scope
 while the application is served, from its startup to its shutdown.
 Its close is `app.state.closing`; its live view `app.state.live`.
 
-When *session*'s `rest_api` lists `allowed_clients`, a request from
+When `session`'s `rest_api` lists `allowed_clients`, a request from
 a client at any other address is refused `client_not_allowed` on every
 route, whoever serves the application; it is read from the peer alone,
 never from a header naming another.
@@ -13265,11 +13265,11 @@ def build_server(session: ScopeSession, *, shut_down: Callable[[], None]) -> Ser
 
 Marks: in-process.
 
-The one way to serve *session*'s API: judged, bound and configured here, served by `run()`.
+The server for `session`'s API: judged, bound and configured here, served by `run()`.
 
 Every host serves through it -- the GUI (`serve_beside`),
 `python -m lumascope.rest`, and a program serving a session it brought up
-itself. Where it serves and whom it admits are *session*'s
+itself. Where it serves and whom it admits are `session`'s
 `rest_api` settings, judged first: one address of this computer, and
 when `allowed_clients` lists any, only a client at an address in it
 (`build_app`'s guard). The port is bound and the configuration loaded on the
@@ -13281,7 +13281,7 @@ the close: SIGINT, SIGTERM or the host's `close()`.
 **Args**
 
 - `session`: The session served, whose `rest_api` settings say where and to whom.
-- `shut_down`: The host's close of *session*, run inside the server's close; the server never closes the session any other way. When `run()` returns with `close_begun` false, the server stopped before it served and the host shuts *session* down itself.
+- `shut_down`: The host's close of `session`, run inside the server's close; the server never closes the session any other way. When `run()` returns with `close_begun` false, the server stopped before it served and the host shuts `session` down itself.
 
 **Raises**
 
@@ -13333,7 +13333,7 @@ def outcome_of(exception: BaseException) -> Outcome
 Marks: in-process.  
 Raises nothing.
 
-The `Outcome` for *exception*: its kind, title, words and remedy, as the API reports them.
+The `Outcome` the API reports for `exception`: its kind, title, words and remedy.
 
 **Args**
 

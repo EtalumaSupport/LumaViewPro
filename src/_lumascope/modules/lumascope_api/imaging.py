@@ -1652,7 +1652,7 @@ class ImagingAPI:
                 full scale is taken.
 
         Raises:
-            ArgumentRefusedError: ``'out_of_range'``, *significant_bits* is
+            ArgumentRefusedError: ``'out_of_range'``, ``significant_bits`` is
                 outside 1 to 16, the depths a frame's 16-bit container holds.
         """
         image_utils.refuse_unusable_depth(significant_bits)

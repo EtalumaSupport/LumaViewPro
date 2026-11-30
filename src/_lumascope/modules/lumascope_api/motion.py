@@ -2391,7 +2391,7 @@ class MotionAPI:
             dict[StageAxis, float]: Axis to its position, in the order asked.
 
         Raises:
-            ArgumentRefusedError: ``'not_offered'``, a name in *axes* is not
+            ArgumentRefusedError: ``'not_offered'``, a name in ``axes`` is not
                 'X', 'Y' or 'Z'.
             HardwareCommandRefusedError: ``'scope_disconnected'`` after
                 the scope's shutdown; ``'not_connected'`` or ``'axis_absent'``,

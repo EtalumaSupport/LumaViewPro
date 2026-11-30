@@ -230,14 +230,14 @@ class Closing:
 
 @api(in_process=True)
 def build_app(session: ScopeSession, *, bound: bool = False) -> fastapi.FastAPI:
-    """The application serving *session*'s wire members under ``/api/v1/``.
+    """The application serving ``session``'s wire members under ``/api/v1/``.
 
     The OpenAPI description is at ``/api/v1/openapi.json`` and the
     interactive reference at ``/docs``. The event stream hears the scope
     while the application is served, from its startup to its shutdown.
     Its close is ``app.state.closing``; its live view ``app.state.live``.
 
-    When *session*'s ``rest_api`` lists ``allowed_clients``, a request from
+    When ``session``'s ``rest_api`` lists ``allowed_clients``, a request from
     a client at any other address is refused ``client_not_allowed`` on every
     route, whoever serves the application; it is read from the peer alone,
     never from a header naming another.

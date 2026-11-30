@@ -214,6 +214,25 @@ def test_the_reference_names_no_internal_tool(rendered: str) -> None:
     assert not found, 'the reference names an internal tool:\n' + '\n'.join(found)
 
 
+def test_the_reference_writes_a_name_as_code(rendered: str) -> None:
+    """A parameter, field or reason is a code span (``folder``, ``'no_data'``),
+    which a reader or an agent copies as the name; an italic (*folder*) or a
+    reason written unquoted after the word "reason" is not, and reads as a
+    second spelling."""
+    # Over the whole text: a docstring's line break can fall between the
+    # word "reason" and its name.
+    found = [
+        match.group(0)
+        for match in re.finditer(
+            r'(?<![*\w])\*[a-z_][a-z0-9_]*\*(?![*\w])|\breason\s+`[a-z_]+`', rendered
+        )
+    ]
+    assert not found, (
+        f'the reference writes {len(found)} names in italics or reasons unquoted; '
+        "write ``name`` and ``'reason'`` in the docstring:\n" + '\n'.join(found)
+    )
+
+
 def test_the_reference_names_no_engineering_member(
     marked: dict[str, Marked], rendered: str
 ) -> None:

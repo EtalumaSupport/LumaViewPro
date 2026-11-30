@@ -282,11 +282,11 @@ class Server(uvicorn.Server):
 
 @api(in_process=True)
 def build_server(session: ScopeSession, *, shut_down: Callable[[], None]) -> Server:
-    """The one way to serve *session*'s API: judged, bound and configured here, served by ``run()``.
+    """The server for ``session``'s API: judged, bound and configured here, served by ``run()``.
 
     Every host serves through it -- the GUI (``serve_beside``),
     ``python -m lumascope.rest``, and a program serving a session it brought up
-    itself. Where it serves and whom it admits are *session*'s
+    itself. Where it serves and whom it admits are ``session``'s
     ``rest_api`` settings, judged first: one address of this computer, and
     when ``allowed_clients`` lists any, only a client at an address in it
     (``build_app``'s guard). The port is bound and the configuration loaded on the
@@ -298,10 +298,10 @@ def build_server(session: ScopeSession, *, shut_down: Callable[[], None]) -> Ser
     Args:
         session: The session served, whose ``rest_api`` settings say where
             and to whom.
-        shut_down: The host's close of *session*, run inside the server's
+        shut_down: The host's close of ``session``, run inside the server's
             close; the server never closes the session any other way. When
             ``run()`` returns with ``close_begun`` false, the server
-            stopped before it served and the host shuts *session* down
+            stopped before it served and the host shuts ``session`` down
             itself.
 
     Raises:

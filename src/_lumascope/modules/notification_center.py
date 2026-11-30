@@ -194,7 +194,7 @@ class Outcome:
 
 @api(in_process=True)
 def outcome_of(exception: BaseException) -> Outcome:
-    """The ``Outcome`` for *exception*: its kind, title, words and remedy, as the API reports them.
+    """The ``Outcome`` the API reports for ``exception``: its kind, title, words and remedy.
 
     Args:
         exception: The exception to read, raised or not: any exception, a
