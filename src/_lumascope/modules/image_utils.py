@@ -554,7 +554,11 @@ class FactKind(enum.Enum):
 @dataclasses.dataclass(frozen=True)
 class FormerKey:
     """A key a shipped build wrote a fact's record under before its own, and
-    the build that stopped writing it.
+    the last build that wrote it.
+
+    ``through``: a release, never a commit, since a file names its build and
+    no commit; a file that build saved can state either key when the change
+    landed during it.
 
     ``fields``: each field of a structured fact that build wrote under
     another name, as ``(then, today)``, so a value read under the former
@@ -562,7 +566,7 @@ class FormerKey:
     """
 
     key: str
-    until: str
+    through: str
     fields: tuple[tuple[str, str], ...] = ()
 
 
@@ -741,7 +745,7 @@ FILE_FACTS: dict[str, FileFact] = {
     'recording_frame': FileFact(
         FactKind.CAPTURE,
         'RecordingFrame',
-        formerly=(FormerKey('frame_num', '4.0.0-beta38 (beae9fcdb)'),),
+        formerly=(FormerKey('frame_num', '4.0.0-beta38'),),
         means="A recorded frame's number in its recording.",
     ),
     'stage_moving': FileFact(

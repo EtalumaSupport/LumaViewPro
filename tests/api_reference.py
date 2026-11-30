@@ -785,11 +785,11 @@ def _fact_fields(fact) -> str:
 
 def _fact_formerly(fact) -> str:
     """The keys a shipped file states a fact under other than its own, each
-    with the build that stopped writing it, the fields it named otherwise,
+    with the last build that wrote it, the fields it named otherwise,
     and whether LumaViewPro reads it."""
     return (
         '; '.join(
-            f'`{former.key}` until {former.until}, '
+            f'`{former.key}` through {former.through}, '
             + ''.join(f'`{then}` as `{today}`, ' for then, today in former.fields)
             + ('read back' if former.key in _FORMER_KEYS_READ_BACK else 'in the view only')
             for former in fact.formerly
