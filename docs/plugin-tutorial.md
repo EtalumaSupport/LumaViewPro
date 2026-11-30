@@ -121,8 +121,19 @@ def _process(input_dir: str, manifest: dict, output_dir: str) -> ProcessorResult
     )
 
 
+#: The lowest plugin API level carrying everything this plugin calls.
+PLUGIN_API_LEVEL_NEEDED = 207
+
+
 def register(ctx: Any) -> None:
     """Called once at app startup. Attach the processor to the registry."""
+    # A LumaViewPro older than plugin levels has no plugin_api_level: 0.
+    level = getattr(ctx, "plugin_api_level", 0)
+    if level < PLUGIN_API_LEVEL_NEEDED:
+        raise RuntimeError(
+            f"hello_postproc needs plugin API level {PLUGIN_API_LEVEL_NEEDED}; "
+            f"this LumaViewPro has {level}"
+        )
     ctx.plugins.post_processing.register(spec, _process)
 
 
@@ -224,13 +235,16 @@ together, once, each with its reason.
 
 ## Testing your plugin
 
-LumaViewPro hands `register(ctx)` its session. A test hands it a stand-in
-that holds only what a post-processor's `register` uses, a real
-`PluginRegistry` from `lumascope`, so your registration runs against the
-production registry code without LumaViewPro, Kivy or hardware. The
-registry is built with no scope, which a post-processor needs none of. The
-stand-in has nothing else, so a plugin that reaches for anything more fails
-in your test with `AttributeError`.
+A test loads your plugin as LumaViewPro does: a session on the simulated
+scope's `fast` tier, then `session.load_plugins()`, which finds your plugin by
+its entry point, reads its `spec`, checks `requires_lvp_version` and calls
+your `register` with the session. So install the plugin first
+(`pip install -e`, [Project layout and registration](#project-layout-and-registration)).
+`load_plugins` loads every other plugin installed in that Python too, and the
+built-ins. A plugin that does not load is not raised: the test reads why in
+`session.plugin_health.not_loaded`. The session's settings are the shipped
+ones, and nothing it writes is saved ([the simulator's
+Tiers](guide/simulator.md#tiers)).
 
 Place this in `tests/test_hello_postproc.py`:
 
@@ -238,31 +252,39 @@ Place this in `tests/test_hello_postproc.py`:
 """Tests for hello_postproc. Run with: pytest tests/test_hello_postproc.py"""
 from __future__ import annotations
 
-import types
-
 import pytest
 
-from lumascope import PluginRegistry
+import lumascope
+from lumascope import ScopeSession
 
 import hello_postproc
 
 
 @pytest.fixture
-def ctx():
-    """A fresh stand-in for the session per test: registrations do not leak across tests."""
-    return types.SimpleNamespace(plugins=PluginRegistry(None))
+def session(tmp_path):
+    """A simulated session per test, its plugins loaded as LumaViewPro loads them."""
+    lumascope.configure_logging(log_files=False)
+    session = ScopeSession.create(
+        {"simulator_tier": "fast", "live_folder": str(tmp_path / "capture")},
+        simulate=True,
+    )
+    try:
+        session.load_plugins()
+        yield session
+    finally:
+        session.shutdown()
 
 
-def test_registers_in_post_processing_namespace(ctx):
-    hello_postproc.register(ctx)
-    assert "hello_postproc" in ctx.plugins.post_processing.names()
+def test_loads_in_post_processing_namespace(session):
+    assert "hello_postproc" in session.plugins.post_processing.names(), (
+        session.plugin_health.not_loaded
+    )
 
 
-def test_processor_writes_summary(ctx, tmp_path):
-    hello_postproc.register(ctx)
-    processor = ctx.plugins.post_processing.get("hello_postproc")
+def test_processor_writes_summary(session, tmp_path):
+    processor = session.plugins.post_processing.get("hello_postproc")
 
-    input_dir = tmp_path / "capture"
+    input_dir = tmp_path / "frames"
     input_dir.mkdir()
     (input_dir / "frame_001.tiff").write_bytes(b"")
     (input_dir / "frame_002.tif").write_bytes(b"")
@@ -279,9 +301,16 @@ def test_processor_writes_summary(ctx, tmp_path):
     assert "tiff_count: 2" in summary
 
 
-def test_unregister_does_not_raise(ctx):
-    hello_postproc.register(ctx)
-    hello_postproc.unregister(ctx)
+def test_register_refuses_a_level_below_the_one_it_needs(session, monkeypatch):
+    monkeypatch.setattr(
+        hello_postproc, "PLUGIN_API_LEVEL_NEEDED", session.plugin_api_level + 1
+    )
+    with pytest.raises(RuntimeError, match="needs plugin API level"):
+        hello_postproc.register(session)
+
+
+def test_unregister_does_not_raise(session):
+    hello_postproc.unregister(session)
 ```
 
 Run them with the Python LumaViewPro's install script set up
@@ -465,11 +494,14 @@ starts from the session, `ctx`, as every caller does.
 `session.plugin_api_level` says what
 this LumaViewPro does that a plugin may rely on, within its major version.
 A version cannot say it: many builds share one beta number. A change to
-behavior a plugin relies on raises the level by one. A plugin that needs a level checks
-it at its own entry and refuses below it, naming both levels; a host older
-than the level has no `plugin_api_level`, which reads as 0
-(`getattr(session, 'plugin_api_level', 0)`). `PluginSpec.requires_lvp_version`
-still states the versions the plugin runs on.
+behavior a plugin relies on raises the level by one. A plugin checks it at
+its own entry, as `hello_postproc`'s `register` does, against the lowest level
+carrying everything it calls, and refuses below it, naming both levels; a host
+older than plugin levels has no `plugin_api_level`, which reads as 0
+(`getattr(ctx, 'plugin_api_level', 0)`). The person sees the refusal at
+startup, as a plugin whose `register()` raised ([Common errors](#common-errors)),
+and the rest of LumaViewPro loads. `PluginSpec.requires_lvp_version` still
+states the versions the plugin runs on.
 
 What each level added is a row of
 [`plugin-api-levels.md`](plugin-api-levels.md).
