@@ -287,6 +287,16 @@ class TestAStoppedScanKeepsWhatItFound:
         assert told == []
 
 
+# A reason each status is really ended with; the focus writer reads the status.
+_REASON_OF = {
+    'completed': 'completed',
+    'incomplete': 'captures_failed',
+    'aborted': 'stopped',
+    'failed': 'camera_failure',
+    'failed_at_start': 'start_failed',
+}
+
+
 class TestTheScanWritesWhatItFoundHoweverItEnded:
     """The run's copy holds a found focus at each step that has one and the
     caller's Z everywhere else, so its column is written whenever a step was
@@ -309,13 +319,11 @@ class TestTheScanWritesWhatItFoundHoweverItEnded:
 
     @staticmethod
     def _write(engine, status):
+        ending = RunEnding(status, _REASON_OF[status], 'm')
         pending = PendingRunOutcome()
         pending.record_focus_written(False)  # as start() records it
-        engine._write_focus(
-            RunEnding(status, 'stopped', 'm'),
-            EngineRun(engine, pending, RunWriteBatch(MagicMock())),
-        )
-        pending.resolve_if_pending(RunEnding(status, 'stopped', 'm'))
+        engine._write_focus(ending, EngineRun(engine, pending, RunWriteBatch(MagicMock())))
+        pending.resolve_if_pending(ending)
         return pending.wait(timeout_s=1.0)
 
     def test_every_ending_writes_the_steps_it_focused_and_a_partway_one_tells_it(self):

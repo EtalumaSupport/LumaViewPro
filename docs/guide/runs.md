@@ -165,7 +165,9 @@ A run that cannot start is refused before it takes the scope, mostly
 always ends with a `RunOutcome` -- it does not raise -- whose `status` is one of
 `completed`, `incomplete`, `aborted`, `failed` or `failed_at_start`, with a
 `reason` and the words a person reads. Every `reason` is a
-[`RunEndReason`](../api-reference.md#RunEndReason). The run's own `stop()` ends
+[`RunEndReason`](../api-reference.md#RunEndReason); a `failed_at_start` run's is
+one of the seven [`RunFailedToStartError`](../api-reference.md#RunFailedToStartError)
+lists. The run's own `stop()` ends
 it `aborted`, `'stopped'`. A STOP ends it as [Stopping](motion.md#stopping) says.
 
 ### A run's files

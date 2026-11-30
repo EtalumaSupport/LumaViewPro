@@ -287,6 +287,30 @@ ENDING_KINDS: dict[str, EndingKind] = {reason: reason._kind for reason in RunEnd
 FAILURE_REASONS: tuple[str, ...] = tuple(
     reason for reason, kind in ENDING_KINDS.items() if kind == EndingKind.FAILURE
 )
+# The failures a run that never took a step ends with (``FAILED_AT_START``),
+# in the set's order. A camera found gone ends a run at its start and
+# mid-run alike; every other one is met only before the first step.
+START_FAILURE_REASONS: tuple[str, ...] = tuple(
+    reason
+    for reason in FAILURE_REASONS
+    if reason
+    in {
+        RunEndReason.START_FAILED,
+        RunEndReason.DISPATCH_REFUSED,
+        RunEndReason.CAPTURE_LOCATION_FAILED,
+        RunEndReason.RUN_DIR_INIT_FAILED,
+        RunEndReason.CAMERA_LANE_STALLED,
+        RunEndReason.CAMERA_READ_FAILED,
+        RunEndReason.CAMERA_DISCONNECTED,
+    }
+)
+# The failures a run that took a step ends with (``FAILED``): every failure
+# but those only a start meets.
+RUNNING_FAILURE_REASONS: tuple[str, ...] = tuple(
+    reason
+    for reason in FAILURE_REASONS
+    if reason not in START_FAILURE_REASONS or reason == RunEndReason.CAMERA_DISCONNECTED
+)
 
 
 # The endings a person's stop makes: the run's own Stop, and STOP pressed
@@ -302,7 +326,9 @@ class RunEnding:
         status: How the run ended; a plain string of the set is taken as
             its member, and any other word fails where the ending is made.
         reason: Why the run ended; a plain string of the set is taken as
-            its member, and any other word fails where the ending is made.
+            its member, and any other word fails where the ending is made,
+            as does a ``FAILED_AT_START`` ending's reason outside
+            ``START_FAILURE_REASONS``.
         title: A short heading for ``message``: the reason's heading.
         message: The sentence a user reads. Never a raw exception
             string -- those go to the log, not into a field a remote
@@ -329,6 +355,11 @@ class RunEnding:
         if self.reason not in ENDING_TITLES:
             raise TypeError(f'a run cannot end with the reason {self.reason!r}: it has no title')
         object.__setattr__(self, 'reason', RunEndReason(self.reason))
+        if self.status == RunStatus.FAILED_AT_START and self.reason not in START_FAILURE_REASONS:
+            raise TypeError(
+                f'a run cannot fail at its start with the reason {self.reason!r}: a run '
+                f'that never took a step fails only with one of {START_FAILURE_REASONS!r}'
+            )
         object.__setattr__(
             self, 'unconnected_parts', tuple(Board(part) for part in self.unconnected_parts)
         )

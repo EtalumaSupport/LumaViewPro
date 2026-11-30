@@ -43,7 +43,12 @@ from _lumascope.modules.axes import Axis, AxisState, StageAxis, axis_states
 from _lumascope.modules.caller import Caller
 from _lumascope.modules.live_work import SCOPE_HOLDERS
 from _lumascope.modules.scope_parts import MISSING_PART_REASONS, Board, Part
-from _lumascope.modules.run_outcome import ENDING_TITLES, FAILURE_REASONS, MergeReason
+from _lumascope.modules.run_outcome import (
+    ENDING_TITLES,
+    RUNNING_FAILURE_REASONS,
+    START_FAILURE_REASONS,
+    MergeReason,
+)
 
 if TYPE_CHECKING:
     from av.error import FFmpegError
@@ -2735,15 +2740,18 @@ class _RunStartError(Fault, ProtocolError):
     and the popup.
 
     Attributes:
-        reason: Machine-readable cause, a run ending's reason, as
-            ``RunFailedError`` explains it.
+        reason: Machine-readable cause, one of the three start failures
+            the run's own setup meets (``'dispatch_refused'``,
+            ``'capture_location_failed'``, ``'run_dir_init_failed'``), each
+            meaning what ``RunEndReason`` says.
         message: The sentence a user reads -- never a raw exception
             string; those belong in the log.
     """
 
     titles: ClassVar[dict[str, str]] = ENDING_TITLES
-    causes: ClassVar[dict[str, RefusalCause | None]] = dict.fromkeys(FAILURE_REASONS)
-    same_fact_as = (CameraReadFailedError,)
+    causes: ClassVar[dict[str, RefusalCause | None]] = dict.fromkeys(
+        ('dispatch_refused', 'capture_location_failed', 'run_dir_init_failed')
+    )
 
     def __init__(self, reason: str, message: str):
         super().__init__(f'{reason}: {message}')
@@ -3389,7 +3397,6 @@ class VideoWriterFailedError(Fault, CaptureError):
 
     title = ENDING_TITLES['video_writer_died']
     causes: ClassVar[dict[str, RefusalCause | None]] = {'video_writer_died': None}
-    same_fact_as = (_RunStartError,)
 
     def __init__(self, *, protocol_step: bool, recording_format: 'RecordingFormat'):
         stopped = (
@@ -3746,7 +3753,6 @@ class RunIncompleteError(Fault, CaptureError):
 
     title = ENDING_TITLES['captures_failed']
     causes: ClassVar[dict[str, RefusalCause | None]] = {'captures_failed': None}
-    same_fact_as = (_RunStartError,)
 
     def __init__(self, *, asked: int, captured: int, failed: 'Sequence[tuple[str, str]]'):
         """*failed* is each failed capture's (step name, cause), in the order they failed."""
@@ -3777,14 +3783,16 @@ class RunFailedError(Fault, CaptureError):
 
     Attributes:
         reason: The ending's machine-readable cause, one of ``RunEndReason``'s
-            failures, each meaning what the set says.
+            failures a run that took a step ends with, each meaning what the
+            set says: every failure but those only a start meets, with
+            ``'camera_disconnected'`` in both.
     """
 
     fatal = True
 
     titles: ClassVar[dict[str, str]] = ENDING_TITLES
-    causes: ClassVar[dict[str, RefusalCause | None]] = dict.fromkeys(FAILURE_REASONS)
-    same_fact_as = (_RunStartError,)
+    causes: ClassVar[dict[str, RefusalCause | None]] = dict.fromkeys(RUNNING_FAILURE_REASONS)
+    same_fact_as = (VideoWriterFailedError, RunIncompleteError)
 
     def __init__(self, *, reason: str, message: str):
         super().__init__(message, reason)
@@ -3797,13 +3805,15 @@ class RunFailedToStartError(Fault, CaptureError):
     unattended mute, so the person who started it sees it.
 
     Attributes:
-        reason: The ending's machine-readable cause, one of ``RunEndReason``'s
-            failures, each meaning what the set says.
+        reason: The ending's machine-readable cause, one of the seven
+            failures a run that never took a step ends with, each meaning
+            what ``RunEndReason`` says; ``'camera_disconnected'`` ends a
+            running run too, as ``RunFailedError``.
     """
 
     titles: ClassVar[dict[str, str]] = ENDING_TITLES
-    causes: ClassVar[dict[str, RefusalCause | None]] = dict.fromkeys(FAILURE_REASONS)
-    same_fact_as = (_RunStartError,)
+    causes: ClassVar[dict[str, RefusalCause | None]] = dict.fromkeys(START_FAILURE_REASONS)
+    same_fact_as = (_RunStartError, CameraReadFailedError, RunFailedError)
 
     def __init__(self, *, reason: str, message: str):
         super().__init__(message, reason)
@@ -4118,7 +4128,7 @@ class FileWriterStalledError(Fault, CaptureError):
 
     title = ENDING_TITLES['file_writer_stalled']
     causes: ClassVar[dict[str, RefusalCause | None]] = {'file_writer_stalled': None}
-    same_fact_as = (_RunStartError,)
+    same_fact_as = (RunFailedError,)
 
     def __init__(self, run: str, stuck: str, unsaved: int):
         super().__init__(

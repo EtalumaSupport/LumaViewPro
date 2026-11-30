@@ -337,6 +337,59 @@ class TestTheRunnerRecordsTheStop:
 
 
 class TestAStartFailureCarriesItsCause:
+    def test_a_run_fails_at_its_start_only_for_a_start_failure(self):
+        """A ``failed_at_start`` ending is one of the seven a start meets; any other is refused.
+
+        A run that never took a step cannot end for a step's camera failing:
+        the ending is refused where it is made, so its outcome event and its
+        ``RunFailedToStartError`` never carry a reason only a running run meets.
+        """
+        from _lumascope.modules.scope_parts import Board
+
+        RunEnding('failed_at_start', 'camera_read_failed', 'The camera did not answer.')
+        with pytest.raises(TypeError, match="'camera_failure'"):
+            RunEnding('failed_at_start', 'camera_failure', 'The camera failed three steps.')
+        # The one reason both meet: the camera leaving mid-run is a failure too.
+        RunEnding('failed', 'camera_disconnected', 'M', unconnected_parts=(Board.CAMERA,))
+
+    def test_each_run_failure_declares_only_the_reasons_it_is_raised_with(self):
+        """The start failure's reasons are the start's; a running run's are the rest and the disconnect.
+
+        A REST client maps a fault by the reasons its class publishes: a
+        start failure built with ``camera_failure``, a running run's failure
+        with ``dispatch_refused``, or the setup's own failure with
+        ``camera_lane_stalled`` (the run loop's, never raised) is refused as
+        a reason its class does not declare.
+        """
+        from _lumascope.modules.exceptions import (
+            RunFailedError,
+            RunFailedToStartError,
+            _RunStartError,
+        )
+
+        RunFailedToStartError(reason='camera_disconnected', message='m')
+        RunFailedError(reason='camera_disconnected', message='m')
+        _RunStartError('run_dir_init_failed', 'm')
+        wrong = {
+            'RunFailedToStartError camera_failure': lambda: RunFailedToStartError(
+                reason='camera_failure', message='m'
+            ),
+            'RunFailedError dispatch_refused': lambda: RunFailedError(
+                reason='dispatch_refused', message='m'
+            ),
+            '_RunStartError camera_lane_stalled': lambda: _RunStartError(
+                'camera_lane_stalled', 'm'
+            ),
+        }
+        built = []
+        for label, build in wrong.items():
+            try:
+                build()
+            except TypeError:
+                continue
+            built.append(label)
+        assert not built, f'built with a reason its class should not declare: {built}'
+
     def test_a_typed_start_failure_keeps_its_code_and_sentence(self):
         import _lumascope.modules.sequenced_capture_runner as scr
         from _lumascope.modules.exceptions import _RunStartError

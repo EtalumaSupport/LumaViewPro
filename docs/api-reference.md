@@ -17262,9 +17262,9 @@ read the same.
 
 **Attributes**
 
-- `reason`: The ending's machine-readable cause, one of `RunEndReason`'s failures, each meaning what the set says.
+- `reason`: The ending's machine-readable cause, one of `RunEndReason`'s failures a run that took a step ends with, each meaning what the set says: every failure but those only a start meets, with `'camera_disconnected'` in both.
 
-Reasons `autofocus_failed`, `autofocus_not_started`, `camera_disconnected`, `camera_failure`, `camera_lane_stalled`, `camera_read_failed`, `capture_location_failed`, `captures_failed`, `consecutive_scan_failures`, `disk_space_critical`, `dispatch_refused`, `file_writer_stalled`, `hardware_disconnected`, `interlock`, `position_lost`, `run_dir_init_failed`, `run_loop_crashed`, `start_failed`, `video_writer_died`, `write_failed`: no cause, REST 500.
+Reasons `autofocus_failed`, `autofocus_not_started`, `camera_disconnected`, `camera_failure`, `captures_failed`, `consecutive_scan_failures`, `disk_space_critical`, `file_writer_stalled`, `hardware_disconnected`, `interlock`, `position_lost`, `run_loop_crashed`, `video_writer_died`, `write_failed`: no cause, REST 500.
 
 <a id="RunFailedToStartError"></a>
 ### `lumascope.RunFailedToStartError`
@@ -17278,9 +17278,9 @@ unattended mute, so the person who started it sees it.
 
 **Attributes**
 
-- `reason`: The ending's machine-readable cause, one of `RunEndReason`'s failures, each meaning what the set says.
+- `reason`: The ending's machine-readable cause, one of the seven failures a run that never took a step ends with, each meaning what `RunEndReason` says; `'camera_disconnected'` ends a running run too, as `RunFailedError`.
 
-Reasons `autofocus_failed`, `autofocus_not_started`, `camera_disconnected`, `camera_failure`, `camera_lane_stalled`, `camera_read_failed`, `capture_location_failed`, `captures_failed`, `consecutive_scan_failures`, `disk_space_critical`, `dispatch_refused`, `file_writer_stalled`, `hardware_disconnected`, `interlock`, `position_lost`, `run_dir_init_failed`, `run_loop_crashed`, `start_failed`, `video_writer_died`, `write_failed`: no cause, REST 500.
+Reasons `camera_disconnected`, `camera_lane_stalled`, `camera_read_failed`, `capture_location_failed`, `dispatch_refused`, `run_dir_init_failed`, `start_failed`: no cause, REST 500.
 
 <a id="RunFilesNotWrittenError"></a>
 ### `lumascope.RunFilesNotWrittenError`
