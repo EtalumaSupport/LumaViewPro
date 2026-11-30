@@ -61,8 +61,14 @@ EXAMPLES = sorted(
 _SENTINEL = object()
 
 
+@pytest.fixture
+def microscope():
+    """The model the installation declares: the shipped template's, unless a test names another."""
+    return 'LS850'
+
+
 @pytest.fixture(autouse=True)
-def prepared_settings(tmp_path, monkeypatch):
+def prepared_settings(tmp_path, monkeypatch, microscope):
     """The settings an example reads, for the test's length.
 
     An example reads ``load_user_settings('.')``, the installation it is run
@@ -76,7 +82,9 @@ def prepared_settings(tmp_path, monkeypatch):
     the scope which objective is mounted, so each example, and each twin
     through ``served``, answers that itself or is refused.
     """
-    settings = complete_settings(live_folder=str(tmp_path / 'live'), objective_confirmed=None)
+    settings = complete_settings(
+        live_folder=str(tmp_path / 'live'), objective_confirmed=None, microscope=microscope
+    )
     monkeypatch.chdir(an_installation_holding(tmp_path / 'run_from', settings))
     return settings
 
@@ -226,6 +234,28 @@ def test_first_still_over_rest_saves_the_same_still(served):
     assert still['statistics']['maximum'] < _full_scale(still['significant_bits'])
     record = read_file_record(folder / 'still.tiff')
     assert (record['channel'], record['illumination_ma'], record['dark']) == ('BF', 5.0, False)
+
+
+@pytest.mark.parametrize('microscope', ['LS820'])
+def test_first_still_on_a_scope_with_no_stage_saves_its_still_where_it_is(microscope):
+    """An LS820 has focus alone: the example asks the scope, moves to no well, and saves."""
+    still = _run_example('first_still')
+    assert still.channel == 'BF'
+    assert still.record.dark is False
+    assert still.statistics.maximum < _full_scale(still.significant_bits)
+
+
+@pytest.mark.parametrize('microscope', ['LS820'])
+def test_first_still_over_rest_on_a_scope_with_no_stage_saves_its_still_where_it_is(
+    served, microscope
+):
+    """The twin asks the scope too: it exits 0, having moved to no well, with its still saved and downloaded."""
+    client, folder = served('first_still')
+    [job] = _jobs_of(client, 'start_save_still')
+    still = job['result'][0]
+    assert still['channel'] == 'BF'
+    assert still['record']['dark'] is False
+    assert (folder / 'still.tiff').is_file()
 
 
 @pytest.mark.slow

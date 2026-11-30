@@ -12,7 +12,9 @@
 %     brightest pixel 52 of 255
 %
 % The number after BF_ counts the stills saved; the brightest pixel is the
-% simulated specimen's, lit and below 255.
+% simulated specimen's, lit and below 255. On a scope with no XY stage (an
+% LS820) it moves to no well: the file is Manual/live_BF_000001.tiff, and
+% the well is blank.
 
 % A new install has not been told which objective is mounted, and a saved
 % still and a run are refused until it has. Confirm the objective the
@@ -26,8 +28,13 @@ if ~isempty(question.turret_slot)
 end
 call('POST', '/confirm_objective', confirm);
 
-move = call('POST', '/scope/motion/start_move_to_well', struct('well', 'B2'));
-completed(call('GET', ['/jobs/' move.id], [], 'Prefer', 'wait=60'));
+% A scope with an XY stage moves over a well; one with focus alone (an
+% LS820) takes its still where the sample is.
+capabilities = call('GET', '/scope/capabilities');
+if capabilities.has_xy_stage
+    move = call('POST', '/scope/motion/start_move_to_well', struct('well', 'B2'));
+    completed(call('GET', ['/jobs/' move.id], [], 'Prefer', 'wait=60'));
+end
 call('POST', '/show_channel', struct('channel', 'BF'));
 call('POST', '/light_shown_channel', struct('lit', true));
 

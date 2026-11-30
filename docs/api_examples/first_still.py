@@ -3,8 +3,9 @@
 """A first saved still, on the simulator.
 
 Brings a session up from the user's settings, runs the startup motion,
-moves over a well, lights brightfield, and saves one still the way
-LumaViewPro's Capture button does. Prints the file and what its record says.
+moves over a well if the scope has an XY stage, lights brightfield, and
+saves one still the way LumaViewPro's Capture button does. Prints the file
+and what its record says.
 
 Run it in a LumaViewPro source folder (how, step by step: README.md here):
 
@@ -32,7 +33,10 @@ def main():
         if question is not None:
             session.confirm_objective(question.proposed, slot=question.turret_slot)
         scope = session.scope
-        scope.motion.move_to_well('B2')
+        # A scope with an XY stage moves over a well; one with focus alone
+        # (an LS820) takes its still where the sample is.
+        if scope.capabilities.has_xy_stage:
+            scope.motion.move_to_well('B2')
 
         # The still is named for the shown channel, and the camera holds
         # that channel's stored gain and exposure for its frame. Lighting it

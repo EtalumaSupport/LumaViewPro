@@ -31,8 +31,13 @@ OBJECTIVE=$(call $API/current_slot_objective_question | jq -r .proposed)   # 200
 SLOT=$(call $API/current_slot_objective_question | jq -r .turret_slot)    # 200: null without a turret
 call --json "{\"objective_id\": \"$OBJECTIVE\", \"slot\": $SLOT}" $API/confirm_objective   # 200
 
-MOVE=$(call --json '{"well": "B2"}' $API/scope/motion/start_move_to_well | jq -r .id)   # 202
-call -H 'Prefer: wait=60' $API/jobs/$MOVE | jq -c "$COMPLETED"   # 200
+# A scope with an XY stage moves over a well; one with focus alone (an LS820)
+# takes its still where the sample is.
+XY_STAGE=$(call $API/scope/capabilities | jq -r .has_xy_stage)   # 200
+if [ "$XY_STAGE" = true ]; then
+    MOVE=$(call --json '{"well": "B2"}' $API/scope/motion/start_move_to_well | jq -r .id)   # 202
+    call -H 'Prefer: wait=60' $API/jobs/$MOVE | jq -c "$COMPLETED"   # 200
+fi
 call --json '{"channel": "BF"}' $API/show_channel                         # 200
 call --json '{"lit": true}' $API/light_shown_channel                      # 200
 
