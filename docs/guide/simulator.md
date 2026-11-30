@@ -35,6 +35,39 @@ the log. A Classic model is simulated as its own devices
 behind the production drivers, the same on every tier: the FX2 camera and LED
 board, and on the LS720 the TMCM-6110 motor board.
 
+A test of your program brings its session up on the `fast` tier and closes
+it after. The settings it hands `create` are only what the test changes;
+`create` completes them from the shipped settings, so the session starts as a
+new install does, whatever this computer's own settings are. With no
+`settings_file`, nothing the test writes is saved, and the live folder in the
+test's own folder keeps its captures there. `configure_logging(log_files=False)`
+opens no log file:
+
+```python
+import pytest
+
+import lumascope
+from lumascope import ScopeSession
+
+
+@pytest.fixture
+def session(tmp_path):
+    lumascope.configure_logging(log_files=False)
+    session = ScopeSession.create(
+        {'simulator_tier': 'fast', 'live_folder': str(tmp_path / 'capture')},
+        simulate=True,
+    )
+    try:
+        session.run_application_session()
+        yield session
+    finally:
+        session.shutdown()
+```
+
+A saved still and a run are refused (`'none_selected'`) until the test
+confirms the objective the session proposes (`session.objective_question`),
+as a new install's are; `capture_still`, which saves nothing, is not.
+
 ### Faults
 
 `scope.simulation` injects what the hardware can do wrong, through
