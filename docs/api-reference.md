@@ -10575,25 +10575,13 @@ One file or folder in a live-folder listing.
 
 Held in: [`PluginRegistry.live_processing`](#PluginRegistry.live_processing).
 
-Per-frame listener plugins. Thin proxy to scope.imaging.
+Plugins that listen on every frame the camera delivers.
 
-Registry forwards register / unregister to the canonical listener
-registry on ImagingAPI (one source of truth for the fan-out list).
-This class only keeps a name -> (spec, handler) lookup table so
-unregister-by-plugin-name can resolve to the original handler that
-ImagingAPI was given.
-
-Built with the session's Lumascope, so no plugin can register before
-there is a scope to forward to.
-
-Plugin authors call:
-    ctx.plugins.live_processing.register(spec, handler)
-and the host removes the listener when it unloads the plugin, or when
-the plugin's register() raises.
-
-Handler signature is cb(frame), the camera's `Frame` record. It runs
-on the camera SDK thread; see the imaging.add_frame_listener docstring
-for the budget and the read-only frame contract.
+Each `register` adds the plugin's `frame_handler` as a frame
+listener (`ImagingAPI.add_frame_listener`, whose time budget and
+read-only frame it keeps), called on the camera's thread. The host
+removes it when it unloads the plugin, or when the plugin's own
+`register` raises.
 
 | Member | Summary |
 |---|---|
@@ -10696,7 +10684,7 @@ answer, or a reply that could not be read.
 A record ([`to_dict()`](#to_dict)).  
 Held in: [`PluginHealth.namespaces`](#PluginHealth.namespaces).
 
-Per-namespace snapshot for tech-support + diagnostic probes.
+One namespace's registered plugins and their failures, read once.
 
 **Fields**
 
@@ -11019,7 +11007,7 @@ a move to the plate state, so what one answers another takes.
 A record ([`to_dict()`](#to_dict)).  
 Returned by: [`ScopeSession.plugin_health`](#ScopeSession.plugin_health).
 
-Every namespace's health and the plugins that did not load, for tech-support reports.
+Every namespace's health and the plugins that did not load.
 
 **Fields**
 
@@ -11048,7 +11036,7 @@ which a plugin that never loaded did not do.
 
 Returned by: [`ScopeSession.plugins`](#ScopeSession.plugins).
 
-Single ctx.plugins entry point exposing the plugin namespaces.
+The namespaces a plugin registers in: the session's `plugins`.
 
 `rest` is reserved and not published: a plugin cannot add REST routes
 in this release, and a registration there is refused.
@@ -11059,11 +11047,10 @@ run its `register` against the production registry: with a simulated
 session's `scope`, or with None for a plugin that registers no frame
 listener, since only `live_processing` reaches the scope.
 
-Lifecycle:
-    - Built by the session when its host asks for plugins
-      (`ScopeSession.load_plugins`), which then calls load().
-    - Drained by unload(), in reverse order, when the host asks
-      (`ScopeSession.unload_plugins`) or the session shuts down.
+The session builds it when its host asks for plugins
+(`ScopeSession.load_plugins`) and loads every installed plugin into
+it; the plugins are unloaded in reverse order when the host asks
+(`ScopeSession.unload_plugins`) or the session shuts down.
 
 **Fields**
 
@@ -11079,11 +11066,9 @@ Held in: [`NamespaceHealth.runtime_failures`](#NamespaceHealth.runtime_failures)
 
 The record of a plugin handler's failure, raised or returned; a record, never raised.
 
-Distinct from a load failure: the plugin loaded fine, but failed
-while servicing a callback (e.g. auto_run_on_protocol_complete). Reported by
-PluginRegistry.record_runtime_error and kept in
-NamespaceHealth.runtime_failures so diagnostic probes can
-attribute fault to the right plugin.
+Not a load failure: the plugin loaded, then failed in a call the host
+made to it, such as its auto-run processor. Reported once and kept in
+`NamespaceHealth.runtime_failures`, naming the plugin.
 
 **Fields**
 
@@ -11099,13 +11084,13 @@ attribute fault to the right plugin.
 A record ([`to_dict()`](#to_dict)).  
 Taken by: [`LiveProcessingRegistry.register`](#LiveProcessingRegistry.register), [`PostProcessingRegistry.register`](#PostProcessingRegistry.register), [`UIRegistry.register`](#UIRegistry.register).
 
-Declarative metadata a plugin presents at registration time.
+What a plugin says about itself when it registers.
 
 **Fields**
 
 - <a id="PluginSpec.author"></a>`author`: `str = ''` -- Its author.
-- <a id="PluginSpec.auto_run_on_protocol_complete"></a>`auto_run_on_protocol_complete`: `bool = False` -- For a post-processing plugin, True hands its processor the folder of every Full Protocol run, whoever started it, once its files are on disk and its hyperstack build has ended.
-- <a id="PluginSpec.capabilities"></a>`capabilities`: `tuple[str, ...] = ()` -- The API surfaces it uses, as dotted paths (`'scope.imaging'`). A declaration, not a sandbox: the tech-support report and diagnostic probes record it.
+- <a id="PluginSpec.auto_run_on_protocol_complete"></a>`auto_run_on_protocol_complete`: `bool = False` -- For a post-processing plugin, True hands its processor the folder of every run `start_protocol` starts, whoever started it, once its files are on disk and its hyperstack build has ended; no other run is handed on.
+- <a id="PluginSpec.capabilities"></a>`capabilities`: `tuple[str, ...] = ()` -- The API surfaces it uses, as dotted paths (`'scope.imaging'`). A declaration only: nothing in the host reads it, and nothing enforces it.
 - <a id="PluginSpec.description"></a>`description`: `str` -- One sentence saying what the plugin does.
 - <a id="PluginSpec.name"></a>`name`: `str` -- The plugin's name, unique within a namespace.
 - <a id="PluginSpec.requires_lvp_version"></a>`requires_lvp_version`: `str` -- The LumaViewPro versions it runs on, as a PEP 440 version specifier: `'>=4.0.0'`, `'~=4.0.0'` (4.0.x), `'>=4.0,<5'`. The host is compared by its leading release, `X.Y.Z`, whatever follows it (`4.0.0-beta48` is 4.0.0). A value that is not a specifier, or is empty, is not met.
@@ -11144,15 +11129,12 @@ A position event: a stage axis, and its state and position as `axis_positions` a
 
 Held in: [`PluginRegistry.post_processing`](#PluginRegistry.post_processing).
 
-Operate on saved files. Intern's primary surface.
+Plugins that process saved files.
 
-register(spec, processor):
-    processor: callable
-        processor(input_dir, manifest, output_dir) -> ProcessorResult
-    Invoked at the end of every Full Protocol run when
-    spec.auto_run_on_protocol_complete=True, with the run's folder and
-    the plugin's own folder inside it.
-    Ad-hoc invocation: callers fetch via .get(name) and call directly.
+Each registers a processor, which the host hands every folder
+`start_protocol` makes when the plugin's spec asks
+(`PluginSpec.auto_run_on_protocol_complete`), and which any caller
+can fetch with `get` and call itself.
 
 | Member | Summary |
 |---|---|
@@ -11210,7 +11192,7 @@ Register a processor of saved files.
 **Args**
 
 - `spec`: The plugin.
-- `processor`: Called `processor(input_dir, manifest, output_dir)` with the folder to read, the run's manifest and the folder to write into; answers a `ProcessorResult`. After a Full Protocol run, `input_dir` is the run's folder, `manifest` is `{'protocol_name', 'run_dir', 'trigger_source'}` and `output_dir` is `<run folder>/<spec.name>`, made before the call, so a plugin's files are never mixed with the run's or another plugin's.
+- `processor`: Called `processor(input_dir, manifest, output_dir)` with the folder to read, the run's manifest and the folder to write into; answers a `ProcessorResult`. After a run `start_protocol` started, `input_dir` is the run's folder, `manifest` is `{'protocol_name', 'run_dir', 'trigger_source'}` and `output_dir` is `<run folder>/<spec.name>`, made before the call, so a plugin's files are never mixed with the run's or another plugin's.
 
 **Raises**
 
@@ -12979,7 +12961,7 @@ The turret's state and the slot in the light path, read together.
 
 Held in: [`PluginRegistry.ui`](#PluginRegistry.ui).
 
-UI-extending plugins. Adds widgets at named mount points.
+Plugins that add widgets at the window's mount points.
 
 | Member | Summary |
 |---|---|
