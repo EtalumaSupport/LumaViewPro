@@ -260,7 +260,7 @@ class _HeldChannel:
 
     channel: str
     request: ChannelCameraRequest | None
-    taken: CameraSettingsInEffect | None
+    taken: CameraSettingsInEffect
 
 
 @api_fields(
@@ -1658,8 +1658,8 @@ class CameraAPI:
                 answer when it gives one, since a body that clamps or
                 quantizes applies something other than the request, else
                 the camera's gain read after the write (``_landed_value``).
-                ``None`` when no camera is active, or when that read failed
-                too: the write took, and the gain is not known.
+                ``None`` when that read failed too: the write took, and the
+                gain is not known.
 
         Raises:
             CameraSettingRejected: The write did not apply
@@ -1668,11 +1668,11 @@ class CameraAPI:
                 to catch the mismatch downstream.
                 Its ``reason`` says how.
             HardwareCommandRefusedError: ``'not_connected'``, naming the
-                camera, when it was removed during the write
+                camera, with none active or one removed during the write
                 (``_camera_write``).
         """
         if not self._driver or not self._driver.active:
-            return
+            raise _camera_not_connected('set_gain_db')
         # The validity invalidate must never be gated by the software cache:
         # a cache desynced from hardware once short-circuited it, so a frame at
         # a stale gain was captured as valid. force_invalidate marks 'gain' RED
@@ -1726,19 +1726,19 @@ class CameraAPI:
                 them, since a body that quantizes onto an increment or a row
                 grid applies something other than the request, else the
                 camera's exposure read after the write (``_landed_value``).
-                ``None`` when no camera is active, or when that read failed
-                too: the write took, and the exposure is not known.
+                ``None`` when that read failed too: the write took, and the
+                exposure is not known.
 
         Raises:
             CameraSettingRejected: The write did not apply
                 (``_camera_write``); the exposure is not recorded.
                 Its ``reason`` says how.
             HardwareCommandRefusedError: ``'not_connected'``, naming the
-                camera, when it was removed during the write
+                camera, with none active or one removed during the write
                 (``_camera_write``).
         """
         if not self._driver or not self._driver.active:
-            return
+            raise _camera_not_connected('set_exposure_ms')
         # The validity invalidate must never be gated by the software cache:
         # a cache desynced from hardware once short-circuited it, capturing a
         # frame at a stale exposure as valid. Always invalidate + drive the
@@ -2011,9 +2011,8 @@ class CameraAPI:
         Returns:
             float | None: The gain in dB now in effect, which differs from the
                 request when it was past the range or the camera snapped it.
-                ``None`` when the camera's teardown landed after the lane
-                asked for it, or when the camera took the write and its gain
-                could not be read back.
+                ``None`` when the camera took the write and its gain could
+                not be read back.
 
         Raises:
             ArgumentRefusedError: ``'not_a_number'``, the gain is not a
@@ -2068,9 +2067,8 @@ class CameraAPI:
         Returns:
             float | None: The exposure in milliseconds now in effect, which
                 differs from the request when it was past the range or the
-                camera quantized it. ``None`` when the camera's teardown
-                landed after the lane asked for it, or when the camera took
-                the write and its exposure could not be read back.
+                camera quantized it. ``None`` when the camera took the
+                write and its exposure could not be read back.
 
         Raises:
             ArgumentRefusedError: ``'not_a_number'``, the exposure is not a
@@ -2185,7 +2183,7 @@ class CameraAPI:
                 that locks this arm re-arms it afterwards (live view) or
                 leaves the camera at the locked values (a protocol step).
                 Nothing is written for turning off a mode a camera without
-                hardware auto-gain never had, nor with no camera active.
+                hardware auto-gain never had.
 
         Raises:
             CameraSettingUnsupportedError: ``'auto_gain_unsupported'``,
@@ -2193,10 +2191,13 @@ class CameraAPI:
                 reaches the camera.
             CameraSettingRejected: The write did not apply (``_camera_write``).
                 Its ``reason`` says how.
+            HardwareCommandRefusedError: ``'not_connected'``, naming the
+                camera, with none active, on or off: a dispatch satisfied
+                with no camera answers an off for it (``_asking_for_the_camera``).
         """
 
         if not self._driver or not self._driver.active:
-            return
+            raise _camera_not_connected('set_auto_gain')
         state = arm is not None
         mode = _mode_of(state)
         if not self._camera_has_auto_gain():
@@ -2572,8 +2573,8 @@ class CameraAPI:
     def _set_auto_exposure_impl(self, mode: CameraAutoMode) -> None:
         """Put automatic exposure adjustment in ``mode``.
 
-        Nothing is written with no camera active, nor for turning off a mode
-        a camera without hardware auto-exposure never had.
+        Nothing is written for turning off a mode a camera without hardware
+        auto-exposure never had.
 
         Args:
             mode: ``CameraAutoMode.OFF`` or ``CONTINUOUS``, as the door
@@ -2586,10 +2587,12 @@ class CameraAPI:
             CameraSettingRejected: The write did not apply
                 (``_camera_write``); the cache is not resynced.
                 Its ``reason`` says how.
+            HardwareCommandRefusedError: ``'not_connected'``, naming the
+                camera, with none active, on or off, as ``_set_auto_gain_impl``.
         """
 
         if not self._driver or not self._driver.active:
-            return
+            raise _camera_not_connected('set_auto_exposure')
         state = mode == CameraAutoMode.CONTINUOUS
         if not self._camera_has_auto_exposure():
             # See _set_auto_gain_impl: off is such a camera's state, not a write.
@@ -2623,19 +2626,18 @@ class CameraAPI:
     # The camera's stored settings: applied, then saved
     # ------------------------------------------------------------------
 
-    def _saved_after(self, impl, member: str, updates: dict[str, object]):
+    def _saved_after(self, impl, updates: dict[str, object]):
         """A camera-lane body: ``impl``, then the save of ``updates``.
 
         Each stored setting's write and its save are one lane task, so no
         other camera command lands between them: saved on the caller's
         thread after the task, two callers' binnings left one saved beside a
-        camera at the other. A body answering falsy found no camera, and
-        nothing is saved.
+        camera at the other. A body that raises, its refusal for a camera
+        not there among them, saves nothing.
         """
 
         def write_then_save(*args):
-            if not impl(*args):
-                raise _camera_not_connected(member)
+            impl(*args)
             self._scope._store_settings(updates)
 
         return write_then_save
@@ -2671,7 +2673,6 @@ class CameraAPI:
         self._dispatch_camera(
             self._saved_after(
                 self._set_high_conversion_gain_impl,
-                'set_high_conversion_gain',
                 {'camera.high_conversion_gain': enabled},
             ),
             'set_high_conversion_gain',
@@ -2707,7 +2708,6 @@ class CameraAPI:
         self._dispatch_camera(
             self._saved_after(
                 self._set_line_noise_reduction_impl,
-                'set_line_noise_reduction',
                 {'camera.line_noise_reduction': enabled},
             ),
             'set_line_noise_reduction',
@@ -2755,7 +2755,7 @@ class CameraAPI:
             self._scope._store_settings({'image_mode': mode})
             return
         self._dispatch_camera(
-            self._saved_after(self._set_pixel_format_impl, 'set_image_mode', {'image_mode': mode}),
+            self._saved_after(self._set_pixel_format_impl, {'image_mode': mode}),
             'set_image_mode',
             args=(target,),
             timeout_s=self._CAMERA_GEOMETRY_TIMEOUT_S,
@@ -2764,7 +2764,7 @@ class CameraAPI:
 
     @api(sets='binning', admitted_by=(Admission.LANE_CALL, Admission.GUARDED_WRITE))
     @_guarded_write
-    def set_binning(self, size: int) -> FrameSize | None:
+    def set_binning(self, size: int) -> FrameSize:
         """Bin the camera by ``size``, keep the framed region, and save both.
 
         The one writer of the binning for every host. The framed region is
@@ -2811,11 +2811,10 @@ class CameraAPI:
             falsifies_recording=True,
         )
 
-    def _bin_and_save_impl(self, size: int) -> FrameSize | None:
+    def _bin_and_save_impl(self, size: int) -> FrameSize:
         """On the camera lane: bin by ``size`` and save it, then frame the saved region at it."""
         native = self._native_frame()
-        if not self._set_binning_impl(size):
-            raise _camera_not_connected('set_binning')
+        self._set_binning_impl(size)
         # The frame the camera holds at the new binning, saved beside it; one
         # whose read-back failed is unknown, and the frame apply below saves
         # the frame it writes.
@@ -2828,7 +2827,7 @@ class CameraAPI:
 
     @api(sets='frame_size', admitted_by=(Admission.LANE_CALL, Admission.GUARDED_WRITE))
     @_guarded_write
-    def set_frame_size(self, width: int, height: int) -> FrameSize | None:
+    def set_frame_size(self, width: int, height: int) -> FrameSize:
         """Frame the camera at ``width`` x ``height`` at the binning it holds, and save it.
 
         The one writer of the frame for every host. The size is what the
@@ -2873,17 +2872,14 @@ class CameraAPI:
             timeout_s=self._CAMERA_GEOMETRY_TIMEOUT_S,
             falsifies_recording=True,
         )
-        if delivered is not None:
-            _tell_clamped(
-                ('frame_width', width, held['width']),
-                ('frame_height', height, held['height']),
-                solicited=True,
-            )
+        _tell_clamped(
+            ('frame_width', width, held['width']),
+            ('frame_height', height, held['height']),
+            solicited=True,
+        )
         return delivered
 
-    def _frame_and_save_impl(
-        self, width: int, height: int
-    ) -> tuple[FrameSize | None, dict[str, float]]:
+    def _frame_and_save_impl(self, width: int, height: int) -> tuple[FrameSize, dict[str, float]]:
         """On the camera lane: frame at ``width`` x ``height`` at the binning held, and save it.
 
         Returns the frame delivered and each side as held to the camera's
@@ -3011,7 +3007,7 @@ class CameraAPI:
             native, factor, {'width': alignment.width, 'height': alignment.height}
         )
 
-    def _apply_frame_impl(self, native: dict, target: dict) -> FrameSize | None:
+    def _apply_frame_impl(self, native: dict, target: dict) -> FrameSize:
         """On the camera lane: apply the displayed ``target``, then save it and the
         ``native`` region it came from.
 
@@ -3023,8 +3019,6 @@ class CameraAPI:
             delivered = target
         else:
             delivered = self._set_frame_size_impl(target['width'], target['height'])
-            if delivered is None:
-                return None
         self._scope._store_settings(
             {
                 'frame.native_width': int(native['width']),
@@ -3125,7 +3119,7 @@ class CameraAPI:
             return None
         return {'width': size.width, 'height': size.height}
 
-    def _set_frame_size_impl(self, w: int, h: int) -> dict | None:
+    def _set_frame_size_impl(self, w: int, h: int) -> dict:
         """Set the camera frame size in pixels.
 
         Success is observed by receiving the DELIVERED geometry; rejection
@@ -3141,19 +3135,20 @@ class CameraAPI:
             h: Frame height in pixels.
 
         Returns:
-            dict | None: The DELIVERED ``{'width', 'height'}`` -- the
+            dict: The DELIVERED ``{'width', 'height'}`` -- the
                 clamped/snapped geometry actually in effect, which may
-                differ from the request. None when no camera is active (an
-                outside caller is refused before this runs).
+                differ from the request.
 
         Raises:
             CameraSettingRejected: A live driver rejected the apply. It
                 carries the words its reporter shows; nothing is shown here.
                 Its ``reason`` says how.
+            HardwareCommandRefusedError: ``'not_connected'``, naming the
+                camera, with none active or one removed during the write.
         """
 
         if not self._driver or not self._driver.active:
-            return None
+            raise _camera_not_connected('set_frame_size')
 
         def _refused(held: Mapping[str, object]) -> CameraSettingRejected:
             return _rejection(
@@ -3184,18 +3179,15 @@ class CameraAPI:
         self._commit_camera_writes({'frame_size': dict(delivered_size)})
         return delivered_size
 
-    def _set_binning_impl(self, size: int) -> bool:
+    def _set_binning_impl(self, size: int) -> None:
         """Set camera pixel binning size.
 
         Args:
             size: Binning factor (1 = no binning, 2 = 2x2, etc.).
 
-        Returns:
-            bool: True when the driver applied the binning. False only
-                when the camera is absent (an outside caller is refused
-                before this runs).
-
         Raises:
+            HardwareCommandRefusedError: ``'not_connected'``, naming the
+                camera, with none active or one removed during the write.
             CameraSettingRejected: A live driver rejected the apply or
                 raised from it (chained). A raise rather than a status,
                 so a rejected binning cannot be
@@ -3205,7 +3197,7 @@ class CameraAPI:
                 Its ``reason`` says how.
         """
         if not self._driver or not self._driver.active:
-            return False
+            raise _camera_not_connected('set_binning')
 
         def _refused(held: Mapping[str, object]) -> CameraSettingRejected:
             return _rejection(
@@ -3241,20 +3233,16 @@ class CameraAPI:
         self._commit_camera_writes({'frame_size': None})
         self._refresh_held('frame_size')
         _api_log.info(f'set_binning {size}x{size} -> True')
-        return True
 
-    def _set_pixel_format_impl(self, pixel_format: str) -> bool:
-        """Set the camera pixel format.
+    def _set_pixel_format_impl(self, pixel_format: str) -> None:
+        """Set the camera pixel format, for ``set_image_mode``, which it names.
 
         Args:
             pixel_format: Format string (e.g. 'Mono8', 'Mono12').
 
-        Returns:
-            bool: True when the driver applied the format. False only
-                when the camera is absent / inactive (an outside caller is
-                refused before this runs).
-
         Raises:
+            HardwareCommandRefusedError: ``'not_connected'``, naming the
+                camera, with none active or one removed during the write.
             CameraSettingRejected: A live driver rejected the format
                 (unsupported) or raised from the apply (chained). A raise
                 rather than a status, so a caller that drops the
@@ -3264,7 +3252,7 @@ class CameraAPI:
                 Its ``reason`` says how.
         """
         if not self._driver or not self._driver.active:
-            return False
+            raise _camera_not_connected('set_image_mode')
 
         def _refused(held: Mapping[str, object]) -> CameraSettingRejected:
             return _rejection(
@@ -3279,14 +3267,13 @@ class CameraAPI:
         # it, so invalidate + snapshot are gated on the driver result.
         self._camera_write(
             lambda: self._driver.set_pixel_format(pixel_format),
-            member='set_pixel_format',
+            member='set_image_mode',
             refusal=_refused,
             invalidates=(FrameValiditySource.PIXEL_FORMAT,),
             cache_update={'pixel_format': pixel_format},
         )
-        return True
 
-    def _set_high_conversion_gain_impl(self, enabled: bool) -> bool:
+    def _set_high_conversion_gain_impl(self, enabled: bool) -> None:
         """Set the camera sensor's high conversion gain on or off.
 
         High conversion gain lowers the sensor read-noise floor (better
@@ -3299,12 +3286,9 @@ class CameraAPI:
             enabled: True for High (low noise), False for Low (wide dynamic
                 range).
 
-        Returns:
-            bool: True when the camera is in the mode asked for. False only
-                when the camera is absent (an outside caller is refused
-                before this runs).
-
         Raises:
+            HardwareCommandRefusedError: ``'not_connected'``, naming the
+                camera, with none active or one removed during the write.
             CameraSettingUnsupportedError: on, for a camera without the
                 mode. Nothing reaches the camera.
             CameraSettingRejected: The driver refused the change or raised
@@ -3312,7 +3296,7 @@ class CameraAPI:
                 Its ``reason`` says how.
         """
         if not self._driver or not self._driver.active:
-            return False
+            raise _camera_not_connected('set_high_conversion_gain')
         driver = self._driver
         if not _has_settable_feature(
             self._scope.capabilities.camera_supports_high_conversion_gain,
@@ -3325,7 +3309,7 @@ class CameraAPI:
         ):
             if not enabled:
                 self._commit_camera_writes({'high_conversion_gain': False})
-                return True
+                return
             raise _absent_mode_refusal(
                 'high_conversion_gain',
                 enabled,
@@ -3342,9 +3326,8 @@ class CameraAPI:
             invalidates=(FrameValiditySource.HIGH_CONVERSION_GAIN,),
             cache_update={'high_conversion_gain': enabled},
         )
-        return True
 
-    def _set_line_noise_reduction_impl(self, enabled: bool) -> bool:
+    def _set_line_noise_reduction_impl(self, enabled: bool) -> None:
         """Enable or disable the camera line-noise reduction filter.
 
         A camera-side filter that smooths horizontal stripe artifacts in
@@ -3355,12 +3338,9 @@ class CameraAPI:
         Args:
             enabled: True turns the filter on; False off.
 
-        Returns:
-            bool: True when the filter is as asked. False only when the
-                camera is absent (an outside caller is refused before this
-                runs).
-
         Raises:
+            HardwareCommandRefusedError: ``'not_connected'``, naming the
+                camera, with none active or one removed during the write.
             CameraSettingUnsupportedError: Turning the filter on for a camera
                 without it. Nothing reaches the camera.
             CameraSettingRejected: The driver refused the change or raised
@@ -3368,7 +3348,7 @@ class CameraAPI:
                 Its ``reason`` says how.
         """
         if not self._driver or not self._driver.active:
-            return False
+            raise _camera_not_connected('set_line_noise_reduction')
         driver = self._driver
         if not _has_settable_feature(
             self._scope.capabilities.camera_supports_line_noise_reduction,
@@ -3381,7 +3361,7 @@ class CameraAPI:
         ):
             if not enabled:
                 self._commit_camera_writes({'line_noise_reduction': False})
-                return True
+                return
             raise _absent_mode_refusal(
                 'line_noise_reduction',
                 enabled,
@@ -3398,7 +3378,6 @@ class CameraAPI:
             invalidates=(FrameValiditySource.LINE_NOISE_REDUCTION,),
             cache_update={'line_noise_reduction': bool(enabled)},
         )
-        return True
 
     @api(reads=True, admitted_by=(Admission.LANE_OVERRIDE,))
     def read_black_level(self) -> float | None:
@@ -3547,12 +3526,13 @@ class CameraAPI:
         here, and a level past the range is held to it and told here, on the
         camera lane, because the range is a live camera read, as the support
         probe is when bring-up's failed. A write that did not apply raises
-        ``CameraSettingRejected`` (``_camera_write``). ``solicited`` is
+        ``CameraSettingRejected`` (``_camera_write``); with no camera
+        active, it is refused ``'not_connected'``. ``solicited`` is
         whether a person asked for it, as ``_tell_clamped`` says.
         """
         driver = self._driver
         if not driver or not driver.active:
-            return None
+            raise _camera_not_connected('set_black_level')
         if not _has_settable_feature(
             self._scope.capabilities.camera_supports_black_level,
             lambda: self._read_a_write_needs(
@@ -3888,7 +3868,7 @@ class CameraAPI:
             CameraReadFailedError: ``'camera_read_failed'``, the last read of
                 the range failed; raised until a read succeeds.
         """
-        if self._driver is None:
+        if not self._scope.camera_connected:
             return None
         with self._camera_cache_lock:
             held = self._setting_limits
@@ -3914,7 +3894,7 @@ class CameraAPI:
         Raises:
             Nothing.
         """
-        if self._driver is None:
+        if not self._scope.camera_connected:
             return None
         with self._camera_cache_lock:
             held = self._setting_limits
@@ -4693,7 +4673,7 @@ class CameraAPI:
                 self._report_refused_write(rejected)
 
     # --- Camera config orchestration ---
-    def hold_channel(self, channel: str) -> CameraSettingsInEffect | None:
+    def hold_channel(self, channel: str) -> CameraSettingsInEffect:
         """Put ``channel``'s stored settings on the camera unless it holds them, and wait.
 
         See ``_hold_channel_impl``; this adds the dispatch described on
@@ -4714,7 +4694,7 @@ class CameraAPI:
 
     def hold_channel_writing(
         self, channel: str, writing: Mapping[str, object]
-    ) -> CameraSettingsInEffect | None:
+    ) -> CameraSettingsInEffect:
         """Put ``channel``'s settings on the camera as a write is about to store them, and wait.
 
         ``hold_channel`` for the settings a channel write is about to store:
@@ -4846,7 +4826,7 @@ class CameraAPI:
 
     def _hold_channel_impl(
         self, channel: str, request: ChannelCameraRequest
-    ) -> CameraSettingsInEffect | None:
+    ) -> CameraSettingsInEffect:
         """Put ``channel``'s stored settings on the camera unless it holds them.
 
         The one writer of the camera's held channel. Nothing is written when
@@ -4859,8 +4839,7 @@ class CameraAPI:
 
         Returns:
             The gain and exposure in effect, as
-            ``_apply_settings_impl`` returns them; None when no
-            camera is active.
+            ``_apply_settings_impl`` returns them.
 
         Raises:
             CameraSettingRejected: as ``_apply_settings_impl``
@@ -4893,15 +4872,14 @@ class CameraAPI:
                     else request.exposure_ms,
                     channel=channel,
                 )
-                if taken is not None:
-                    taken = CameraSettingsInEffect(
-                        gain_db=standing.taken.gain_db if taken.gain_db is None else taken.gain_db,
-                        exposure_ms=(
-                            standing.taken.exposure_ms
-                            if taken.exposure_ms is None
-                            else taken.exposure_ms
-                        ),
-                    )
+                taken = CameraSettingsInEffect(
+                    gain_db=standing.taken.gain_db if taken.gain_db is None else taken.gain_db,
+                    exposure_ms=(
+                        standing.taken.exposure_ms
+                        if taken.exposure_ms is None
+                        else taken.exposure_ms
+                    ),
+                )
             else:
                 taken = self._apply_settings_impl(
                     request.gain_db,
@@ -4915,9 +4893,8 @@ class CameraAPI:
             with self._state_lock:
                 self._held_channel = _HeldChannel(channel, None, now)
             raise
-        if taken is not None:
-            with self._state_lock:
-                self._held_channel = _HeldChannel(channel, request, taken)
+        with self._state_lock:
+            self._held_channel = _HeldChannel(channel, request, taken)
         return taken
 
     @api(admitted_by=(Admission.LANE_CALL,))
@@ -4929,7 +4906,7 @@ class CameraAPI:
         auto_gain_settings: AutoGainSettings | None = None,
         resume_after_capture: bool = True,
         channel: str | None = None,
-    ) -> CameraSettingsInEffect | None:
+    ) -> CameraSettingsInEffect:
         """Apply a gain, an exposure and an auto-gain mode in one batched call, and wait.
 
         The batch is one command on the camera's lane, so no other camera
@@ -4959,9 +4936,7 @@ class CameraAPI:
                 line; None, the default, names none.
 
         Returns:
-            CameraSettingsInEffect | None: The gain and the exposure now in
-                effect. ``None`` when the camera's teardown landed after the
-                lane asked for it.
+            CameraSettingsInEffect: The gain and the exposure now in effect.
 
         Raises:
             ArgumentRefusedError: ``'not_offered'``, an ``auto_gain`` other
@@ -5025,12 +5000,11 @@ class CameraAPI:
             },
             timeout_s=self._CAMERA_WRITE_TIMEOUT_S,
         )
-        if in_effect is not None:
-            _tell_clamped(
-                ('gain_db', gain_db, gain_sent),
-                ('exposure_ms', exposure_ms, exposure_sent),
-                solicited=True,
-            )
+        _tell_clamped(
+            ('gain_db', gain_db, gain_sent),
+            ('exposure_ms', exposure_ms, exposure_sent),
+            solicited=True,
+        )
         return in_effect
 
     def _apply_settings_impl(
@@ -5042,7 +5016,7 @@ class CameraAPI:
         auto_gain: bool | None = None,
         auto_gain_settings: AutoGainSettings | None = None,
         resume_after_capture: bool = True,
-    ) -> CameraSettingsInEffect | None:
+    ) -> CameraSettingsInEffect:
         """Apply per-channel camera settings in a single batched call.
 
         Sets gain, exposure, and auto-gain state. Replaces 3 separate
@@ -5076,9 +5050,8 @@ class CameraAPI:
                 ``auto_gain`` is True, which needs them.
 
         Returns:
-            CameraSettingsInEffect | None: Each value now in effect (see
-                ``_set_gain_db_impl``), or None for one not written. ``None``
-                when no camera is active.
+            CameraSettingsInEffect: Each value now in effect (see
+                ``_set_gain_db_impl``), or None for one not written.
 
         Raises:
             CameraSettingRejected: The camera did not take the gain, the
@@ -5091,11 +5064,12 @@ class CameraAPI:
                 the camera's range unread (``setting_limits``),
                 ``'camera_read_failed'`` naming every part asked for, none
                 of which was written.
-            HardwareCommandRefusedError: ``'not_connected'``, the camera
-                was declared removed by the time the range's read failed.
+            HardwareCommandRefusedError: ``'not_connected'``, naming the
+                camera, with none active, or one declared removed by the time
+                the range's read failed.
         """
         if not self._driver or not self._driver.active:
-            return None
+            raise _camera_not_connected('apply')
         # These arrive as the channel's STORED values, which a smaller camera
         # need not be able to reach. Capping here is what lets the store keep
         # the user's intent: the write below carries a value this body takes,
@@ -5220,9 +5194,11 @@ class CameraAPI:
                 both auto modes Off and clears any arm standing
                 (``_auto_off_after_refused_arm``).
                 Its ``reason`` says how.
+            HardwareCommandRefusedError: ``'not_connected'``, naming the
+                camera, with none active.
         """
         if not self._driver or not self._driver.active:
-            return
+            raise _camera_not_connected('auto_gain_once')
         if not self._camera_has_auto_gain():
             raise _absent_mode_refusal(
                 'auto_gain',

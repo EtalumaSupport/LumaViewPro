@@ -2343,11 +2343,11 @@ class ImagingAPI:
 
         Raises:
             HardwareCommandRefusedError: ``'not_connected'``, the scope has no
-                camera, so no frames have a depth.
+                camera connected, so no frames have a depth.
         """
-        driver = self._driver
-        if driver is None:
+        if not self._scope.camera_connected:
             raise _camera_not_connected('significant_bits')
+        driver = self._driver
         # The held format through the driver's own depth rule, never a live
         # read: a transient format-read failure once made a 12-bit camera
         # report 16 here, so a blown frame passed the saturation check at 0%

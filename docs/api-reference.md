@@ -5137,7 +5137,7 @@ def apply(
     auto_gain_settings: AutoGainSettings | None = None,
     resume_after_capture: bool = True,
     channel: str | None = None,
-) -> CameraSettingsInEffect | None
+) -> CameraSettingsInEffect
 ```
 
 Marks: enters: `lane_call`.  
@@ -5167,7 +5167,7 @@ range is set at its end and told, in one notice for both, as
 
 **Returns**
 
-CameraSettingsInEffect | None: The gain and the exposure now in effect. `None` when the camera's teardown landed after the lane asked for it.
+CameraSettingsInEffect: The gain and the exposure now in effect.
 
 **Raises**
 
@@ -5776,7 +5776,7 @@ that channel uses, is `ScopeSession.set_channel_settings`' `auto_gain`.
 ### `CameraAPI.set_binning`
 
 ```python
-def set_binning(self, size: int) -> FrameSize | None
+def set_binning(self, size: int) -> FrameSize
 ```
 
 Marks: sets [`binning`](#CameraAPI.binning); enters: `lane_call`, `guarded_write`.  
@@ -5884,7 +5884,7 @@ at the range's end and told, as `set_gain_db`'s gain is.
 
 **Returns**
 
-float | None: The exposure in milliseconds now in effect, which differs from the request when it was past the range or the camera quantized it. `None` when the camera's teardown landed after the lane asked for it, or when the camera took the write and its exposure could not be read back.
+float | None: The exposure in milliseconds now in effect, which differs from the request when it was past the range or the camera quantized it. `None` when the camera took the write and its exposure could not be read back.
 
 **Raises**
 
@@ -5903,7 +5903,7 @@ float | None: The exposure in milliseconds now in effect, which differs from the
 ### `CameraAPI.set_frame_size`
 
 ```python
-def set_frame_size(self, width: int, height: int) -> FrameSize | None
+def set_frame_size(self, width: int, height: int) -> FrameSize
 ```
 
 Marks: sets [`frame_size`](#CameraAPI.frame_size); enters: `lane_call`, `guarded_write`.  
@@ -5978,7 +5978,7 @@ the range's end, and the clamp is told once the camera has taken it
 
 **Returns**
 
-float | None: The gain in dB now in effect, which differs from the request when it was past the range or the camera snapped it. `None` when the camera's teardown landed after the lane asked for it, or when the camera took the write and its gain could not be read back.
+float | None: The gain in dB now in effect, which differs from the request when it was past the range or the camera snapped it. `None` when the camera took the write and its gain could not be read back.
 
 **Raises**
 
@@ -6774,7 +6774,7 @@ is `capabilities.camera_max_significant_bits`.
 
 **Raises**
 
-- `HardwareCommandRefusedError`: `'not_connected'`, the scope has no camera, so no frames have a depth.
+- `HardwareCommandRefusedError`: `'not_connected'`, the scope has no camera connected, so no frames have a depth.
 
 **Outcomes by REST status**
 

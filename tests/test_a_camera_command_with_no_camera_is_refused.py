@@ -464,6 +464,19 @@ def test_a_removed_camera_reads_as_gone(make_session):
     _assert_names_the_camera(_refused(camera.read_gain_db))
 
 
+def test_a_removed_camera_whose_driver_is_kept_has_no_range(make_session):
+    """The range is the connected camera's: a camera gone with its driver
+    still attached answers None, not the range it had."""
+    session = make_session('LS850')
+    camera = session.scope.camera
+    assert camera.setting_limits is not None
+
+    session.scope.simulation.remove_camera()
+
+    assert session.scope._camera_driver is not None, 'the driver is kept, as in the field'
+    assert (camera.setting_limits, camera.known_setting_limits) == (None, None)
+
+
 def test_a_removed_camera_refuses_the_pixel_format_read_and_the_image_mode(make_session):
     """Once the camera has left there is no format to read or to apply,
     and each is refused naming it."""

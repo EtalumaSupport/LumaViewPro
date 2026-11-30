@@ -353,27 +353,55 @@ class TestSdkPerfSetterSequences:
         assert camera_capable._frame_validity.invalidation_counts == _grown_by_one(before, source)
 
 
+_AUTO_GAIN = AutoGainSettings(target_brightness=0.5, min_gain_db=0.0, max_gain_db=20.0)
+
+# Every camera write whose body answers for a camera gone after the lane asked,
+# by the member its refusal names.
+_WRITES_AFTER_THE_ASK = {
+    'set_gain_db': lambda c: c.set_gain_db(5.0),
+    'set_exposure_ms': lambda c: c.set_exposure_ms(20.0),
+    'set_black_level': lambda c: c.set_black_level(4.0),
+    'set_auto_gain': lambda c: c.set_auto_gain(CameraAutoMode.CONTINUOUS, _AUTO_GAIN),
+    'set_auto_exposure': lambda c: c.set_auto_exposure(CameraAutoMode.CONTINUOUS),
+    'auto_gain_once': lambda c: c.auto_gain_once(_AUTO_GAIN),
+    'apply': lambda c: c.apply(gain_db=5.0, exposure_ms=20.0),
+    'set_frame_size': lambda c: c.set_frame_size(1000, 1000),
+    'set_binning': lambda c: c.set_binning(2),
+    'set_image_mode': lambda c: c.set_image_mode('8bit'),
+    'set_high_conversion_gain': lambda c: c.set_high_conversion_gain(True),
+    'set_line_noise_reduction': lambda c: c.set_line_noise_reduction(True),
+}
+
+
 class TestTheImplsAbsentAnswerIsRefused:
     """A camera gone between the lane's question and the body: the body's
-    absent answer is the refusal naming the camera, never a bare False."""
+    absent answer is the refusal naming the camera, never a None or a False
+    a caller reads as applied; an off is satisfied, as with no camera."""
 
-    @pytest.mark.parametrize(
-        ('member', 'value'),
-        [
-            ('set_binning', 2),
-            ('set_image_mode', '8bit'),
-            ('set_high_conversion_gain', True),
-            ('set_line_noise_reduction', True),
-        ],
-    )
-    def test_absent_answer_raises_not_connected(self, camera_plain, monkeypatch, member, value):
-        # The lane's question answers connected; the driver drops before the body.
+    @pytest.fixture
+    def gone_after_the_ask(self, camera_plain, monkeypatch):
+        # A stand-in by design: the simulator cannot drop the camera between the
+        # lane's ask and the body, so the ask answers connected and the driver
+        # is inactive when the body reads it.
         monkeypatch.setattr(Lumascope, 'camera_connected', property(lambda self: True))
         camera_plain._driver.active = False
-        with pytest.raises(HardwareCommandRefusedError) as caught:
-            getattr(camera_plain, member)(value)
-        assert caught.value.reason == 'not_connected'
-        assert caught.value.member == member
+        return camera_plain
+
+    def test_every_write_is_refused_naming_its_member(self, gone_after_the_ask):
+        answered = {}
+        for member, write in _WRITES_AFTER_THE_ASK.items():
+            try:
+                answer = write(gone_after_the_ask)
+            except HardwareCommandRefusedError as refusal:
+                if (refusal.reason, refusal.member) != ('not_connected', member):
+                    answered[member] = f'refused {refusal.reason} as {refusal.member}'
+            else:
+                answered[member] = f'answered {answer!r}'
+        assert not answered, answered
+
+    def test_an_off_is_satisfied(self, gone_after_the_ask):
+        assert gone_after_the_ask.set_auto_exposure(CameraAutoMode.OFF) is None
+        assert gone_after_the_ask.set_auto_gain(CameraAutoMode.OFF) is None
 
 
 class TestBlackLevelSetterSequence:

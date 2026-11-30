@@ -1090,9 +1090,9 @@ class TestSetBinningSizeAnswersByRaising:
             'src/_lumascope/modules/lumascope_api/camera.py',
             'set_binning',
             params=['self', 'size'],
-            returns='FrameSize | None',
+            returns='FrameSize',
             msg=(
-                'CameraAPI.set_binning must declare `-> FrameSize | None`, the frame '
+                'CameraAPI.set_binning must declare `-> FrameSize`, the frame '
                 'it delivers, never a status: a failure raises (Rule 37)'
             ),
         )
@@ -1125,14 +1125,12 @@ class TestSetBinningSizeAnswersByRaising:
         import pathlib
 
         # pin-justified: the Returns: docstring section is the documented
-        # contract (doc convention guard, not an implementation pin). The
-        # contract text lives on the impl -- the public is a thin
-        # dispatcher whose docstring points here, the same shape as the
-        # other dispatched setters.
+        # contract (doc convention guard, not an implementation pin).
         source = pathlib.Path('src/_lumascope/modules/lumascope_api/camera.py').read_text(
             encoding='utf-8'
         )
-        idx = source.find('def _set_binning_impl(self, size: int) -> bool:')
+        idx = source.find('def set_binning(self, size: int) -> FrameSize:')
+        assert idx != -1, 'set_binning is not declared where this reads it'
         next_def = source.find('\n    def ', idx + 1)
         body = source[idx:next_def] if next_def != -1 else source[idx : idx + 2000]
         assert 'Returns:' in body, 'set_binning docstring must have a Returns: section (Rule 38)'

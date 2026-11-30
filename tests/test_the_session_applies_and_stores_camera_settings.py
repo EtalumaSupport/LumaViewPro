@@ -106,9 +106,15 @@ class TestTheFrame:
 
     def test_no_camera_stores_nothing(self, session, monkeypatch):
         before = _stored_frame(session)
-        monkeypatch.setattr(session.scope.camera, '_set_frame_size_impl', lambda w, h: None)
+        monkeypatch.setattr(
+            session.scope.camera,
+            '_set_frame_size_impl',
+            _gone_before_the_body('set_frame_size'),
+        )
 
-        assert session.scope.camera.set_frame_size(1000, 800) is None
+        with pytest.raises(HardwareCommandRefusedError) as caught:
+            session.scope.camera.set_frame_size(1000, 800)
+        assert caught.value.reason == 'not_connected'
         assert _stored_frame(session) == before
 
     def test_the_size_is_read_at_the_binning_the_camera_holds(self, session):
