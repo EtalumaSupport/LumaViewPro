@@ -1,9 +1,10 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
 """A person's home puts the turret and the focus back when they ask it to.
 
-``MotionAPI.home``: a home leaves Z at the bottom and the turret on slot 1,
-unless it puts back -- as the stored setting ``motion.restore_after_home``
-says, or as the call's ``put_back`` says for that one home. Putting back
+``MotionAPI.home``: a home leaves Z where the board's home ends it and the
+turret on slot 1, unless it puts back -- as the stored setting
+``motion.restore_after_home`` says, or as the call's ``put_back`` says for
+that one home. Putting back
 returns the turret to the slot it was on and Z to its target, each only when
 it was known before the home. The startup motion always homes plainly, so
 every session starts on slot 1.
@@ -68,7 +69,7 @@ def test_with_the_setting_on_a_home_puts_the_turret_and_focus_back(session):
     assert _where(scope) == (_SLOT, board_slot, _FOCUS_UM)
 
 
-def test_as_shipped_a_home_leaves_slot_1_and_the_focus_at_the_bottom(session):
+def test_as_shipped_a_home_leaves_slot_1_and_z_where_the_home_ends_it(session):
     scope = session.scope
     _on_slot_and_focused(scope)
     assert session.settings['motion']['restore_after_home'] is False, 'precondition: shipped off'

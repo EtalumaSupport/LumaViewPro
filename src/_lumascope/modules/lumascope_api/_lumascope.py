@@ -2808,12 +2808,11 @@ class Lumascope:
         An L2 caller has no reason to reach it: on real hardware it does
         nothing, and on a simulator bring-up has already run it.
 
-        Homing leaves Z at the bottom of travel on a real instrument and on
-        the simulator alike, and that is correct -- it is what homing means.
+        Homing leaves Z where the board's home ends it, on a real instrument
+        and on the simulator alike, and nowhere near a sample but by chance.
         On a real scope the operator then focuses; in the simulator nobody
-        does, so every session began at the floor, where a z-stack asks for
-        slices below zero and an autofocus sweep starts 5 mm from anything
-        worth focusing on.
+        does, so every session began away from the specimen, where an
+        autofocus sweep finds nothing worth focusing on.
 
         The height is not chosen here. The simulated camera declares where
         its sample nominally sits, and reading it is what keeps the two

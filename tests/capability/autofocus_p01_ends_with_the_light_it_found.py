@@ -92,9 +92,9 @@ def main():
         session_cm = _sim()
 
     with session_cm as (session, runner):
-        # Bring-up leaves Z at its home, the bottom of travel, where every
-        # autofocus window reaches past the floor and the run is refused
-        # before it sweeps. The middle of travel has room for any
+        # Bring-up leaves Z where the board's home ends it, placed for no
+        # window: one reaching past either end of travel is refused before
+        # it sweeps. The middle of travel has room for any
         # objective's window. `--at-bookmark` starts both runs at the bookmark
         # saved in LumaViewPro instead, a field in focus, so the finished run
         # finds a peak.

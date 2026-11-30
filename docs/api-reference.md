@@ -6988,9 +6988,12 @@ Home the given axis set, and wait for it.
 
 Returns only when the home established a reference: every homed
 axis has a known position (for `'ALL'`, the axes the board has).
-A home leaves the axes where the firmware's home ends them -- Z at
-the bottom, the turret on slot 1, the stage at the middle of its
-travel -- unless it puts back: then the turret returns to the slot
+A home leaves the axes where the firmware's home ends them -- for
+`'ALL'`, each axis at the position after home its board's
+configuration sets, which differs by model (on the LS850, Z at
+4000 um and the stage at the middle of its travel), or Z at 0 on a
+scope with no XY stage; for `'Z'`, Z at 0, the bottom; the turret
+on slot 1 -- unless it puts back: then the turret returns to the slot
 it was on and Z to its target, each only when its position was
 known before the home. Nothing is put back while any axis of the
 scope has no known position. X and Y are never put back.

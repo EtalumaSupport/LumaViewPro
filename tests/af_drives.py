@@ -20,8 +20,9 @@ from _lumascope.modules.run_outcome import EndingLatch
 def park_z(scope, z: float) -> None:
     """Move a simulated scope's Z to ``z`` and wait for it to arrive.
 
-    A built or homed simulated scope stands at the bottom of Z travel,
-    where every autofocus window reaches past it and is refused. A test
+    A built simulated scope stands at the bottom of Z travel, where every
+    autofocus window reaches past it and is refused, and a homed one where
+    the board's home ends Z, which no window is placed for. A test
     that wants a sweep (or a later exit path) starts it where its window
     fits.
     """

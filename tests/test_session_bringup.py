@@ -175,20 +175,18 @@ class TestDisableHomingIsNoStartupMotion:
 
 class TestTheSimulatorStartsWhereItsSampleIs:
     """Bring-up leaves a simulated stage at the height its own camera says
-    the sample sits at, not at the floor where homing leaves it.
+    the sample sits at, not where homing leaves it.
 
-    Homing to the bottom of travel is correct and shared with the real
-    instrument. The difference is what happens next: a real operator
-    focuses, and in the simulator nobody did, so every session started
-    5 mm from the specimen -- far enough that a z-stack asked for slices
-    below zero and an autofocus sweep began on nothing.
+    Where the board's home ends Z is shared with the real instrument. The
+    difference is what happens next: a real operator focuses, and in the
+    simulator nobody did, so every session started away from the specimen,
+    where an autofocus sweep began on nothing.
     """
 
-    def test_bringup_leaves_z_off_the_floor_and_near_the_sample(self, session):
+    def test_bringup_leaves_z_near_the_sample(self, session):
         session.run_application_session()
 
         z = session.scope.motion.get_current_position('Z')
-        assert z > 0.0, 'bring-up left the stage at the bottom of travel, where no sample is'
 
         # Read from the camera rather than restated here: the point is that
         # one simulated scene holds one idea of where the sample is, so a
