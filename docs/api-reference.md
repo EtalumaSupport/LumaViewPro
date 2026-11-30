@@ -11496,7 +11496,7 @@ def run_autofocus(
 ) -> RunOutcome
 ```
 
-Marks: in-process.
+Marks: in-process; enters: `lane_call`, `lane_override`, `guarded_write`.
 
 `start_autofocus`, waited for: returns the run's outcome once it has let go of the scope.
 
@@ -11518,7 +11518,13 @@ A run that ends any way returns its outcome, a stopped one included.
 - `AxisMovingError`: `'axis_moving'`, as `start_autofocus`. Nothing was started.
 - `HardwareCommandRefusedError`: `'not_connected'`, as `start_autofocus`. Nothing was started.
 - `ObjectiveUnknownError`: `'slot_unknown'`, `'slot_unassigned'`, `'not_in_catalog'` or `'none_selected'`, as `start_autofocus`. Nothing was started.
-- `ProtocolRunRefusedError`: As `start_autofocus`; nothing was started.
+- `ProtocolRunRefusedError`: As `start_autofocus`; nothing was started: `'already_running'`, `'autofocus_running'`, `'camera_not_delivering'`, `'camera_not_streaming'`, `'camera_range_unread'`, `'capture_location_unusable'`, `'channel_unknown'`, `'disk_space_insufficient'`, `'empty_protocol'`, `'exclusive_activity_running'`, `'files_writing'`, `'files_writing_stalled'`, `'frame_size_unknown'`, `'lid_open_before_motion'`, `'not_connected'`, `'not_on_this_scope'`, `'objective_not_mounted'`, `'objectives_require_turret'`, `'position_unknown'`, `'positions_outside_travel'`, `'positions_unreachable'`, `'post_processing_running'`, `'recording_active'`, `'sequence_name_invalid'`, `'stage_unpowered_before_motion'`, `'step_position_missing'`, `'turret_objectives_unassigned'`, `'turret_slot_ambiguous'`, `'turret_slot_reassigned'` or `'validation_failed'`.
+- `RunCheckFailedError`: `'validation_crashed'`, as `start_autofocus`.
+- `CameraReadFailedError`: `'camera_read_failed'`, as `start_autofocus`.
+- `BoardNoReplyError`: `'board_no_reply'`, as `start_autofocus`.
+- `BoardPortFailedError`: `'board_port_failed'`, as `start_autofocus`.
+- `BoardReplyUnreadableError`: `'board_reply_unreadable'`, as `start_autofocus`.
+- `BoardReportedError`: `'board_reported_error'`, as `start_autofocus`.
 - `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_autofocus`. Nothing was started.
 - `RunWaitExpiredError`: `'still_running'`, a `TimeoutError`: `timeout_s` ran out; its `operation` holds the run, still going.
 
@@ -11526,11 +11532,20 @@ A run that ends any way returns its outcome, a stopped one included.
 
 - [`AxisMovingError`](#AxisMovingError): `axis_moving`
 - [`ObjectiveUnknownError`](#ObjectiveUnknownError): `slot_unknown`, `slot_unassigned`, `not_in_catalog`, `none_selected`
-- [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `already_running`, `exclusive_activity_running`, `recording_active`, `files_writing`, `files_writing_stalled`, `post_processing_running`, `autofocus_running`, `camera_not_streaming`, `camera_not_delivering`, `position_unknown`, `lid_open_before_motion`, `stage_unpowered_before_motion`, `capture_location_unusable`, `frame_size_unknown`, `disk_space_insufficient`, `no_acquiring_channel`, `turret_slot_ambiguous`, `turret_slot_reassigned`, `turret_objectives_unassigned`, `objective_not_mounted`, `camera_range_unread`, `channel_already_in_add`, `composite_two_transmitted_channels`, `composite_video_channel`, `sequence_name_invalid`, `empty_protocol`, `validation_failed`, `composite_needs_two_channels`, `tiling_unknown`, `tiling_scale_unknown`, `zstack_not_configured`, `already_tiled`, `objective_not_in_catalog`, `tiles_outside_travel`, `zslices_outside_travel`, `positions_outside_travel`, `positions_unreachable`, `step_position_missing`, `not_on_this_scope`, `channel_unknown`, `objectives_require_turret`, `objective_not_given`, `focus_not_given`, `overlap_out_of_range`, `values_out_of_range`, `not_connected`
+- [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `already_running`, `autofocus_running`, `camera_not_delivering`, `camera_not_streaming`, `camera_range_unread`, `capture_location_unusable`, `disk_space_insufficient`, `exclusive_activity_running`, `files_writing`, `files_writing_stalled`, `frame_size_unknown`, `lid_open_before_motion`, `objective_not_mounted`, `position_unknown`, `post_processing_running`, `recording_active`, `stage_unpowered_before_motion`, `turret_objectives_unassigned`, `turret_slot_ambiguous`, `turret_slot_reassigned`, `channel_unknown`, `empty_protocol`, `not_on_this_scope`, `objectives_require_turret`, `positions_outside_travel`, `positions_unreachable`, `sequence_name_invalid`, `step_position_missing`, `validation_failed`, `not_connected`
 - [`RunWaitExpiredError`](#RunWaitExpiredError): `still_running`
+- [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `exclusive_activity_running`, `activity_ended`, `not_connected`, `scope_disconnected`
+- [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
 - [`ArgumentRefusedError`](#ArgumentRefusedError): `not_a_number`, `out_of_range`, `channel_unknown`, `no_channel_selected`
-- [`BlockingCallRefusedError`](#BlockingCallRefusedError): `wait_on_ui_thread`
-- [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_connected`
+- [`BlockingCallRefusedError`](#BlockingCallRefusedError): `wait_on_ui_thread`, `blocking_on_worker`, `blocking_inline`
+- [`RunCheckFailedError`](#RunCheckFailedError): `validation_crashed`
+- [`CameraReadFailedError`](#CameraReadFailedError): `camera_read_failed`
+- [`BoardNoReplyError`](#BoardNoReplyError): `board_no_reply`
+- [`BoardPortFailedError`](#BoardPortFailedError): `board_port_failed`
+- [`BoardReplyUnreadableError`](#BoardReplyUnreadableError): `board_reply_unreadable`
+- [`BoardReportedError`](#BoardReportedError): `board_reported_error`
+- [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
+- [`SessionClosingError`](#SessionClosingError): `session_closing`
 
 <a id="ProtocolRunner.run_autofocus_all_steps"></a>
 ### `ProtocolRunner.run_autofocus_all_steps`
@@ -11545,7 +11560,7 @@ def run_autofocus_all_steps(
 ) -> RunOutcome
 ```
 
-Marks: in-process.
+Marks: in-process; enters: `lane_call`, `lane_override`, `guarded_write`.
 
 `start_autofocus_all_steps`, waited for: returns the run's outcome once it has let go of the scope.
 
@@ -11560,16 +11575,33 @@ A run that ends any way returns its outcome, a stopped one included.
 **Raises**
 
 - `ArgumentRefusedError`: `'not_a_number'` or `'out_of_range'`, `timeout_s` is not a wait from 0 to 30 days. Nothing was started.
-- `ProtocolRunRefusedError`: As `start_autofocus_all_steps`; nothing was started.
+- `ProtocolRunRefusedError`: As `start_autofocus_all_steps`; nothing was started: `'already_running'`, `'autofocus_running'`, `'camera_not_delivering'`, `'camera_not_streaming'`, `'camera_range_unread'`, `'capture_location_unusable'`, `'channel_unknown'`, `'disk_space_insufficient'`, `'empty_protocol'`, `'exclusive_activity_running'`, `'files_writing'`, `'files_writing_stalled'`, `'frame_size_unknown'`, `'lid_open_before_motion'`, `'not_connected'`, `'not_on_this_scope'`, `'objective_not_mounted'`, `'objectives_require_turret'`, `'position_unknown'`, `'positions_outside_travel'`, `'positions_unreachable'`, `'post_processing_running'`, `'recording_active'`, `'sequence_name_invalid'`, `'stage_unpowered_before_motion'`, `'step_position_missing'`, `'turret_objectives_unassigned'`, `'turret_slot_ambiguous'`, `'turret_slot_reassigned'` or `'validation_failed'`.
+- `HardwareCommandRefusedError`: `'not_connected'`, as `start_autofocus_all_steps`.
+- `RunCheckFailedError`: `'validation_crashed'`, as `start_autofocus_all_steps`.
+- `CameraReadFailedError`: `'camera_read_failed'`, as `start_autofocus_all_steps`.
+- `BoardNoReplyError`: `'board_no_reply'`, as `start_autofocus_all_steps`.
+- `BoardPortFailedError`: `'board_port_failed'`, as `start_autofocus_all_steps`.
+- `BoardReplyUnreadableError`: `'board_reply_unreadable'`, as `start_autofocus_all_steps`.
+- `BoardReportedError`: `'board_reported_error'`, as `start_autofocus_all_steps`.
 - `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_autofocus_all_steps`. Nothing was started.
 - `RunWaitExpiredError`: `'still_running'`, a `TimeoutError`: `timeout_s` ran out; its `operation` holds the run, still going.
 
 **Outcomes**
 
-- [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `already_running`, `exclusive_activity_running`, `recording_active`, `files_writing`, `files_writing_stalled`, `post_processing_running`, `autofocus_running`, `camera_not_streaming`, `camera_not_delivering`, `position_unknown`, `lid_open_before_motion`, `stage_unpowered_before_motion`, `capture_location_unusable`, `frame_size_unknown`, `disk_space_insufficient`, `no_acquiring_channel`, `turret_slot_ambiguous`, `turret_slot_reassigned`, `turret_objectives_unassigned`, `objective_not_mounted`, `camera_range_unread`, `channel_already_in_add`, `composite_two_transmitted_channels`, `composite_video_channel`, `sequence_name_invalid`, `empty_protocol`, `validation_failed`, `composite_needs_two_channels`, `tiling_unknown`, `tiling_scale_unknown`, `zstack_not_configured`, `already_tiled`, `objective_not_in_catalog`, `tiles_outside_travel`, `zslices_outside_travel`, `positions_outside_travel`, `positions_unreachable`, `step_position_missing`, `not_on_this_scope`, `channel_unknown`, `objectives_require_turret`, `objective_not_given`, `focus_not_given`, `overlap_out_of_range`, `values_out_of_range`, `not_connected`
+- [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `already_running`, `autofocus_running`, `camera_not_delivering`, `camera_not_streaming`, `camera_range_unread`, `capture_location_unusable`, `disk_space_insufficient`, `exclusive_activity_running`, `files_writing`, `files_writing_stalled`, `frame_size_unknown`, `lid_open_before_motion`, `objective_not_mounted`, `position_unknown`, `post_processing_running`, `recording_active`, `stage_unpowered_before_motion`, `turret_objectives_unassigned`, `turret_slot_ambiguous`, `turret_slot_reassigned`, `channel_unknown`, `empty_protocol`, `not_on_this_scope`, `objectives_require_turret`, `positions_outside_travel`, `positions_unreachable`, `sequence_name_invalid`, `step_position_missing`, `validation_failed`, `not_connected`
 - [`RunWaitExpiredError`](#RunWaitExpiredError): `still_running`
+- [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `exclusive_activity_running`, `activity_ended`, `not_connected`, `scope_disconnected`
+- [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
 - [`ArgumentRefusedError`](#ArgumentRefusedError): `not_a_number`, `out_of_range`
-- [`BlockingCallRefusedError`](#BlockingCallRefusedError): `wait_on_ui_thread`
+- [`BlockingCallRefusedError`](#BlockingCallRefusedError): `wait_on_ui_thread`, `blocking_on_worker`, `blocking_inline`
+- [`RunCheckFailedError`](#RunCheckFailedError): `validation_crashed`
+- [`CameraReadFailedError`](#CameraReadFailedError): `camera_read_failed`
+- [`BoardNoReplyError`](#BoardNoReplyError): `board_no_reply`
+- [`BoardPortFailedError`](#BoardPortFailedError): `board_port_failed`
+- [`BoardReplyUnreadableError`](#BoardReplyUnreadableError): `board_reply_unreadable`
+- [`BoardReportedError`](#BoardReportedError): `board_reported_error`
+- [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
+- [`SessionClosingError`](#SessionClosingError): `session_closing`
 
 <a id="ProtocolRunner.run_composite"></a>
 ### `ProtocolRunner.run_composite`
@@ -11585,7 +11617,7 @@ def run_composite(
 ) -> RunOutcome
 ```
 
-Marks: in-process.
+Marks: in-process; enters: `lane_call`, `lane_override`, `guarded_write`.
 
 Capture one frame per acquiring channel and merge them.
 
@@ -11620,7 +11652,13 @@ The run's RunOutcome: `artifact_path` the merged composite, `status` 'completed'
 
 **Raises**
 
-- `ProtocolRunRefusedError`: Fewer than two channels are set to capture an image, so nothing could be merged; or the runner refused the run itself (already running, files still writing, hardware not connected).
+- `ProtocolRunRefusedError`: As `start_composite`; nothing was started: `'composite_needs_two_channels'`, `'composite_two_transmitted_channels'`, `'composite_video_channel'`, `'already_running'`, `'autofocus_running'`, `'camera_not_delivering'`, `'camera_not_streaming'`, `'camera_range_unread'`, `'capture_location_unusable'`, `'channel_unknown'`, `'disk_space_insufficient'`, `'empty_protocol'`, `'exclusive_activity_running'`, `'files_writing'`, `'files_writing_stalled'`, `'frame_size_unknown'`, `'lid_open_before_motion'`, `'not_connected'`, `'not_on_this_scope'`, `'objective_not_mounted'`, `'objectives_require_turret'`, `'position_unknown'`, `'positions_outside_travel'`, `'positions_unreachable'`, `'post_processing_running'`, `'recording_active'`, `'sequence_name_invalid'`, `'stage_unpowered_before_motion'`, `'step_position_missing'`, `'turret_objectives_unassigned'`, `'turret_slot_ambiguous'`, `'turret_slot_reassigned'` or `'validation_failed'`.
+- `RunCheckFailedError`: `'validation_crashed'`, as `start_composite`.
+- `CameraReadFailedError`: `'camera_read_failed'`, as `start_composite`.
+- `BoardNoReplyError`: `'board_no_reply'`, as `start_composite`.
+- `BoardPortFailedError`: `'board_port_failed'`, as `start_composite`.
+- `BoardReplyUnreadableError`: `'board_reply_unreadable'`, as `start_composite`.
+- `BoardReportedError`: `'board_reported_error'`, as `start_composite`.
 - `AxisMovingError`: `'axis_moving'`, as `start_composite`. Nothing was started.
 - `HardwareCommandRefusedError`: `'not_connected'`, as `start_composite`. Nothing was started.
 - `ObjectiveUnknownError`: `'slot_unknown'`, `'slot_unassigned'`, `'not_in_catalog'` or `'none_selected'`, as `start_composite`. Nothing was started.
@@ -11631,14 +11669,23 @@ The run's RunOutcome: `artifact_path` the merged composite, `status` 'completed'
 
 **Outcomes**
 
-- [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `already_running`, `exclusive_activity_running`, `recording_active`, `files_writing`, `files_writing_stalled`, `post_processing_running`, `autofocus_running`, `camera_not_streaming`, `camera_not_delivering`, `position_unknown`, `lid_open_before_motion`, `stage_unpowered_before_motion`, `capture_location_unusable`, `frame_size_unknown`, `disk_space_insufficient`, `no_acquiring_channel`, `turret_slot_ambiguous`, `turret_slot_reassigned`, `turret_objectives_unassigned`, `objective_not_mounted`, `camera_range_unread`, `channel_already_in_add`, `composite_two_transmitted_channels`, `composite_video_channel`, `sequence_name_invalid`, `empty_protocol`, `validation_failed`, `composite_needs_two_channels`, `tiling_unknown`, `tiling_scale_unknown`, `zstack_not_configured`, `already_tiled`, `objective_not_in_catalog`, `tiles_outside_travel`, `zslices_outside_travel`, `positions_outside_travel`, `positions_unreachable`, `step_position_missing`, `not_on_this_scope`, `channel_unknown`, `objectives_require_turret`, `objective_not_given`, `focus_not_given`, `overlap_out_of_range`, `values_out_of_range`, `not_connected`
+- [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `already_running`, `autofocus_running`, `camera_not_delivering`, `camera_not_streaming`, `camera_range_unread`, `capture_location_unusable`, `disk_space_insufficient`, `exclusive_activity_running`, `files_writing`, `files_writing_stalled`, `frame_size_unknown`, `lid_open_before_motion`, `objective_not_mounted`, `position_unknown`, `post_processing_running`, `recording_active`, `stage_unpowered_before_motion`, `turret_objectives_unassigned`, `turret_slot_ambiguous`, `turret_slot_reassigned`, `composite_needs_two_channels`, `composite_two_transmitted_channels`, `composite_video_channel`, `channel_unknown`, `empty_protocol`, `not_on_this_scope`, `objectives_require_turret`, `positions_outside_travel`, `positions_unreachable`, `sequence_name_invalid`, `step_position_missing`, `validation_failed`, `not_connected`
 - [`AxisMovingError`](#AxisMovingError): `axis_moving`
 - [`ObjectiveUnknownError`](#ObjectiveUnknownError): `slot_unknown`, `slot_unassigned`, `not_in_catalog`, `none_selected`
 - [`RunWaitExpiredError`](#RunWaitExpiredError): `still_running`
-- [`BlockingCallRefusedError`](#BlockingCallRefusedError): `wait_on_ui_thread`
+- [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `exclusive_activity_running`, `activity_ended`, `not_connected`, `scope_disconnected`
+- [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
+- [`BlockingCallRefusedError`](#BlockingCallRefusedError): `wait_on_ui_thread`, `blocking_on_worker`, `blocking_inline`
 - [`ArgumentRefusedError`](#ArgumentRefusedError): `not_a_number`, `out_of_range`
+- [`RunCheckFailedError`](#RunCheckFailedError): `validation_crashed`
+- [`CameraReadFailedError`](#CameraReadFailedError): `camera_read_failed`
+- [`BoardNoReplyError`](#BoardNoReplyError): `board_no_reply`
+- [`BoardPortFailedError`](#BoardPortFailedError): `board_port_failed`
+- [`BoardReplyUnreadableError`](#BoardReplyUnreadableError): `board_reply_unreadable`
+- [`BoardReportedError`](#BoardReportedError): `board_reported_error`
 - [`CompositeFailedError`](#CompositeFailedError): `run_not_completed`, `no_run_dir`, `no_composite_config`, `merge_failed`, `merge_error`, `merge_not_started`, `cleanup_error`
-- [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_connected`
+- [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
+- [`SessionClosingError`](#SessionClosingError): `session_closing`
 
 <a id="ProtocolRunner.run_protocol"></a>
 ### `ProtocolRunner.run_protocol`
@@ -11656,7 +11703,7 @@ def run_protocol(
 ) -> RunOutcome
 ```
 
-Marks: in-process.
+Marks: in-process; enters: `lane_call`, `lane_override`, `guarded_write`.
 
 `start_protocol`, waited for: returns the run's outcome once it has let go of the scope.
 
@@ -11674,16 +11721,33 @@ A run that ends any way returns its outcome, a stopped one included.
 **Raises**
 
 - `ArgumentRefusedError`: `'not_a_number'` or `'out_of_range'`, `timeout_s` is not a wait from 0 to 30 days. Nothing was started.
-- `ProtocolRunRefusedError`: As `start_protocol`; nothing was started.
+- `ProtocolRunRefusedError`: As `start_protocol`; nothing was started: `'already_running'`, `'autofocus_running'`, `'camera_not_delivering'`, `'camera_not_streaming'`, `'camera_range_unread'`, `'capture_location_unusable'`, `'channel_unknown'`, `'disk_space_insufficient'`, `'empty_protocol'`, `'exclusive_activity_running'`, `'files_writing'`, `'files_writing_stalled'`, `'frame_size_unknown'`, `'lid_open_before_motion'`, `'not_connected'`, `'not_on_this_scope'`, `'objective_not_mounted'`, `'objectives_require_turret'`, `'position_unknown'`, `'positions_outside_travel'`, `'positions_unreachable'`, `'post_processing_running'`, `'recording_active'`, `'sequence_name_invalid'`, `'stage_unpowered_before_motion'`, `'step_position_missing'`, `'turret_objectives_unassigned'`, `'turret_slot_ambiguous'`, `'turret_slot_reassigned'` or `'validation_failed'`.
+- `HardwareCommandRefusedError`: `'not_connected'`, as `start_protocol`.
+- `RunCheckFailedError`: `'validation_crashed'`, as `start_protocol`.
+- `CameraReadFailedError`: `'camera_read_failed'`, as `start_protocol`.
+- `BoardNoReplyError`: `'board_no_reply'`, as `start_protocol`.
+- `BoardPortFailedError`: `'board_port_failed'`, as `start_protocol`.
+- `BoardReplyUnreadableError`: `'board_reply_unreadable'`, as `start_protocol`.
+- `BoardReportedError`: `'board_reported_error'`, as `start_protocol`.
 - `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_protocol`. Nothing was started.
 - `RunWaitExpiredError`: `'still_running'`, a `TimeoutError`: `timeout_s` ran out; its `operation` holds the run, still going.
 
 **Outcomes**
 
-- [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `already_running`, `exclusive_activity_running`, `recording_active`, `files_writing`, `files_writing_stalled`, `post_processing_running`, `autofocus_running`, `camera_not_streaming`, `camera_not_delivering`, `position_unknown`, `lid_open_before_motion`, `stage_unpowered_before_motion`, `capture_location_unusable`, `frame_size_unknown`, `disk_space_insufficient`, `no_acquiring_channel`, `turret_slot_ambiguous`, `turret_slot_reassigned`, `turret_objectives_unassigned`, `objective_not_mounted`, `camera_range_unread`, `channel_already_in_add`, `composite_two_transmitted_channels`, `composite_video_channel`, `sequence_name_invalid`, `empty_protocol`, `validation_failed`, `composite_needs_two_channels`, `tiling_unknown`, `tiling_scale_unknown`, `zstack_not_configured`, `already_tiled`, `objective_not_in_catalog`, `tiles_outside_travel`, `zslices_outside_travel`, `positions_outside_travel`, `positions_unreachable`, `step_position_missing`, `not_on_this_scope`, `channel_unknown`, `objectives_require_turret`, `objective_not_given`, `focus_not_given`, `overlap_out_of_range`, `values_out_of_range`, `not_connected`
+- [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `already_running`, `autofocus_running`, `camera_not_delivering`, `camera_not_streaming`, `camera_range_unread`, `capture_location_unusable`, `disk_space_insufficient`, `exclusive_activity_running`, `files_writing`, `files_writing_stalled`, `frame_size_unknown`, `lid_open_before_motion`, `objective_not_mounted`, `position_unknown`, `post_processing_running`, `recording_active`, `stage_unpowered_before_motion`, `turret_objectives_unassigned`, `turret_slot_ambiguous`, `turret_slot_reassigned`, `channel_unknown`, `empty_protocol`, `not_on_this_scope`, `objectives_require_turret`, `positions_outside_travel`, `positions_unreachable`, `sequence_name_invalid`, `step_position_missing`, `validation_failed`, `not_connected`
 - [`RunWaitExpiredError`](#RunWaitExpiredError): `still_running`
+- [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `exclusive_activity_running`, `activity_ended`, `not_connected`, `scope_disconnected`
+- [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
 - [`ArgumentRefusedError`](#ArgumentRefusedError): `not_a_number`, `out_of_range`
-- [`BlockingCallRefusedError`](#BlockingCallRefusedError): `wait_on_ui_thread`
+- [`BlockingCallRefusedError`](#BlockingCallRefusedError): `wait_on_ui_thread`, `blocking_on_worker`, `blocking_inline`
+- [`RunCheckFailedError`](#RunCheckFailedError): `validation_crashed`
+- [`CameraReadFailedError`](#CameraReadFailedError): `camera_read_failed`
+- [`BoardNoReplyError`](#BoardNoReplyError): `board_no_reply`
+- [`BoardPortFailedError`](#BoardPortFailedError): `board_port_failed`
+- [`BoardReplyUnreadableError`](#BoardReplyUnreadableError): `board_reply_unreadable`
+- [`BoardReportedError`](#BoardReportedError): `board_reported_error`
+- [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
+- [`SessionClosingError`](#SessionClosingError): `session_closing`
 
 <a id="ProtocolRunner.run_single_scan"></a>
 ### `ProtocolRunner.run_single_scan`
@@ -11702,7 +11766,7 @@ def run_single_scan(
 ) -> RunOutcome
 ```
 
-Marks: in-process.
+Marks: in-process; enters: `lane_call`, `lane_override`, `guarded_write`.
 
 `start_single_scan`, waited for: returns the run's outcome once it has let go of the scope.
 
@@ -11721,16 +11785,33 @@ A run that ends any way returns its outcome, a stopped one included.
 **Raises**
 
 - `ArgumentRefusedError`: `'not_a_number'` or `'out_of_range'`, `timeout_s` is not a wait from 0 to 30 days. Nothing was started.
-- `ProtocolRunRefusedError`: As `start_single_scan`; nothing was started.
+- `ProtocolRunRefusedError`: As `start_single_scan`; nothing was started: `'already_running'`, `'autofocus_running'`, `'camera_not_delivering'`, `'camera_not_streaming'`, `'camera_range_unread'`, `'capture_location_unusable'`, `'channel_unknown'`, `'disk_space_insufficient'`, `'empty_protocol'`, `'exclusive_activity_running'`, `'files_writing'`, `'files_writing_stalled'`, `'frame_size_unknown'`, `'lid_open_before_motion'`, `'not_connected'`, `'not_on_this_scope'`, `'objective_not_mounted'`, `'objectives_require_turret'`, `'position_unknown'`, `'positions_outside_travel'`, `'positions_unreachable'`, `'post_processing_running'`, `'recording_active'`, `'sequence_name_invalid'`, `'stage_unpowered_before_motion'`, `'step_position_missing'`, `'turret_objectives_unassigned'`, `'turret_slot_ambiguous'`, `'turret_slot_reassigned'` or `'validation_failed'`.
+- `HardwareCommandRefusedError`: `'not_connected'`, as `start_single_scan`.
+- `RunCheckFailedError`: `'validation_crashed'`, as `start_single_scan`.
+- `CameraReadFailedError`: `'camera_read_failed'`, as `start_single_scan`.
+- `BoardNoReplyError`: `'board_no_reply'`, as `start_single_scan`.
+- `BoardPortFailedError`: `'board_port_failed'`, as `start_single_scan`.
+- `BoardReplyUnreadableError`: `'board_reply_unreadable'`, as `start_single_scan`.
+- `BoardReportedError`: `'board_reported_error'`, as `start_single_scan`.
 - `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_single_scan`. Nothing was started.
 - `RunWaitExpiredError`: `'still_running'`, a `TimeoutError`: `timeout_s` ran out; its `operation` holds the run, still going.
 
 **Outcomes**
 
-- [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `already_running`, `exclusive_activity_running`, `recording_active`, `files_writing`, `files_writing_stalled`, `post_processing_running`, `autofocus_running`, `camera_not_streaming`, `camera_not_delivering`, `position_unknown`, `lid_open_before_motion`, `stage_unpowered_before_motion`, `capture_location_unusable`, `frame_size_unknown`, `disk_space_insufficient`, `no_acquiring_channel`, `turret_slot_ambiguous`, `turret_slot_reassigned`, `turret_objectives_unassigned`, `objective_not_mounted`, `camera_range_unread`, `channel_already_in_add`, `composite_two_transmitted_channels`, `composite_video_channel`, `sequence_name_invalid`, `empty_protocol`, `validation_failed`, `composite_needs_two_channels`, `tiling_unknown`, `tiling_scale_unknown`, `zstack_not_configured`, `already_tiled`, `objective_not_in_catalog`, `tiles_outside_travel`, `zslices_outside_travel`, `positions_outside_travel`, `positions_unreachable`, `step_position_missing`, `not_on_this_scope`, `channel_unknown`, `objectives_require_turret`, `objective_not_given`, `focus_not_given`, `overlap_out_of_range`, `values_out_of_range`, `not_connected`
+- [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `already_running`, `autofocus_running`, `camera_not_delivering`, `camera_not_streaming`, `camera_range_unread`, `capture_location_unusable`, `disk_space_insufficient`, `exclusive_activity_running`, `files_writing`, `files_writing_stalled`, `frame_size_unknown`, `lid_open_before_motion`, `objective_not_mounted`, `position_unknown`, `post_processing_running`, `recording_active`, `stage_unpowered_before_motion`, `turret_objectives_unassigned`, `turret_slot_ambiguous`, `turret_slot_reassigned`, `channel_unknown`, `empty_protocol`, `not_on_this_scope`, `objectives_require_turret`, `positions_outside_travel`, `positions_unreachable`, `sequence_name_invalid`, `step_position_missing`, `validation_failed`, `not_connected`
 - [`RunWaitExpiredError`](#RunWaitExpiredError): `still_running`
+- [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `exclusive_activity_running`, `activity_ended`, `not_connected`, `scope_disconnected`
+- [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
 - [`ArgumentRefusedError`](#ArgumentRefusedError): `not_a_number`, `out_of_range`
-- [`BlockingCallRefusedError`](#BlockingCallRefusedError): `wait_on_ui_thread`
+- [`BlockingCallRefusedError`](#BlockingCallRefusedError): `wait_on_ui_thread`, `blocking_on_worker`, `blocking_inline`
+- [`RunCheckFailedError`](#RunCheckFailedError): `validation_crashed`
+- [`CameraReadFailedError`](#CameraReadFailedError): `camera_read_failed`
+- [`BoardNoReplyError`](#BoardNoReplyError): `board_no_reply`
+- [`BoardPortFailedError`](#BoardPortFailedError): `board_port_failed`
+- [`BoardReplyUnreadableError`](#BoardReplyUnreadableError): `board_reply_unreadable`
+- [`BoardReportedError`](#BoardReportedError): `board_reported_error`
+- [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
+- [`SessionClosingError`](#SessionClosingError): `session_closing`
 
 <a id="ProtocolRunner.run_zstack"></a>
 ### `ProtocolRunner.run_zstack`
@@ -11749,7 +11830,7 @@ def run_zstack(
 ) -> RunOutcome
 ```
 
-Marks: in-process.
+Marks: in-process; enters: `lane_call`, `lane_override`, `guarded_write`.
 
 `start_zstack`, waited for: returns the run's outcome once it has let go of the scope.
 
@@ -11771,7 +11852,13 @@ A run that ends any way returns its outcome, a stopped one included.
 - `AxisMovingError`: `'axis_moving'`, as `start_zstack`. Nothing was started.
 - `HardwareCommandRefusedError`: `'not_connected'`, as `start_zstack`. Nothing was started.
 - `ObjectiveUnknownError`: `'slot_unknown'`, `'slot_unassigned'`, `'not_in_catalog'` or `'none_selected'`, as `start_zstack`. Nothing was started.
-- `ProtocolRunRefusedError`: As `start_zstack`; nothing was started.
+- `ProtocolRunRefusedError`: As `start_zstack`; nothing was started: `'zstack_not_configured'`, `'zslices_outside_travel'`, `'already_running'`, `'autofocus_running'`, `'camera_not_delivering'`, `'camera_not_streaming'`, `'camera_range_unread'`, `'capture_location_unusable'`, `'channel_unknown'`, `'disk_space_insufficient'`, `'empty_protocol'`, `'exclusive_activity_running'`, `'files_writing'`, `'files_writing_stalled'`, `'frame_size_unknown'`, `'lid_open_before_motion'`, `'not_connected'`, `'not_on_this_scope'`, `'objective_not_mounted'`, `'objectives_require_turret'`, `'position_unknown'`, `'positions_outside_travel'`, `'positions_unreachable'`, `'post_processing_running'`, `'recording_active'`, `'sequence_name_invalid'`, `'stage_unpowered_before_motion'`, `'step_position_missing'`, `'turret_objectives_unassigned'`, `'turret_slot_ambiguous'`, `'turret_slot_reassigned'` or `'validation_failed'`.
+- `RunCheckFailedError`: `'validation_crashed'`, as `start_zstack`.
+- `CameraReadFailedError`: `'camera_read_failed'`, as `start_zstack`.
+- `BoardNoReplyError`: `'board_no_reply'`, as `start_zstack`.
+- `BoardPortFailedError`: `'board_port_failed'`, as `start_zstack`.
+- `BoardReplyUnreadableError`: `'board_reply_unreadable'`, as `start_zstack`.
+- `BoardReportedError`: `'board_reported_error'`, as `start_zstack`.
 - `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_zstack`. Nothing was started.
 - `RunWaitExpiredError`: `'still_running'`, a `TimeoutError`: `timeout_s` ran out; its `operation` holds the run, still going.
 
@@ -11779,11 +11866,20 @@ A run that ends any way returns its outcome, a stopped one included.
 
 - [`AxisMovingError`](#AxisMovingError): `axis_moving`
 - [`ObjectiveUnknownError`](#ObjectiveUnknownError): `slot_unknown`, `slot_unassigned`, `not_in_catalog`, `none_selected`
-- [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `already_running`, `exclusive_activity_running`, `recording_active`, `files_writing`, `files_writing_stalled`, `post_processing_running`, `autofocus_running`, `camera_not_streaming`, `camera_not_delivering`, `position_unknown`, `lid_open_before_motion`, `stage_unpowered_before_motion`, `capture_location_unusable`, `frame_size_unknown`, `disk_space_insufficient`, `no_acquiring_channel`, `turret_slot_ambiguous`, `turret_slot_reassigned`, `turret_objectives_unassigned`, `objective_not_mounted`, `camera_range_unread`, `channel_already_in_add`, `composite_two_transmitted_channels`, `composite_video_channel`, `sequence_name_invalid`, `empty_protocol`, `validation_failed`, `composite_needs_two_channels`, `tiling_unknown`, `tiling_scale_unknown`, `zstack_not_configured`, `already_tiled`, `objective_not_in_catalog`, `tiles_outside_travel`, `zslices_outside_travel`, `positions_outside_travel`, `positions_unreachable`, `step_position_missing`, `not_on_this_scope`, `channel_unknown`, `objectives_require_turret`, `objective_not_given`, `focus_not_given`, `overlap_out_of_range`, `values_out_of_range`, `not_connected`
+- [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `already_running`, `autofocus_running`, `camera_not_delivering`, `camera_not_streaming`, `camera_range_unread`, `capture_location_unusable`, `disk_space_insufficient`, `exclusive_activity_running`, `files_writing`, `files_writing_stalled`, `frame_size_unknown`, `lid_open_before_motion`, `objective_not_mounted`, `position_unknown`, `post_processing_running`, `recording_active`, `stage_unpowered_before_motion`, `turret_objectives_unassigned`, `turret_slot_ambiguous`, `turret_slot_reassigned`, `zstack_not_configured`, `zslices_outside_travel`, `channel_unknown`, `empty_protocol`, `not_on_this_scope`, `objectives_require_turret`, `positions_outside_travel`, `positions_unreachable`, `sequence_name_invalid`, `step_position_missing`, `validation_failed`, `not_connected`
 - [`RunWaitExpiredError`](#RunWaitExpiredError): `still_running`
+- [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `exclusive_activity_running`, `activity_ended`, `not_connected`, `scope_disconnected`
+- [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
 - [`ArgumentRefusedError`](#ArgumentRefusedError): `not_a_number`, `out_of_range`, `channel_unknown`, `no_channel_selected`
-- [`BlockingCallRefusedError`](#BlockingCallRefusedError): `wait_on_ui_thread`
-- [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_connected`
+- [`BlockingCallRefusedError`](#BlockingCallRefusedError): `wait_on_ui_thread`, `blocking_on_worker`, `blocking_inline`
+- [`RunCheckFailedError`](#RunCheckFailedError): `validation_crashed`
+- [`CameraReadFailedError`](#CameraReadFailedError): `camera_read_failed`
+- [`BoardNoReplyError`](#BoardNoReplyError): `board_no_reply`
+- [`BoardPortFailedError`](#BoardPortFailedError): `board_port_failed`
+- [`BoardReplyUnreadableError`](#BoardReplyUnreadableError): `board_reply_unreadable`
+- [`BoardReportedError`](#BoardReportedError): `board_reported_error`
+- [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
+- [`SessionClosingError`](#SessionClosingError): `session_closing`
 
 <a id="ProtocolRunner.start_autofocus"></a>
 ### `ProtocolRunner.start_autofocus`
@@ -11846,13 +11942,19 @@ The run's operation, to wait on or to ignore; its result() is the run's outcome.
 - `ArgumentRefusedError`: `'channel_unknown'`, or `'no_channel_selected'` for None; asked before anything is read from the scope.
 - `HardwareCommandRefusedError`: `'not_connected'`, the motor controller is not connected, so the position the run is built around cannot be read. Nothing is started.
 - `ObjectiveUnknownError`: The objective in the light path is unknown, so the focus could not say what it was found with. On a turret scope `'slot_unknown'`, `'slot_unassigned'` or `'not_in_catalog'`: the slot in the light path is not known, has no objective, or has one the catalog lacks. Without a turret `'none_selected'`: no objective has been confirmed. Nothing is started.
-- `ProtocolRunRefusedError`: The runner refused the request (already running, files still writing, hardware not connected); no state was committed.
+- `ProtocolRunRefusedError`: The runner refused the request; no state was committed. Any run is refused for `'already_running'`, `'autofocus_running'`, `'camera_not_delivering'`, `'camera_not_streaming'`, `'camera_range_unread'`, `'capture_location_unusable'`, `'channel_unknown'`, `'disk_space_insufficient'`, `'empty_protocol'`, `'exclusive_activity_running'`, `'files_writing'`, `'files_writing_stalled'`, `'frame_size_unknown'`, `'lid_open_before_motion'`, `'not_connected'`, `'not_on_this_scope'`, `'objective_not_mounted'`, `'objectives_require_turret'`, `'position_unknown'`, `'positions_outside_travel'`, `'positions_unreachable'`, `'post_processing_running'`, `'recording_active'`, `'sequence_name_invalid'`, `'stage_unpowered_before_motion'`, `'step_position_missing'`, `'turret_objectives_unassigned'`, `'turret_slot_ambiguous'`, `'turret_slot_reassigned'` or `'validation_failed'`.
+- `RunCheckFailedError`: `'validation_crashed'`, the protocol's validation failed inside LumaViewPro.
+- `CameraReadFailedError`: `'camera_read_failed'`, the camera did not answer its grab state.
+- `BoardNoReplyError`: `'board_no_reply'`, the motor board did not answer the interlocks read.
+- `BoardPortFailedError`: `'board_port_failed'`, the port to the motor board failed.
+- `BoardReplyUnreadableError`: `'board_reply_unreadable'`, the motor board's answer to the interlocks read could not be read.
+- `BoardReportedError`: `'board_reported_error'`, the motor board refused the interlocks read.
 
 **Outcomes by REST status**
 
-- 409: [`AxisMovingError`](#AxisMovingError): `axis_moving`; [`ObjectiveUnknownError`](#ObjectiveUnknownError): `slot_unknown`, `slot_unassigned`, `not_in_catalog`, `none_selected`; [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `already_running`, `exclusive_activity_running`, `recording_active`, `files_writing`, `files_writing_stalled`, `post_processing_running`, `autofocus_running`, `camera_not_streaming`, `camera_not_delivering`, `position_unknown`, `lid_open_before_motion`, `stage_unpowered_before_motion`, `capture_location_unusable`, `frame_size_unknown`, `disk_space_insufficient`, `no_acquiring_channel`, `turret_slot_ambiguous`, `turret_slot_reassigned`, `turret_objectives_unassigned`, `objective_not_mounted`, `camera_range_unread`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `exclusive_activity_running`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): `channel_unknown`, `no_channel_selected`; [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `channel_already_in_add`, `composite_two_transmitted_channels`, `composite_video_channel`, `sequence_name_invalid`, `empty_protocol`, `validation_failed`, `composite_needs_two_channels`, `tiling_unknown`, `tiling_scale_unknown`, `zstack_not_configured`, `already_tiled`, `objective_not_in_catalog`, `tiles_outside_travel`, `zslices_outside_travel`, `positions_outside_travel`, `positions_unreachable`, `step_position_missing`, `not_on_this_scope`, `channel_unknown`, `objectives_require_turret`, `objective_not_given`, `focus_not_given`, `overlap_out_of_range`, `values_out_of_range`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `activity_ended`
-- 500: [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
+- 409: [`AxisMovingError`](#AxisMovingError): `axis_moving`; [`ObjectiveUnknownError`](#ObjectiveUnknownError): `slot_unknown`, `slot_unassigned`, `not_in_catalog`, `none_selected`; [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `already_running`, `autofocus_running`, `camera_not_delivering`, `camera_not_streaming`, `camera_range_unread`, `capture_location_unusable`, `disk_space_insufficient`, `exclusive_activity_running`, `files_writing`, `files_writing_stalled`, `frame_size_unknown`, `lid_open_before_motion`, `objective_not_mounted`, `position_unknown`, `post_processing_running`, `recording_active`, `stage_unpowered_before_motion`, `turret_objectives_unassigned`, `turret_slot_ambiguous`, `turret_slot_reassigned`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `exclusive_activity_running`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
+- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): `channel_unknown`, `no_channel_selected`; [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `channel_unknown`, `empty_protocol`, `not_on_this_scope`, `objectives_require_turret`, `positions_outside_travel`, `positions_unreachable`, `sequence_name_invalid`, `step_position_missing`, `validation_failed`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `activity_ended`
+- 500: [`RunCheckFailedError`](#RunCheckFailedError): `validation_crashed`; [`CameraReadFailedError`](#CameraReadFailedError): `camera_read_failed`; [`BoardNoReplyError`](#BoardNoReplyError): `board_no_reply`; [`BoardPortFailedError`](#BoardPortFailedError): `board_port_failed`; [`BoardReplyUnreadableError`](#BoardReplyUnreadableError): `board_reply_unreadable`; [`BoardReportedError`](#BoardReportedError): `board_reported_error`; [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
 - 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_connected`, `scope_disconnected`; [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `not_connected`; [`SessionClosingError`](#SessionClosingError): `session_closing`
 
 <a id="ProtocolRunner.start_autofocus_all_steps"></a>
@@ -11898,14 +12000,21 @@ The run's operation, to wait on or to ignore; its result() is the run's outcome.
 
 **Raises**
 
-- `ProtocolRunRefusedError`: The runner refused the request (already running, files still writing, hardware not connected, a step it cannot run); no state was committed.
+- `ProtocolRunRefusedError`: The runner refused the request; no state was committed. Any run is refused for `'already_running'`, `'autofocus_running'`, `'camera_not_delivering'`, `'camera_not_streaming'`, `'camera_range_unread'`, `'capture_location_unusable'`, `'channel_unknown'`, `'disk_space_insufficient'`, `'empty_protocol'`, `'exclusive_activity_running'`, `'files_writing'`, `'files_writing_stalled'`, `'frame_size_unknown'`, `'lid_open_before_motion'`, `'not_connected'`, `'not_on_this_scope'`, `'objective_not_mounted'`, `'objectives_require_turret'`, `'position_unknown'`, `'positions_outside_travel'`, `'positions_unreachable'`, `'post_processing_running'`, `'recording_active'`, `'sequence_name_invalid'`, `'stage_unpowered_before_motion'`, `'step_position_missing'`, `'turret_objectives_unassigned'`, `'turret_slot_ambiguous'`, `'turret_slot_reassigned'` or `'validation_failed'`.
+- `HardwareCommandRefusedError`: `'not_connected'`, the motor controller is gone.
+- `RunCheckFailedError`: `'validation_crashed'`, the protocol's validation failed inside LumaViewPro.
+- `CameraReadFailedError`: `'camera_read_failed'`, the camera did not answer its grab state.
+- `BoardNoReplyError`: `'board_no_reply'`, the motor board did not answer the interlocks read.
+- `BoardPortFailedError`: `'board_port_failed'`, the port to the motor board failed.
+- `BoardReplyUnreadableError`: `'board_reply_unreadable'`, the motor board's answer to the interlocks read could not be read.
+- `BoardReportedError`: `'board_reported_error'`, the motor board refused the interlocks read.
 
 **Outcomes by REST status**
 
-- 409: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `already_running`, `exclusive_activity_running`, `recording_active`, `files_writing`, `files_writing_stalled`, `post_processing_running`, `autofocus_running`, `camera_not_streaming`, `camera_not_delivering`, `position_unknown`, `lid_open_before_motion`, `stage_unpowered_before_motion`, `capture_location_unusable`, `frame_size_unknown`, `disk_space_insufficient`, `no_acquiring_channel`, `turret_slot_ambiguous`, `turret_slot_reassigned`, `turret_objectives_unassigned`, `objective_not_mounted`, `camera_range_unread`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `exclusive_activity_running`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `channel_already_in_add`, `composite_two_transmitted_channels`, `composite_video_channel`, `sequence_name_invalid`, `empty_protocol`, `validation_failed`, `composite_needs_two_channels`, `tiling_unknown`, `tiling_scale_unknown`, `zstack_not_configured`, `already_tiled`, `objective_not_in_catalog`, `tiles_outside_travel`, `zslices_outside_travel`, `positions_outside_travel`, `positions_unreachable`, `step_position_missing`, `not_on_this_scope`, `channel_unknown`, `objectives_require_turret`, `objective_not_given`, `focus_not_given`, `overlap_out_of_range`, `values_out_of_range`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `activity_ended`
-- 500: [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
-- 503: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `not_connected`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `scope_disconnected`; [`SessionClosingError`](#SessionClosingError): `session_closing`
+- 409: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `already_running`, `autofocus_running`, `camera_not_delivering`, `camera_not_streaming`, `camera_range_unread`, `capture_location_unusable`, `disk_space_insufficient`, `exclusive_activity_running`, `files_writing`, `files_writing_stalled`, `frame_size_unknown`, `lid_open_before_motion`, `objective_not_mounted`, `position_unknown`, `post_processing_running`, `recording_active`, `stage_unpowered_before_motion`, `turret_objectives_unassigned`, `turret_slot_ambiguous`, `turret_slot_reassigned`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `exclusive_activity_running`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
+- 422: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `channel_unknown`, `empty_protocol`, `not_on_this_scope`, `objectives_require_turret`, `positions_outside_travel`, `positions_unreachable`, `sequence_name_invalid`, `step_position_missing`, `validation_failed`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `activity_ended`
+- 500: [`RunCheckFailedError`](#RunCheckFailedError): `validation_crashed`; [`CameraReadFailedError`](#CameraReadFailedError): `camera_read_failed`; [`BoardNoReplyError`](#BoardNoReplyError): `board_no_reply`; [`BoardPortFailedError`](#BoardPortFailedError): `board_port_failed`; [`BoardReplyUnreadableError`](#BoardReplyUnreadableError): `board_reply_unreadable`; [`BoardReportedError`](#BoardReportedError): `board_reported_error`; [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
+- 503: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `not_connected`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_connected`, `scope_disconnected`; [`SessionClosingError`](#SessionClosingError): `session_closing`
 
 <a id="ProtocolRunner.start_composite"></a>
 ### `ProtocolRunner.start_composite`
@@ -11944,13 +12053,19 @@ The run's operation, to wait on or to ignore; its result() is the run's outcome.
 - `AxisMovingError`: `'axis_moving'`, an axis is moving, so the position the run is built around is a place it is passing through. Nothing is started.
 - `HardwareCommandRefusedError`: `'not_connected'`, the motor controller is not connected, so the position the run is built around cannot be read. Nothing is started.
 - `ObjectiveUnknownError`: The objective in the light path is unknown, so no frame could say what it was taken with. On a turret scope `'slot_unknown'`, `'slot_unassigned'` or `'not_in_catalog'`: the slot in the light path is not known, has no objective, or has one the catalog lacks. Without a turret `'none_selected'`: no objective has been confirmed. Nothing is started.
-- `ProtocolRunRefusedError`: Fewer than two channels are set to capture an image, so nothing could be merged; or the runner refused the run itself (already running, files still writing, hardware not connected).
+- `ProtocolRunRefusedError`: The run was refused before any state was committed. A composite is refused besides for `'composite_needs_two_channels'`, fewer than two channels are set to capture an image, so nothing could be merged; `'composite_two_transmitted_channels'` or `'composite_video_channel'`. Any run is refused for `'already_running'`, `'autofocus_running'`, `'camera_not_delivering'`, `'camera_not_streaming'`, `'camera_range_unread'`, `'capture_location_unusable'`, `'channel_unknown'`, `'disk_space_insufficient'`, `'empty_protocol'`, `'exclusive_activity_running'`, `'files_writing'`, `'files_writing_stalled'`, `'frame_size_unknown'`, `'lid_open_before_motion'`, `'not_connected'`, `'not_on_this_scope'`, `'objective_not_mounted'`, `'objectives_require_turret'`, `'position_unknown'`, `'positions_outside_travel'`, `'positions_unreachable'`, `'post_processing_running'`, `'recording_active'`, `'sequence_name_invalid'`, `'stage_unpowered_before_motion'`, `'step_position_missing'`, `'turret_objectives_unassigned'`, `'turret_slot_ambiguous'`, `'turret_slot_reassigned'` or `'validation_failed'`.
+- `RunCheckFailedError`: `'validation_crashed'`, the protocol's validation failed inside LumaViewPro.
+- `CameraReadFailedError`: `'camera_read_failed'`, the camera did not answer its grab state.
+- `BoardNoReplyError`: `'board_no_reply'`, the motor board did not answer the interlocks read.
+- `BoardPortFailedError`: `'board_port_failed'`, the port to the motor board failed.
+- `BoardReplyUnreadableError`: `'board_reply_unreadable'`, the motor board's answer to the interlocks read could not be read.
+- `BoardReportedError`: `'board_reported_error'`, the motor board refused the interlocks read.
 
 **Outcomes by REST status**
 
-- 409: [`AxisMovingError`](#AxisMovingError): `axis_moving`; [`ObjectiveUnknownError`](#ObjectiveUnknownError): `slot_unknown`, `slot_unassigned`, `not_in_catalog`, `none_selected`; [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `already_running`, `exclusive_activity_running`, `recording_active`, `files_writing`, `files_writing_stalled`, `post_processing_running`, `autofocus_running`, `camera_not_streaming`, `camera_not_delivering`, `position_unknown`, `lid_open_before_motion`, `stage_unpowered_before_motion`, `capture_location_unusable`, `frame_size_unknown`, `disk_space_insufficient`, `no_acquiring_channel`, `turret_slot_ambiguous`, `turret_slot_reassigned`, `turret_objectives_unassigned`, `objective_not_mounted`, `camera_range_unread`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `exclusive_activity_running`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `channel_already_in_add`, `composite_two_transmitted_channels`, `composite_video_channel`, `sequence_name_invalid`, `empty_protocol`, `validation_failed`, `composite_needs_two_channels`, `tiling_unknown`, `tiling_scale_unknown`, `zstack_not_configured`, `already_tiled`, `objective_not_in_catalog`, `tiles_outside_travel`, `zslices_outside_travel`, `positions_outside_travel`, `positions_unreachable`, `step_position_missing`, `not_on_this_scope`, `channel_unknown`, `objectives_require_turret`, `objective_not_given`, `focus_not_given`, `overlap_out_of_range`, `values_out_of_range`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `activity_ended`
-- 500: [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
+- 409: [`AxisMovingError`](#AxisMovingError): `axis_moving`; [`ObjectiveUnknownError`](#ObjectiveUnknownError): `slot_unknown`, `slot_unassigned`, `not_in_catalog`, `none_selected`; [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `already_running`, `autofocus_running`, `camera_not_delivering`, `camera_not_streaming`, `camera_range_unread`, `capture_location_unusable`, `disk_space_insufficient`, `exclusive_activity_running`, `files_writing`, `files_writing_stalled`, `frame_size_unknown`, `lid_open_before_motion`, `objective_not_mounted`, `position_unknown`, `post_processing_running`, `recording_active`, `stage_unpowered_before_motion`, `turret_objectives_unassigned`, `turret_slot_ambiguous`, `turret_slot_reassigned`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `exclusive_activity_running`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
+- 422: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `composite_needs_two_channels`, `composite_two_transmitted_channels`, `composite_video_channel`, `channel_unknown`, `empty_protocol`, `not_on_this_scope`, `objectives_require_turret`, `positions_outside_travel`, `positions_unreachable`, `sequence_name_invalid`, `step_position_missing`, `validation_failed`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `activity_ended`
+- 500: [`RunCheckFailedError`](#RunCheckFailedError): `validation_crashed`; [`CameraReadFailedError`](#CameraReadFailedError): `camera_read_failed`; [`BoardNoReplyError`](#BoardNoReplyError): `board_no_reply`; [`BoardPortFailedError`](#BoardPortFailedError): `board_port_failed`; [`BoardReplyUnreadableError`](#BoardReplyUnreadableError): `board_reply_unreadable`; [`BoardReportedError`](#BoardReportedError): `board_reported_error`; [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
 - 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_connected`, `scope_disconnected`; [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `not_connected`; [`SessionClosingError`](#SessionClosingError): `session_closing`
 
 <a id="ProtocolRunner.start_protocol"></a>
@@ -11987,14 +12102,21 @@ The run's operation. Its result() is the run's outcome -- the status, reason, ti
 
 **Raises**
 
-- `ProtocolRunRefusedError`: The run was refused before any state was committed; no operation is returned and no run is started.
+- `ProtocolRunRefusedError`: The run was refused before any state was committed; no operation is returned and no run is started. Any run is refused for `'already_running'`, `'autofocus_running'`, `'camera_not_delivering'`, `'camera_not_streaming'`, `'camera_range_unread'`, `'capture_location_unusable'`, `'channel_unknown'`, `'disk_space_insufficient'`, `'empty_protocol'`, `'exclusive_activity_running'`, `'files_writing'`, `'files_writing_stalled'`, `'frame_size_unknown'`, `'lid_open_before_motion'`, `'not_connected'`, `'not_on_this_scope'`, `'objective_not_mounted'`, `'objectives_require_turret'`, `'position_unknown'`, `'positions_outside_travel'`, `'positions_unreachable'`, `'post_processing_running'`, `'recording_active'`, `'sequence_name_invalid'`, `'stage_unpowered_before_motion'`, `'step_position_missing'`, `'turret_objectives_unassigned'`, `'turret_slot_ambiguous'`, `'turret_slot_reassigned'` or `'validation_failed'`.
+- `HardwareCommandRefusedError`: `'not_connected'`, the motor controller is gone.
+- `RunCheckFailedError`: `'validation_crashed'`, the protocol's validation failed inside LumaViewPro.
+- `CameraReadFailedError`: `'camera_read_failed'`, the camera did not answer its grab state.
+- `BoardNoReplyError`: `'board_no_reply'`, the motor board did not answer the interlocks read.
+- `BoardPortFailedError`: `'board_port_failed'`, the port to the motor board failed.
+- `BoardReplyUnreadableError`: `'board_reply_unreadable'`, the motor board's answer to the interlocks read could not be read.
+- `BoardReportedError`: `'board_reported_error'`, the motor board refused the interlocks read.
 
 **Outcomes by REST status**
 
-- 409: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `already_running`, `exclusive_activity_running`, `recording_active`, `files_writing`, `files_writing_stalled`, `post_processing_running`, `autofocus_running`, `camera_not_streaming`, `camera_not_delivering`, `position_unknown`, `lid_open_before_motion`, `stage_unpowered_before_motion`, `capture_location_unusable`, `frame_size_unknown`, `disk_space_insufficient`, `no_acquiring_channel`, `turret_slot_ambiguous`, `turret_slot_reassigned`, `turret_objectives_unassigned`, `objective_not_mounted`, `camera_range_unread`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `exclusive_activity_running`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `channel_already_in_add`, `composite_two_transmitted_channels`, `composite_video_channel`, `sequence_name_invalid`, `empty_protocol`, `validation_failed`, `composite_needs_two_channels`, `tiling_unknown`, `tiling_scale_unknown`, `zstack_not_configured`, `already_tiled`, `objective_not_in_catalog`, `tiles_outside_travel`, `zslices_outside_travel`, `positions_outside_travel`, `positions_unreachable`, `step_position_missing`, `not_on_this_scope`, `channel_unknown`, `objectives_require_turret`, `objective_not_given`, `focus_not_given`, `overlap_out_of_range`, `values_out_of_range`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `activity_ended`
-- 500: [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
-- 503: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `not_connected`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `scope_disconnected`; [`SessionClosingError`](#SessionClosingError): `session_closing`
+- 409: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `already_running`, `autofocus_running`, `camera_not_delivering`, `camera_not_streaming`, `camera_range_unread`, `capture_location_unusable`, `disk_space_insufficient`, `exclusive_activity_running`, `files_writing`, `files_writing_stalled`, `frame_size_unknown`, `lid_open_before_motion`, `objective_not_mounted`, `position_unknown`, `post_processing_running`, `recording_active`, `stage_unpowered_before_motion`, `turret_objectives_unassigned`, `turret_slot_ambiguous`, `turret_slot_reassigned`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `exclusive_activity_running`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
+- 422: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `channel_unknown`, `empty_protocol`, `not_on_this_scope`, `objectives_require_turret`, `positions_outside_travel`, `positions_unreachable`, `sequence_name_invalid`, `step_position_missing`, `validation_failed`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `activity_ended`
+- 500: [`RunCheckFailedError`](#RunCheckFailedError): `validation_crashed`; [`CameraReadFailedError`](#CameraReadFailedError): `camera_read_failed`; [`BoardNoReplyError`](#BoardNoReplyError): `board_no_reply`; [`BoardPortFailedError`](#BoardPortFailedError): `board_port_failed`; [`BoardReplyUnreadableError`](#BoardReplyUnreadableError): `board_reply_unreadable`; [`BoardReportedError`](#BoardReportedError): `board_reported_error`; [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
+- 503: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `not_connected`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_connected`, `scope_disconnected`; [`SessionClosingError`](#SessionClosingError): `session_closing`
 
 <a id="ProtocolRunner.start_single_scan"></a>
 ### `ProtocolRunner.start_single_scan`
@@ -12032,15 +12154,22 @@ The run's operation. Its result() is the run's outcome -- the status, reason, ti
 
 **Raises**
 
-- `ProtocolRunRefusedError`: The run was refused before any state was committed; no operation is returned and no run is started; among the refusals, a step or `return_to_position` outside the stage's travel.
+- `ProtocolRunRefusedError`: The run was refused before any state was committed; no operation is returned and no run is started; `'positions_outside_travel'` among the refusals, a step or `return_to_position` outside the stage's travel. Any run is refused for `'already_running'`, `'autofocus_running'`, `'camera_not_delivering'`, `'camera_not_streaming'`, `'camera_range_unread'`, `'capture_location_unusable'`, `'channel_unknown'`, `'disk_space_insufficient'`, `'empty_protocol'`, `'exclusive_activity_running'`, `'files_writing'`, `'files_writing_stalled'`, `'frame_size_unknown'`, `'lid_open_before_motion'`, `'not_connected'`, `'not_on_this_scope'`, `'objective_not_mounted'`, `'objectives_require_turret'`, `'position_unknown'`, `'positions_outside_travel'`, `'positions_unreachable'`, `'post_processing_running'`, `'recording_active'`, `'sequence_name_invalid'`, `'stage_unpowered_before_motion'`, `'step_position_missing'`, `'turret_objectives_unassigned'`, `'turret_slot_ambiguous'`, `'turret_slot_reassigned'` or `'validation_failed'`.
 - `ArgumentRefusedError`: `'not_a_number'`, an axis of `return_to_position` is NaN; no run is started.
+- `HardwareCommandRefusedError`: `'not_connected'`, the motor controller is gone.
+- `RunCheckFailedError`: `'validation_crashed'`, the protocol's validation failed inside LumaViewPro.
+- `CameraReadFailedError`: `'camera_read_failed'`, the camera did not answer its grab state.
+- `BoardNoReplyError`: `'board_no_reply'`, the motor board did not answer the interlocks read.
+- `BoardPortFailedError`: `'board_port_failed'`, the port to the motor board failed.
+- `BoardReplyUnreadableError`: `'board_reply_unreadable'`, the motor board's answer to the interlocks read could not be read.
+- `BoardReportedError`: `'board_reported_error'`, the motor board refused the interlocks read.
 
 **Outcomes by REST status**
 
-- 409: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `already_running`, `exclusive_activity_running`, `recording_active`, `files_writing`, `files_writing_stalled`, `post_processing_running`, `autofocus_running`, `camera_not_streaming`, `camera_not_delivering`, `position_unknown`, `lid_open_before_motion`, `stage_unpowered_before_motion`, `capture_location_unusable`, `frame_size_unknown`, `disk_space_insufficient`, `no_acquiring_channel`, `turret_slot_ambiguous`, `turret_slot_reassigned`, `turret_objectives_unassigned`, `objective_not_mounted`, `camera_range_unread`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `exclusive_activity_running`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `channel_already_in_add`, `composite_two_transmitted_channels`, `composite_video_channel`, `sequence_name_invalid`, `empty_protocol`, `validation_failed`, `composite_needs_two_channels`, `tiling_unknown`, `tiling_scale_unknown`, `zstack_not_configured`, `already_tiled`, `objective_not_in_catalog`, `tiles_outside_travel`, `zslices_outside_travel`, `positions_outside_travel`, `positions_unreachable`, `step_position_missing`, `not_on_this_scope`, `channel_unknown`, `objectives_require_turret`, `objective_not_given`, `focus_not_given`, `overlap_out_of_range`, `values_out_of_range`; [`ArgumentRefusedError`](#ArgumentRefusedError): `not_a_number`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `activity_ended`
-- 500: [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
-- 503: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `not_connected`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `scope_disconnected`; [`SessionClosingError`](#SessionClosingError): `session_closing`
+- 409: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `already_running`, `autofocus_running`, `camera_not_delivering`, `camera_not_streaming`, `camera_range_unread`, `capture_location_unusable`, `disk_space_insufficient`, `exclusive_activity_running`, `files_writing`, `files_writing_stalled`, `frame_size_unknown`, `lid_open_before_motion`, `objective_not_mounted`, `position_unknown`, `post_processing_running`, `recording_active`, `stage_unpowered_before_motion`, `turret_objectives_unassigned`, `turret_slot_ambiguous`, `turret_slot_reassigned`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `exclusive_activity_running`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
+- 422: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `positions_outside_travel`, `channel_unknown`, `empty_protocol`, `not_on_this_scope`, `objectives_require_turret`, `positions_unreachable`, `sequence_name_invalid`, `step_position_missing`, `validation_failed`; [`ArgumentRefusedError`](#ArgumentRefusedError): `not_a_number`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `activity_ended`
+- 500: [`RunCheckFailedError`](#RunCheckFailedError): `validation_crashed`; [`CameraReadFailedError`](#CameraReadFailedError): `camera_read_failed`; [`BoardNoReplyError`](#BoardNoReplyError): `board_no_reply`; [`BoardPortFailedError`](#BoardPortFailedError): `board_port_failed`; [`BoardReplyUnreadableError`](#BoardReplyUnreadableError): `board_reply_unreadable`; [`BoardReportedError`](#BoardReportedError): `board_reported_error`; [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
+- 503: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `not_connected`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_connected`, `scope_disconnected`; [`SessionClosingError`](#SessionClosingError): `session_closing`
 
 <a id="ProtocolRunner.start_zstack"></a>
 ### `ProtocolRunner.start_zstack`
@@ -12100,13 +12229,19 @@ The run's operation, to wait on or to ignore; its result() is the run's outcome.
 - `ArgumentRefusedError`: `'channel_unknown'`, or `'no_channel_selected'` for None; asked before anything is read from the scope.
 - `HardwareCommandRefusedError`: `'not_connected'`, the motor controller is not connected, so the position the run is built around cannot be read. Nothing is started.
 - `ObjectiveUnknownError`: The objective in the light path is unknown, so no slice could say what it was taken with. On a turret scope `'slot_unknown'`, `'slot_unassigned'` or `'not_in_catalog'`: the slot in the light path is not known, has no objective, or has one the catalog lacks. Without a turret `'none_selected'`: no objective has been confirmed. Nothing is started.
-- `ProtocolRunRefusedError`: The runner refused the request (already running, files still writing, hardware not connected); no state was committed.
+- `ProtocolRunRefusedError`: The runner refused the request; no state was committed. The stack is refused as it is built, around the stage's Z, for `'zstack_not_configured'`, a range or a step size that is not above 0, or `'zslices_outside_travel'`, a slice past Z's travel. Any run is refused for `'already_running'`, `'autofocus_running'`, `'camera_not_delivering'`, `'camera_not_streaming'`, `'camera_range_unread'`, `'capture_location_unusable'`, `'channel_unknown'`, `'disk_space_insufficient'`, `'empty_protocol'`, `'exclusive_activity_running'`, `'files_writing'`, `'files_writing_stalled'`, `'frame_size_unknown'`, `'lid_open_before_motion'`, `'not_connected'`, `'not_on_this_scope'`, `'objective_not_mounted'`, `'objectives_require_turret'`, `'position_unknown'`, `'positions_outside_travel'`, `'positions_unreachable'`, `'post_processing_running'`, `'recording_active'`, `'sequence_name_invalid'`, `'stage_unpowered_before_motion'`, `'step_position_missing'`, `'turret_objectives_unassigned'`, `'turret_slot_ambiguous'`, `'turret_slot_reassigned'` or `'validation_failed'`.
+- `RunCheckFailedError`: `'validation_crashed'`, the protocol's validation failed inside LumaViewPro.
+- `CameraReadFailedError`: `'camera_read_failed'`, the camera did not answer its grab state.
+- `BoardNoReplyError`: `'board_no_reply'`, the motor board did not answer the interlocks read.
+- `BoardPortFailedError`: `'board_port_failed'`, the port to the motor board failed.
+- `BoardReplyUnreadableError`: `'board_reply_unreadable'`, the motor board's answer to the interlocks read could not be read.
+- `BoardReportedError`: `'board_reported_error'`, the motor board refused the interlocks read.
 
 **Outcomes by REST status**
 
-- 409: [`AxisMovingError`](#AxisMovingError): `axis_moving`; [`ObjectiveUnknownError`](#ObjectiveUnknownError): `slot_unknown`, `slot_unassigned`, `not_in_catalog`, `none_selected`; [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `already_running`, `exclusive_activity_running`, `recording_active`, `files_writing`, `files_writing_stalled`, `post_processing_running`, `autofocus_running`, `camera_not_streaming`, `camera_not_delivering`, `position_unknown`, `lid_open_before_motion`, `stage_unpowered_before_motion`, `capture_location_unusable`, `frame_size_unknown`, `disk_space_insufficient`, `no_acquiring_channel`, `turret_slot_ambiguous`, `turret_slot_reassigned`, `turret_objectives_unassigned`, `objective_not_mounted`, `camera_range_unread`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `exclusive_activity_running`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): `channel_unknown`, `no_channel_selected`; [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `channel_already_in_add`, `composite_two_transmitted_channels`, `composite_video_channel`, `sequence_name_invalid`, `empty_protocol`, `validation_failed`, `composite_needs_two_channels`, `tiling_unknown`, `tiling_scale_unknown`, `zstack_not_configured`, `already_tiled`, `objective_not_in_catalog`, `tiles_outside_travel`, `zslices_outside_travel`, `positions_outside_travel`, `positions_unreachable`, `step_position_missing`, `not_on_this_scope`, `channel_unknown`, `objectives_require_turret`, `objective_not_given`, `focus_not_given`, `overlap_out_of_range`, `values_out_of_range`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `activity_ended`
-- 500: [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
+- 409: [`AxisMovingError`](#AxisMovingError): `axis_moving`; [`ObjectiveUnknownError`](#ObjectiveUnknownError): `slot_unknown`, `slot_unassigned`, `not_in_catalog`, `none_selected`; [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `already_running`, `autofocus_running`, `camera_not_delivering`, `camera_not_streaming`, `camera_range_unread`, `capture_location_unusable`, `disk_space_insufficient`, `exclusive_activity_running`, `files_writing`, `files_writing_stalled`, `frame_size_unknown`, `lid_open_before_motion`, `objective_not_mounted`, `position_unknown`, `post_processing_running`, `recording_active`, `stage_unpowered_before_motion`, `turret_objectives_unassigned`, `turret_slot_ambiguous`, `turret_slot_reassigned`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `exclusive_activity_running`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
+- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): `channel_unknown`, `no_channel_selected`; [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `zstack_not_configured`, `zslices_outside_travel`, `channel_unknown`, `empty_protocol`, `not_on_this_scope`, `objectives_require_turret`, `positions_outside_travel`, `positions_unreachable`, `sequence_name_invalid`, `step_position_missing`, `validation_failed`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `activity_ended`
+- 500: [`RunCheckFailedError`](#RunCheckFailedError): `validation_crashed`; [`CameraReadFailedError`](#CameraReadFailedError): `camera_read_failed`; [`BoardNoReplyError`](#BoardNoReplyError): `board_no_reply`; [`BoardPortFailedError`](#BoardPortFailedError): `board_port_failed`; [`BoardReplyUnreadableError`](#BoardReplyUnreadableError): `board_reply_unreadable`; [`BoardReportedError`](#BoardReportedError): `board_reported_error`; [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
 - 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_connected`, `scope_disconnected`; [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `not_connected`; [`SessionClosingError`](#SessionClosingError): `session_closing`
 
 <a id="ProtocolSizeAdvisory"></a>

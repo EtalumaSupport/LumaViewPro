@@ -135,6 +135,49 @@ _CAMERA_LANE_POLL_S = 0.01
 # a channel or a plane.
 _POST_RUN_WRITES_WAIT_S = 600.0
 
+# What ``prepare`` refuses a run for, every kind of run alike: the reasons a
+# run start publishes, so a client codes its branches against what can
+# happen. ``tests/guards/test_a_run_start_names_what_prepare_refuses.py``
+# holds these to what ``prepare`` and everything it calls can raise.
+RUN_REFUSAL_REASONS = (
+    'already_running',
+    'autofocus_running',
+    'camera_not_delivering',
+    'camera_not_streaming',
+    'camera_range_unread',
+    'capture_location_unusable',
+    'channel_unknown',
+    'disk_space_insufficient',
+    'empty_protocol',
+    'exclusive_activity_running',
+    'files_writing',
+    'files_writing_stalled',
+    'frame_size_unknown',
+    'lid_open_before_motion',
+    'not_connected',
+    'not_on_this_scope',
+    'objective_not_mounted',
+    'objectives_require_turret',
+    'position_unknown',
+    'positions_outside_travel',
+    'positions_unreachable',
+    'post_processing_running',
+    'recording_active',
+    'sequence_name_invalid',
+    'stage_unpowered_before_motion',
+    'step_position_missing',
+    'turret_objectives_unassigned',
+    'turret_slot_ambiguous',
+    'turret_slot_reassigned',
+    'validation_failed',
+)
+# What ``prepare`` refuses a composite run for besides.
+COMPOSITE_REFUSAL_REASONS = (
+    'composite_needs_two_channels',
+    'composite_two_transmitted_channels',
+    'composite_video_channel',
+)
+
 
 """
 step_dict = {

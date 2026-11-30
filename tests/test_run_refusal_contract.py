@@ -37,7 +37,6 @@ refusal boundary) is locked by tests/test_protocol_start_refusal_ui_gate.py.
 """
 
 from tests.protocol_drives import a_claim_its_scope_asks, no_post_run_builds
-import ast
 import datetime
 import threading
 import time
@@ -1119,93 +1118,13 @@ def test_every_runner_refusal_reason_is_covered():
     coverage because nothing coupled the scenario list to the refusal
     vocabulary.
     """
-    import typing
-
-    from _lumascope.lib.stage_interlock import REFUSED_BEFORE_MOTION
-    from _lumascope.modules.common_utils import NoRoomToStart
-    from _lumascope.modules.sequenced_capture_runner import FilesStillWriting
     from tests import ast_seams
+    from tests.run_refusal_census import RunRefusalReasons
 
     raised = set()
     unread = []
-    # A start's free-space refusal and its file-drain refusal are each one
-    # judge's answer, handed on as it came (``reason=no_room.reason``): their
-    # reasons are the ones the record's type admits, read from that type,
-    # never a second list kept here.
-    judges = {
-        judge: set(typing.get_args(typing.get_type_hints(record)['reason']))
-        for judge, record in (
-            ('room_to_start', NoRoomToStart),
-            ('files_still_writing', FilesStillWriting),
-        )
-    }
-
-    class ReasonCollector(ast.NodeVisitor):
-        def __init__(self, rel_path):
-            self.rel_path = rel_path
-            self.params = [set()]
-            self.answers = [{}]
-
-        def _visit_def(self, node):
-            args = node.args
-            names = {a.arg for a in args.posonlyargs + args.args + args.kwonlyargs}
-            self.params.append(names)
-            # The names this function binds to a judge's answer.
-            answers = {}
-            for sub in ast.walk(node):
-                if isinstance(sub, ast.Assign) and isinstance(sub.value, ast.Call):
-                    func = sub.value.func
-                    judge = getattr(func, 'attr', None) or getattr(func, 'id', None)
-                    if judge in judges:
-                        for target in sub.targets:
-                            if isinstance(target, ast.Name):
-                                answers[target.id] = judges[judge]
-            self.answers.append(answers)
-            self.generic_visit(node)
-            self.answers.pop()
-            self.params.pop()
-
-        visit_FunctionDef = visit_AsyncFunctionDef = _visit_def
-
-        def visit_Call(self, node):
-            callee = getattr(node.func, 'attr', None) or getattr(node.func, 'id', None)
-            # Any _refuse* funnel or _refusal* builder, not one exact spelling:
-            # a second refusal site naming its funnel for what it refuses would
-            # otherwise be invisible to this census, which is the drift it
-            # exists to stop.
-            is_funnel = callee is not None and callee.startswith('_refus')
-            if is_funnel or callee in ('ProtocolRunRefusedError', 'RunCheckFailedError'):
-                for kw in node.keywords:
-                    if kw.arg != 'reason':
-                        continue
-                    handed_on = (
-                        isinstance(kw.value, ast.Attribute)
-                        and kw.value.attr == 'reason'
-                        and isinstance(kw.value.value, ast.Name)
-                        and kw.value.value.id in self.answers[-1]
-                    )
-                    # An open interlock's refusal is read from the interlocks'
-                    # one table (``REFUSED_BEFORE_MOTION[interlock]``): its
-                    # reasons are the table's values.
-                    by_interlock = (
-                        isinstance(kw.value, ast.Subscript)
-                        and isinstance(kw.value.value, ast.Name)
-                        and kw.value.value.id == 'REFUSED_BEFORE_MOTION'
-                    )
-                    if isinstance(kw.value, ast.Constant):
-                        raised.add(kw.value.value)
-                    elif by_interlock:
-                        raised.update(REFUSED_BEFORE_MOTION.values())
-                    elif handed_on:
-                        raised.update(self.answers[-1][kw.value.value.id])
-                    elif not (isinstance(kw.value, ast.Name) and kw.value.id in self.params[-1]):
-                        unread.append(
-                            f'{self.rel_path}:{node.lineno} reason={ast.unparse(kw.value)}'
-                        )
-            self.generic_visit(node)
-
     for rel_path, tree in ast_seams.iter_package_modules(('src/_lumascope/modules',)):
-        ReasonCollector(rel_path).visit(tree)
+        RunRefusalReasons(rel_path, raised, unread).visit(tree)
     assert raised, 'found no refusal reasons in production source; the scan is broken'
     assert not unread, (
         f'refusal reasons this census cannot read: {unread}. Pass the reason as a '

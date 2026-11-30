@@ -19,9 +19,9 @@ module's marked function among them:
 3. **An outcome says which.** An entry naming an outcome class with more
    than one reason, a refusal, a fault or a notice alike, names the
    reasons (``'not_connected'``): one that names none is published with
-   every reason of its class, which a client codes against. The entries
-   that do not yet are pinned, and the pin only shrinks. Nor does an entry
-   say its ``reason`` says how: what it does not quote is not published.
+   every reason of its class, which a client codes against. Nor does an
+   entry say its ``reason`` says how: what it does not quote is not
+   published.
 4. **Stated.** Every marked member has a section, ``Nothing.`` for one
    that raises nothing, so "has not said" is no state a member can be in;
    each one without is named.
@@ -65,32 +65,6 @@ _AT_ENTRY_INDENT = re.compile(r'^ {4}\S.*$', re.M)
 _CODE_TOKEN = re.compile(r"``'?([a-z][a-z0-9_]*)'?``")
 # The section of a member that raises nothing a caller handles.
 _NOTHING = '    Nothing.'
-
-# The run starters' refusals, which state the whole class. What a run is
-# refused for is what SequencedCaptureRunner.prepare() checks, most of the
-# class for every kind of run, and it changes as prepare() does; a list of
-# reasons here would be a copy of prepare() that nothing holds to it, and
-# the first check added or removed there would publish a wrong list. An
-# entry that quotes none is published as every reason of its class, which
-# is never wrong. The set only shrinks: a pair leaves it when its entry
-# names its reasons from a source that cannot drift from prepare().
-_REASON_UNNAMED_PINNED = frozenset(
-    {
-        ('ProtocolRunner.start_autofocus', 'ProtocolRunRefusedError'),
-        ('ProtocolRunner.start_autofocus_all_steps', 'ProtocolRunRefusedError'),
-        ('ProtocolRunner.start_composite', 'ProtocolRunRefusedError'),
-        ('ProtocolRunner.start_protocol', 'ProtocolRunRefusedError'),
-        ('ProtocolRunner.start_single_scan', 'ProtocolRunRefusedError'),
-        ('ProtocolRunner.start_zstack', 'ProtocolRunRefusedError'),
-        # Each run_ waiting form refuses as its start does.
-        ('ProtocolRunner.run_autofocus', 'ProtocolRunRefusedError'),
-        ('ProtocolRunner.run_autofocus_all_steps', 'ProtocolRunRefusedError'),
-        ('ProtocolRunner.run_composite', 'ProtocolRunRefusedError'),
-        ('ProtocolRunner.run_protocol', 'ProtocolRunRefusedError'),
-        ('ProtocolRunner.run_single_scan', 'ProtocolRunRefusedError'),
-        ('ProtocolRunner.run_zstack', 'ProtocolRunRefusedError'),
-    }
-)
 
 
 def _sections(marked: dict[str, Marked] | None = None):
@@ -244,12 +218,7 @@ def test_every_outcome_with_several_reasons_names_its_reason():
         for name, words in _ENTRY.findall(section)
         if name in _ROOT and _multi_reason(_ROOT[name]) and not _QUOTED_REASON.search(words)
     }
-    assert unnamed - _REASON_UNNAMED_PINNED == set(), (
-        f"quote the reason, as 'not_connected': {sorted(unnamed - _REASON_UNNAMED_PINNED)}"
-    )
-    assert _REASON_UNNAMED_PINNED - unnamed == set(), (
-        f'named now, so take them out of the pin: {sorted(_REASON_UNNAMED_PINNED - unnamed)}'
-    )
+    assert unnamed == set(), f"quote the reason, as 'not_connected': {sorted(unnamed)}"
 
 
 # Words that send the reader to the raised reason for what the entry does

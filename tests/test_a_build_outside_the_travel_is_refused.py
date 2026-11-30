@@ -104,6 +104,24 @@ def test_a_stack_with_a_slice_outside_the_travel_is_refused():
     assert proto.steps()['Name'][0] in str(refusal)
 
 
+def test_a_z_stack_start_refuses_a_stack_past_the_travel(sim_session):
+    """``start_zstack`` builds its stack around the stage's Z before the run is prepared,
+    so a range past Z's travel is refused there, as its contract publishes, and starts nothing."""
+    from tests.scope_fakes import home_sim_scope
+
+    home_sim_scope(sim_session.scope)
+    z_max_um = sim_session.scope.motion.axis_limits('Z').max_um
+    sim_session.update_settings('zstack.range', 4 * z_max_um)
+    sim_session.update_settings('zstack.step_size', z_max_um)
+    runner = sim_session.protocol_runner()
+
+    with pytest.raises(ProtocolRunRefusedError) as refusal:
+        runner.start_zstack(channel='BF')
+
+    assert refusal.value.reason == 'zslices_outside_travel'
+    assert not sim_session.live_work.work
+
+
 @pytest.mark.parametrize(
     ('range_um', 'step_um'), [(0.0, 20.0), (100.0, 0.0), (-100.0, 20.0), (100.0, -20.0)]
 )

@@ -27,6 +27,7 @@ from _lumascope.modules.exceptions import (
     ProtocolRunRefusedError,
 )
 from _lumascope.modules.scope_session import ScopeSession
+from _lumascope.modules.sequenced_capture_runner import RUN_REFUSAL_REASONS
 from _lumascope.rest import problems
 from _lumascope.rest.app import build_app
 from tests.settings_fixtures import complete_settings
@@ -88,15 +89,26 @@ def test_a_bench_read_has_no_route(described):
     assert not [p for p in described['paths'] if 'read_limit_switches' in p]
 
 
-def test_an_entry_that_quotes_no_reason_is_described_with_every_reason_of_its_class(described):
-    refusals = _refusals(described, '/api/v1/handles/ProtocolRunner/{handle_id}/start_single_scan')
+def test_an_entry_that_quotes_no_reason_is_described_with_every_reason_of_its_class():
+    """No published entry quotes none (the contract guard), so the rule is read on a section written here."""
+    doc = 'Raises:\n    ProtocolRunRefusedError: The run was refused.\n'
+
+    described = problems.declared(doc, problems.outcome_classes(), on_the_wire=True)
 
     said = {
-        reason: status
-        for status, classes in refusals.items()
-        for reason in classes.get('ProtocolRunRefusedError', [])
+        reason: str(status)
+        for status, response in described.items()
+        for reason in response['x-outcomes'].get('ProtocolRunRefusedError', [])
     }
     assert said == {r: _status(ProtocolRunRefusedError, r) for r in ProtocolRunRefusedError.causes}
+
+
+def test_a_run_start_is_described_with_what_a_run_can_be_refused_for(described):
+    """Not every reason of the class: a third of them belong to building or editing a protocol."""
+    refusals = _refusals(described, '/api/v1/handles/ProtocolRunner/{handle_id}/start_single_scan')
+
+    said = {r for classes in refusals.values() for r in classes.get('ProtocolRunRefusedError', [])}
+    assert said == set(RUN_REFUSAL_REASONS)
 
 
 def test_a_read_that_enters_a_lane_names_the_lanes_refusals_and_no_other(described):

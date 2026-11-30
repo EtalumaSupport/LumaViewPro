@@ -42,7 +42,7 @@ from _lumascope.modules.sequenced_capture_runner import (
 )
 
 from _lumascope.lvp_logger import logger
-from _lumascope.modules.api_surface import Admission, FilePath, api
+from _lumascope.modules.api_surface import Admission, FilePath, admitted_by_of, api
 
 
 class ProtocolRunner:
@@ -106,10 +106,39 @@ class ProtocolRunner:
         Raises:
             ProtocolRunRefusedError: The run was refused before any state
                 was committed; no operation is returned and no run is
-                started; among the refusals, a step or
-                ``return_to_position`` outside the stage's travel.
+                started; ``'positions_outside_travel'`` among the refusals,
+                a step or ``return_to_position`` outside the stage's travel.
+                Any run is refused for ``'already_running'``, ``'autofocus_running'``,
+                ``'camera_not_delivering'``, ``'camera_not_streaming'``,
+                ``'camera_range_unread'``, ``'capture_location_unusable'``,
+                ``'channel_unknown'``, ``'disk_space_insufficient'``,
+                ``'empty_protocol'``, ``'exclusive_activity_running'``,
+                ``'files_writing'``, ``'files_writing_stalled'``,
+                ``'frame_size_unknown'``, ``'lid_open_before_motion'``,
+                ``'not_connected'``, ``'not_on_this_scope'``,
+                ``'objective_not_mounted'``, ``'objectives_require_turret'``,
+                ``'position_unknown'``, ``'positions_outside_travel'``,
+                ``'positions_unreachable'``, ``'post_processing_running'``,
+                ``'recording_active'``, ``'sequence_name_invalid'``,
+                ``'stage_unpowered_before_motion'``, ``'step_position_missing'``,
+                ``'turret_objectives_unassigned'``, ``'turret_slot_ambiguous'``,
+                ``'turret_slot_reassigned'`` or ``'validation_failed'``.
             ArgumentRefusedError: ``'not_a_number'``, an axis of
                 ``return_to_position`` is NaN; no run is started.
+            HardwareCommandRefusedError: ``'not_connected'``, the motor
+                controller is gone.
+            RunCheckFailedError: ``'validation_crashed'``, the protocol's
+                validation failed inside LumaViewPro.
+            CameraReadFailedError: ``'camera_read_failed'``, the camera did
+                not answer its grab state.
+            BoardNoReplyError: ``'board_no_reply'``, the motor board did not
+                answer the interlocks read.
+            BoardPortFailedError: ``'board_port_failed'``, the port to the
+                motor board failed.
+            BoardReplyUnreadableError: ``'board_reply_unreadable'``, the motor
+                board's answer to the interlocks read could not be read.
+            BoardReportedError: ``'board_reported_error'``, the motor board
+                refused the interlocks read.
         """
         return self._run(
             settings=self.session.settings_snapshot,
@@ -154,7 +183,36 @@ class ProtocolRunner:
         Raises:
             ProtocolRunRefusedError: The run was refused before any state
                 was committed; no operation is returned and no run is
-                started.
+                started. Any run is refused for ``'already_running'``,
+                ``'autofocus_running'``,
+                ``'camera_not_delivering'``, ``'camera_not_streaming'``,
+                ``'camera_range_unread'``, ``'capture_location_unusable'``,
+                ``'channel_unknown'``, ``'disk_space_insufficient'``,
+                ``'empty_protocol'``, ``'exclusive_activity_running'``,
+                ``'files_writing'``, ``'files_writing_stalled'``,
+                ``'frame_size_unknown'``, ``'lid_open_before_motion'``,
+                ``'not_connected'``, ``'not_on_this_scope'``,
+                ``'objective_not_mounted'``, ``'objectives_require_turret'``,
+                ``'position_unknown'``, ``'positions_outside_travel'``,
+                ``'positions_unreachable'``, ``'post_processing_running'``,
+                ``'recording_active'``, ``'sequence_name_invalid'``,
+                ``'stage_unpowered_before_motion'``, ``'step_position_missing'``,
+                ``'turret_objectives_unassigned'``, ``'turret_slot_ambiguous'``,
+                ``'turret_slot_reassigned'`` or ``'validation_failed'``.
+            HardwareCommandRefusedError: ``'not_connected'``, the motor
+                controller is gone.
+            RunCheckFailedError: ``'validation_crashed'``, the protocol's
+                validation failed inside LumaViewPro.
+            CameraReadFailedError: ``'camera_read_failed'``, the camera did
+                not answer its grab state.
+            BoardNoReplyError: ``'board_no_reply'``, the motor board did not
+                answer the interlocks read.
+            BoardPortFailedError: ``'board_port_failed'``, the port to the
+                motor board failed.
+            BoardReplyUnreadableError: ``'board_reply_unreadable'``, the motor
+                board's answer to the interlocks read could not be read.
+            BoardReportedError: ``'board_reported_error'``, the motor board
+                refused the interlocks read.
         """
         return self._run(
             settings=self.session.settings_snapshot,
@@ -210,10 +268,39 @@ class ProtocolRunner:
                 known, has no objective, or has one the catalog lacks.
                 Without a turret ``'none_selected'``: no objective has been
                 confirmed. Nothing is started.
-            ProtocolRunRefusedError: Fewer than two channels are set to
-                capture an image, so nothing could be merged; or the
-                runner refused the run itself (already running, files
-                still writing, hardware not connected).
+            ProtocolRunRefusedError: The run was refused before any state
+                was committed. A composite is refused besides for
+                ``'composite_needs_two_channels'``, fewer than two channels
+                are set to capture an image, so nothing could be merged;
+                ``'composite_two_transmitted_channels'`` or
+                ``'composite_video_channel'``. Any run is refused for
+                ``'already_running'``, ``'autofocus_running'``,
+                ``'camera_not_delivering'``, ``'camera_not_streaming'``,
+                ``'camera_range_unread'``, ``'capture_location_unusable'``,
+                ``'channel_unknown'``, ``'disk_space_insufficient'``,
+                ``'empty_protocol'``, ``'exclusive_activity_running'``,
+                ``'files_writing'``, ``'files_writing_stalled'``,
+                ``'frame_size_unknown'``, ``'lid_open_before_motion'``,
+                ``'not_connected'``, ``'not_on_this_scope'``,
+                ``'objective_not_mounted'``, ``'objectives_require_turret'``,
+                ``'position_unknown'``, ``'positions_outside_travel'``,
+                ``'positions_unreachable'``, ``'post_processing_running'``,
+                ``'recording_active'``, ``'sequence_name_invalid'``,
+                ``'stage_unpowered_before_motion'``, ``'step_position_missing'``,
+                ``'turret_objectives_unassigned'``, ``'turret_slot_ambiguous'``,
+                ``'turret_slot_reassigned'`` or ``'validation_failed'``.
+            RunCheckFailedError: ``'validation_crashed'``, the protocol's
+                validation failed inside LumaViewPro.
+            CameraReadFailedError: ``'camera_read_failed'``, the camera did
+                not answer its grab state.
+            BoardNoReplyError: ``'board_no_reply'``, the motor board did not
+                answer the interlocks read.
+            BoardPortFailedError: ``'board_port_failed'``, the port to the
+                motor board failed.
+            BoardReplyUnreadableError: ``'board_reply_unreadable'``, the motor
+                board's answer to the interlocks read could not be read.
+            BoardReportedError: ``'board_reported_error'``, the motor board
+                refused the interlocks read.
         """
         import _lumascope.modules.config_helpers as config_helpers
 
@@ -322,9 +409,35 @@ class ProtocolRunner:
                 known, has no objective, or has one the catalog lacks.
                 Without a turret ``'none_selected'``: no objective has been
                 confirmed. Nothing is started.
-            ProtocolRunRefusedError: The runner refused the request
-                (already running, files still writing, hardware not
-                connected); no state was committed.
+            ProtocolRunRefusedError: The runner refused the request; no
+                state was committed. Any run is refused for
+                ``'already_running'``, ``'autofocus_running'``,
+                ``'camera_not_delivering'``, ``'camera_not_streaming'``,
+                ``'camera_range_unread'``, ``'capture_location_unusable'``,
+                ``'channel_unknown'``, ``'disk_space_insufficient'``,
+                ``'empty_protocol'``, ``'exclusive_activity_running'``,
+                ``'files_writing'``, ``'files_writing_stalled'``,
+                ``'frame_size_unknown'``, ``'lid_open_before_motion'``,
+                ``'not_connected'``, ``'not_on_this_scope'``,
+                ``'objective_not_mounted'``, ``'objectives_require_turret'``,
+                ``'position_unknown'``, ``'positions_outside_travel'``,
+                ``'positions_unreachable'``, ``'post_processing_running'``,
+                ``'recording_active'``, ``'sequence_name_invalid'``,
+                ``'stage_unpowered_before_motion'``, ``'step_position_missing'``,
+                ``'turret_objectives_unassigned'``, ``'turret_slot_ambiguous'``,
+                ``'turret_slot_reassigned'`` or ``'validation_failed'``.
+            RunCheckFailedError: ``'validation_crashed'``, the protocol's
+                validation failed inside LumaViewPro.
+            CameraReadFailedError: ``'camera_read_failed'``, the camera did
+                not answer its grab state.
+            BoardNoReplyError: ``'board_no_reply'``, the motor board did not
+                answer the interlocks read.
+            BoardPortFailedError: ``'board_port_failed'``, the port to the
+                motor board failed.
+            BoardReplyUnreadableError: ``'board_reply_unreadable'``, the motor
+                board's answer to the interlocks read could not be read.
+            BoardReportedError: ``'board_reported_error'``, the motor board
+                refused the interlocks read.
         """
         import _lumascope.modules.config_helpers as config_helpers
 
@@ -407,9 +520,37 @@ class ProtocolRunner:
             the run's outcome.
 
         Raises:
-            ProtocolRunRefusedError: The runner refused the request
-                (already running, files still writing, hardware not
-                connected, a step it cannot run); no state was committed.
+            ProtocolRunRefusedError: The runner refused the request; no
+                state was committed. Any run is refused for
+                ``'already_running'``, ``'autofocus_running'``,
+                ``'camera_not_delivering'``, ``'camera_not_streaming'``,
+                ``'camera_range_unread'``, ``'capture_location_unusable'``,
+                ``'channel_unknown'``, ``'disk_space_insufficient'``,
+                ``'empty_protocol'``, ``'exclusive_activity_running'``,
+                ``'files_writing'``, ``'files_writing_stalled'``,
+                ``'frame_size_unknown'``, ``'lid_open_before_motion'``,
+                ``'not_connected'``, ``'not_on_this_scope'``,
+                ``'objective_not_mounted'``, ``'objectives_require_turret'``,
+                ``'position_unknown'``, ``'positions_outside_travel'``,
+                ``'positions_unreachable'``, ``'post_processing_running'``,
+                ``'recording_active'``, ``'sequence_name_invalid'``,
+                ``'stage_unpowered_before_motion'``, ``'step_position_missing'``,
+                ``'turret_objectives_unassigned'``, ``'turret_slot_ambiguous'``,
+                ``'turret_slot_reassigned'`` or ``'validation_failed'``.
+            HardwareCommandRefusedError: ``'not_connected'``, the motor
+                controller is gone.
+            RunCheckFailedError: ``'validation_crashed'``, the protocol's
+                validation failed inside LumaViewPro.
+            CameraReadFailedError: ``'camera_read_failed'``, the camera did
+                not answer its grab state.
+            BoardNoReplyError: ``'board_no_reply'``, the motor board did not
+                answer the interlocks read.
+            BoardPortFailedError: ``'board_port_failed'``, the port to the
+                motor board failed.
+            BoardReplyUnreadableError: ``'board_reply_unreadable'``, the motor
+                board's answer to the interlocks read could not be read.
+            BoardReportedError: ``'board_reported_error'``, the motor board
+                refused the interlocks read.
         """
         scan = protocol.copy_for_execution()
         scan.modify_autofocus_all_steps(enabled=True)
@@ -499,9 +640,38 @@ class ProtocolRunner:
                 known, has no objective, or has one the catalog lacks.
                 Without a turret ``'none_selected'``: no objective has been
                 confirmed. Nothing is started.
-            ProtocolRunRefusedError: The runner refused the request
-                (already running, files still writing, hardware not
-                connected); no state was committed.
+            ProtocolRunRefusedError: The runner refused the request; no
+                state was committed. The stack is refused as it is built,
+                around the stage's Z, for ``'zstack_not_configured'``, a
+                range or a step size that is not above 0, or
+                ``'zslices_outside_travel'``, a slice past Z's travel. Any run
+                is refused for ``'already_running'``, ``'autofocus_running'``,
+                ``'camera_not_delivering'``, ``'camera_not_streaming'``,
+                ``'camera_range_unread'``, ``'capture_location_unusable'``,
+                ``'channel_unknown'``, ``'disk_space_insufficient'``,
+                ``'empty_protocol'``, ``'exclusive_activity_running'``,
+                ``'files_writing'``, ``'files_writing_stalled'``,
+                ``'frame_size_unknown'``, ``'lid_open_before_motion'``,
+                ``'not_connected'``, ``'not_on_this_scope'``,
+                ``'objective_not_mounted'``, ``'objectives_require_turret'``,
+                ``'position_unknown'``, ``'positions_outside_travel'``,
+                ``'positions_unreachable'``, ``'post_processing_running'``,
+                ``'recording_active'``, ``'sequence_name_invalid'``,
+                ``'stage_unpowered_before_motion'``, ``'step_position_missing'``,
+                ``'turret_objectives_unassigned'``, ``'turret_slot_ambiguous'``,
+                ``'turret_slot_reassigned'`` or ``'validation_failed'``.
+            RunCheckFailedError: ``'validation_crashed'``, the protocol's
+                validation failed inside LumaViewPro.
+            CameraReadFailedError: ``'camera_read_failed'``, the camera did
+                not answer its grab state.
+            BoardNoReplyError: ``'board_no_reply'``, the motor board did not
+                answer the interlocks read.
+            BoardPortFailedError: ``'board_port_failed'``, the port to the
+                motor board failed.
+            BoardReplyUnreadableError: ``'board_reply_unreadable'``, the motor
+                board's answer to the interlocks read could not be read.
+            BoardReportedError: ``'board_reported_error'``, the motor board
+                refused the interlocks read.
         """
         import _lumascope.modules.config_helpers as config_helpers
 
@@ -547,7 +717,7 @@ class ProtocolRunner:
     # REST a start's job, with Prefer: wait, is the waiting form.
     # ------------------------------------------------------------------
 
-    @api(in_process=True)
+    @api(in_process=True, admitted_by=admitted_by_of(start_single_scan))
     def run_single_scan(
         self,
         protocol: Protocol,
@@ -581,7 +751,31 @@ class ProtocolRunner:
             ArgumentRefusedError: ``'not_a_number'`` or ``'out_of_range'``,
                 ``timeout_s`` is not a wait from 0 to 30 days. Nothing was
                 started.
-            ProtocolRunRefusedError: As ``start_single_scan``; nothing was started.
+            ProtocolRunRefusedError: As ``start_single_scan``; nothing was
+                started: ``'already_running'``, ``'autofocus_running'``,
+                ``'camera_not_delivering'``, ``'camera_not_streaming'``,
+                ``'camera_range_unread'``, ``'capture_location_unusable'``,
+                ``'channel_unknown'``, ``'disk_space_insufficient'``,
+                ``'empty_protocol'``, ``'exclusive_activity_running'``,
+                ``'files_writing'``, ``'files_writing_stalled'``,
+                ``'frame_size_unknown'``, ``'lid_open_before_motion'``,
+                ``'not_connected'``, ``'not_on_this_scope'``,
+                ``'objective_not_mounted'``, ``'objectives_require_turret'``,
+                ``'position_unknown'``, ``'positions_outside_travel'``,
+                ``'positions_unreachable'``, ``'post_processing_running'``,
+                ``'recording_active'``, ``'sequence_name_invalid'``,
+                ``'stage_unpowered_before_motion'``, ``'step_position_missing'``,
+                ``'turret_objectives_unassigned'``, ``'turret_slot_ambiguous'``,
+                ``'turret_slot_reassigned'`` or ``'validation_failed'``.
+            HardwareCommandRefusedError: ``'not_connected'``, as
+                ``start_single_scan``.
+            RunCheckFailedError: ``'validation_crashed'``, as ``start_single_scan``.
+            CameraReadFailedError: ``'camera_read_failed'``, as ``start_single_scan``.
+            BoardNoReplyError: ``'board_no_reply'``, as ``start_single_scan``.
+            BoardPortFailedError: ``'board_port_failed'``, as ``start_single_scan``.
+            BoardReplyUnreadableError: ``'board_reply_unreadable'``, as
+                ``start_single_scan``.
+            BoardReportedError: ``'board_reported_error'``, as ``start_single_scan``.
             BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on the
                 UI thread, whose form is ``start_single_scan``. Nothing was started.
             RunWaitExpiredError: ``'still_running'``, a ``TimeoutError``:
@@ -602,7 +796,7 @@ class ProtocolRunner:
             timeout_s,
         )
 
-    @api(in_process=True)
+    @api(in_process=True, admitted_by=admitted_by_of(start_protocol))
     def run_protocol(
         self,
         protocol: Protocol,
@@ -633,7 +827,31 @@ class ProtocolRunner:
             ArgumentRefusedError: ``'not_a_number'`` or ``'out_of_range'``,
                 ``timeout_s`` is not a wait from 0 to 30 days. Nothing was
                 started.
-            ProtocolRunRefusedError: As ``start_protocol``; nothing was started.
+            ProtocolRunRefusedError: As ``start_protocol``; nothing was
+                started: ``'already_running'``, ``'autofocus_running'``,
+                ``'camera_not_delivering'``, ``'camera_not_streaming'``,
+                ``'camera_range_unread'``, ``'capture_location_unusable'``,
+                ``'channel_unknown'``, ``'disk_space_insufficient'``,
+                ``'empty_protocol'``, ``'exclusive_activity_running'``,
+                ``'files_writing'``, ``'files_writing_stalled'``,
+                ``'frame_size_unknown'``, ``'lid_open_before_motion'``,
+                ``'not_connected'``, ``'not_on_this_scope'``,
+                ``'objective_not_mounted'``, ``'objectives_require_turret'``,
+                ``'position_unknown'``, ``'positions_outside_travel'``,
+                ``'positions_unreachable'``, ``'post_processing_running'``,
+                ``'recording_active'``, ``'sequence_name_invalid'``,
+                ``'stage_unpowered_before_motion'``, ``'step_position_missing'``,
+                ``'turret_objectives_unassigned'``, ``'turret_slot_ambiguous'``,
+                ``'turret_slot_reassigned'`` or ``'validation_failed'``.
+            HardwareCommandRefusedError: ``'not_connected'``, as
+                ``start_protocol``.
+            RunCheckFailedError: ``'validation_crashed'``, as ``start_protocol``.
+            CameraReadFailedError: ``'camera_read_failed'``, as ``start_protocol``.
+            BoardNoReplyError: ``'board_no_reply'``, as ``start_protocol``.
+            BoardPortFailedError: ``'board_port_failed'``, as ``start_protocol``.
+            BoardReplyUnreadableError: ``'board_reply_unreadable'``, as
+                ``start_protocol``.
+            BoardReportedError: ``'board_reported_error'``, as ``start_protocol``.
             BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on the
                 UI thread, whose form is ``start_protocol``. Nothing was started.
             RunWaitExpiredError: ``'still_running'``, a ``TimeoutError``:
@@ -653,7 +871,7 @@ class ProtocolRunner:
             timeout_s,
         )
 
-    @api(in_process=True)
+    @api(in_process=True, admitted_by=admitted_by_of(start_autofocus))
     def run_autofocus(
         self,
         channel: str | None,
@@ -698,7 +916,29 @@ class ProtocolRunner:
             ObjectiveUnknownError: ``'slot_unknown'``, ``'slot_unassigned'``,
                 ``'not_in_catalog'`` or ``'none_selected'``, as
                 ``start_autofocus``. Nothing was started.
-            ProtocolRunRefusedError: As ``start_autofocus``; nothing was started.
+            ProtocolRunRefusedError: As ``start_autofocus``; nothing was
+                started: ``'already_running'``, ``'autofocus_running'``,
+                ``'camera_not_delivering'``, ``'camera_not_streaming'``,
+                ``'camera_range_unread'``, ``'capture_location_unusable'``,
+                ``'channel_unknown'``, ``'disk_space_insufficient'``,
+                ``'empty_protocol'``, ``'exclusive_activity_running'``,
+                ``'files_writing'``, ``'files_writing_stalled'``,
+                ``'frame_size_unknown'``, ``'lid_open_before_motion'``,
+                ``'not_connected'``, ``'not_on_this_scope'``,
+                ``'objective_not_mounted'``, ``'objectives_require_turret'``,
+                ``'position_unknown'``, ``'positions_outside_travel'``,
+                ``'positions_unreachable'``, ``'post_processing_running'``,
+                ``'recording_active'``, ``'sequence_name_invalid'``,
+                ``'stage_unpowered_before_motion'``, ``'step_position_missing'``,
+                ``'turret_objectives_unassigned'``, ``'turret_slot_ambiguous'``,
+                ``'turret_slot_reassigned'`` or ``'validation_failed'``.
+            RunCheckFailedError: ``'validation_crashed'``, as ``start_autofocus``.
+            CameraReadFailedError: ``'camera_read_failed'``, as ``start_autofocus``.
+            BoardNoReplyError: ``'board_no_reply'``, as ``start_autofocus``.
+            BoardPortFailedError: ``'board_port_failed'``, as ``start_autofocus``.
+            BoardReplyUnreadableError: ``'board_reply_unreadable'``, as
+                ``start_autofocus``.
+            BoardReportedError: ``'board_reported_error'``, as ``start_autofocus``.
             BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on the
                 UI thread, whose form is ``start_autofocus``. Nothing was started.
             RunWaitExpiredError: ``'still_running'``, a ``TimeoutError``:
@@ -719,7 +959,7 @@ class ProtocolRunner:
             timeout_s,
         )
 
-    @api(in_process=True)
+    @api(in_process=True, admitted_by=admitted_by_of(start_autofocus_all_steps))
     def run_autofocus_all_steps(
         self,
         protocol: Protocol,
@@ -741,7 +981,35 @@ class ProtocolRunner:
             ArgumentRefusedError: ``'not_a_number'`` or ``'out_of_range'``,
                 ``timeout_s`` is not a wait from 0 to 30 days. Nothing was
                 started.
-            ProtocolRunRefusedError: As ``start_autofocus_all_steps``; nothing was started.
+            ProtocolRunRefusedError: As ``start_autofocus_all_steps``; nothing
+                was started: ``'already_running'``, ``'autofocus_running'``,
+                ``'camera_not_delivering'``, ``'camera_not_streaming'``,
+                ``'camera_range_unread'``, ``'capture_location_unusable'``,
+                ``'channel_unknown'``, ``'disk_space_insufficient'``,
+                ``'empty_protocol'``, ``'exclusive_activity_running'``,
+                ``'files_writing'``, ``'files_writing_stalled'``,
+                ``'frame_size_unknown'``, ``'lid_open_before_motion'``,
+                ``'not_connected'``, ``'not_on_this_scope'``,
+                ``'objective_not_mounted'``, ``'objectives_require_turret'``,
+                ``'position_unknown'``, ``'positions_outside_travel'``,
+                ``'positions_unreachable'``, ``'post_processing_running'``,
+                ``'recording_active'``, ``'sequence_name_invalid'``,
+                ``'stage_unpowered_before_motion'``, ``'step_position_missing'``,
+                ``'turret_objectives_unassigned'``, ``'turret_slot_ambiguous'``,
+                ``'turret_slot_reassigned'`` or ``'validation_failed'``.
+            HardwareCommandRefusedError: ``'not_connected'``, as
+                ``start_autofocus_all_steps``.
+            RunCheckFailedError: ``'validation_crashed'``, as
+                ``start_autofocus_all_steps``.
+            CameraReadFailedError: ``'camera_read_failed'``, as
+                ``start_autofocus_all_steps``.
+            BoardNoReplyError: ``'board_no_reply'``, as ``start_autofocus_all_steps``.
+            BoardPortFailedError: ``'board_port_failed'``, as
+                ``start_autofocus_all_steps``.
+            BoardReplyUnreadableError: ``'board_reply_unreadable'``, as
+                ``start_autofocus_all_steps``.
+            BoardReportedError: ``'board_reported_error'``, as
+                ``start_autofocus_all_steps``.
             BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on the
                 UI thread, whose form is ``start_autofocus_all_steps``. Nothing was started.
             RunWaitExpiredError: ``'still_running'``, a ``TimeoutError``:
@@ -758,7 +1026,7 @@ class ProtocolRunner:
             timeout_s,
         )
 
-    @api(in_process=True)
+    @api(in_process=True, admitted_by=admitted_by_of(start_zstack))
     def run_zstack(
         self,
         channel: str | None,
@@ -800,7 +1068,30 @@ class ProtocolRunner:
             ObjectiveUnknownError: ``'slot_unknown'``, ``'slot_unassigned'``,
                 ``'not_in_catalog'`` or ``'none_selected'``, as
                 ``start_zstack``. Nothing was started.
-            ProtocolRunRefusedError: As ``start_zstack``; nothing was started.
+            ProtocolRunRefusedError: As ``start_zstack``; nothing was
+                started: ``'zstack_not_configured'``, ``'zslices_outside_travel'``,
+                ``'already_running'``, ``'autofocus_running'``,
+                ``'camera_not_delivering'``, ``'camera_not_streaming'``,
+                ``'camera_range_unread'``, ``'capture_location_unusable'``,
+                ``'channel_unknown'``, ``'disk_space_insufficient'``,
+                ``'empty_protocol'``, ``'exclusive_activity_running'``,
+                ``'files_writing'``, ``'files_writing_stalled'``,
+                ``'frame_size_unknown'``, ``'lid_open_before_motion'``,
+                ``'not_connected'``, ``'not_on_this_scope'``,
+                ``'objective_not_mounted'``, ``'objectives_require_turret'``,
+                ``'position_unknown'``, ``'positions_outside_travel'``,
+                ``'positions_unreachable'``, ``'post_processing_running'``,
+                ``'recording_active'``, ``'sequence_name_invalid'``,
+                ``'stage_unpowered_before_motion'``, ``'step_position_missing'``,
+                ``'turret_objectives_unassigned'``, ``'turret_slot_ambiguous'``,
+                ``'turret_slot_reassigned'`` or ``'validation_failed'``.
+            RunCheckFailedError: ``'validation_crashed'``, as ``start_zstack``.
+            CameraReadFailedError: ``'camera_read_failed'``, as ``start_zstack``.
+            BoardNoReplyError: ``'board_no_reply'``, as ``start_zstack``.
+            BoardPortFailedError: ``'board_port_failed'``, as ``start_zstack``.
+            BoardReplyUnreadableError: ``'board_reply_unreadable'``, as
+                ``start_zstack``.
+            BoardReportedError: ``'board_reported_error'``, as ``start_zstack``.
             BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on the
                 UI thread, whose form is ``start_zstack``. Nothing was started.
             RunWaitExpiredError: ``'still_running'``, a ``TimeoutError``:
@@ -841,7 +1132,7 @@ class ProtocolRunner:
                 raise
             raise RunWaitExpiredError(member, timeout_s, run) from None
 
-    @api(in_process=True)
+    @api(in_process=True, admitted_by=admitted_by_of(start_composite))
     def run_composite(
         self,
         *,
@@ -885,10 +1176,32 @@ class ProtocolRunner:
             each channel produced.
 
         Raises:
-            ProtocolRunRefusedError: Fewer than two channels are set to
-                capture an image, so nothing could be merged; or the
-                runner refused the run itself (already running, files
-                still writing, hardware not connected).
+            ProtocolRunRefusedError: As ``start_composite``; nothing was
+                started: ``'composite_needs_two_channels'``,
+                ``'composite_two_transmitted_channels'``,
+                ``'composite_video_channel'``,
+                ``'already_running'``, ``'autofocus_running'``,
+                ``'camera_not_delivering'``, ``'camera_not_streaming'``,
+                ``'camera_range_unread'``, ``'capture_location_unusable'``,
+                ``'channel_unknown'``, ``'disk_space_insufficient'``,
+                ``'empty_protocol'``, ``'exclusive_activity_running'``,
+                ``'files_writing'``, ``'files_writing_stalled'``,
+                ``'frame_size_unknown'``, ``'lid_open_before_motion'``,
+                ``'not_connected'``, ``'not_on_this_scope'``,
+                ``'objective_not_mounted'``, ``'objectives_require_turret'``,
+                ``'position_unknown'``, ``'positions_outside_travel'``,
+                ``'positions_unreachable'``, ``'post_processing_running'``,
+                ``'recording_active'``, ``'sequence_name_invalid'``,
+                ``'stage_unpowered_before_motion'``, ``'step_position_missing'``,
+                ``'turret_objectives_unassigned'``, ``'turret_slot_ambiguous'``,
+                ``'turret_slot_reassigned'`` or ``'validation_failed'``.
+            RunCheckFailedError: ``'validation_crashed'``, as ``start_composite``.
+            CameraReadFailedError: ``'camera_read_failed'``, as ``start_composite``.
+            BoardNoReplyError: ``'board_no_reply'``, as ``start_composite``.
+            BoardPortFailedError: ``'board_port_failed'``, as ``start_composite``.
+            BoardReplyUnreadableError: ``'board_reply_unreadable'``, as
+                ``start_composite``.
+            BoardReportedError: ``'board_reported_error'``, as ``start_composite``.
             AxisMovingError: ``'axis_moving'``, as ``start_composite``.
                 Nothing was started.
             HardwareCommandRefusedError: ``'not_connected'``, as
