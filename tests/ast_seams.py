@@ -416,3 +416,69 @@ def defined_names(rel_path: str) -> set[str]:
         ):
             names.add(node.attr)
     return names
+
+
+_LOG_METHODS = Words({'debug', 'info', 'warning', 'warn', 'error', 'exception', 'critical', 'log'})
+
+
+def _is_logger_call(node: ast.AST) -> bool:
+    if not (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr in _LOG_METHODS
+    ):
+        return False
+    receiver = node.func.value
+    name = receiver.attr if isinstance(receiver, ast.Attribute) else getattr(receiver, 'id', '')
+    name = name.lower()
+    return name.endswith('logger') or name in ('log', '_log')
+
+
+def _docstring(node: ast.AST) -> ast.AST | None:
+    body = getattr(node, 'body', None)
+    if (
+        isinstance(node, (ast.Module, ast.ClassDef, *_DEF_TYPES))
+        and body
+        and isinstance(body[0], ast.Expr)
+        and isinstance(body[0].value, ast.Constant)
+        and isinstance(body[0].value.value, str)
+    ):
+        return body[0].value
+    return None
+
+
+def sentences_a_person_reads(tree: ast.Module) -> list[tuple[int, str, str]]:
+    """``(line, enclosing class, text)`` for each string in ``tree`` a person may read.
+
+    Every string that is neither a docstring nor a logger call's argument,
+    an f-string's literal parts joined, its whitespace collapsed. A string
+    with no whitespace is a name or a path, never a sentence, and is left out.
+    """
+    unread = set()
+    for node in ast.walk(tree):
+        doc = _docstring(node)
+        if doc is not None:
+            unread.add(id(doc))
+        if _is_logger_call(node):
+            for arg in [*node.args, *(k.value for k in node.keywords)]:
+                unread.update(id(n) for n in ast.walk(arg))
+
+    found = []
+
+    def visit(node: ast.AST, cls: str) -> None:
+        if isinstance(node, ast.ClassDef):
+            cls = node.name
+        if id(node) not in unread:
+            text = None
+            if isinstance(node, ast.JoinedStr):
+                text = ''.join(v.value for v in node.values if isinstance(v, ast.Constant))
+                unread.update(id(v) for v in node.values)
+            elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+                text = node.value
+            if text is not None and any(c.isspace() for c in text.strip()):
+                found.append((node.lineno, cls, ' '.join(text.split())))
+        for child in ast.iter_child_nodes(node):
+            visit(child, cls)
+
+    visit(tree, '')
+    return found

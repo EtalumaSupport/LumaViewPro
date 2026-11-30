@@ -298,7 +298,7 @@ class MetricsLogger:
         if not reported:
             return
         stopped_s = self.stopped_within(posted_at, now)
-        stopped = f'; for {stopped_s:.0f} s of it no LVP thread ran' if stopped_s else ''
+        stopped = f'; for {stopped_s:.0f} s of it no LumaViewPro thread ran' if stopped_s else ''
         logger.info(
             f'[Watchdog  ] UI thread ran again; it was held at least {now - posted_at - stopped_s:.0f} s'
             f'{stopped}'

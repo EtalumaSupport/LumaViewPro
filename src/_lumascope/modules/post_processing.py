@@ -154,7 +154,7 @@ def _refuse_size_filters_without_a_scale(method: CellCountMethod, name: str) -> 
                 message=(
                     f'{name} states no scale, so it is counted in pixels, and the '
                     f"method's {size} filter is in microns. Clear the {size} filter, "
-                    'or type a pixels-per-micron scale.'
+                    'or give the method a pixels-per-micron scale.'
                 ),
             )
 

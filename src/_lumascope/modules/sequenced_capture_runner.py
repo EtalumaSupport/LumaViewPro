@@ -1079,7 +1079,7 @@ class SequencedCaptureRunner:
             reason='already_running',
             message=(
                 f'{the_run_named(holder, sentence_start=True)} is using the microscope. '
-                'Stop it from the control that started it, or let it finish.'
+                'Stop it, or let it finish.'
             ),
             holder=Holder.PROTOCOL,
             holder_trigger=holder.started_by if holder is not None else None,
@@ -1475,8 +1475,8 @@ class SequencedCaptureRunner:
             self._refuse(
                 reason='camera_not_streaming',
                 message=(
-                    'The camera is connected but is not delivering frames. Start its '
-                    'live feed and try again.'
+                    'The camera is connected but is not delivering frames. Start the '
+                    "camera's live feed and try again."
                 ),
             )
 
@@ -1533,8 +1533,8 @@ class SequencedCaptureRunner:
                 reason='camera_not_delivering',
                 message=(
                     'The camera is not delivering frames, so the disk a video step will '
-                    'write cannot be sized. Start its live image, or set a Recording '
-                    'max FPS, and try again.'
+                    "write cannot be sized. Start the camera's live feed, or set a maximum "
+                    'recording frame rate, and try again.'
                 ),
             )
 
@@ -1691,7 +1691,7 @@ class SequencedCaptureRunner:
                     reason='frame_size_unknown',
                     message=(
                         "The camera's frame size is not known, so the disk this run will "
-                        'write cannot be sized. Start its live image and try again.'
+                        "write cannot be sized. Start the camera's live feed and try again."
                     ),
                 )
             scan_mb = execution_protocol.estimate_write_mb(

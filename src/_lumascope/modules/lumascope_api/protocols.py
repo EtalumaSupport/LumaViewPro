@@ -1602,15 +1602,14 @@ class ProtocolsAPI:
                     message=(
                         f'{steps} {question.objective_id}, and the turret slot recorded for {"them" if several else "it"} '
                         f'now holds another objective. {question.objective_id} is in slot '
-                        f'{slots}. Choose the slot; LumaViewPro asks when the protocol is opened.'
+                        f'{slots}. Choose the slot.'
                     ),
                 )
             self._refuse(
                 reason='turret_slot_ambiguous',
                 message=(
                     f'{steps} {question.objective_id}, which is in slots {slots}, and which of '
-                    'them is meant is not recorded. Choose the slot; LumaViewPro asks when the '
-                    'protocol is opened.'
+                    'them is meant is not recorded. Choose the slot.'
                 ),
             )
 

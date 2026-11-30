@@ -131,7 +131,7 @@ def test_a_model_the_folder_does_not_list_is_refused_before_a_lane_starts():
     [
         (_no_models, 'scopes.json', 'no usable Models section'),
         (_no_motor_defaults, 'motorconfig_defaults.json', 'is missing'),
-        (_template_without_frame, 'settings.json', 'lacks the keys the app needs'),
+        (_template_without_frame, 'settings.json', 'lacks the keys LumaViewPro needs'),
     ],
     ids=['scopes-json-without-models', 'motor-defaults-missing', 'template-without-frame'],
 )

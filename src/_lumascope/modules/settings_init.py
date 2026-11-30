@@ -724,7 +724,7 @@ def load_template(logger: logging.Logger, template_path: str) -> dict:
     template = read_installation_file(template_path)
     missing = _missing_required_keys(template)
     if missing:
-        raise InstallationFileError(template_path, f'lacks the keys the app needs: {missing}')
+        raise InstallationFileError(template_path, f'lacks the keys LumaViewPro needs: {missing}')
     _give_every_channel_a_block(template, template_path)
     _validate_settings(template, template_path, logger)
     return template

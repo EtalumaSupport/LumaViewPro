@@ -242,7 +242,7 @@ def _shipped_with(**changes) -> str:
 
 # Each current.json the load cannot use, by what is wrong with it.
 _CORRUPT_CURRENT = {
-    'missing the keys the app needs': json.dumps({'microscope': 'LS850'}),
+    'missing the keys LumaViewPro needs': json.dumps({'microscope': 'LS850'}),
     'manual_video not a mapping': _shipped_with(manual_video='x'),
     'a turret slot that is not a number': _shipped_with(turret_objectives={'1.0': None}),
     'image_mode not a string beside a retired key': _shipped_with(

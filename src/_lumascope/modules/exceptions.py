@@ -284,8 +284,8 @@ class ExposureAtMaximumNotice(Notice, Exception):  # noqa: N818 -- a notice, not
     def __init__(self, ceiling_ms: float):
         super().__init__(
             f'Auto-exposure reached the {_figures(ceiling_ms)} ms ceiling for this '
-            'channel and the scene was still too dark. Add light or raise the '
-            'auto-exposure ceiling in Advanced Settings.'
+            'channel and the scene was still too dark. Add light, or raise the '
+            "channel's auto-gain exposure ceiling."
         )
 
 
@@ -420,13 +420,13 @@ class RecordingSavedLateNotice(Notice, Exception):  # noqa: N818 -- a notice, no
         if as_frames:
             because = (
                 'this computer saves video frames as files more slowly than the recording '
-                'keeps them. Recording to MP4, or a lower Recording max FPS in Advanced '
-                'Settings, avoids the wait.'
+                'keeps them. Recording to MP4, or a lower maximum recording '
+                'frame rate, avoids the wait.'
             )
         else:
             because = (
                 'this computer saves video more slowly than the recording keeps it. A lower '
-                'Recording max FPS in Advanced Settings avoids the wait.'
+                'maximum recording frame rate avoids the wait.'
             )
         super().__init__(f'Every frame was kept. {waited}, because {because}')
 
@@ -519,7 +519,7 @@ class NoHardwareDetectedNotice(Notice, Exception):  # noqa: N818 -- a notice, no
         reason = 'no_hardware' if declined_words is None else 'no_hardware_driver_unavailable'
         super().__init__(
             'LumaViewPro found no microscope hardware it can use. You can continue in '
-            'software-only mode: protocol design and post-processing work; live view '
+            'software-only mode: protocol design and post-processing work; live imaging '
             'and capture need the scope. '
             f'{self._CONNECT[reason].format(declined=declined_words)}'
         )
@@ -674,8 +674,8 @@ class CellCountScaleDroppedNotice(Notice, Exception):  # noqa: N818 -- a notice,
         super().__init__(
             f'The method in {path} was saved with a fixed scale of 1.0 pixels per '
             'micron, the old default. It now counts each image at the scale the '
-            'image states, and in pixels when it states none. Type a scale to '
-            'override it, and save the method to keep it.'
+            'image states, and in pixels when it states none. Give the method a '
+            'scale to override it, and save the method to keep it.'
         )
 
 
@@ -1325,7 +1325,7 @@ class CameraNotAvailableError(Fault, BringUpError):
     _WORDS: ClassVar[dict[str, tuple[str, str]]] = {
         'port_in_use': (
             'Port In Use',
-            'Camera port is in use by another program. Close the other program and restart LVP.',
+            'Camera port is in use by another program. Close the other program and restart LumaViewPro.',
         ),
         'not_detected': (
             'Not Found on USB',
@@ -1369,7 +1369,7 @@ class CameraNotAvailableError(Fault, BringUpError):
     # driver can be installed from here.
     _UNUSABLE_ANSWER: ClassVar[dict[bool, str]] = {
         True: (
-            ' Install its driver from here: Windows asks an administrator to approve it, then '
+            ' LumaViewPro can install its driver: Windows asks an administrator to approve it, then '
             'whether to install software from Etaluma. Then restart LumaViewPro.'
         ),
         False: (
@@ -1846,7 +1846,8 @@ class FocusNotSavedError(Refusal, ConfigError):
     stored placeholder is what sent every such channel to one fixed height.
 
     Attributes:
-        reason: ``'focus_not_saved'``.
+        reason: ``'focus_not_saved'``; ``ScopeSession.set_channel_settings``
+            saves one, as its ``focus_z_um``.
         channel: The channel asked about.
     """
 
@@ -1855,7 +1856,7 @@ class FocusNotSavedError(Refusal, ConfigError):
 
     def __init__(self, channel: str):
         super().__init__(
-            f'No focus is saved for {channel}. Focus {channel} and press Save Focus to set one.'
+            f'No focus is saved for {channel}. Focus {channel} and save its focus to set one.'
         )
         self.channel = channel
 
@@ -1914,6 +1915,7 @@ class ObjectiveUnknownError(Refusal, ConfigError):
         super().__init__(
             'The objective in the light path is unknown: '
             + self._SENTENCES[reason].format(slot=slot)
+            + '.'
         )
         self.reason = reason
         self.slot = slot
@@ -2291,8 +2293,8 @@ class CaptureFailedError(Fault, CaptureError):
         'no_frame': (
             'Capture Failed',
             'The camera delivered no new frame in time, so nothing was captured. '
-            'Check that the live view is moving; if it has stopped, check the '
-            "camera's USB cable.",
+            'Check that the camera is delivering frames; if it is not, check its '
+            'USB cable.',
         ),
         'deadline_expired': (
             'Capture Failed',
@@ -2310,7 +2312,7 @@ class CaptureFailedError(Fault, CaptureError):
             'Capture Failed',
             'No frame the camera delivered in time was exposed after {change}, '
             'so nothing was captured. Try again; if it repeats, check that the '
-            'live view is moving.',
+            'camera is delivering frames.',
         ),
         'record_read_failed': (
             'Capture Failed',
@@ -2424,9 +2426,10 @@ class ProtocolRunRefusedError(Refusal, ProtocolError):
             ``'camera_not_streaming'`` -- the camera is connected and
             delivers no frames; ``ImagingAPI.enable_streaming`` starts it.
             ``'camera_not_delivering'`` -- the run has
-            a video step and no Recording max FPS, and no delivered rate
+            a video step and no ``video.max_fps``, and no delivered rate
             of the camera's was measured within the run start's wait, so
-            the disk the step will write cannot be sized.
+            the disk the step will write cannot be sized;
+            ``ImagingAPI.enable_streaming``, or a ``video.max_fps``, answers it.
             ``'frame_size_unknown'`` -- the run saves images and the
             camera's frame size or depth is not known, so what it will
             write cannot be sized. ``'disk_space_insufficient'`` -- free space
@@ -2454,7 +2457,8 @@ class ProtocolRunRefusedError(Refusal, ProtocolError):
             and its objective is assigned to two or more; answered by
             ``point_steps_at_turret_slot``.
             ``'turret_slot_reassigned'`` -- the turret slot a step recorded
-            now holds another objective.
+            now holds another objective; answered by
+            ``point_steps_at_turret_slot``.
             ``'turret_objectives_unassigned'`` -- the protocol
             uses an objective no turret slot is assigned.
             ``'objective_not_mounted'`` -- on a scope with no turret, the
@@ -2961,7 +2965,8 @@ class PostProcessingRefusedError(Refusal, CaptureError):
             nothing a count could count, or a recording where stills are
             needed. ``'no_images'`` -- the folder holds no image files.
             ``'no_scale'`` -- the image states no scale, so it is counted in
-            pixels, and the method filters a size in um.
+            pixels, and the method filters a size in um; the method's
+            ``pixels_per_um`` gives it one.
             ``'output_outside_folder'`` -- the folder's protocol names a
             step whose output would be written outside the folder.
             ``'protocol_data_unreadable'`` -- the folder's protocol data
@@ -3326,7 +3331,7 @@ class VideoFramesDroppedError(Fault, CaptureError):
         if write_failures:
             said.append(f'Not written: {causes_in_words(failed_writes)}.')
         if frames_skipped:
-            said.append('A lower Recording max FPS in Advanced Settings avoids the skips.')
+            said.append('A lower maximum recording frame rate avoids the skips.')
         super().__init__(
             ' '.join([f'{"; ".join(lost)}, so {gaps}.', *said]),
             'video_frames_dropped',
@@ -3542,7 +3547,7 @@ class RunFilesNotWrittenError(Fault, CaptureError):
         elif reason == 'write_batch_abandoned':
             message = (
                 "Some of the run's images were never written -- the file writer "
-                'was recovered or the app shut down while they were waiting -- '
+                'was recovered or LumaViewPro shut down while they were waiting -- '
                 'so nothing was built from the incomplete folder.'
             )
         elif reason == 'write_batch_not_taken':
@@ -3587,7 +3592,7 @@ class RunImagesNotSavedError(Fault, CaptureError):
 
     title = RunFilesNotWrittenError.title
     _WORDS: ClassVar[dict[str, str]] = {
-        'write_batch_abandoned': 'the file writer was recovered or the app shut down',
+        'write_batch_abandoned': 'the file writer was recovered or LumaViewPro shut down',
         'write_batch_not_taken': 'the file writer was stuck',
         'write_batch_save_failed': 'saving failed on disk',
         'write_batch_disk_full': 'the save drive was nearly full',
@@ -3682,16 +3687,16 @@ class RunEndedByStopNotice(Notice, Exception):  # noqa: N818 -- a notice, not an
     client, the GUI's button). A STOP the run never heard ends it the same
     way once it cuts a move the run made: a client's stop of an earlier move
     of its own, which halts every axis, or a press whose tell found no run
-    yet. The words say what was pressed, which is true whether or not the
-    board took the STOP; a STOP it did not take is reported as that failure,
-    where it was pressed.
+    yet. The words say the stage was told to stop, which is true whether or
+    not the board took the STOP, and whichever host sent it; a STOP it did
+    not take is reported as that failure, where it was sent.
     """
 
     title = ENDING_TITLES['stage_stopped']
     causes: ClassVar[dict[str, RefusalCause | None]] = {'stage_stopped': None}
 
     def __init__(self):
-        super().__init__('STOP was pressed, so the run ended.')
+        super().__init__('The stage was told to stop, so the run ended.')
 
 
 class FocusKeptNotice(Notice, Exception):  # noqa: N818 -- a notice, not an error
@@ -4151,7 +4156,7 @@ class FileWriterStalledError(Fault, CaptureError):
     def __init__(self, run: str, stuck: str, unsaved: int):
         super().__init__(
             f'{self.stalled_sentence(run, stuck)} Recovering the file writer unlocks '
-            f'the app: {self.cost_sentence(unsaved)}',
+            f'LumaViewPro: {self.cost_sentence(unsaved)}',
             'file_writer_stalled',
         )
         self.remedy = self.recovery(unsaved)
@@ -4649,7 +4654,7 @@ def _command_refused_sentence(reason: str, holder: Holder | None) -> str:
     if reason == 'camera_not_streaming':
         return (
             'The camera is connected but is not delivering frames, so nothing was '
-            'captured. Start its live feed and try again.'
+            "captured. Start the camera's live feed and try again."
         )
     return f'{the_activity_named(holder)} is using the microscope. Try again when it ends.'
 
@@ -5099,7 +5104,7 @@ class ArgumentRefusedError(Refusal, ValueError):
         ),
         'not_an_installation': (
             'Not an Installation',
-            '{argument} is not an LVP installation root: {value!r} holds no '
+            '{argument} is not a LumaViewPro installation root: {value!r} holds no '
             'data/settings.json template.',
         ),
         'fault_unknown': (
@@ -5772,7 +5777,7 @@ _DISCONNECT_WORDS: dict[tuple[Board, DisconnectStep], str] = {
     ),
     (Board.CAMERA, DisconnectStep.DISCONNECT): (
         'The camera did not shut down cleanly; its USB resources may not be '
-        'released until the app restarts.'
+        'released until LumaViewPro restarts.'
     ),
 }
 

@@ -17,7 +17,7 @@ path (the log file's own name in ``lvp_logger``), never read for advice.
 import ast
 
 from tests import ast_seams
-from tests.ast_seams import MemberNames, Words
+from tests.ast_seams import MemberNames
 
 _ADVICE = (
     'check the log',
@@ -32,8 +32,6 @@ _ADVICE = (
     'main log',
 )
 
-_LOG_METHODS = Words({'debug', 'info', 'warning', 'warn', 'error', 'exception', 'critical', 'log'})
-
 # The one exclusion: a failed Windows driver repair names the driver
 # step's own log, which the support report may not carry; whether it does
 # is read on a Windows bench, and its words change with that read.
@@ -42,65 +40,14 @@ _EXCLUDED_CLASSES = MemberNames(
 )
 
 
-def _is_logger_call(node: ast.AST) -> bool:
-    if not (
-        isinstance(node, ast.Call)
-        and isinstance(node.func, ast.Attribute)
-        and node.func.attr in _LOG_METHODS
-    ):
-        return False
-    receiver = node.func.value
-    name = receiver.attr if isinstance(receiver, ast.Attribute) else getattr(receiver, 'id', '')
-    name = name.lower()
-    return name.endswith('logger') or name in ('log', '_log')
-
-
-def _docstring(node: ast.AST) -> ast.AST | None:
-    body = getattr(node, 'body', None)
-    if (
-        isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef))
-        and body
-        and isinstance(body[0], ast.Expr)
-        and isinstance(body[0].value, ast.Constant)
-        and isinstance(body[0].value.value, str)
-    ):
-        return body[0].value
-    return None
-
-
 def _advice_in(tree: ast.Module) -> list[tuple[int, str, str]]:
     """``(line, enclosing class, phrasing)`` for each advising string in ``tree``."""
-    unread = set()
-    for node in ast.walk(tree):
-        doc = _docstring(node)
-        if doc is not None:
-            unread.add(id(doc))
-        if _is_logger_call(node):
-            for arg in [*node.args, *(k.value for k in node.keywords)]:
-                unread.update(id(n) for n in ast.walk(arg))
-
     found = []
-
-    def visit(node: ast.AST, cls: str) -> None:
-        if isinstance(node, ast.ClassDef):
-            cls = node.name
-        if id(node) not in unread:
-            text = None
-            if isinstance(node, ast.JoinedStr):
-                text = ''.join(v.value for v in node.values if isinstance(v, ast.Constant))
-                unread.update(id(v) for v in node.values)
-            elif isinstance(node, ast.Constant) and isinstance(node.value, str):
-                text = node.value
-            if text is not None and any(c.isspace() for c in text.strip()):
-                said = ' '.join(text.lower().split())
-                for phrasing in _ADVICE:
-                    if phrasing in said:
-                        found.append((node.lineno, cls, phrasing))
-                        break
-        for child in ast.iter_child_nodes(node):
-            visit(child, cls)
-
-    visit(tree, '')
+    for line, cls, text in ast_seams.sentences_a_person_reads(tree):
+        said = text.lower()
+        phrasing = next((p for p in _ADVICE if p in said), None)
+        if phrasing is not None:
+            found.append((line, cls, phrasing))
     return found
 
 

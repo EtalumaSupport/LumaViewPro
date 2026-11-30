@@ -170,8 +170,8 @@ def _record_reports(monkeypatch, module):
             ),
             'Video Frames Dropped',
             '4 frame(s) were skipped because this PC could not save frames as fast as '
-            'the camera sent them, so the saved video has gaps. A lower Recording max '
-            'FPS in Advanced Settings avoids the skips.',
+            'the camera sent them, so the saved video has gaps. A lower maximum '
+            'recording frame rate avoids the skips.',
         ),
         (
             VideoFramesDroppedError(
@@ -199,7 +199,7 @@ def _record_reports(monkeypatch, module):
             "4 frame(s) in the run's video steps were skipped because this PC could not "
             'save frames as fast as the camera sent them; 5 frame(s) the camera sent during '
             "the run's video steps never reached their recordings, so those videos have "
-            'gaps. A lower Recording max FPS in Advanced Settings avoids the skips.',
+            'gaps. A lower maximum recording frame rate avoids the skips.',
         ),
         (
             RecordingFramesUnstampedError(12, protocol_step=False),
