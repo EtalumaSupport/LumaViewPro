@@ -17905,7 +17905,7 @@ The events the event stream sends of its own, which no member delivers.
 | Event | What it says |
 |---|---|
 | `closing` | The server is closing; the read ends. |
-| `job_ended` | A job, as `GET /jobs/<id>` reads it once it has ended. |
+| `job_ended` | A job, as `GET /api/v1/jobs/<id>` reads it once it has ended. |
 | `reset` | The buffer has moved past a reconnecting reader's `Last-Event-ID`; `status` follows. |
 
 ## Saved-file facts
