@@ -345,16 +345,18 @@ def _slice_steps_um(paths):
     return [round(b - a, 1) for a, b in itertools.pairwise(z)]
 
 
-def test_z_stack_saved_writes_a_slice_per_step_of_its_range():
+def test_z_stack_saved_writes_a_slice_per_step_of_its_range_and_their_maximum_projection():
     from _lumascope.modules.run_outcome import FilesOutcome, RunStatus
 
-    outcome, files, slices = _run_example('z_stack_saved')
+    outcome, files, slices, projection = _run_example('z_stack_saved')
     assert outcome.status is RunStatus.COMPLETED, outcome.message
     assert (files.outcome, files.written, len(slices)) == (FilesOutcome.WRITTEN, 5, 5)
     assert _slice_steps_um(slices) == [5.0] * 4
+    assert projection == slices[0].parent / 'ZProject' / 'ZStack_BF_0000_zproj_max.tiff'
+    assert projection.is_file()
 
 
-def test_z_stack_saved_over_rest_writes_the_same_slices(served, prepared_settings):
+def test_z_stack_saved_over_rest_writes_the_same_slices_and_projection(served, prepared_settings):
     client, _ = served('z_stack_saved')
     [job] = _jobs_of(client, 'start_zstack')
     assert job['result']['status'] == 'completed', job
@@ -363,6 +365,14 @@ def test_z_stack_saved_over_rest_writes_the_same_slices(served, prepared_setting
     assert (files['result']['outcome'], files['result']['written']) == ('written', 5)
     run_dir = pathlib.Path(prepared_settings['live_folder']) / job['progress']['run_dir']['name']
     assert _slice_steps_um(sorted(run_dir.glob('*.tiff'))) == [5.0] * 4
+    [build] = _jobs_of(client, 'start_build')
+    assert build['status'] == 'completed', build
+    [step] = build['result']['built']
+    [projection] = [path['name'] for path in step['result']['artifact_paths']]
+    assert (
+        projection == f'{job["progress"]["run_dir"]["name"]}/ZProject/ZStack_BF_0000_zproj_max.tiff'
+    )
+    assert (pathlib.Path(prepared_settings['live_folder']) / projection).is_file()
 
 
 def test_stop_a_run_ends_it_aborted_after_its_first_scan_with_its_images_written():

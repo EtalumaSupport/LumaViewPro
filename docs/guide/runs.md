@@ -237,12 +237,14 @@ that ran past its period.
 ### Post-processing
 
 Post-processing builds derived files from a run's folder:
-`session.post_processing.build(folder, zproject=..., stitch=..., composite=...,
-video=...)` builds the projections first, then the stitches, the composites
+[`session.post_processing.build(folder, zproject=..., stitch=..., composite=...,
+video=...)`](../api-reference.md#PostProcessingAPI.build) builds the projections first, then the stitches, the composites
 and the videos, each group of a run from every frame it recorded or not at all.
 Each step of the answer's `built` names the files it made, in its result's
 `artifact_paths`. Each build takes only what the one before it in the call carried forward, so
-`zproject` and `stitch` together stitch the projections. The same call made
+`zproject` and `stitch` together stitch the projections. The
+[`z_stack_saved.py`](../api_examples/z_stack_saved.py) example ends with a build: its
+stack's maximum projection. The same call made
 again rebuilds nothing already made, and resumes where it stopped. A build does
 not start while a run, a recording, a home or a diagnostic holds the scope
 (`'exclusive_activity_running'`, naming the holder), or while a run's files are being

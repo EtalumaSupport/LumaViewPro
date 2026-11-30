@@ -13,7 +13,7 @@ and moves nothing real. Each task comes in two forms that do the same thing:
 | Channels with their own current, exposure and gain | [`channel_settings.py`](channel_settings.py) | [`channel_settings.sh`](channel_settings.sh) |
 | A scan of two wells, its images kept | [`scan.py`](scan.py) | [`scan.sh`](scan.sh) |
 | Stopping a run | [`stop_a_run.py`](stop_a_run.py) | [`stop_a_run.sh`](stop_a_run.sh) |
-| A saved z-stack | [`z_stack_saved.py`](z_stack_saved.py) | [`z_stack_saved.sh`](z_stack_saved.sh) |
+| A saved z-stack and its maximum projection | [`z_stack_saved.py`](z_stack_saved.py) | [`z_stack_saved.sh`](z_stack_saved.sh) |
 | Refusals, and a fault the simulator injects | [`refusals_and_faults.py`](refusals_and_faults.py) | [`refusals_and_faults.sh`](refusals_and_faults.sh) |
 | Taking the control session | [`control_session.py`](control_session.py) | [`control_session.sh`](control_session.sh) |
 

@@ -8,6 +8,9 @@ slice per step around where the stage is. This sets a 20 um stack in 5 um
 steps centered on the stage, runs it on brightfield over well B2, waits for
 its slices to be written, and prints each slice's file. Each file carries
 its own record, its Z among it, which Fiji and other Bio-Formats readers show.
+Then it builds the stack's maximum projection, one image whose every pixel is
+the brightest that pixel is in any slice, into the run's folder, and prints
+its file.
 
 Run it in a LumaViewPro source folder (how, step by step: README.md here):
 
@@ -16,7 +19,7 @@ Run it in a LumaViewPro source folder (how, step by step: README.md here):
 The same stack over REST is ``z_stack_saved.sh``.
 """
 
-from lumascope import ScopeSession
+from lumascope import ScopeSession, ZProject, ZProjectMethod
 
 
 def main():
@@ -51,7 +54,12 @@ def main():
         slices = sorted(run_dir.glob('*.tiff'))
         for path in slices:
             print(f'  {path.name}')
-        return outcome, files, slices
+
+        # A build reads the run's folder and writes into it, under ZProject/.
+        built = session.post_processing.build(run_dir, zproject=ZProject(method=ZProjectMethod.MAX))
+        projection = built.built[0].result.artifact_paths[0]
+        print(f'Maximum projection: {projection.relative_to(run_dir)}')
+        return outcome, files, slices, projection
     finally:
         session.shutdown()
 

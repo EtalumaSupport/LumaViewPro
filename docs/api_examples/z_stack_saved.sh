@@ -38,3 +38,8 @@ curl --fail-with-body -sS -H 'Prefer: wait=60' $API/jobs/$FILES | jq -c "$COMPLE
 
 RUN_DIR=$(curl --fail-with-body -sS $API/jobs/$JOB | jq -r .progress.run_dir.name)   # 200
 curl --fail-with-body -sS -w '\n' "$API/live_folder_listing?name=$RUN_DIR"            # 200: a file per slice
+
+# The stack's maximum projection, built into the run's folder: the folder is the
+# run's, named as the live folder holds it.
+BUILD=$(curl --fail-with-body -sS --json "{\"folder\": \"$RUN_DIR\", \"zproject\": {\"method\": \"Max\"}}" $API/post_processing/start_build | jq -r .id)   # 202
+curl --fail-with-body -sS -H 'Prefer: wait=60' $API/jobs/$BUILD | jq -c "$COMPLETED | .result.built[0].result.artifact_paths[0]"   # 200: the projection's file
