@@ -7,13 +7,7 @@ consumed across the capture, save, composite, and video paths:
   - ``capture_depth``: how many bits the camera is asked for (8, or 12 where it has them)
   - ``save_encoding``: how acquired pixels land on disk
 
-Modes (every one on every camera; a full-depth mode keeps the payload at the
-depth the frame has -- 12 bits where the camera delivers 12, 8 on an 8-bit
-camera, and a sum at the bits it can reach):
-  ``8bit``                  -- 8-bit capture, 8-bit mono save
-  ``12bit_scientific``      -- full depth, right-aligned + SignificantBits
-  ``12bit_scaled``          -- full depth, MSB-aligned to fill the container + SignificantBits
-  ``12bit_false_color_rgb`` -- full depth, 3-channel RGB (per-channel color gated)
+The modes are ``ImageMode``'s, each with its meaning.
 
 The 8-bit default preserves the shipped behavior: the retiring
 ``use_full_pixel_depth`` defaulted off, so an unmigrated install captures 8-bit.
@@ -33,12 +27,36 @@ from _lumascope.modules.exceptions import ConfigurationDefectError
 
 
 class ImageMode(enum.StrEnum):
-    """The image mode captures are taken and saved in (the module docstring)."""
+    """The image mode captures are taken and saved in.
 
-    EIGHT_BIT = '8bit'
-    SCIENTIFIC = '12bit_scientific'
-    SCALED = '12bit_scaled'
-    FALSE_COLOR_RGB = '12bit_false_color_rgb'
+    Every mode is offered on every camera. A full-depth mode keeps the
+    pixels at the depth the frame has: 12 bits where the camera delivers 12,
+    8 on an 8-bit camera, and a sum at the bits it can reach.
+    """
+
+    meaning: str
+
+    def __new__(cls, value: str, meaning: str) -> ImageMode:
+        member = str.__new__(cls, value)
+        member._value_ = value
+        member.meaning = meaning
+        return member
+
+    EIGHT_BIT = '8bit', 'an 8-bit capture, saved as 8-bit mono'
+    SCIENTIFIC = (
+        '12bit_scientific',
+        'full depth, saved right-aligned, the file stating its significant bits',
+    )
+    SCALED = (
+        '12bit_scaled',
+        'full depth, saved shifted to fill the 16-bit container, the file stating '
+        'its significant bits',
+    )
+    FALSE_COLOR_RGB = (
+        '12bit_false_color_rgb',
+        'full depth, saved shifted to fill the 16-bit container as the scaled mode '
+        'is, and a channel shown in false color as 3-channel RGB in its color',
+    )
 
 
 class OutputFormat(enum.StrEnum):

@@ -29,19 +29,39 @@ class WorkKind(enum.StrEnum):
     so a holder's kind is its item's kind.
     """
 
-    PROTOCOL = 'protocol'
-    RECORDING = 'recording'
-    HOME = 'home'
-    DIAGNOSTIC = 'diagnostic'
-    RECORDING_FINISH = 'recording_finish'
-    RUN_VIDEO_FINISH = 'run_video_finish'
-    RUN_FILES = 'run_files'
-    POST_PROCESSING = 'post_processing'
-    POST_PROCESSING_QUEUED = 'post_processing_queued'
-    SUPPORT_REPORT = 'support_report'
-    LOGS_ZIP = 'logs_zip'
-    PLUGIN_RUN = 'plugin_run'
-    STILL = 'still'
+    meaning: str
+
+    def __new__(cls, value: str, meaning: str) -> WorkKind:
+        member = str.__new__(cls, value)
+        member._value_ = value
+        member.meaning = meaning
+        return member
+
+    PROTOCOL = 'protocol', 'a run, which holds the scope'
+    RECORDING = 'recording', 'a recording, which holds the scope'
+    HOME = 'home', 'a home, which holds the scope'
+    DIAGNOSTIC = 'diagnostic', 'a diagnostic, which holds the scope'
+    RECORDING_FINISH = (
+        'recording_finish',
+        'a recording that has let the scope go, still writing its frames or closing its file',
+    )
+    RUN_VIDEO_FINISH = (
+        'run_video_finish',
+        "a run's video, still writing its frames or closing its file after its recording ended",
+    )
+    RUN_FILES = 'run_files', "a run's images, still being written after the run ended"
+    POST_PROCESSING = 'post_processing', 'a build running on the post-processing lane'
+    POST_PROCESSING_QUEUED = (
+        'post_processing_queued',
+        'builds waiting to start on the post-processing lane, ``left`` of them',
+    )
+    SUPPORT_REPORT = 'support_report', 'a support report being written'
+    LOGS_ZIP = 'logs_zip', 'a logs zip being written'
+    PLUGIN_RUN = 'plugin_run', "a plugin's run, from its start to its end"
+    STILL = (
+        'still',
+        'a still being captured; a summed still counts its frames still to take in ``left``',
+    )
 
 
 # The kinds that hold the scope: a holder's item, or a run acting under a

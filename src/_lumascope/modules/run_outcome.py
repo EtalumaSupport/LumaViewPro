@@ -125,38 +125,160 @@ class RunEndReason(enum.StrEnum):
 
     _heading: str
     _kind: EndingKind
+    meaning: str
 
-    def __new__(cls, value: str, heading: str, kind: EndingKind) -> RunEndReason:
+    def __new__(cls, value: str, heading: str, kind: EndingKind, meaning: str) -> RunEndReason:
         member = str.__new__(cls, value)
         member._value_ = value
         member._heading = heading
         member._kind = kind
+        member.meaning = meaning
         return member
 
-    COMPLETED = 'completed', 'Protocol Complete', EndingKind.COMPLETION
-    STOPPED = 'stopped', 'Stopped', EndingKind.STOP
-    STAGE_STOPPED = 'stage_stopped', 'Stopped', EndingKind.STOP
-    SHUTDOWN = 'shutdown', 'Protocol Stopped', EndingKind.STOP
-    CAPTURES_FAILED = 'captures_failed', 'Run Incomplete', EndingKind.FAILURE
-    START_FAILED = 'start_failed', 'Run failed to start', EndingKind.FAILURE
-    DISPATCH_REFUSED = 'dispatch_refused', 'Run failed to start', EndingKind.FAILURE
-    CAPTURE_LOCATION_FAILED = 'capture_location_failed', 'Run failed to start', EndingKind.FAILURE
-    RUN_DIR_INIT_FAILED = 'run_dir_init_failed', 'Run failed to start', EndingKind.FAILURE
-    CAMERA_LANE_STALLED = 'camera_lane_stalled', 'Camera Busy', EndingKind.FAILURE
-    CAMERA_READ_FAILED = 'camera_read_failed', CameraReadFailedError.title, EndingKind.FAILURE
-    RUN_LOOP_CRASHED = 'run_loop_crashed', 'Protocol Crashed', EndingKind.FAILURE
-    HARDWARE_DISCONNECTED = 'hardware_disconnected', 'Protocol Failed', EndingKind.FAILURE
-    CAMERA_DISCONNECTED = 'camera_disconnected', 'Camera Disconnected', EndingKind.FAILURE
-    CONSECUTIVE_SCAN_FAILURES = 'consecutive_scan_failures', 'Protocol Failed', EndingKind.FAILURE
-    INTERLOCK = 'interlock', 'Protocol Failed -- Stage Interlock', EndingKind.FAILURE
-    POSITION_LOST = 'position_lost', 'Protocol Failed -- Position Lost', EndingKind.FAILURE
-    DISK_SPACE_CRITICAL = 'disk_space_critical', 'Disk Space Critical', EndingKind.FAILURE
-    WRITE_FAILED = 'write_failed', 'Recording Stopped', EndingKind.FAILURE
-    FILE_WRITER_STALLED = 'file_writer_stalled', 'File Writer Stalled', EndingKind.FAILURE
-    VIDEO_WRITER_DIED = 'video_writer_died', 'Recording Failed', EndingKind.FAILURE
-    CAMERA_FAILURE = 'camera_failure', 'Camera Failure', EndingKind.FAILURE
-    AUTOFOCUS_FAILED = 'autofocus_failed', 'Autofocus Failed', EndingKind.FAILURE
-    AUTOFOCUS_NOT_STARTED = 'autofocus_not_started', 'Autofocus Not Started', EndingKind.FAILURE
+    COMPLETED = (
+        'completed',
+        'Protocol Complete',
+        EndingKind.COMPLETION,
+        'the run reached its end with every capture it was asked for',
+    )
+    STOPPED = (
+        'stopped',
+        'Stopped',
+        EndingKind.STOP,
+        "the run's own stop ended it: its ``Operation.stop()``, whoever called it",
+    )
+    STAGE_STOPPED = (
+        'stage_stopped',
+        'Stopped',
+        EndingKind.STOP,
+        'the stage was told to stop while the run was live, or a stop cut a move the run made (``RunEndedByStopNotice``)',
+    )
+    SHUTDOWN = (
+        'shutdown',
+        'Protocol Stopped',
+        EndingKind.STOP,
+        'the session closed while the run was live',
+    )
+    CAPTURES_FAILED = (
+        'captures_failed',
+        'Run Incomplete',
+        EndingKind.FAILURE,
+        'the run reached its end without every capture it was asked for',
+    )
+    START_FAILED = (
+        'start_failed',
+        'Run failed to start',
+        EndingKind.FAILURE,
+        "the run's setup raised a fault of no other reason after the run was committed",
+    )
+    DISPATCH_REFUSED = (
+        'dispatch_refused',
+        'Run failed to start',
+        EndingKind.FAILURE,
+        'the run loop was refused when it was dispatched, so it never ran',
+    )
+    CAPTURE_LOCATION_FAILED = (
+        'capture_location_failed',
+        'Run failed to start',
+        EndingKind.FAILURE,
+        "the run's folder could not be made at the capture location",
+    )
+    RUN_DIR_INIT_FAILED = (
+        'run_dir_init_failed',
+        'Run failed to start',
+        EndingKind.FAILURE,
+        "the run's folder was made and could not be initialized",
+    )
+    CAMERA_LANE_STALLED = (
+        'camera_lane_stalled',
+        'Camera Busy',
+        EndingKind.FAILURE,
+        'a camera command did not finish, so the run could not take the camera',
+    )
+    CAMERA_READ_FAILED = (
+        'camera_read_failed',
+        CameraReadFailedError.title,
+        EndingKind.FAILURE,
+        "the camera's settings could not be read when the run took its snapshot of them",
+    )
+    RUN_LOOP_CRASHED = (
+        'run_loop_crashed',
+        'Protocol Crashed',
+        EndingKind.FAILURE,
+        'the run loop raised, or stopped without saying how the run ended',
+    )
+    HARDWARE_DISCONNECTED = (
+        'hardware_disconnected',
+        'Protocol Failed',
+        EndingKind.FAILURE,
+        'a part the run needs other than the camera, or several, was found disconnected',
+    )
+    CAMERA_DISCONNECTED = (
+        'camera_disconnected',
+        'Camera Disconnected',
+        EndingKind.FAILURE,
+        "the camera was found disconnected, as a recording's is",
+    )
+    CONSECUTIVE_SCAN_FAILURES = (
+        'consecutive_scan_failures',
+        'Protocol Failed',
+        EndingKind.FAILURE,
+        'the scan failed too many times in a row with the hardware still present',
+    )
+    INTERLOCK = (
+        'interlock',
+        'Protocol Failed -- Stage Interlock',
+        EndingKind.FAILURE,
+        "the stage's interlock refused a move during a scan",
+    )
+    POSITION_LOST = (
+        'position_lost',
+        'Protocol Failed -- Position Lost',
+        EndingKind.FAILURE,
+        'an axis lost its position during a scan, and nothing in a run homes it again',
+    )
+    DISK_SPACE_CRITICAL = (
+        'disk_space_critical',
+        'Disk Space Critical',
+        EndingKind.FAILURE,
+        'free disk at the save location fell below what the run needs, so the run stopped to save what it has',
+    )
+    WRITE_FAILED = (
+        'write_failed',
+        'Recording Stopped',
+        EndingKind.FAILURE,
+        'the save location refused two frames in a row of a video step, so the run stopped, since its later steps write there too',
+    )
+    FILE_WRITER_STALLED = (
+        'file_writer_stalled',
+        'File Writer Stalled',
+        EndingKind.FAILURE,
+        'saving stopped making progress, so the run stopped before it lost more captures',
+    )
+    VIDEO_WRITER_DIED = (
+        'video_writer_died',
+        'Recording Failed',
+        EndingKind.FAILURE,
+        'the writer of a video step failed',
+    )
+    CAMERA_FAILURE = (
+        'camera_failure',
+        'Camera Failure',
+        EndingKind.FAILURE,
+        'the camera failed too many steps in a row',
+    )
+    AUTOFOCUS_FAILED = (
+        'autofocus_failed',
+        'Autofocus Failed',
+        EndingKind.FAILURE,
+        "a single-autofocus run's autofocus did not find focus",
+    )
+    AUTOFOCUS_NOT_STARTED = (
+        'autofocus_not_started',
+        'Autofocus Not Started',
+        EndingKind.FAILURE,
+        "a single-autofocus run's autofocus was refused before the stage moved, its first window reaching past Z's travel",
+    )
 
 
 ENDING_TITLES: dict[str, str] = {reason: reason._heading for reason in RunEndReason}

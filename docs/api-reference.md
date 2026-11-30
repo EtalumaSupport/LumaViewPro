@@ -13701,12 +13701,16 @@ Which rung of the identity resolver answered.
 Returned by: [`CameraAPI.image_mode`](#CameraAPI.image_mode).  
 Taken by: [`CameraAPI.set_image_mode`](#CameraAPI.set_image_mode).
 
-The image mode captures are taken and saved in (the module docstring).
+The image mode captures are taken and saved in.
 
-- `8bit` (`EIGHT_BIT`)
-- `12bit_scientific` (`SCIENTIFIC`)
-- `12bit_scaled` (`SCALED`)
-- `12bit_false_color_rgb` (`FALSE_COLOR_RGB`)
+Every mode is offered on every camera. A full-depth mode keeps the
+pixels at the depth the frame has: 12 bits where the camera delivers 12,
+8 on an 8-bit camera, and a sum at the bits it can reach.
+
+- `8bit` (`EIGHT_BIT`) -- an 8-bit capture, saved as 8-bit mono.
+- `12bit_scientific` (`SCIENTIFIC`) -- full depth, saved right-aligned, the file stating its significant bits.
+- `12bit_scaled` (`SCALED`) -- full depth, saved shifted to fill the 16-bit container, the file stating its significant bits.
+- `12bit_false_color_rgb` (`FALSE_COLOR_RGB`) -- full depth, saved shifted to fill the 16-bit container as the scaled mode is, and a channel shown in false color as 3-channel RGB in its color.
 
 <a id="Interlock"></a>
 ### `lumascope.Interlock`
@@ -13899,27 +13903,27 @@ Held in: [`PartStatus.reason`](#PartStatus.reason).
 
 Why a part is not up, or the problem a part that is up met coming up.
 
-Each has the phrase a list of parts names it by: "Motor Controller
-(port in use)".
+Each carries its meaning, the phrase a list of parts names it by:
+"Motor Controller (port in use)".
 
-- `not_detected`
-- `port_in_use`
-- `not_responding`
-- `connect_failed`
-- `no_driver`
-- `camera_driver_unavailable`
-- `led_driver_unavailable`
-- `fx2_failed`
-- `camera_firmware_missing`
-- `camera_driver_unusable`
-- `camera_not_initialized`
-- `camera_setup_failed`
-- `camera_bring_up_failed`
-- `safety_off_failed`
-- `stream_not_started`
-- `settings_not_applied`
-- `camera_left`
-- `acceleration_not_set`
+- `not_detected` -- not detected on USB.
+- `port_in_use` -- port in use.
+- `not_responding` -- not responding.
+- `connect_failed` -- connect failed.
+- `no_driver` -- no driver.
+- `camera_driver_unavailable` -- not detected; a driver did not load.
+- `led_driver_unavailable` -- not detected; a driver did not load.
+- `fx2_failed` -- failed with the camera, the one USB device it is part of.
+- `camera_firmware_missing` -- firmware file missing.
+- `camera_driver_unusable` -- on no driver, one not LumaViewPro's, or ours not started.
+- `camera_not_initialized` -- not opened.
+- `camera_setup_failed` -- opened, set-up failed.
+- `camera_bring_up_failed` -- LumaViewPro failed bringing it up.
+- `safety_off_failed` -- safety LEDs-off not confirmed.
+- `stream_not_started` -- stream did not start.
+- `settings_not_applied` -- settings not applied.
+- `camera_left` -- left during bring-up.
+- `acceleration_not_set` -- acceleration limit not set.
 
 <a id="PostProcessingOperation"></a>
 ### `lumascope.PostProcessingOperation`
@@ -14024,30 +14028,30 @@ run's outcome and the failure raised to a caller title one ending one
 way wherever it was recorded, and the run's faults carry the failures
 and nothing else.
 
-- `completed`
-- `stopped`
-- `stage_stopped`
-- `shutdown`
-- `captures_failed`
-- `start_failed`
-- `dispatch_refused`
-- `capture_location_failed`
-- `run_dir_init_failed`
-- `camera_lane_stalled`
-- `camera_read_failed`
-- `run_loop_crashed`
-- `hardware_disconnected`
-- `camera_disconnected`
-- `consecutive_scan_failures`
-- `interlock`
-- `position_lost`
-- `disk_space_critical`
-- `write_failed`
-- `file_writer_stalled`
-- `video_writer_died`
-- `camera_failure`
-- `autofocus_failed`
-- `autofocus_not_started`
+- `completed` -- the run reached its end with every capture it was asked for.
+- `stopped` -- the run's own stop ended it: its `Operation.stop()`, whoever called it.
+- `stage_stopped` -- the stage was told to stop while the run was live, or a stop cut a move the run made (`RunEndedByStopNotice`).
+- `shutdown` -- the session closed while the run was live.
+- `captures_failed` -- the run reached its end without every capture it was asked for.
+- `start_failed` -- the run's setup raised a fault of no other reason after the run was committed.
+- `dispatch_refused` -- the run loop was refused when it was dispatched, so it never ran.
+- `capture_location_failed` -- the run's folder could not be made at the capture location.
+- `run_dir_init_failed` -- the run's folder was made and could not be initialized.
+- `camera_lane_stalled` -- a camera command did not finish, so the run could not take the camera.
+- `camera_read_failed` -- the camera's settings could not be read when the run took its snapshot of them.
+- `run_loop_crashed` -- the run loop raised, or stopped without saying how the run ended.
+- `hardware_disconnected` -- a part the run needs other than the camera, or several, was found disconnected.
+- `camera_disconnected` -- the camera was found disconnected, as a recording's is.
+- `consecutive_scan_failures` -- the scan failed too many times in a row with the hardware still present.
+- `interlock` -- the stage's interlock refused a move during a scan.
+- `position_lost` -- an axis lost its position during a scan, and nothing in a run homes it again.
+- `disk_space_critical` -- free disk at the save location fell below what the run needs, so the run stopped to save what it has.
+- `write_failed` -- the save location refused two frames in a row of a video step, so the run stopped, since its later steps write there too.
+- `file_writer_stalled` -- saving stopped making progress, so the run stopped before it lost more captures.
+- `video_writer_died` -- the writer of a video step failed.
+- `camera_failure` -- the camera failed too many steps in a row.
+- `autofocus_failed` -- a single-autofocus run's autofocus did not find focus.
+- `autofocus_not_started` -- a single-autofocus run's autofocus was refused before the stage moved, its first window reaching past Z's travel.
 
 <a id="RunStatus"></a>
 ### `lumascope.RunStatus`
@@ -14249,19 +14253,19 @@ The kinds of work a session reports, one per place work runs.
 A run, a recording, a home and a diagnostic are the claim's own kinds,
 so a holder's kind is its item's kind.
 
-- `protocol`
-- `recording`
-- `home`
-- `diagnostic`
-- `recording_finish`
-- `run_video_finish`
-- `run_files`
-- `post_processing`
-- `post_processing_queued`
-- `support_report`
-- `logs_zip`
-- `plugin_run`
-- `still`
+- `protocol` -- a run, which holds the scope.
+- `recording` -- a recording, which holds the scope.
+- `home` -- a home, which holds the scope.
+- `diagnostic` -- a diagnostic, which holds the scope.
+- `recording_finish` -- a recording that has let the scope go, still writing its frames or closing its file.
+- `run_video_finish` -- a run's video, still writing its frames or closing its file after its recording ended.
+- `run_files` -- a run's images, still being written after the run ended.
+- `post_processing` -- a build running on the post-processing lane.
+- `post_processing_queued` -- builds waiting to start on the post-processing lane, `left` of them.
+- `support_report` -- a support report being written.
+- `logs_zip` -- a logs zip being written.
+- `plugin_run` -- a plugin's run, from its start to its end.
+- `still` -- a still being captured; a summed still counts its frames still to take in `left`.
 
 <a id="ZProjectMethod"></a>
 ### `lumascope.ZProjectMethod`
@@ -17122,7 +17126,7 @@ read the same.
 
 **Attributes**
 
-- `reason`: The ending's machine-readable cause, a run ending's reason. `'captures_failed'` -- the run reached its end without every capture it was asked for. `'start_failed'` -- the run's setup raised a fault of no other reason after the run was committed. `'dispatch_refused'` -- the run loop was refused when it was dispatched, so it never ran. `'capture_location_failed'` -- the run's folder could not be made at the capture location. `'run_dir_init_failed'` -- the run's folder was made and could not be initialized. `'camera_lane_stalled'` -- a camera command did not finish, so the run could not take the camera. `'camera_read_failed'` -- the camera's settings could not be read when the run took its snapshot of them. `'run_loop_crashed'` -- the run loop raised, or stopped without saying how the run ended. `'camera_disconnected'` -- the camera was found disconnected, as a recording's is. `'hardware_disconnected'` -- another part the run needs, or several, was found disconnected. `'consecutive_scan_failures'` -- the scan failed too many times in a row with the hardware still present. `'interlock'` -- the stage's interlock refused a move during a scan. `'position_lost'` -- an axis lost its position during a scan, and nothing in a run homes it again. `'disk_space_critical'` -- free disk at the save location fell below what the run needs, so the run stopped to save what it has. `'file_writer_stalled'` -- saving stopped making progress, so the run stopped before it lost more captures. `'write_failed'` -- the save location refused two frames in a row of a video step, so the run stopped, since its later steps write there too. `'video_writer_died'` -- the writer of a video step failed. `'camera_failure'` -- the camera failed too many steps in a row. `'autofocus_failed'` -- a single-autofocus run's autofocus did not find focus. `'autofocus_not_started'` -- a single-autofocus run's autofocus was refused before the stage moved, its first window reaching past Z's travel.
+- `reason`: The ending's machine-readable cause, one of `RunEndReason`'s failures, each meaning what the set says.
 
 Reasons `autofocus_failed`, `autofocus_not_started`, `camera_disconnected`, `camera_failure`, `camera_lane_stalled`, `camera_read_failed`, `capture_location_failed`, `captures_failed`, `consecutive_scan_failures`, `disk_space_critical`, `dispatch_refused`, `file_writer_stalled`, `hardware_disconnected`, `interlock`, `position_lost`, `run_dir_init_failed`, `run_loop_crashed`, `start_failed`, `video_writer_died`, `write_failed`: no cause, REST 500.
 
@@ -17138,7 +17142,7 @@ unattended mute, so the person who started it sees it.
 
 **Attributes**
 
-- `reason`: The ending's machine-readable cause, as `RunFailedError` explains it.
+- `reason`: The ending's machine-readable cause, one of `RunEndReason`'s failures, each meaning what the set says.
 
 Reasons `autofocus_failed`, `autofocus_not_started`, `camera_disconnected`, `camera_failure`, `camera_lane_stalled`, `camera_read_failed`, `capture_location_failed`, `captures_failed`, `consecutive_scan_failures`, `disk_space_critical`, `dispatch_refused`, `file_writer_stalled`, `hardware_disconnected`, `interlock`, `position_lost`, `run_dir_init_failed`, `run_loop_crashed`, `start_failed`, `video_writer_died`, `write_failed`: no cause, REST 500.
 

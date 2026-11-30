@@ -690,12 +690,17 @@ def _closed_set(cls: type[enum.Enum], index: _Index) -> str:
     doc = own_doc(cls)
     if doc:
         parts.append(markdown_of(doc))
-    parts.append(
-        '\n'.join(
-            f'- `{m.value}`' + ('' if m.name == m.value.upper() else f' (`{m.name}`)') for m in cls
-        )
-    )
+    parts.append('\n'.join(_closed_value(m) for m in cls))
     return '\n\n'.join(parts)
+
+
+def _closed_value(member: enum.Enum) -> str:
+    """A closed set's value, its member's name where spelled otherwise, and its meaning where it carries one."""
+    line = f'- `{member.value}`'
+    if member.name != member.value.upper():
+        line += f' (`{member.name}`)'
+    meaning = getattr(member, 'meaning', None)
+    return line if meaning is None else f'{line} -- {markdown_of(meaning)}.'
 
 
 def _routes_table(index: _Index) -> str:

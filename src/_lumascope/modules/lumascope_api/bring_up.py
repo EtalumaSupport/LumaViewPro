@@ -51,16 +51,16 @@ def report_step(on_progress: ProgressCallback | None, step: str) -> None:
 class PartReason(enum.StrEnum):
     """Why a part is not up, or the problem a part that is up met coming up.
 
-    Each has the phrase a list of parts names it by: "Motor Controller
-    (port in use)".
+    Each carries its meaning, the phrase a list of parts names it by:
+    "Motor Controller (port in use)".
     """
 
-    _phrase: str
+    meaning: str
 
-    def __new__(cls, value: str, phrase: str) -> PartReason:
+    def __new__(cls, value: str, meaning: str) -> PartReason:
         member = str.__new__(cls, value)
         member._value_ = value
-        member._phrase = phrase
+        member.meaning = meaning
         return member
 
     NOT_DETECTED = 'not_detected', 'not detected on USB'
@@ -87,7 +87,7 @@ class PartReason(enum.StrEnum):
 
 
 # A reason's words inside a list of parts.
-REASON_PHRASES: dict[str, str] = {reason: reason._phrase for reason in PartReason}
+REASON_PHRASES: dict[str, str] = {reason: reason.meaning for reason in PartReason}
 
 
 @api_fields('detail', 'expected', 'part', 'reason', 'remedy', 'up')

@@ -3776,41 +3776,8 @@ class RunFailedError(Fault, CaptureError):
     read the same.
 
     Attributes:
-        reason: The ending's machine-readable cause, a run ending's reason.
-            ``'captures_failed'`` -- the run reached its end without every
-            capture it was asked for. ``'start_failed'`` -- the run's setup
-            raised a fault of no other reason after the run was committed.
-            ``'dispatch_refused'`` -- the run loop was refused when it was
-            dispatched, so it never ran. ``'capture_location_failed'`` --
-            the run's folder could not be made at the capture location.
-            ``'run_dir_init_failed'`` -- the run's folder was made and could
-            not be initialized. ``'camera_lane_stalled'`` -- a camera
-            command did not finish, so the run could not take the camera.
-            ``'camera_read_failed'`` -- the camera's settings could not be
-            read when the run took its snapshot of them.
-            ``'run_loop_crashed'`` -- the run loop raised, or stopped
-            without saying how the run ended.
-            ``'camera_disconnected'`` -- the camera was found disconnected,
-            as a recording's is. ``'hardware_disconnected'`` -- another part
-            the run needs, or several, was found disconnected.
-            ``'consecutive_scan_failures'`` -- the scan failed
-            too many times in a row with the hardware still present.
-            ``'interlock'`` -- the stage's interlock refused a move during a
-            scan. ``'position_lost'`` -- an axis lost its position during a
-            scan, and nothing in a run homes it again.
-            ``'disk_space_critical'`` -- free disk at the save location fell
-            below what the run needs, so the run stopped to save what it
-            has. ``'file_writer_stalled'`` -- saving stopped making progress,
-            so the run stopped before it lost more captures.
-            ``'write_failed'`` -- the save location refused two frames in a
-            row of a video step, so the run stopped, since its later steps
-            write there too.
-            ``'video_writer_died'`` -- the writer of a video step failed.
-            ``'camera_failure'`` -- the camera failed too many steps
-            in a row. ``'autofocus_failed'`` -- a single-autofocus run's
-            autofocus did not find focus. ``'autofocus_not_started'`` -- a
-            single-autofocus run's autofocus was refused before the stage
-            moved, its first window reaching past Z's travel.
+        reason: The ending's machine-readable cause, one of ``RunEndReason``'s
+            failures, each meaning what the set says.
     """
 
     fatal = True
@@ -3830,8 +3797,8 @@ class RunFailedToStartError(Fault, CaptureError):
     unattended mute, so the person who started it sees it.
 
     Attributes:
-        reason: The ending's machine-readable cause, as ``RunFailedError``
-            explains it.
+        reason: The ending's machine-readable cause, one of ``RunEndReason``'s
+            failures, each meaning what the set says.
     """
 
     titles: ClassVar[dict[str, str]] = ENDING_TITLES

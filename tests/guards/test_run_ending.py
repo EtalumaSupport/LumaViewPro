@@ -149,6 +149,16 @@ def test_every_recorded_reason_is_in_the_vocabulary():
     )
 
 
+def test_the_reference_says_what_every_ending_means():
+    # Each ending's meaning was once in RunFailedError's docstring for the
+    # failures alone; the reference listed the set's values bare.
+    from _lumascope.modules.run_outcome import RunEndReason
+
+    reference = (REPO_ROOT / 'docs' / 'api-reference.md').read_text(encoding='utf-8')
+    bare = [r.value for r in RunEndReason if f'- `{r.value}` -- ' not in reference]
+    assert not bare, f'these endings are listed in the reference with no meaning: {bare}'
+
+
 def test_every_vocabulary_entry_has_a_producer():
     recorded = _recorded_reasons()
     # 'completed' is built from a module constant rather than at a call site,
