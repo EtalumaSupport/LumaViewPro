@@ -105,10 +105,11 @@ class WorkItem:
         discardable: True when ``ScopeSession.discard_pending_video`` drops
             what this work has left; a host offers that discard only while
             some item says so.
-        stuck_write: The write in flight once it has run past the stall
-            threshold a new run's refusal uses, named for a person: stuck,
-            not slow. Only a run's images (``RUN_FILES``) are ever stuck;
-            None while their writes make progress, and for all other work.
+        stuck_write: The write in flight, named for a person, once it is
+            stuck rather than slow: from the moment a new run would be
+            refused ``'files_writing_stalled'`` for it, never before. Only a run's
+            images (``RUN_FILES``) are ever stuck; None while their writes
+            make progress, and for all other work.
     """
 
     kind: WorkKind
