@@ -465,20 +465,27 @@ channel's settings, which a server on your own `data/` would keep. It runs in
 `bash` (on Windows, Git Bash or WSL:
 [the examples' README](../api_examples/README.md#running-a-rest-example)),
 with `curl` 7.82 or newer, and reads the answers with `jq`, as the sections
-above describe them. Each line's
+above describe them. Each line calls the server through `call`, the first
+lines' helper: it prints the answer, and an answer that is a problem it prints
+to stderr and fails, so a refusal is never read as an id. Each line's
 comment is the status it answers; a handle's or a job's id is read from the
 answer that made it. Every line here is run, in this order, in LumaViewPro's
 test suite.
 
 ```bash
 API=http://127.0.0.1:8000/api/v1
+call() {
+    local answer
+    answer=$(curl --fail-with-body -sS "$@") || { printf '%s\n' "$answer" >&2; return 1; }
+    printf '%s\n' "$answer"
+}
 
-curl -s $API/status                                         # 200: the scope's work, axes and camera
-curl -s "$API/scope/motion/axis_limits?axis=W"          # 422 not_offered: offered X, Y, Z, T
-MOVE=$(curl -s --json '{"z_um": 4000.0}' $API/scope/motion/start_move_z | jq -r .id)   # 202
-curl -s -H 'Prefer: wait=60' $API/jobs/$MOVE               # 200: "status": "completed"
-curl -s --json '{"channel": "BF", "illumination_ma": 5.0}' $API/scope/illumination/led_on   # 200: 5.0
-curl -s --json '{}' $API/scope/illumination/leds_off        # 200
+call $API/status                                         # 200: the scope's work, axes and camera
+call "$API/scope/motion/axis_limits?axis=W"          # 422 not_offered: offered X, Y, Z, T
+MOVE=$(call --json '{"z_um": 4000.0}' $API/scope/motion/start_move_z | jq -r .id)   # 202
+call -H 'Prefer: wait=60' $API/jobs/$MOVE               # 200: "status": "completed"
+call --json '{"channel": "BF", "illumination_ma": 5.0}' $API/scope/illumination/led_on   # 200: 5.0
+call --json '{}' $API/scope/illumination/leds_off        # 200
 ```
 
 Build a one-step protocol and run it. A run is answered `202` at once with its
@@ -492,31 +499,31 @@ proposing the objective a scope already knows, so the lines change nothing
 there. Its `turret_slot` is `null` without a turret.
 
 ```bash
-OBJECTIVE=$(curl -s $API/current_slot_objective_question | jq -r .proposed)   # 200
-SLOT=$(curl -s $API/current_slot_objective_question | jq -r .turret_slot)    # 200: null without a turret
-curl -s --json "{\"objective_id\": \"$OBJECTIVE\", \"slot\": $SLOT}" $API/confirm_objective   # 200
-curl -s -X PUT --json '{"channel": "BF", "acquire": "image"}' $API/channel_settings   # 200: BF's settings
-PROTOCOL=$(curl -s --json '{}' $API/create_empty_protocol | jq -r .handle)        # 200
-MOVE=$(curl -s --json '{"well": "B2"}' $API/scope/motion/start_move_to_well | jq -r .id)   # 202
-curl -s -H 'Prefer: wait=60' $API/jobs/$MOVE               # 200: "status": "completed"
-curl -s --json "{\"protocol\": \"$PROTOCOL\", \"channels\": [\"BF\"]}" $API/add_step   # 200: ["custom0000_BF"]
-RUNNER=$(curl -s --json '{}' $API/protocol_runner | jq -r .handle)         # 200
-JOB=$(curl -s --json "{\"protocol\": \"$PROTOCOL\"}" $API/handles/ProtocolRunner/$RUNNER/start_single_scan | jq -r .id)   # 202
-curl -s -H 'Prefer: respond-async' $API/jobs/$JOB           # 200: the job as it stands, its "progress" where the run has got
-FILES=$(curl -s -H 'Prefer: wait=60' $API/jobs/$JOB | jq -r .files.id)   # 200: "status": "completed", "result" the RunOutcome
-curl -s -H 'Prefer: wait=60' $API/jobs/$FILES               # 200: "result" the RunFiles, once the images are on disk
-curl -s "$API/live_folder_listing?name=ProtocolData"        # 200: the run's folder
+OBJECTIVE=$(call $API/current_slot_objective_question | jq -r .proposed)   # 200
+SLOT=$(call $API/current_slot_objective_question | jq -r .turret_slot)    # 200: null without a turret
+call --json "{\"objective_id\": \"$OBJECTIVE\", \"slot\": $SLOT}" $API/confirm_objective   # 200
+call -X PUT --json '{"channel": "BF", "acquire": "image"}' $API/channel_settings   # 200: BF's settings
+PROTOCOL=$(call --json '{}' $API/create_empty_protocol | jq -r .handle)        # 200
+MOVE=$(call --json '{"well": "B2"}' $API/scope/motion/start_move_to_well | jq -r .id)   # 202
+call -H 'Prefer: wait=60' $API/jobs/$MOVE               # 200: "status": "completed"
+call --json "{\"protocol\": \"$PROTOCOL\", \"channels\": [\"BF\"]}" $API/add_step   # 200: ["custom0000_BF"]
+RUNNER=$(call --json '{}' $API/protocol_runner | jq -r .handle)         # 200
+JOB=$(call --json "{\"protocol\": \"$PROTOCOL\"}" $API/handles/ProtocolRunner/$RUNNER/start_single_scan | jq -r .id)   # 202
+call -H 'Prefer: respond-async' $API/jobs/$JOB           # 200: the job as it stands, its "progress" where the run has got
+FILES=$(call -H 'Prefer: wait=60' $API/jobs/$JOB | jq -r .files.id)   # 200: "status": "completed", "result" the RunOutcome
+call -H 'Prefer: wait=60' $API/jobs/$FILES               # 200: "result" the RunFiles, once the images are on disk
+call "$API/live_folder_listing?name=ProtocolData"        # 200: the run's folder
 ```
 
 Take the control session, and see another write refused while it is held.
 
 ```bash
-CONTROL=$(curl -s --json '{"name": "walkthrough"}' $API/take_control | jq -r .)   # 200: the id, for this client alone
-curl -s --json '{"z_um": 3000.0}' $API/scope/motion/start_move_z                    # 409 control_session_held
-MOVE=$(curl -s -H "Control-Session: $CONTROL" --json '{"z_um": 3000.0}' $API/scope/motion/start_move_z | jq -r .id)   # 202
-curl -s -H 'Prefer: wait=60' $API/jobs/$MOVE               # 200: "status": "completed"
-curl -s --json "{\"session_id\": \"$CONTROL\"}" $API/end_control                    # 200
-curl -s $API/events/held                                    # 200: where a poll of the events begins
+CONTROL=$(call --json '{"name": "walkthrough"}' $API/take_control | jq -r .)   # 200: the id, for this client alone
+call --json '{"z_um": 3000.0}' $API/scope/motion/start_move_z                    # 409 control_session_held
+MOVE=$(call -H "Control-Session: $CONTROL" --json '{"z_um": 3000.0}' $API/scope/motion/start_move_z | jq -r .id)   # 202
+call -H 'Prefer: wait=60' $API/jobs/$MOVE               # 200: "status": "completed"
+call --json "{\"session_id\": \"$CONTROL\"}" $API/end_control                    # 200
+call $API/events/held                                    # 200: where a poll of the events begins
 ```
 
 A client that holds a connection open reads the events as they happen with

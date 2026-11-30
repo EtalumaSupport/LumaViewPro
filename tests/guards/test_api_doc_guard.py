@@ -1191,6 +1191,8 @@ _STATED = re.compile(r'(\d{3})\b:?\s*([a-z][a-z0-9_]*)?')
 _LITERAL_ID = re.compile(r'/(?:jobs|handles/[A-Za-z]+)/\d+\b')
 _CAPTURE = re.compile(r'^([A-Z_][A-Z0-9_]*)=\$\((.*)\| *jq -r (\S+)\)$')
 _ASSIGN = re.compile(r'^([A-Z_][A-Z0-9_]*)=(\S+)$')
+# A command the runner sends: curl, or the walkthrough's call helper around it.
+_CURL_WORDS = Words({'curl', 'call'})
 
 
 def _code_and_comment(line):
@@ -1222,13 +1224,14 @@ def _expand(token, variables):
 def _curl_request(command, variables):
     """``(method, path, headers, body, output)`` of a ``curl`` command, its variables expanded.
 
+    ``call``, the walkthrough's helper, is ``curl`` with the same flags.
     Reads the flags the guide uses: ``-s``, ``-X``, ``-H``, ``--json``,
     ``-o`` and ``-w`` (what curl prints after the answer, which sends
     nothing); any other is refused, so a line the runner cannot send
     is never read as sent.
     """
     words = shlex.split(command)
-    if words[0] != 'curl':
+    if words[0] not in _CURL_WORDS:
         raise ValueError(f'not a curl command: {words[0]}')
     method, headers, body, url, output = None, {}, None, None, None
     rest = iter(words[1:])
@@ -1306,7 +1309,7 @@ def curl_failures(lines, label, client, run):
             continue
         capture = _CAPTURE.match(code)
         command = capture.group(2).strip() if capture else code
-        if not command.startswith('curl '):
+        if command.split(' ', 1)[0] not in _CURL_WORDS:
             continue
         if _LITERAL_ID.search(command):
             return [

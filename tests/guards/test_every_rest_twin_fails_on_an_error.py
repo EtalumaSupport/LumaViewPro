@@ -1,14 +1,19 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""Every REST twin under ``docs/api_examples/`` ends on an answer it did not expect.
+"""Every REST twin under ``docs/api_examples/`` ends on an answer it did not expect, and prints it.
 
 A twin a reader runs is a shell script: without ``set -euo pipefail`` it runs
 on past a failed line, and a ``curl`` without ``--fail-with-body`` exits 0 on
 a 4xx or 5xx, so the next line takes a problem body's ``null`` for an id and
-the script ends green having done nothing it says. So each twin sets
-``set -euo pipefail`` before its first ``curl``, and every ``curl`` it calls
-carries ``--fail-with-body``, which still prints the problem it was answered.
-A refusal a twin shows on purpose is handled at its own line; that it is
-the refusal named is the twin's own check, run by ``tests/test_api_examples.py``.
+the script ends green having done nothing it says. And a ``curl`` whose
+answer is captured or piped into ``jq`` hands the problem it was answered to
+the capture, so the script ends with curl's status line and never the
+problem. So each twin sets ``set -euo pipefail`` before its first ``curl``,
+and calls the server through its ``call`` helper, the one ``curl`` with
+``--fail-with-body`` that prints an answer it did not expect to stderr and
+fails. Two other ``curl`` forms are kept: a refusal shown on purpose, its
+answer captured with ``|| true`` and checked to be the refusal named by
+``tests/test_api_examples.py``; and a download to a file (``-o``), with
+``--fail``, so a problem is not written into the file.
 """
 
 from __future__ import annotations
@@ -19,6 +24,7 @@ from tests.ast_seams import REPO_ROOT, tracked_files
 
 _STRICT = 'set -euo pipefail'
 _FAIL = '--fail-with-body'
+_FAIL_NO_BODY = '--fail'
 # The shell's operators, as shlex splits them out: each one ends a command.
 _OPERATOR_CHARS = set('();<>|&')
 
@@ -49,8 +55,19 @@ def _curl_calls(line):
                 break
 
 
+def _how_called(line, call):
+    """Why the curl ``call`` on ``line`` is a form a twin keeps, or None."""
+    if call[-1] == '$@':
+        return 'the call helper' if _FAIL in call else None
+    if '|| true' in line:
+        return 'a refusal shown on purpose' if _FAIL in call else None
+    if '-o' in call:
+        return 'a download' if _FAIL_NO_BODY in call else None
+    return None
+
+
 def twin_failures(label, text):
-    """A line per way ``text``, a twin, can run on past a failure."""
+    """A line per way ``text``, a twin, can run on past a failure or hide its problem."""
     failures = []
     lines = text.splitlines()
     first_curl = next((n for n, line in enumerate(lines, 1) if any(_curl_calls(line))), None)
@@ -61,12 +78,16 @@ def twin_failures(label, text):
         failures.append(f'  {label}  has no `{_STRICT}` before its first curl, line {first_curl}')
     for lineno, line in enumerate(lines, 1):
         for call in _curl_calls(line):
-            if _FAIL not in call:
-                failures.append(f'  {label}:{lineno}  a curl without {_FAIL}')
+            if _how_called(line, call) is None:
+                failures.append(
+                    f'  {label}:{lineno}  a curl that is not the call helper '
+                    f'({_FAIL} on "$@"), a refusal kept with `|| true` ({_FAIL}) '
+                    f'or a download with -o ({_FAIL_NO_BODY})'
+                )
     return failures
 
 
-def test_every_twin_sets_strict_mode_and_every_curl_fails_with_its_body():
+def test_every_twin_sets_strict_mode_and_calls_through_its_helper():
     twins = tracked_files(('docs/api_examples',), '*.sh')
     assert twins, 'no REST twin found under docs/api_examples'
     failures = [
@@ -75,25 +96,46 @@ def test_every_twin_sets_strict_mode_and_every_curl_fails_with_its_body():
         for failure in twin_failures(rel, (REPO_ROOT / rel).read_text(encoding='utf-8'))
     ]
     assert not failures, (
-        'A REST twin can run on past an answer it did not expect. Put '
-        f'`{_STRICT}` before its first curl and {_FAIL} on every curl; a refusal '
-        'shown on purpose is kept and checked at its own line.\n' + '\n'.join(failures)
+        'A REST twin can run on past an answer it did not expect, or end without '
+        f'printing it. Put `{_STRICT}` before its first curl and call the server '
+        "through the twin's call helper; a refusal shown on purpose is kept with "
+        '`|| true` and checked at its own line, and a download to a file carries '
+        f'{_FAIL_NO_BODY}.\n' + '\n'.join(failures)
     )
 
 
-def test_a_twin_that_runs_on_past_a_failure_is_reported():
+def test_a_twin_that_runs_on_past_a_failure_or_hides_its_problem_is_reported():
     planted = (
         '#!/usr/bin/env bash\n'
         '# curl in a comment is no call\n'
         'ID=$(curl -s --json "{}" $API/a | jq -r .id)   # 202\n'
         'set -euo pipefail\n'
         'curl --fail-with-body -sS $API/jobs/$ID | jq -c . && curl -sS $API/b   # 200\n'
+        'ANSWER=$(curl -sS $API/c || true)   # 409\n'
+        'curl --fail-with-body -sS -o still.tiff $API/files/x   # 200\n'
     )
+    kept = '  a curl that is not the call helper (--fail-with-body on "$@"), a refusal kept with `|| true` (--fail-with-body) or a download with -o (--fail)'
     assert twin_failures('planted.sh', planted) == [
         '  planted.sh  has no `set -euo pipefail` before its first curl, line 3',
-        '  planted.sh:3  a curl without --fail-with-body',
-        '  planted.sh:5  a curl without --fail-with-body',
+        f'  planted.sh:3{kept}',
+        f'  planted.sh:5{kept}',
+        f'  planted.sh:5{kept}',
+        f'  planted.sh:6{kept}',
+        f'  planted.sh:7{kept}',
     ]
     assert twin_failures('quiet.sh', 'set -euo pipefail\necho no call\n') == [
         '  quiet.sh  calls no curl'
     ]
+
+
+def test_the_three_kept_forms_pass():
+    kept = (
+        'set -euo pipefail\n'
+        'call() {\n'
+        '    local answer\n'
+        '    answer=$(curl --fail-with-body -sS "$@") || { printf "%s\\n" "$answer" >&2; return 1; }\n'
+        '}\n'
+        'ANSWER=$(curl --fail-with-body -sS $API/c || true)   # 409\n'
+        'curl --fail -sS -o still.tiff $API/files/x   # 200\n'
+    )
+    assert twin_failures('kept.sh', kept) == []

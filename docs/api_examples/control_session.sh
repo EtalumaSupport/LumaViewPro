@@ -9,6 +9,13 @@ set -euo pipefail
 
 # The server: this computer's, on the port LVP_PORT names (8000 as shipped).
 API="http://127.0.0.1:${LVP_PORT:-8000}/api/v1"
+# Each call passes its answer on. An answer it did not expect, a problem
+# among them, it prints to stderr and ends the script.
+call() {
+    local answer
+    answer=$(curl --fail-with-body -sS "$@") || { printf '%s\n' "$answer" >&2; return 1; }
+    printf '%s\n' "$answer"
+}
 # A job's read answers 200 however the job ended, so its end is checked:
 # this passes the job on, or fails naming how it ended.
 COMPLETED='if .status == "completed" then . else error("the job ended \(.status): \(.error)") end'
@@ -20,27 +27,27 @@ REFUSAL='if .reason == $reason then . else error("not refused \($reason): \(.)")
 # still and a run are refused until it has. Confirm the objective the question
 # proposes for the slot in the light path (null without a turret); once the
 # scope has been told, it proposes what it was told, and this changes nothing.
-OBJECTIVE=$(curl --fail-with-body -sS $API/current_slot_objective_question | jq -r .proposed)   # 200
-SLOT=$(curl --fail-with-body -sS $API/current_slot_objective_question | jq -r .turret_slot)    # 200: null without a turret
-curl --fail-with-body -sS -w '\n' --json "{\"objective_id\": \"$OBJECTIVE\", \"slot\": $SLOT}" $API/confirm_objective   # 200
+OBJECTIVE=$(call $API/current_slot_objective_question | jq -r .proposed)   # 200
+SLOT=$(call $API/current_slot_objective_question | jq -r .turret_slot)    # 200: null without a turret
+call --json "{\"objective_id\": \"$OBJECTIVE\", \"slot\": $SLOT}" $API/confirm_objective   # 200
 
-CONTROL=$(curl --fail-with-body -sS --json '{"name": "plate reader"}' $API/take_control | jq -r .)   # 200: the id, for this client alone
-curl --fail-with-body -sS -w '\n' $API/control                                        # 200: who holds it, and since when
+CONTROL=$(call --json '{"name": "plate reader"}' $API/take_control | jq -r .)   # 200: the id, for this client alone
+call $API/control                                        # 200: who holds it, and since when
 
 # In the session: a move, and a still.
-MOVE=$(curl --fail-with-body -sS -H "Control-Session: $CONTROL" --json '{"well": "B2"}' $API/scope/motion/start_move_to_well | jq -r .id)   # 202
-curl --fail-with-body -sS -H 'Prefer: wait=60' $API/jobs/$MOVE | jq -c "$COMPLETED"   # 200
-curl --fail-with-body -sS -w '\n' -H "Control-Session: $CONTROL" --json '{"channel": "BF"}' $API/show_channel      # 200
-curl --fail-with-body -sS -w '\n' -H "Control-Session: $CONTROL" --json '{"lit": true}' $API/light_shown_channel   # 200
-JOB=$(curl --fail-with-body -sS -H "Control-Session: $CONTROL" --json '{}' $API/manual_capture/start_save_still | jq -r .id)   # 202
-curl --fail-with-body -sS -H 'Prefer: wait=60' $API/jobs/$JOB | jq -c "$COMPLETED"   # 200: the still
-curl --fail-with-body -sS -w '\n' -H "Control-Session: $CONTROL" --json '{"lit": false}' $API/light_shown_channel   # 200
+MOVE=$(call -H "Control-Session: $CONTROL" --json '{"well": "B2"}' $API/scope/motion/start_move_to_well | jq -r .id)   # 202
+call -H 'Prefer: wait=60' $API/jobs/$MOVE | jq -c "$COMPLETED"   # 200
+call -H "Control-Session: $CONTROL" --json '{"channel": "BF"}' $API/show_channel      # 200
+call -H "Control-Session: $CONTROL" --json '{"lit": true}' $API/light_shown_channel   # 200
+JOB=$(call -H "Control-Session: $CONTROL" --json '{}' $API/manual_capture/start_save_still | jq -r .id)   # 202
+call -H 'Prefer: wait=60' $API/jobs/$JOB | jq -c "$COMPLETED"   # 200: the still
+call -H "Control-Session: $CONTROL" --json '{"lit": false}' $API/light_shown_channel   # 200
 
 # Any other client's write is refused while the session is held.
 ANSWER=$(curl --fail-with-body -sS --json '{"z_um": 4000.0}' $API/scope/motion/start_move_z || true)   # 409 control_session_held
 jq -ce --arg reason control_session_held "$REFUSAL" <<< "$ANSWER"
 
 # Ending it; its id then acts no more.
-curl --fail-with-body -sS -w '\n' --json "{\"session_id\": \"$CONTROL\"}" $API/end_control                    # 200
+call --json "{\"session_id\": \"$CONTROL\"}" $API/end_control                    # 200
 ANSWER=$(curl --fail-with-body -sS -H "Control-Session: $CONTROL" --json '{"z_um": 4000.0}' $API/scope/motion/start_move_z || true)   # 422 control_session_ended
 jq -ce --arg reason control_session_ended "$REFUSAL" <<< "$ANSWER"
