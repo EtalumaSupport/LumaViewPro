@@ -519,7 +519,7 @@ class NoHardwareDetectedNotice(Notice, Exception):  # noqa: N818 -- a notice, no
         reason = 'no_hardware' if declined_words is None else 'no_hardware_driver_unavailable'
         super().__init__(
             'LumaViewPro found no microscope hardware it can use. You can continue in '
-            'software-only mode: protocol design and post-processing work; live imaging '
+            'software-only mode: protocol design and post-processing work; live view '
             'and capture need the scope. '
             f'{self._CONNECT[reason].format(declined=declined_words)}'
         )
