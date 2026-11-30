@@ -355,9 +355,12 @@ refusal's. Every reason and its status is in the reference's
 `status`, the scope as `GET /api/v1/status` reads it. After that every change
 is an event, named as in the [events table](../api-reference.md#events), its data
 the event's record -- but `frame`, the camera's frames, which are the live
-view's, and `frame_captured`, which is not sent. A
-quiet stream sends a keep-alive comment every 15 s and asks a client to
-reconnect after 1 s (`retry: 1000`).
+view's, and `frame_captured`, which is not sent. Each event is an `id:` line
+(a whole number), an `event:` line (its name) and one `data:` line of JSON,
+ended by a blank line. The stream opens with `retry: 1000` (reconnect after
+1 s) and sends a `: keepalive` comment every 15 s while quiet. The opening
+`status`, and a `reset` with its `status`, carry the newest id, which an event
+already sent can have: resume from an id, never key events by it.
 
 A run's events carry `run`, `{"job": "<id>"}`, the job of the run that sent
 them. Only a run started over REST sends them: a run started in the window or

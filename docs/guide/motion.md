@@ -44,7 +44,9 @@ scope.motion.home(put_back=True)            # back on its objective, Z where it 
 ### A position to keep is read at rest
 
 A position you will act on later -- a
-step, a bookmark, a sweep's center -- is read while its axes are still, by
+step, the session's one bookmark (`session.save_bookmark(axes)`, read by
+`session.bookmark` and gone back to by `session.start_go_to_bookmark(axes)`), a
+sweep's center -- is read while its axes are still, by
 `scope.motion.positions_to_keep`. It is refused `AxisMovingError` (`'axis_moving'`)
 while an axis it names moves, and `AxisStateUnknownError` (`'position_unknown'`)
 while one of them has no position: a number is never
