@@ -1469,9 +1469,7 @@ class SequentialIOExecutor:
     def _work_of(self, task) -> tuple[str | None, float | None]:
         # The capture's base name rides in the task's ``name`` kwarg.
         kwargs = task.kwargs if isinstance(task.kwargs, dict) else {}
-        started = self._running_task_started_monotonic
-        in_flight_s = None if started is None else time.monotonic() - started
-        return kwargs.get('name') or None, in_flight_s
+        return kwargs.get('name') or None, self._running_task_in_flight_s()
 
     def protocol_start(self, taking: Taking | None = None) -> None:
         """Put the lane in protocol mode for the activity acting under ``taking``.

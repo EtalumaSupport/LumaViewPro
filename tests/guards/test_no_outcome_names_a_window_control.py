@@ -6,7 +6,8 @@ and an agent as well as the person at the window. Fourteen once named the
 window's controls where an API member does the same: "press Save Focus",
 "Recording max FPS in Advanced Settings", "Open the drawer", "restart LVP".
 A caller with no window found no member by those names. Each now says the
-action, true on every host, and the member is in its reason's meaning.
+action, true on every host; where a member answers it, the member is in
+its reason's meaning.
 
 Read: every sentence a person may read in ``src`` (``ast_seams``'s census,
 the log guard's), since every outcome is built there; ``ui`` is the
