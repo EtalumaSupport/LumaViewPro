@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Refusals, and a fault the simulator injects, over REST: refusals_and_faults.py's,
+# Refusals, one of each cause, over REST: refusals_and_faults.py's,
 # on a simulated server running on a copy of LumaViewPro's data/; how to start
 # one and run this: README.md here.
 # The server has already homed the scope, so the refusal of a move before
