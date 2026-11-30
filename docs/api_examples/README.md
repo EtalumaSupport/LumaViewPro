@@ -1,26 +1,32 @@
 # API examples
 
 Each example does one task on a simulated microscope, so it needs no hardware
-and moves nothing real. Each task comes in two forms that do the same thing:
+and moves nothing real. Each task comes in two forms that do the same thing,
+and four of them in a third:
 
 - `<task>.py` -- Python, calling the API in its own process.
 - `<task>.sh` -- the same task over REST, with `curl`, against a simulated
   server running on a copy of LumaViewPro's `data/`.
+- `<task>.m` -- the same task over REST from MATLAB, against the same
+  server ([matlab.md](../guide/matlab.md)).
 
-| Task | Python | REST |
-|---|---|---|
-| A first saved still | [`first_still.py`](first_still.py) | [`first_still.sh`](first_still.sh) |
-| Channels with their own current, exposure and gain | [`channel_settings.py`](channel_settings.py) | [`channel_settings.sh`](channel_settings.sh) |
-| A scan of two wells, its images kept | [`scan.py`](scan.py) | [`scan.sh`](scan.sh) |
-| Stopping a run | [`stop_a_run.py`](stop_a_run.py) | [`stop_a_run.sh`](stop_a_run.sh) |
-| A saved z-stack and its maximum projection | [`z_stack_saved.py`](z_stack_saved.py) | [`z_stack_saved.sh`](z_stack_saved.sh) |
-| Refusals, one of each cause | [`refusals_and_faults.py`](refusals_and_faults.py) | [`refusals_and_faults.sh`](refusals_and_faults.sh) |
-| Taking the control session | [`control_session.py`](control_session.py) | [`control_session.sh`](control_session.sh) |
+| Task | Python | REST | MATLAB |
+|---|---|---|---|
+| A first saved still | [`first_still.py`](first_still.py) | [`first_still.sh`](first_still.sh) | [`first_still.m`](first_still.m) |
+| Channels with their own current, exposure and gain | [`channel_settings.py`](channel_settings.py) | [`channel_settings.sh`](channel_settings.sh) | |
+| A scan of two wells, its images kept | [`scan.py`](scan.py) | [`scan.sh`](scan.sh) | [`scan.m`](scan.m) |
+| Stopping a run | [`stop_a_run.py`](stop_a_run.py) | [`stop_a_run.sh`](stop_a_run.sh) | [`stop_a_run.m`](stop_a_run.m) |
+| A saved z-stack and its maximum projection | [`z_stack_saved.py`](z_stack_saved.py) | [`z_stack_saved.sh`](z_stack_saved.sh) | |
+| Refusals, one of each cause | [`refusals_and_faults.py`](refusals_and_faults.py) | [`refusals_and_faults.sh`](refusals_and_faults.sh) | [`refusals_and_faults.m`](refusals_and_faults.m) |
+| Taking the control session | [`control_session.py`](control_session.py) | [`control_session.sh`](control_session.sh) | |
 
 What each one does and prints is at the top of its file. How the API fits
 together is the guide, [`api-guide.md`](../api-guide.md); every
 member is in [`api-reference.md`](../api-reference.md). LumaViewPro's test
-suite runs every example, both forms, and checks what it leaves.
+suite runs every Python and REST form and checks what it leaves. It has no
+MATLAB: it checks that every route a MATLAB form calls is served and every key
+it sends or reads is in that route's record. The MATLAB forms are run by hand,
+in MATLAB.
 
 ## Running a Python example
 
@@ -90,3 +96,27 @@ every route is at `http://127.0.0.1:8000/docs` while the server runs.
 
 `refusals_and_faults` pulls the simulated camera's cable, as its Python form
 does: restart the server after it to have a camera again.
+
+## Running a MATLAB example
+
+A MATLAB example runs against the same simulated server as a REST example, in
+MATLAB R2016b or later; it uses MATLAB's own `matlab.net.http`, and
+[matlab.md](../guide/matlab.md) says why. GNU Octave does not run it.
+
+1. Start the simulated server on a copy of `data/`, as step 1 of [Running a
+   REST example](#running-a-rest-example) says. An installed LumaViewPro has
+   no such command: it needs the source.
+2. In MATLAB, change to a folder you can write to (`first_still.m` and
+   `scan.m` download an image into it), and run the example by its path:
+
+   ```
+   run('<LumaViewPro folder>/docs/api_examples/first_still.m')
+   ```
+
+3. Compare what it prints with the printout at the top of its file. A file's
+   number, a run's folder and a pixel value vary; the lines do not.
+
+An example stops at the first answer it does not expect, with the problem it
+was answered printed. A server on another port is named with `LVP_PORT`, set
+before running it: `setenv('LVP_PORT', '8001')`. Restart the server after
+`refusals_and_faults.m`, which pulls the simulated camera's cable.

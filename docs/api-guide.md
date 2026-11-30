@@ -142,9 +142,9 @@ worked session with `curl`. Then read the files the task's row names; each
 links to the others, and to the rest of concepts.md, where it needs them. Every member, field and outcome is in the
 [API reference](api-reference.md), which the files link into by anchor.
 [`api_examples/`](api_examples) holds a Python script per task, each with a
-`.sh` twin that does the same over REST with `curl`; its
-[README](api_examples/README.md) says how to run them. LumaViewPro's test suite runs
-every example, script and twin on the simulator, with the REST walkthrough and
+`.sh` twin that does the same over REST with `curl`, and four with a `.m` form
+for MATLAB; its [README](api_examples/README.md) says how to run them.
+LumaViewPro's test suite runs every Python script and `curl` twin on the simulator, with the REST walkthrough and
 every Python block of this guide. The one block it does not run is the server in
 [Serving it](guide/rest.md#serving-it), which serves until it is stopped.
 
@@ -159,6 +159,7 @@ every Python block of this guide. The one block it does not run is the server in
 | Hear outcomes, events and live frames ([Hearing outcomes](guide/python.md#hearing-outcomes), [The event stream](guide/rest.md#the-event-stream)) | `add_outcome_listener`, `add_frame_listener`; `GET /api/v1/events`, `GET /api/v1/live` | | [python.md](guide/python.md), [rest.md](guide/rest.md) |
 | Test against the simulator, or inject a fault; test a REST client without a server | `simulate=True`, `scope.simulation`; `TestClient(build_app(session))` ([Testing a client without a server](guide/rest.md#testing-a-client-without-a-server)) | `refusals_and_faults` | [simulator.md](guide/simulator.md), [rest.md](guide/rest.md) |
 | Drive the scope from another acquisition engine (Micro-Manager, pymmcore-plus, a lab's own sequencer) | `capture_still(exposed_after_call=True)`, `set_exposure_ms`, `led_on` | | [outside-engines.md](guide/outside-engines.md), [light-and-camera.md](guide/light-and-camera.md) |
+| Call the API from MATLAB, over REST | `matlab.net.http.RequestMessage`, the examples' `call` and `request` helpers | `first_still`, `scan`, `stop_a_run`, `refusals_and_faults` | [matlab.md](guide/matlab.md), [rest.md](guide/rest.md) |
 | Serve REST, on this computer or for a client on another; learn it from a worked session with `curl` ([Serving it](guide/rest.md#serving-it), [A walkthrough](guide/rest.md#a-walkthrough), [Serving another computer](guide/rest.md#serving-another-computer)) | `python -m lumascope.rest`, `build_server` | the walkthrough | [rest.md](guide/rest.md) |
 | Write a plugin | `PluginSpec`, `ctx.plugins.<namespace>.register` | | [plugin-tutorial.md](plugin-tutorial.md), [python.md](guide/python.md) |
 
