@@ -283,7 +283,7 @@ class ExposureAtMaximumNotice(Notice, Exception):  # noqa: N818 -- a notice, not
 
     def __init__(self, ceiling_ms: float):
         super().__init__(
-            f'Auto-exposure reached the {ceiling_ms:g} ms ceiling for this '
+            f'Auto-exposure reached the {_figures(ceiling_ms)} ms ceiling for this '
             'channel and the scene was still too dark. Add light or raise the '
             'auto-exposure ceiling in Advanced Settings.'
         )
@@ -300,8 +300,8 @@ class ExposureAtMinimumNotice(Notice, Exception):  # noqa: N818 -- a notice, not
 
     def __init__(self, exposure_ms: float, floor_ms: float):
         super().__init__(
-            f'Auto-exposure settled at {exposure_ms:g} ms, at or below the '
-            f'{floor_ms:g} ms usable floor for this channel; the setting keeps '
+            f'Auto-exposure settled at {_figures(exposure_ms)} ms, at or below the '
+            f'{_figures(floor_ms)} ms usable floor for this channel; the setting keeps '
             'the floor. The scene is too bright: reduce the light.'
         )
 
@@ -629,6 +629,15 @@ class CameraStopStalledNotice(Notice, Exception):  # noqa: N818 -- a notice, not
             'each change of frame size, binning or pixel format may take as long. ' + clears
         )
         self.stop = stop
+
+
+def _figures(number: float) -> str:
+    """A number as a sentence states it: in figures, thousands grouped.
+
+    ``:g`` turns to an exponent from a million on, and the longest wait a
+    caller may pass is 2,592,000 s.
+    """
+    return f'{number:,.15g}'
 
 
 def _gb(size_bytes: int) -> str:
@@ -2367,7 +2376,7 @@ class RunWaitExpiredError(ProtocolError, Quiet, TimeoutError):
 
     def __init__(self, member: str, timeout_s: float, operation):
         super().__init__(
-            f'{member}: the run was still going when the wait ran out after {timeout_s:g} s; '
+            f'{member}: the run was still going when the wait ran out after {_figures(timeout_s)} s; '
             "it goes on, held by this error's operation"
         )
         self.member = member
@@ -5166,7 +5175,7 @@ class ArgumentRefusedError(Refusal, ValueError):
         _, words = self._WORDS[reason]
         if reason == 'out_of_range' and takes is None and limits is not None:
             # A rule with two ends is said by them.
-            takes = f'from {limits[0]:g} to {limits[1]:g}'
+            takes = f'from {_figures(limits[0])} to {_figures(limits[1])}'
         if ('{offered}' in words) != (offered is not None):
             raise TypeError(
                 f'ArgumentRefusedError({reason!r}) takes offered values exactly when its words name them'
@@ -5701,7 +5710,9 @@ class LaneCallStillRunningError(Fault, Exception):
         if (timeout_s is None) != (reason == 'lane_closed'):
             raise TypeError(f'{reason!r} takes timeout_s exactly when a bound ran out')
         if reason == 'call_overran':
-            sentence = f'{member} did not finish within {timeout_s:g} s and may still finish.'
+            sentence = (
+                f'{member} did not finish within {_figures(timeout_s)} s and may still finish.'
+            )
         else:
             sentence = f'{member} was still running when its lane closed, and may still finish.'
         super().__init__(f'{sentence} Check the scope before asking again.')
@@ -6296,7 +6307,7 @@ class OperationWaitExpiredError(Quiet, TimeoutError):
 
     def __init__(self, operation, timeout_s: float):
         super().__init__(
-            f'the operation was still going when the wait ran out after {timeout_s:g} s; '
+            f'the operation was still going when the wait ran out after {_figures(timeout_s)} s; '
             "it goes on, held by this error's operation"
         )
         self.operation = operation
@@ -6375,7 +6386,7 @@ class ClaimStillLentError(Fault, RuntimeError):
 
     def __init__(self, timeout_s: float):
         super().__init__(
-            f'A run the diagnostic started was still running {timeout_s:g} s after the '
+            f'A run the diagnostic started was still running {_figures(timeout_s)} s after the '
             'diagnostic ended. The microscope is released when that run ends.'
         )
         self.timeout_s = timeout_s

@@ -16,8 +16,14 @@ from __future__ import annotations
 
 import pytest
 
-from _lumascope.modules.exceptions import ArgumentRefusedError
-from _lumascope.modules.finite_number import WAIT_S
+from _lumascope.modules.exceptions import (
+    ArgumentRefusedError,
+    ClaimStillLentError,
+    LaneCallStillRunningError,
+    OperationWaitExpiredError,
+    RunWaitExpiredError,
+)
+from _lumascope.modules.finite_number import WAIT_S, refuse_unless_wait_s
 from _lumascope.modules.scope_session import ScopeSession
 from tests.scope_fakes import home_sim_scope
 from tests.settings_fixtures import complete_settings
@@ -91,3 +97,17 @@ def test_a_capture_whose_sum_would_wait_past_the_range_is_refused(session):
     )
 
     assert (refused.reason, refused.limits) == ('out_of_range', WAIT_S)
+
+
+def test_a_wait_is_said_in_figures():
+    # ``:g`` said the longest wait as 2.592e+06, to a person and to every client.
+    refused = _refused(lambda: refuse_unless_wait_s(3e6, 'timeout_s'))
+    ran_out = [
+        RunWaitExpiredError('run_single_scan', WAIT_S[1], operation=None),
+        LaneCallStillRunningError('call_overran', 'move_z', WAIT_S[1]),
+        OperationWaitExpiredError(None, WAIT_S[1]),
+        ClaimStillLentError(WAIT_S[1]),
+    ]
+
+    assert 'from 0 to 2,592,000;' in str(refused)
+    assert [type(e).__name__ for e in ran_out if '2,592,000 s' not in str(e)] == []
