@@ -430,7 +430,25 @@ the top of the picture, as LumaViewPro's window and its saved files have it.
   `all_ones_check` and `timeout_s` are the member's.
   `{"exposed_after_call": true}` keeps only a frame exposed after the call, for
   a light or shutter LumaViewPro did not switch. It answers when the still is
-  taken, never as a job.
+  taken, never as a job. In Python, with NumPy:
+
+  ```python
+  import json
+  import urllib.request
+
+  import numpy as np
+
+  request = urllib.request.Request(
+      'http://127.0.0.1:8000/api/v1/still', data=b'{"channel": "BF"}',
+      headers={'Content-Type': 'application/json'})
+  with urllib.request.urlopen(request) as answer:
+      body, headers = answer.read(), answer.headers
+  size = int(headers['X-Record-Length'])
+  record = json.loads(body[:size])
+  rows, columns = (int(n) for n in headers['X-Image-Shape'].split(','))
+  dtype = np.dtype(headers['X-Image-Dtype']).newbyteorder('<')
+  pixels = np.frombuffer(body[size:], dtype=dtype).reshape(rows, columns)
+  ```
 
 The live view and previews are display: 8-bit gray, lossy, with no metadata.
 The data is the file. Every answer carries `X-Request-ID`, which a problem
