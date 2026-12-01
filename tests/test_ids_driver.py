@@ -525,6 +525,7 @@ def _ids_handler(data_stream):
     handler._slot = idscamera._LatestBufferSlot(handler._requeue)
     handler._poll_thread = None
     handler._worker_thread = None
+    handler._started_at = None
     handler._stall_started = None
     handler._last_presence_probe = 0.0
     handler._absence_confirmations = 0
@@ -923,6 +924,23 @@ class TestWedgedBufferBreaksLoop:
         # routed through the camera log as a wedge
         assert len(_cam_lines(caplog, logging.ERROR)) == 1
         h._parent._handle_device_lost.assert_called_once()  # same drop as the buffer path
+
+    def test_a_lost_stream_line_names_its_thread_and_tells_an_earlier_streams_apart(self, caplog):
+        """The line names the thread that met the lost stream, and its stream
+        beside the camera's current one, so a thread left from an earlier
+        connection reads apart from the live one."""
+        ds = MagicMock()
+        h = _ids_handler(ds)
+        h._parent.data_stream = MagicMock()
+        for classify in (h._handle_wait_error, h._handle_buffer_error):
+            caplog.clear()
+            with caplog.at_level(logging.WARNING):
+                classify(RuntimeError('dataStreamHandle is invalid!'))
+            (line,) = _cam_lines(caplog, logging.ERROR)
+            assert f'thread={threading.current_thread().name} ' in line
+            assert f'stream={id(ds):#x} ' in line
+            assert f'camera stream={id(h._parent.data_stream):#x} ' in line
+            assert 'since start=never' in line
 
     def test_buffer_device_lost_routes_to_single_owner(self):
         # A removal surfacing as a buffer-access raise (the DeviceLost callback was

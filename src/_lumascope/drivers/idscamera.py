@@ -625,13 +625,18 @@ class IDSCamera(Camera):
                     # are self-guarded).
                     if not grab_stop_ran and self.cam_image_handler is not None:
                         self.cam_image_handler.stop()
+                handler = self.cam_image_handler
+                dropped = (
+                    f'handler={id(handler):#x} stream={id(self.data_stream):#x} '
+                    f'threads quiesced={handler.threads_quiesced() if handler else None}'
+                )
                 self.active = None
                 self.remote_nodemap = None
                 self.data_stream = None
                 self.device_manager = None
                 self._pixel_format_cache = None
                 # Library.Close() deferred to atexit -- don't call here
-                logger.info('[CAM Class ] Disconnected from IDS camera')
+                logger.info(f'[CAM Class ] Disconnected from IDS camera ({dropped})')
                 return True
             else:
                 logger.info('[CAM Class ] IDS camera not connected')
@@ -3020,6 +3025,7 @@ class ImageHandler(ImageHandlerBase):
         self._slot = _LatestBufferSlot(self._requeue)
         self._poll_thread = None
         self._worker_thread = None
+        self._started_at = None
         # A still capture (grab_new_capture) waits on the store, never on the
         # data stream: a capture that ran its own WaitForFinishedBuffer +
         # QueueBuffer raced this poll/worker pair on the same stream, stealing
@@ -3042,7 +3048,7 @@ class ImageHandler(ImageHandlerBase):
         # ceiling or it freezes forever. Reset by a complete frame.
         self._bad_frames_since_complete = 0
 
-    def start(self):
+    def start(self) -> None:
         # Never launch a second consumer while EITHER grab thread is still alive
         # -- a live thread racing a fresh one on the same data stream / slot
         # corrupts the pipeline. A non-None ref whose thread has already EXITED is
@@ -3070,8 +3076,14 @@ class ImageHandler(ImageHandlerBase):
         # WaitForFinishedBuffer of this session is not aborted on arrival.
         try:
             self.data_stream.FlushPendingKillWaits()
+            flushed = 'flushed'
         except Exception as e:
-            logger.debug(f'[CAM Class ] FlushPendingKillWaits unavailable: {e}')
+            flushed = f'not flushed: {type(e).__name__}: {e!r}'
+        self._started_at = time.monotonic()
+        _cam_log.info(
+            f'[CAM Class ] IDS grab threads starting: handler={id(self):#x} '
+            f'stream={id(self.data_stream):#x}; pending KillWaits {flushed}'
+        )
         self._worker_thread = threading.Thread(
             target=self._worker_loop, name='IDSUnpackWorker', daemon=True
         )
@@ -3226,6 +3238,18 @@ class ImageHandler(ImageHandlerBase):
         self._parent._handle_device_lost()
         return True
 
+    def _identity(self) -> str:
+        """Who met a lost stream, against the camera's current handles: a
+        thread or stream of an earlier connection reads apart from them."""
+        started = self._started_at
+        since = f'{time.monotonic() - started:.3f}s' if started is not None else 'never'
+        return (
+            f'thread={threading.current_thread().name} handler={id(self):#x} '
+            f'stream={id(self.data_stream):#x} '
+            f'camera handler={id(self._parent.cam_image_handler):#x} '
+            f'camera stream={id(self._parent.data_stream):#x} since start={since}'
+        )
+
     def _handle_wait_error(self, e: Exception) -> bool:
         """Classify a WaitForFinishedBuffer error; return True to stop the loop.
 
@@ -3281,7 +3305,7 @@ class ImageHandler(ImageHandlerBase):
             # reconnecting. Mirrors _handle_buffer_error.
             _cam_log.error(
                 '[CAM Class ] IDS data-stream handle invalid in wait (stream wedged): '
-                f'{type(e).__name__}: {e!r} -- routing to the removal drop'
+                f'{type(e).__name__}: {e!r} ({self._identity()}) -- routing to the removal drop'
             )
             self._parent._handle_device_lost()
             return True
@@ -3318,7 +3342,7 @@ class ImageHandler(ImageHandlerBase):
         if _exc_is(e, 'InvalidInstanceException', 'invalid', 'bufferhandle'):
             _cam_log.error(
                 '[CAM Class ] IDS finished-buffer handle invalid (stream wedged): '
-                f'{type(e).__name__}: {e!r} -- routing to the removal drop'
+                f'{type(e).__name__}: {e!r} ({self._identity()}) -- routing to the removal drop'
             )
             self._parent._handle_device_lost()
             return True
