@@ -167,6 +167,13 @@ def _ids_binning_write(cam):
     return cam._set_hardware_binning(2), (cam.remote_nodemap.FindNode.return_value.SetValue,)
 
 
+def _ids_conversion_gain_write(cam):
+    node = ids_peak.BooleanNode(False)
+    node.SetValue = MagicMock()
+    cam.remote_nodemap.FindNode.return_value = node
+    return cam.set_conversion_gain_mode('High'), (node.SetValue,)
+
+
 _PYLON_SETTERS = {
     'set_pixel_format': _pylon_format_write,
     '_set_hardware_binning': _pylon_binning_write,
@@ -179,6 +186,7 @@ _IDS_SETTERS = {
     '_set_hardware_window': _ids_window_write,
     'set_pixel_format': _ids_format_write,
     '_set_hardware_binning': _ids_binning_write,
+    'set_conversion_gain_mode': _ids_conversion_gain_write,
 }
 
 

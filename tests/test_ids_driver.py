@@ -2330,3 +2330,57 @@ class TestASettingWriteTheCameraDoesNotAnswer:
         )
         assert cam.set_black_level(3.0) is None
         assert cam.remote_nodemap.nodes['BlackLevel'].writes == [3.0]
+
+
+def _ids_with(nodes: dict):
+    """An IDS camera whose remote nodemap holds exactly ``nodes``."""
+    cam = bare_ids_camera()
+    cam.remote_nodemap.HasNode.side_effect = lambda name: name in nodes
+    cam.remote_nodemap.FindNode.side_effect = nodes.__getitem__
+    return cam
+
+
+class TestConversionGain:
+    """``supports_conversion_gain_mode`` and ``set_conversion_gain_mode`` on the
+    IDS body: the node is ``HighConversionGain``, a boolean where the
+    firmware has it (3.95, read on a U3-34L); a body without it is
+    unsupported, and a node of another type is reported, not driven."""
+
+    def test_a_boolean_node_is_supported_and_high_and_low_reach_it_as_true_and_false(self):
+        node = ids_peak.BooleanNode(False)
+        cam = _ids_with({'HighConversionGain': node})
+        assert cam.supports_conversion_gain_mode() is True
+        cam.set_conversion_gain_mode('High')
+        assert node.Value() is True
+        cam.set_conversion_gain_mode('Low')
+        assert node.Value() is False
+
+    def test_a_body_without_the_node_is_unsupported_and_a_write_is_refused(self):
+        cam = _ids_with({})
+        assert cam.supports_conversion_gain_mode() is False
+        with pytest.raises(CameraWriteFailedError, match='does not offer it'):
+            cam.set_conversion_gain_mode('High')
+
+    def test_a_node_that_is_not_a_boolean_is_reported_and_not_written(self):
+        node = ids_peak.EnumerationNode('HCG')
+        node.SetCurrentEntry = MagicMock()
+        node.SetValue = MagicMock()
+        cam = _ids_with({'HighConversionGain': node})
+        with pytest.raises(CameraWriteFailedError, match=r"reads 'HCG', not a boolean"):
+            cam.set_conversion_gain_mode('High')
+        node.SetCurrentEntry.assert_not_called()
+        node.SetValue.assert_not_called()
+
+    def test_a_node_with_no_value_to_read_is_reported_and_not_written(self):
+        node = ids_peak.BooleanNode(False, readable=False)
+        node.SetValue = MagicMock()
+        cam = _ids_with({'HighConversionGain': node})
+        with pytest.raises(CameraWriteFailedError, match='holds no value to read'):
+            cam.set_conversion_gain_mode('High')
+        node.SetValue.assert_not_called()
+
+    def test_a_probe_that_fails_raises_a_failed_read(self):
+        cam = bare_ids_camera()
+        cam.remote_nodemap.HasNode.side_effect = ids_peak.Exception('peak: probe failed')
+        with pytest.raises(CameraReadFailedError, match='HighConversionGain probe failed'):
+            cam.supports_conversion_gain_mode()

@@ -1374,16 +1374,11 @@ class IDSCamera(Camera):
                 except HardwareError as e:
                     logger.debug(f'[CAM Class ] Could not query binning range: {e}')
 
-            # Two Pylon-parity capabilities are deliberately NOT resolved here:
-            #   - conversion-gain mode (pylon set_conversion_gain_mode /
-            #     BslConversionGainMode): a dual high/low charge-to-voltage gain
-            #     select. A 3.95-firmware body lists a HighConversionGain node;
-            #     what it does on this sensor has not been read, so nothing
-            #     binds it.
-            #   - line-noise reduction (pylon set_line_noise_reduction /
-            #     BslLineNoiseReductionEnable): a Basler readout-FPN filter. No
-            #     equivalent IDS node, and the production unpack does no host-side
-            #     line-noise correction.
+            # One Pylon-parity capability is deliberately NOT resolved here:
+            # line-noise reduction (pylon set_line_noise_reduction /
+            # BslLineNoiseReductionEnable), a Basler readout-FPN filter. No
+            # equivalent IDS node, and the production unpack does no host-side
+            # line-noise correction.
             # Consistent with every capability above, a future IDS body that
             # advertised an equivalent node would be wired in here alongside
             # gain/exposure/pixel-pitch/binning -- never assumed from the model
@@ -2716,6 +2711,56 @@ class IDSCamera(Camera):
         self.write_node('Gain', factor)
         logger.debug(f'[CAM Class ] Gain set to {value} dB ({factor:.3f}x)')
         return 20.0 * math.log10(factor)
+
+    # HighConversionGain is a boolean where the firmware has it: present on a
+    # U3-34L at 3.95.28444, absent at 3.93.27929. Whether it takes a write
+    # while streaming is unread, so the write stops the grab, as Pylon's does.
+
+    def supports_conversion_gain_mode(self) -> bool:
+        """True if the camera exposes the HighConversionGain node.
+        See ``Camera.supports_conversion_gain_mode``."""
+        if not self.active or self.remote_nodemap is None:
+            return False
+        try:
+            return self._node('HighConversionGain') is not None
+        except Exception as e:
+            raise CameraReadFailedError(
+                f'HighConversionGain probe failed: {type(e).__name__}: {e}'
+            ) from e
+
+    def set_conversion_gain_mode(self, mode: str) -> None:
+        """Set the sensor conversion gain: ``'High'`` writes HighConversionGain
+        true, ``'Low'`` false. See ``Camera.set_conversion_gain_mode``.
+
+        A node that does not read as a boolean is not the documented node, so
+        it is reported, not driven.
+
+        Raises:
+            CameraWriteFailedError: The mode is not 'High' or 'Low', the
+                node does not read as a boolean, or the camera does not
+                offer it, so nothing was written; or it did not take the
+                write. The camera is not marked removed.
+            CameraReadFailedError: The node's read, or the grab-state read
+                the config guard needs, failed; nothing was written.
+            CameraNoAnswerError: The write timed out; the camera is not
+                marked disconnected, and the caller may send it again.
+        """
+        if mode not in ('Low', 'High'):
+            raise CameraWriteFailedError(
+                f'Conversion gain mode {mode!r} is not offered (Low or High); nothing was written'
+            )
+        held = self.read_node('HighConversionGain', 'device')
+        if isinstance(held, CameraNodeHasNoValue):
+            raise CameraWriteFailedError(
+                f'HighConversionGain was not written: it holds no value to read ({held})'
+            )
+        if held is not None and not isinstance(held.value, bool):
+            raise CameraWriteFailedError(
+                f'HighConversionGain was not written: it reads {held.value!r}, not a boolean'
+            )
+        _cam_log.info(f'ids HighConversionGain.SetValue({mode == "High"})')
+        with self.update_camera_config():
+            self.write_node('HighConversionGain', mode == 'High')
 
     # BlackLevel is a float in DN of the current pixel format; the SDK rescales
     # it on a format change. Written to the IDS peak documentation, unbenched.
