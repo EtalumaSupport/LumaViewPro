@@ -11,8 +11,12 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 import numpy as np
 import pytest
 from _lumascope.drivers import host_clock
+from _lumascope.drivers.camera import Frame
 from _lumascope.modules.exceptions import CaptureFailedError
-from _lumascope.modules.frame_validity import Counter, FrameValidity
+from _lumascope.modules.frame_validity import Counter, FrameValidity, MetBy
+from tests.camera_fakes import delivered_frame
+
+_PIXELS = np.zeros((2, 2), dtype=np.uint8)
 
 
 class _Frames:
@@ -50,9 +54,9 @@ class _Frames:
 _frames = _Frames()
 
 
-def _f() -> int:
-    """The ordinal of a frame arriving now."""
-    return _frames.arrive()
+def _f() -> Frame:
+    """A frame arriving now, carrying no chunks."""
+    return delivered_frame(_PIXELS, seq=_frames.arrive())
 
 
 def _owed_for(fv: FrameValidity, source: str) -> int:
@@ -348,14 +352,70 @@ class TestChunkMatch:
         assert fv.chunk_match('exposure', 14533.0) is False
 
 
+# The first 30 frames under a continuous auto-gain arm from a dark start
+# (0 dB, 1 ms), as (chunk Gain dB, chunk ExposureTime us): camera P12 on two
+# daA3840 bodies, 2026-11-30 (Firmware
+# docs/reference/bench/camera/2026-11-30_daa3840_741_v3_and_847_cap_run.md).
+# 1.1 firmware (40152114), BF 25 mA: exposure pinned at 100 ms, the gain
+# swinging 8.15-8.35 dB for as long as the loop runs.
+_V3_1_1_GAIN_SWINGS = (
+    (0.0, 1000.0), (0.0, 1000.0), (0.0, 100000.0), (0.0, 100000.0), (6.388, 100000.0),
+    (6.388, 100000.0), (7.785, 100000.0), (7.785, 100000.0), (8.112, 100000.0),
+    (8.112, 100000.0), (8.221, 100000.0), (8.221, 100000.0), (8.331, 100000.0),
+    (8.331, 100000.0), (8.233, 100000.0), (8.233, 100000.0), (8.34, 100000.0),
+    (8.34, 100000.0), (8.242, 100000.0), (8.242, 100000.0), (8.352, 100000.0),
+    (8.352, 100000.0), (8.251, 100000.0), (8.251, 100000.0), (8.15, 100000.0),
+    (8.15, 100000.0), (8.258, 100000.0), (8.258, 100000.0), (8.16, 100000.0),
+    (8.16, 100000.0),
+)  # fmt: skip
+# 2.5.1 firmware (40678367), BF 400 mA: a field far brighter than its
+# stored setting, the exposure overshooting to 9.4 ms and ringing past 20.
+_V3_2X_RINGS = (
+    (0.0, 1000.0), (0.0, 1000.0), (0.0, 1000.0), (0.0, 2797.0), (0.0, 2797.0),
+    (0.0, 7817.0), (0.0, 7817.0), (0.0, 9373.0), (0.0, 9373.0), (0.0, 6184.0),
+    (0.0, 6184.0), (0.0, 4075.0), (0.0, 4075.0), (0.0, 2922.0), (0.0, 2922.0),
+    (0.0, 2695.0), (0.0, 2695.0), (0.0, 3129.0), (0.0, 3129.0), (0.0, 3845.0),
+    (0.0, 3845.0), (0.0, 4242.0), (0.0, 4069.0), (0.0, 4069.0), (0.0, 3754.0),
+    (0.0, 3754.0), (0.0, 3655.0), (0.0, 3655.0), (0.0, 3621.0), (0.0, 3621.0),
+)  # fmt: skip
+# 2.5.1 firmware (40678367), BF 25 mA: the start held three frames before
+# the loop first moved.
+_V3_2X_HOLDS_ITS_START = (
+    (0.0, 1000.0), (0.0, 1000.0), (0.0, 1000.0), (0.0, 32490.0), (0.0, 32490.0),
+    (0.0, 37720.0), (0.0, 37720.0), (0.0, 39381.0), (0.0, 39381.0), (0.0, 39911.0),
+    (0.0, 39911.0), (0.0, 40081.0), (0.0, 40081.0), (0.0, 40134.0), (0.0, 40134.0),
+    (0.0, 40149.0), (0.0, 40149.0), (0.0, 40156.0), (0.0, 40156.0), (0.0, 40159.0),
+)  # fmt: skip
+
+
+def _arm_under(series, chunks=('Gain', 'ExposureTime')):
+    """An auto-gain arm's change, credited with ``series``' frames one by one
+    until it is met; the change, and the credits it took (None if unmet)."""
+    fv = FrameValidity(_frames)
+    fv.invalidate('auto_gain', began_ns=None)
+    for credited, (gain_db, exposure_us) in enumerate(series, start=1):
+        reported = {'Gain': gain_db, 'ExposureTime': exposure_us}
+        fv.count_frame(
+            delivered_frame(
+                _PIXELS, {k: v for k, v in reported.items() if k in chunks}, seq=_frames.arrive()
+            ),
+            by=Counter.DELIVERY,
+        )
+        if fv.owed().frames == 0:
+            return fv, credited
+    return fv, None
+
+
 class TestAutoGainSettle:
-    """Hardware continuous-AG settling as a deterministic skip-frame source.
+    """Hardware continuous-AG settling: met once the loop holds still, its
+    count the ceiling.
 
     auto_gain is a measure of the instrumentation (frames for hardware AG to
-    settle against the lit scene), not of the sample. It clears by frame count,
-    or by its end when the loop is turned off -- never early from frame
-    content -- which is what keeps it in the settle-tracker layer and
-    reusable by a future software-AG loop.
+    settle against the lit scene), not of the sample. It is met once the
+    brightness the frames' own reported gain and exposure give holds within
+    the steady rule's tolerance over its window, at its count for a loop
+    that never holds, or by its end when the loop is turned off -- never
+    from pixel content.
     """
 
     @pytest.fixture(autouse=True)
@@ -366,7 +426,8 @@ class TestAutoGainSettle:
         FrameValidity.SKIP_FRAMES.clear()
         FrameValidity.SKIP_FRAMES.update(original)
 
-    def test_decrements_to_valid_by_frame_count(self):
+    def test_frames_that_report_no_settings_meet_it_at_its_ceiling(self):
+        """A frame with no chunks cannot say the loop held still."""
         fv = FrameValidity(_frames)
         skip = FrameValidity.SKIP_FRAMES['auto_gain']
         fv.invalidate('auto_gain', began_ns=None)
@@ -404,8 +465,65 @@ class TestAutoGainSettle:
         assert fv.owed().frames == FrameValidity.SKIP_FRAMES['auto_gain']
 
     def test_not_a_motion_source(self):
-        """auto_gain settles on count alone; no settle-callback gating."""
+        """auto_gain settles on its frames alone; no settle-callback gating."""
         assert 'auto_gain' not in FrameValidity.MOTION_SOURCES
+
+    def test_a_gain_that_never_stops_moving_is_met_once_its_brightness_holds(self):
+        """The 1.1 body's loop never reports one gain twice running for long,
+        about 2.4 % of brightness peak to peak: held equal values would wait
+        the ceiling every time; within the tolerance it is met well before."""
+        fv, credited = _arm_under(_V3_1_1_GAIN_SWINGS)
+        change = fv.changes()['auto_gain']
+
+        assert change.met_by(None) is MetBy.STEADY
+        assert credited < change.rule.skip, credited
+        judged = fv.judge(delivered_frame(_PIXELS, seq=_frames.arrive()), change)
+        assert judged.counts
+        assert judged.fields()['steady_after'] == change.credits[-1].seq - change.at_seq
+
+    def test_a_loop_still_ringing_at_its_ceiling_is_met_by_the_ceiling(self):
+        fv, credited = _arm_under(_V3_2X_RINGS)
+        change = fv.changes()['auto_gain']
+
+        assert credited == change.rule.skip
+        assert change.met_by(None) is MetBy.COUNT
+        judged = fv.judge(delivered_frame(_PIXELS, seq=_frames.arrive()), change)
+        assert 'steady_after' not in judged.fields(), 'the record calls a ringing loop steady'
+
+    def test_a_start_held_before_the_loop_moves_is_not_read_as_steady(self):
+        """The 2.x loop held its start three frames before moving: a window
+        that short would call a loop not yet started settled."""
+        _, credited = _arm_under(_V3_2X_HOLDS_ITS_START)
+
+        assert credited is not None and credited > 4, credited
+
+    def test_frames_reporting_only_their_gain_meet_it_at_its_ceiling(self):
+        _, credited = _arm_under(((6.28, 100000.0),) * 25, chunks=('Gain',))
+
+        assert credited == FrameValidity.SKIP_FRAMES['auto_gain']
+
+    def test_a_timing_record_measuring_its_count_keeps_its_steady_rule(self):
+        """A record states only the count; the steady rule is the source's,
+        so a measured ceiling never drops it."""
+        provenance = {
+            'run_id': 'run-1',
+            'host': 'bench-pc',
+            'os': 'macOS',
+            'lvp_version': '4.0.0',
+            'plugin_version': '1.0.243',
+            'measured_date': '2026-11-30',
+            'microscope': 'LS850',
+        }
+        record = {
+            'validity': {
+                'auto_gain': {'up': [{'delivered_frames': {'max': 24}, 'provenance': provenance}]}
+            }
+        }
+
+        rule = FrameValidity.rules_from_record(record)['auto_gain']
+
+        assert rule.skip == 24
+        assert rule.steady == FrameValidity.STEADY_RULES['auto_gain']
 
 
 class TestCaptureTimeChunkVerification:

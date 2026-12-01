@@ -56,7 +56,7 @@ from _lumascope.modules.exceptions import (
 from _lumascope.modules.scope_parts import Board, Part
 from _lumascope.modules.activity_claim import ActivityHolder, current_taking, guarded_write
 from _lumascope.modules.live_work import WorkKind
-from _lumascope.modules.frame_validity import FrameValidity, FrameValiditySource
+from _lumascope.modules.frame_validity import Change, FrameValidity, FrameValiditySource, MetBy
 from _lumascope.modules.scope_capabilities import FrameSize, ScopeCapabilities
 from _lumascope.modules.notification_center import notifications
 from _lumascope.modules.sequential_io_executor import IOTask
@@ -332,6 +332,7 @@ class _HeldChannel:
     'gain_db',
     'max_exposure_ms',
     'settings',
+    'settle',
     'state',
     'stored_exposure_ms',
 )
@@ -361,6 +362,11 @@ class AutoGainLock:
             arm's ``min_exposure_ms``, so a stored setting never makes
             near-black captures of ordinary scenes; ``exposure_ms`` keeps
             what the camera reached. None when ``exposure_ms`` is.
+        settle: How the arm's settle ended, read once the lock turned the
+            loop off: ``STEADY``, the loop held still; ``COUNT``, it met the
+            ceiling without; ``END``, the lock came before either (an
+            autofocus or a session locking a live arm). None when no arm was
+            recorded, or the loop's off was refused before the settle was met.
     """
 
     state: AutoGainConvergence | None
@@ -370,6 +376,7 @@ class AutoGainLock:
     resume_after_capture: bool = False
     settings: AutoGainSettings | None = None
     stored_exposure_ms: float | None = None
+    settle: MetBy | None = None
 
     def __post_init__(self) -> None:
         # Both achieved values or neither: a consumer that keeps the lock's
@@ -389,6 +396,18 @@ class AutoGainLock:
                 'exactly when it reached them (CONVERGED, AT_MAXIMUM, AT_MINIMUM); '
                 f'got exposure_ms={self.exposure_ms!r} gain_db={self.gain_db!r}'
             )
+
+
+def _settle_words(change: Change | None, settle: MetBy | None) -> str:
+    """How an auto-gain arm's settle ended, for the lock's log line: what met
+    it (``unmet`` when nothing has) and its frames: those handed over before
+    its end, else those counted toward it."""
+    if change is None:
+        return 'none'
+    frames = (
+        change.ended_seq - change.at_seq if change.ended_seq is not None else len(change.credits)
+    )
+    return f'{settle.value if settle is not None else "unmet"}+{frames}fr'
 
 
 def stored_exposure_after_lock(exposure_ms: float, floor_ms: float | None) -> float:
@@ -2438,6 +2457,12 @@ class CameraAPI:
             self._set_auto_gain_impl(None)
         except CameraSettingFailedError as rejected:
             self._report_refused_write(rejected)
+        # Read after the off, which ends a settle still unmet: what ended it
+        # is then fixed, where before the off the delivery thread could
+        # still be crediting it.
+        settle_change = self._frame_validity.changes().get(FrameValiditySource.AUTO_GAIN)
+        settle = settle_change.met_by(None) if settle_change is not None else None
+        settled = _settle_words(settle_change, settle)
         chunks = (frame.chunks if frame is not None else None) or {}
         exp_us = chunks.get('ExposureTime')
         gain = chunks.get('Gain')
@@ -2463,13 +2488,14 @@ class CameraAPI:
             logger.warning(
                 '[AG CONVERGE] locked: state=FAILED -- the camera reported no '
                 f'usable achieved exposure/gain (exposure={exp_ms} gain={gain}); '
-                'the capture proceeds ungated on exposure and gain'
+                f'the capture proceeds ungated on exposure and gain; settle={settled}'
             )
             lock = AutoGainLock(
                 AutoGainConvergence.FAILED,
                 max_exposure_ms=ceiling,
                 resume_after_capture=arm.resume_after_capture,
                 settings=settings,
+                settle=settle,
             )
             self._notify_auto_gain_outcome(lock)
             return lock
@@ -2489,7 +2515,7 @@ class CameraAPI:
         state = _lock_state(exp_ms, gain, settings, ceiling)
         line = (
             f'[AG CONVERGE] locked: state={state.value} exposure={exp_ms:.3f} ms '
-            f'gain={gain:.2f} dB (class floor={floor} ms ceiling={ceiling} ms)'
+            f'gain={gain:.2f} dB (class floor={floor} ms ceiling={ceiling} ms) settle={settled}'
         )
         # All four states at info: a converged lock logged only at debug left
         # no trace in a customer bundle of what the camera settled at.
@@ -2502,6 +2528,7 @@ class CameraAPI:
             resume_after_capture=arm.resume_after_capture,
             settings=settings,
             stored_exposure_ms=stored_exposure_after_lock(exp_ms, floor),
+            settle=settle,
         )
         self._notify_auto_gain_outcome(lock)
         return lock

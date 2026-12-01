@@ -221,11 +221,17 @@ def _capture_line(grabbed: _Grabbed, record: FrameRecord, previous_seq: int | No
             continue
         f = judgment.fields()
         in_force = f' in_force+{f["after_in_force_ms"]}ms' if 'after_in_force_ms' in f else ''
-        ended = f' ended+{f["ended_after"]}fr' if 'ended_after' in f else ''
+        met = (
+            f' ended+{f["ended_after"]}fr'
+            if 'ended_after' in f
+            else f' steady+{f["steady_after"]}fr'
+            if 'steady_after' in f
+            else ''
+        )
         parts.append(
             f'{f["source"]} {"counts" if f["counts"] else "DOES NOT COUNT"} '
             f'+{f["frames_after"]}fr +{f["after_write_ms"]}ms{in_force} '
-            f'skip={f["skip"]}{ended} by={_counted_by(judgment.change)}'
+            f'skip={f["skip"]}{met} by={_counted_by(judgment.change)}'
         )
     return ' | '.join(parts)
 
@@ -961,12 +967,14 @@ class ImagingAPI:
                 if s not in exclude_sources
             }
 
-            # Drain stale frames until every change has had its source's
-            # frame count (``FrameValidity.owed``), and a move until its axis
-            # settles. A chunk certifies the register
-            # in force when the frame was tagged, not the light integrated
-            # into it, so it never stands in for this wait. Each drained grab
-            # passes its frame's ordinal so a frame concurrently counted by
+            # Drain stale frames until every change is met by its source's
+            # rule (``FrameValidity.owed``), and a move until its axis
+            # settles. A chunk certifies the register in force when the
+            # frame was tagged, not the light integrated into it, so it
+            # never stands in for a write's count; only an auto-gain arm's
+            # settle reads the chunks, for the loop holding still, and the
+            # lock's write-back then waits its own counts. Each drained grab
+            # passes its frame whole so a frame concurrently counted by
             # the preview poller is not counted twice.
             while not self.changes_in_force(exclude_sources):
                 if _deadline_expired():
@@ -974,7 +982,7 @@ class ImagingAPI:
                 drain_mark = _FeedMark.read(self._driver)
                 drained = self._driver.grab_new_capture(timeout_s=grab_timeout_s)
                 if drained is not None:
-                    self._frame_validity.count_frame(drained.seq, by=Counter.DRAIN)
+                    self._frame_validity.count_frame(drained, by=Counter.DRAIN)
                     drain_iterations += 1
                 else:
                     owed = self._frame_validity.owed(exclude_sources=exclude_sources)
@@ -1792,7 +1800,7 @@ class ImagingAPI:
             while True:
                 frame = self._driver.grab_new_capture(new_capture_timeout_s)
                 if frame is not None:
-                    self._frame_validity.count_frame(frame.seq, by=Counter.GRAB)
+                    self._frame_validity.count_frame(frame, by=Counter.GRAB)
 
                 if frame is None:
                     # A camera that is gone will not deliver; don't retry for
@@ -1849,7 +1857,7 @@ class ImagingAPI:
                     # silently (the prior behavior) hid real data corruption.
                     retry = self._driver.grab_new_capture(new_capture_timeout_s)
                     if retry is not None:
-                        self._frame_validity.count_frame(retry.seq, by=Counter.GRAB)
+                        self._frame_validity.count_frame(retry, by=Counter.GRAB)
                     retry_saturation = (
                         self.saturated_fraction(retry.image, retry.significant_bits)
                         if retry is not None

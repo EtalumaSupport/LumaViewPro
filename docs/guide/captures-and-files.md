@@ -262,7 +262,12 @@ frames it needed, and `counted_by`, each counted frame's number and the
 change met by its end rather than its frames states `ended_after`, the
 frames handed over after the change when it ended: turning auto-gain off
 ends the settle its arm recorded, so a frame after the off counts for the
-arm's change without its `skip` frames.
+arm's change without its `skip` frames. An auto-gain arm's change met
+because its frames held still states `steady_after`, the frames handed
+over after the change when they did: the arm waits until the brightness
+the frames' own reported gain and exposure give holds within its rule's
+[`SteadyRule`](../api-reference.md#SteadyRule) tolerance over its window,
+and its `skip` is only the ceiling, for a loop that never holds still.
 
 Read a saved file's record with `read_file_record`, or keep the `SavedStill`
 or the run's record the capture answered. A `SavedStill` carries no scale:

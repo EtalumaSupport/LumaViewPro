@@ -59,10 +59,10 @@ def _capture_lines(caplog) -> list[str]:
 def test_a_frame_counts_only_once_the_count_was_met_before_it():
     fv = FrameValidity(lambda: 0)
     fv.invalidate('gain', began_ns=None)  # skip 2, recorded at frame 0
-    fv.count_frame(1, by=Counter.GRAB)
+    fv.count_frame(_frame(1), by=Counter.GRAB)
 
     early = fv.judge(_frame(2), fv.changes()['gain'])
-    fv.count_frame(2, by=Counter.DRAIN)
+    fv.count_frame(_frame(2), by=Counter.DRAIN)
     late = fv.judge(_frame(3), fv.changes()['gain'])
 
     assert (early.counts, early.frames_after) == (False, 2)
@@ -81,7 +81,7 @@ def test_a_change_that_ended_counts_a_frame_after_its_end_and_says_so():
     delivered = [6]
     fv = FrameValidity(lambda: delivered[0])
     fv.invalidate('auto_gain', began_ns=None)  # skip 20, recorded at frame 6
-    fv.count_frame(7, by=Counter.GRAB)
+    fv.count_frame(_frame(7), by=Counter.GRAB)
     unended = fv.judge(_frame(8), fv.changes()['auto_gain'])
     delivered[0] = 8
     fv.end('auto_gain')  # ended at frame 8
@@ -106,13 +106,13 @@ def test_a_rule_states_a_whole_count():
     accepted = []
     for name, count in wrong.items():
         try:
-            FrameRule(skip=count, provenance=None)
+            FrameRule(skip=count, provenance=None, steady=None)
             accepted.append(name)
         except ValueError:
             pass
 
     assert accepted == []
-    assert FrameRule(skip=4, provenance=_PROVENANCE).provenance == _PROVENANCE
+    assert FrameRule(skip=4, provenance=_PROVENANCE, steady=None).provenance == _PROVENANCE
 
 
 def test_a_move_counts_the_third_frame_to_arrive_after_its_stop():
@@ -128,7 +128,7 @@ def test_a_move_counts_the_third_frame_to_arrive_after_its_stop():
     def arrive() -> int:
         nonlocal delivered
         delivered += 1
-        fv.count_frame(delivered, by=Counter.DRAIN)
+        fv.count_frame(_frame(delivered), by=Counter.DRAIN)
         return delivered
 
     for _ in range(10):
@@ -252,7 +252,7 @@ def test_a_judgment_that_does_not_count_is_stated_on_every_line(sim_scope, caplo
     imaging = sim_scope.imaging
     imaging.capture_still(accept_dark=True)
     fv = imaging._frame_validity
-    fv.use_rules({**fv.rules(), 'gain': FrameRule(skip=10_000, provenance=None)})
+    fv.use_rules({**fv.rules(), 'gain': FrameRule(skip=10_000, provenance=None, steady=None)})
     sim_scope.camera.set_gain_db(sim_scope.camera.read_gain_db() + 1.0)
     caplog.clear()
 

@@ -11,7 +11,7 @@ from _lumascope.modules.wire_encoding import plain
 
 
 def test_a_credit_built_with_the_plain_word_holds_the_member_and_answers_its_value():
-    credit = Credit(1, 'delivery')
+    credit = Credit(1, 'delivery', gain_db=None, exposure_us=None)
 
     assert type(credit.by) is Counter
-    assert plain(credit) == {'seq': 1, 'by': 'delivery'}
+    assert plain(credit) == {'seq': 1, 'by': 'delivery', 'gain_db': None, 'exposure_us': None}

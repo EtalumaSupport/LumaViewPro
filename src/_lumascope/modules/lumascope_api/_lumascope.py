@@ -751,7 +751,7 @@ class Lumascope:
 
     def _count_delivered_frame(self, frame: Frame) -> None:
         """Count a frame toward frame validity as the camera's driver stores it, on its delivery thread."""
-        self._frame_validity.count_frame(frame.seq, by=Counter.DELIVERY)
+        self._frame_validity.count_frame(frame, by=Counter.DELIVERY)
 
     @staticmethod
     def _build_simulated_motor_board(
