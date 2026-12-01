@@ -122,7 +122,13 @@ $ErrorActionPreference = "Stop"
 # it for the version alone and never emptied it, so a second build of one
 # version left the first one's files beside its own. A v14 copy still builds
 # this branch correctly, so MIN_BUILD_SCRIPT_VERSION is unchanged.
-$script_version = 15
+#
+# v16: the MSI adds the Lumascope Classic driver with Windows' pnputil, and
+# the setup bundle runs no driver step: the spec builds no one-file step, so
+# no build signs or passes lvp_fx2_driver_step_setup.exe, and a signed build
+# signs five files. A v15 copy stops on that exe not being built, so
+# MIN_BUILD_SCRIPT_VERSION is 16.
+$script_version = 16
 
 $repo_url = "https://github.com/EtalumaSupport/LumaViewPro.git"
 $script_dir = Split-Path -Parent $PSCommandPath
@@ -1170,17 +1176,6 @@ $fx2_inf = Join-Path $fx2_package "Lumascope_Classic.inf"
 $fx2_cat = Join-Path $fx2_package "Lumascope_Classic.cat"
 Write-Host "Lumascope Classic driver package: DriverVer $fx2_driver_ver"
 $msi_args += @('-d', "Fx2InfPath=$fx2_inf", '-d', "Fx2CatPath=$fx2_cat")
-# The one-file driver step the setup bundle runs at install (Bundle.wxs
-# Fx2DriverStep), the package beside it; the spec writes it to dist\,
-# outside the app's folder the MSI carries.
-$fx2_step_setup = Join-Path $src "dist\lvp_fx2_driver_step_setup.exe"
-if (-not (Test-Path $fx2_step_setup)) { Write-Host "ERROR: $fx2_step_setup was not built"; Set-Location $build_dir; Exit 1 }
-if ($signing_thumbprint) { Invoke-Sign $fx2_step_setup }
-$bundle_args_fx2 = @(
-    '-d', "Fx2DriverStepExe=$fx2_step_setup",
-    '-d', "Fx2InfPath=$fx2_inf",
-    '-d', "Fx2CatPath=$fx2_cat"
-)
 $msi_args += @('-out', $msi, 'Package.wxs', 'Folders.wxs')
 & $wix_exe @msi_args
 
@@ -1247,7 +1242,6 @@ if ($pylon_msi -and $vc_redist_exe) {
             '-d', "IDSPeakSetupIss=$ids_peak_iss"
         )
     }
-    $bundle_args += $bundle_args_fx2
     $bundle_args += @('-out', $bundle, 'Bundle.wxs')
     & $wix_exe @bundle_args
 

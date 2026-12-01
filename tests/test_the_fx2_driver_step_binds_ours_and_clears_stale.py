@@ -2,8 +2,8 @@
 """The FX2 driver step takes both of the Classic's USB identities for our
 package, removing every other package that names either, and restores
 nothing at uninstall; a package of ours that cannot enter the store removes
-nothing. The installer's run takes over only a PC that has had a Classic;
-Repair's takes over wherever it runs.
+nothing. Repair's run takes over wherever it runs; the step answers only
+Repair's install and the installer's uninstall.
 
 ``src/_lumascope/modules/fx2_driver_step.py`` is what the app's Repair runs elevated to
 install, and the MSI to uninstall. The machine it acts on is stood in by ``_Machine``: a driver store
@@ -342,23 +342,6 @@ def _run_main(tmp_path, monkeypatch, machine) -> tuple[int, str]:
     return code, log_file.read_text(encoding='utf-8')
 
 
-def _run_from_the_bundle(tmp_path, monkeypatch, machine) -> tuple[int, str]:
-    """The step as the setup bundle runs it: a one-file build in the bundle's
-    package cache, the INF and catalog beside it, told LumaViewPro's log
-    folder."""
-    cache = _package_dir(tmp_path)
-    logs = tmp_path / 'LumaViewPro 4.0.0' / 'logs'
-    logs.parent.mkdir()
-    (cache / 'version.txt').write_text('4.0.0-beta38\n', encoding='ascii')
-    _run_frozen_from(cache, monkeypatch)
-    monkeypatch.setattr(fx2_driver_step, 'WindowsMachine', lambda: machine)
-
-    code = fx2_driver_step.main(['install-if-classic', str(logs)])
-
-    (log_file,) = logs.glob('driver_install-if-classic_4.0.0-beta38_*.log')
-    return code, log_file.read_text(encoding='utf-8')
-
-
 def test_a_package_windows_did_not_accept_exits_with_its_own_code(tmp_path, monkeypatch):
     code, text = _run_main(tmp_path, monkeypatch, _machine(tmp_path, accepts_ours=False))
 
@@ -417,52 +400,6 @@ def test_a_log_the_step_cannot_write_exits_with_its_own_code(tmp_path, monkeypat
     assert machine.commands == []
 
 
-def test_the_installer_leaves_a_pc_that_never_had_a_classic_untouched(tmp_path, monkeypatch):
-    machine = _machine(tmp_path)
-
-    code, text = _run_from_the_bundle(tmp_path, monkeypatch, machine)
-
-    assert code == 0
-    # No pnputil ran, so Windows asked the person nothing.
-    assert machine.commands == []
-    assert 'has never had a Lumascope Classic' in text
-
-
-def test_the_installer_leaves_another_vendors_fx2_alone(tmp_path):
-    # The bootloader's identity is every EEPROM-less FX2's, so it says
-    # nothing about a Classic.
-    machine = _machine(tmp_path)
-    acme = machine.publish(OTHER_VENDOR_BOOTLOADER)
-    machine.plug(FX2_BOOTLOADER, inf=acme)
-
-    installed = fx2_driver_step.install_if_classic(machine, _package_dir(tmp_path))
-
-    assert installed is fx2_driver_step.Installed.NO_CLASSIC
-    assert _bound(machine, FX2_BOOTLOADER) == [(True, 'Acme')]
-
-
-def test_the_installer_takes_over_a_pc_holding_lumaviews_package(tmp_path):
-    # The scope is not plugged in; LumaView's package in the store says a
-    # Classic belongs here.
-    machine = _machine(tmp_path)
-    machine.publish(LUMAVIEW_LIBUSBK)
-
-    installed = fx2_driver_step.install_if_classic(machine, _package_dir(tmp_path))
-
-    assert installed is fx2_driver_step.Installed.BOUND
-    assert [p.provider for p in machine.store_packages(FX2_FIRMWARE)] == ['Etaluma']
-
-
-def test_the_installer_takes_over_a_pc_where_a_classic_was_once_plugged(tmp_path):
-    machine = _machine(tmp_path)
-    machine.plug(FX2_FIRMWARE, present=False)
-
-    installed = fx2_driver_step.install_if_classic(machine, _package_dir(tmp_path))
-
-    assert installed is fx2_driver_step.Installed.BOUND
-    assert [p.provider for p in machine.store_packages(FX2_FIRMWARE)] == ['Etaluma']
-
-
 def test_repair_takes_over_a_pc_that_never_had_a_classic(tmp_path):
     # The person runs Repair with the scope on the bus for the first time.
     machine = _machine(tmp_path)
@@ -473,14 +410,17 @@ def test_repair_takes_over_a_pc_that_never_had_a_classic(tmp_path):
     assert [p.provider for p in machine.store_packages(FX2_FIRMWARE)] == ['Etaluma']
 
 
-def test_the_setup_bundles_run_takes_its_package_from_beside_it_and_logs_where_told(
-    tmp_path, monkeypatch
-):
+def test_the_step_answers_only_install_and_uninstall(tmp_path, monkeypatch):
+    # The installer adds our package with Windows' pnputil and runs no
+    # Python; the step's only callers are Repair and the MSI's uninstall.
+    package_dir = _package_dir(tmp_path)
+    install_dir = package_dir.parent.parent
+    _run_frozen_from(install_dir, monkeypatch)
     machine = _machine(tmp_path)
-    machine.publish(LUMAVIEW_LIBUSBK)
+    monkeypatch.setattr(fx2_driver_step, 'WindowsMachine', lambda: machine)
 
-    code, text = _run_from_the_bundle(tmp_path, monkeypatch, machine)
+    code = fx2_driver_step.main(['install-if-classic', str(install_dir / 'logs')])
 
-    assert code == 0
-    assert [p.provider for p in machine.store_packages(FX2_FIRMWARE)] == ['Etaluma']
-    assert text.rstrip().endswith('install-if-classic complete')
+    assert code == 2
+    assert machine.commands == []
+    assert not (install_dir / 'logs').exists()

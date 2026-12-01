@@ -47,6 +47,7 @@ DEVICE_NAMES = {
 # installer once carried) is another package to replace.
 OUR_PROVIDER = 'Etaluma'
 OUR_CATALOG = 'Lumascope_Classic.cat'
+OUR_INF = 'Lumascope_Classic.inf'
 
 
 # Device Manager's problem codes, each in Microsoft's words ("Error codes in
@@ -447,7 +448,7 @@ def _resolve(value: str, strings: dict[str, str]) -> str:
 
 
 # How much of the driver install log a support report carries: its newest
-# sections that name a census vendor, each cut to its first lines, read from
+# sections that name a census vendor or our INF, each cut to its first lines, read from
 # the log's last bytes (the log only grows, and holds every device's
 # installs since Windows was installed).
 SETUPAPI_LOG = 'setupapi.dev.log'
@@ -457,7 +458,7 @@ SETUPAPI_TAIL_BYTES = 16 * 1024 * 1024
 
 
 def setupapi_log_excerpt(inf_folder: str) -> str:
-    """The newest sections of Windows' driver install log that name a census vendor's device.
+    """The newest sections of Windows' driver install log that name a census vendor's device or our INF.
 
     Windows writes every driver install to ``%WINDIR%\\INF\\setupapi.dev.log``,
     one section per install, each opening ``>>>  [``: why a package bound,
@@ -468,7 +469,7 @@ def setupapi_log_excerpt(inf_folder: str) -> str:
 
     Returns:
         str: The sections, oldest first, or a line saying none names a
-            census vendor, or why the log could not be read.
+            census vendor or our INF, or why the log could not be read.
     """
     path = os.path.join(inf_folder, SETUPAPI_LOG)
     try:
@@ -480,18 +481,21 @@ def setupapi_log_excerpt(inf_folder: str) -> str:
         return f'{path} unreadable: {e}'
     sections = census_sections(text)
     if not sections:
-        return f"No section of {path}'s last {SETUPAPI_TAIL_BYTES} bytes names a census vendor."
+        return f"No section of {path}'s last {SETUPAPI_TAIL_BYTES} bytes names a census vendor or {OUR_INF}."
     return '\n'.join(sections)
 
 
 def census_sections(text: str) -> list[str]:
     """The newest ``SETUPAPI_SECTIONS`` sections of a setupapi log naming a census vendor.
 
-    A section naming ``VID_xxxx`` of any vendor in ``CENSUS_VENDORS``, in
-    any case, is kept, each cut to ``SETUPAPI_SECTION_LINES`` lines with the
-    cut said.
+    A section naming ``VID_xxxx`` of any vendor in ``CENSUS_VENDORS``, or
+    our INF, in any case, is kept, each cut to ``SETUPAPI_SECTION_LINES``
+    lines with the cut said. Our INF by name, since the installer's add of
+    it on a PC with no Classic device, present or past, names no device.
     """
-    wanted = re.compile('|'.join(f'VID_{vid}' for vid in CENSUS_VENDORS), re.IGNORECASE)
+    wanted = re.compile(
+        '|'.join([*(f'VID_{vid}' for vid in CENSUS_VENDORS), re.escape(OUR_INF)]), re.IGNORECASE
+    )
     sections: list[list[str]] = []
     for line in text.splitlines():
         if line.startswith('>>>  ['):

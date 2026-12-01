@@ -32,6 +32,7 @@ import importlib.util
 import pathlib
 import re
 import subprocess
+from xml.etree import ElementTree
 
 import pytest
 
@@ -168,10 +169,11 @@ def test_a_built_tree_without_the_driver_step_is_refused(tmp_path):
 
 
 def test_repair_runs_the_driver_step_and_package_the_build_ships():
+    from _lumascope.drivers.usb_driver_binding import OUR_INF
     from _lumascope.modules import fx2_driver_step
 
     assert fx2_driver_step.DRIVER_STEP_EXE == fx2_bundle.DRIVER_STEP_EXE
-    assert fx2_driver_step.PACKAGE_INF == fx2_driver_package.INF_NAME == SHIPPED_INF.name
+    assert OUR_INF == fx2_driver_package.INF_NAME == SHIPPED_INF.name
 
 
 def test_the_frozen_driver_finds_the_hex_where_the_build_puts_it(tmp_path, monkeypatch):
@@ -392,13 +394,12 @@ def test_a_build_reads_the_certificate_only_when_signing_is_asked_for():
     assert "$sign_build = $sign_choice -match '^(y|yes)$'" in questions
 
 
-def test_every_build_carries_the_committed_pair_checked_and_the_installer_only_uninstalls_it():
+def test_every_build_carries_the_committed_pair_checked_and_runs_the_step_only_to_uninstall():
     # pin-justified: build.ps1 and the WiX sources run on the Windows build
     # box, not here. The pair is signed once and committed, so every build,
     # signed or not, carries it as committed after its check, and none makes
-    # or signs a catalog; and the driver is bound where Windows can ask the
-    # person (the setup bundle's step, and the app's Repair), never by an MSI
-    # action running as SYSTEM.
+    # or signs a catalog; and the MSI runs the Python step only to uninstall,
+    # its install being Windows' pnputil (the test below).
     build = _build_script()
     package = (BUILD_EXE / 'wix' / 'Package.wxs').read_text(encoding='utf-8-sig')
 
@@ -424,57 +425,40 @@ def test_every_build_carries_the_committed_pair_checked_and_the_installer_only_u
     assert 'lvp_fx2_driver_step.exe&quot; install' not in package
 
 
-def test_the_setup_bundle_runs_the_one_file_step_after_the_app_in_every_build():
-    # pin-justified: the spec, build.ps1 and Bundle.wxs run on the Windows
-    # build box, not here. The bundle's per-machine package is what runs the
-    # step elevated on the person's desktop at install (WiX: "must be
-    # executed elevated"), where a deferred MSI action impersonating them
-    # runs with user rights; a one-file build, so it runs from the bundle's
-    # cache with the INF and catalog beside it. Not vital, so a declined
-    # prompt fails nothing and Repair completes it; permanent, so uninstall
-    # stays the MSI's; run at every install, so an upgrade takes back what a
-    # later package took. Every build carries it: the INF and catalog are the
-    # repo's signed pair, and only a signed build signs the step's executable.
+def test_the_msi_adds_the_driver_with_pnputil_and_no_python_step_is_built_for_the_installer():
+    # pin-justified: the spec, build.ps1 and the WiX sources run on the
+    # Windows build box, not here. Adding a driver is one pnputil command, run
+    # deferred as SYSTEM, which adding one needs, at install, upgrade and
+    # repair, on the INF the MSI installed; a one-file Python step carried the
+    # app's libraries into the installer (beta48: 550 MB) for that command.
+    wix = '{http://wixtoolset.org/schemas/v4/wxs}'
+    package = ElementTree.parse(BUILD_EXE / 'wix' / 'Package.wxs').getroot()
     spec = (CONFIG / 'lumaviewpro_win_release.spec').read_text(encoding='utf-8')
-    build = (REPO_ROOT / 'scripts' / 'appBuild' / 'build.ps1').read_text(encoding='utf-8')
     bundle = (BUILD_EXE / 'wix' / 'Bundle.wxs').read_text(encoding='utf-8-sig')
-    min_version = int((REPO_ROOT / 'scripts' / 'appBuild' / 'MIN_BUILD_SCRIPT_VERSION').read_text())
+    build = _build_script()
 
-    setup = spec[spec.index('driver_step_setup_exe = EXE(') :]
-    assert "name='lvp_fx2_driver_step_setup'" in setup[: setup.index('\n)\n')]
-    assert "('version.txt', '.')" in spec[spec.index('driver_step = Analysis(') :]
+    (action,) = [a for a in package.iter(f'{wix}CustomAction') if a.get('Id') == 'InstallFx2Driver']
+    assert action.get('Execute') == 'deferred' and action.get('Impersonate') == 'no'
+    assert action.get('ExeCommand') == (
+        '"[System64Folder]pnputil.exe" /add-driver "[#Fx2WinUSBInf]" /install'
+    )
+    (inf,) = [f for f in package.iter(f'{wix}File') if f.get('Id') == 'Fx2WinUSBInf']
+    assert inf.get('Source') == '$(var.Fx2InfPath)'
+    folders = {d.get('Id'): d for d in package.iter(f'{wix}Directory')}
+    assert [folders['Fx2DriverDir'].get('Name'), folders['Fx2DriverSubDir'].get('Name')] == [
+        'drivers',
+        'fx2',
+    ]
+    assert inf in folders['Fx2DriverSubDir'].iter(f'{wix}File')
+    (scheduled,) = [
+        c for c in package.iter(f'{wix}Custom') if c.get('Action') == 'InstallFx2Driver'
+    ]
+    assert scheduled.get('After') == 'InstallFiles'
+    assert scheduled.get('Condition') == 'NOT REMOVE="ALL"'
 
-    lvp = bundle[bundle.index('<MsiPackage Id="LVP"') :]
-    lvp = lvp[: lvp.index('</MsiPackage>')]
-    assert '<MsiProperty Name="INSTALLFOLDER" Value="[InstallFolder]" />' in lvp
-    assert 'Fx2InfPath ?>' not in bundle
-    start = bundle.index('<ExePackage Id="Fx2DriverStep"', bundle.index('<MsiPackage Id="LVP"'))
-    step = bundle[start : bundle.index('</ExePackage>', start)]
-    for attribute in (
-        'Id="Fx2DriverStep"',
-        'SourceFile="$(var.Fx2DriverStepExe)"',
-        'PerMachine="yes"',
-        'Vital="no"',
-        'Permanent="yes"',
-        'DetectCondition="0"',
-        'InstallArguments=\'install-if-classic "[InstallFolder]logs"\'',
-        '<Payload SourceFile="$(var.Fx2InfPath)" />',
-        '<Payload SourceFile="$(var.Fx2CatPath)" />',
-    ):
-        assert attribute in step, attribute
-
-    assert '$fx2_step_setup = Join-Path $src "dist\\lvp_fx2_driver_step_setup.exe"' in build
-    assert 'if ($signing_thumbprint) { Invoke-Sign $fx2_step_setup }' in build
-    defines = build[build.index('$bundle_args_fx2 = @(') :]
-    defines = defines[: defines.index('\n)\n')]
-    for define in (
-        '"Fx2DriverStepExe=$fx2_step_setup"',
-        '"Fx2InfPath=$fx2_inf"',
-        '"Fx2CatPath=$fx2_cat"',
-    ):
-        assert define in defines, define
-    assert '$bundle_args += $bundle_args_fx2' in build
-    assert min_version >= 13
+    assert 'lvp_fx2_driver_step_setup' not in spec
+    assert 'Fx2' not in bundle and 'lvp_fx2_driver_step' not in bundle
+    assert 'Fx2DriverStepExe' not in build and 'lvp_fx2_driver_step_setup.exe"' not in build
 
 
 def test_a_bundle_variable_that_names_another_is_resolved_when_read():

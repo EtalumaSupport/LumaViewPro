@@ -241,13 +241,12 @@ and the Windows SDK's Signing Tools (`signtool.exe`). The certificate
 must be issued to `Etaluma, Inc.`: a signed build stops on any other
 before it signs a file (`-SignClassicDriver` asks instead, so a test pair
 can be signed on purpose). A signed build signs
-`LumaViewPro.exe`, `lvp_fx2_driver_step.exe`,
-`lvp_fx2_driver_step_setup.exe`, the MSI, and the bundle's engine and the
-bundle, each with a timestamp, reads each signature back as Windows does
+`LumaViewPro.exe`, `lvp_fx2_driver_step.exe`, the MSI, and the bundle's
+engine and the bundle, each with a timestamp, reads each signature back as Windows does
 (a trusted chain, the configured certificate, the timestamp), logs each
 file as `Signed and verified:`, and stops if any file fails to sign or to
 verify. Its receipt says
-`Signed: yes, 6 files verified (Etaluma, Inc., <thumbprint>)`, or
+`Signed: yes, 5 files verified (Etaluma, Inc., <thumbprint>)`, or
 `Signed: NO`.
 
 #### FX2 WinUSB Driver (Lumascope Classic: LS460 / LS560 / LS620 / LS720)
@@ -267,29 +266,28 @@ receipt says `ClassicDriver=bundled (DriverVer <it>)`. Any change to the
 INF, its comments included, needs a new signing by Etaluma, which only
 Etaluma's certificate can make.
 
-The setup bundle binds the driver at install. After the MSI it runs
-`lvp_fx2_driver_step_setup.exe install-if-classic`, a one-file build of the
-driver step with the INF and catalog beside it, as an administrator on the
-person's desktop, where Windows asks whether to install software from
-Etaluma. On a PC that has had a Classic (a device of `0xEA17` seen, or a
-package naming it in the driver store, LumaView's on every field PC) the
-step adds our package to the driver store, and only once it is there
-removes every other package that names either identity, whoever's
-(LumaView's libusbK, a Zadig binding, another vendor's), whole; binds the
-present devices to ours; removes our older packages and the past devices of
-both identities; and logs every step to
-`<InstallFolder>\logs\driver_install-if-classic_<version>_<time>.log`. On a
-PC that never had one it changes nothing and Windows asks nothing. LumaView
-is not kept working after the switch.
+The MSI adds the driver at install, upgrade and repair, with Windows' own
+`pnputil /add-driver <InstallFolder>\drivers\fx2\Lumascope_Classic.inf
+/install`, run deferred as SYSTEM, on every PC; no Python runs at install.
+Windows binds it to both identities, present and past, and on a PC that
+has LumaView it outranks LumaView's libusbK by its newer date, so nothing
+is removed and LumaView keeps running. A PC with no Classic only stages the
+package. The action's exit is ignored (`pnputil` exits 259 wherever no
+device is updated); a package that did not go in is met at the scope's
+first connect, and Windows' record of the add is in the support report's
+`setupapi_excerpt.txt`.
 
 LumaViewPro accepts a Classic on our package alone. When it meets one on no
-driver or on any other package (the prompt was declined, the MSI was run
-without the bundle, the scope was first plugged in after the install, or a
-package installed since took it back) it offers to install the driver; that
-runs the installed `lvp_fx2_driver_step.exe install`, the same step, with no
-first question. Uninstall runs `lvp_fx2_driver_step.exe uninstall`, which
-removes our package and restores nothing, so the scope has no driver until
-LumaViewPro is installed again; an upgrade leaves the driver installed.
+driver or on any other package (the install's add failed or was declined,
+or a package installed since outranks ours) it offers to install the
+driver; that runs the installed `lvp_fx2_driver_step.exe install`, which
+adds our package and removes every other package that names either
+identity, whoever's (LumaView's libusbK, a Zadig binding, another
+vendor's), whole. Uninstall runs `lvp_fx2_driver_step.exe uninstall`, which
+removes our package and restores nothing, so the scope falls back to any
+package still in the store (LumaView's, where it was) or has no driver
+until LumaViewPro is installed again; an upgrade leaves the driver
+installed.
 
 The rest of what the FX2 needs is not a dependency to drop in either: the release
 spec ships the firmware hex from the clone's `firmware\` folder and the

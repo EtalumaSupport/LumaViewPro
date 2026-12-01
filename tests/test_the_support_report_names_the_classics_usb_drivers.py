@@ -18,6 +18,7 @@ from _lumascope.drivers.usb_driver_binding import (
     FX2_FIRMWARE,
     SETUPAPI_LOG,
     SETUPAPI_SECTIONS,
+    census_sections,
     setupapi_log_excerpt,
     signing_facts,
 )
@@ -104,6 +105,26 @@ def test_the_install_log_keeps_the_newest_sections_naming_a_lumascope_vendor(tmp
     assert 'code 31' not in excerpt and 'a Basler' not in excerpt
     assert excerpt.count('>>>  [') == SETUPAPI_SECTIONS
     assert excerpt.rstrip().endswith('     ok') and 'vid_04b4&pid_ea17\\24' in excerpt
+
+
+def test_the_install_log_keeps_the_installers_add_of_our_inf_where_it_names_no_device():
+    # The MSI's pnputil add on a PC that has had no Classic names our INF and
+    # no device, and a failed add is told only there; the header is the shape
+    # Windows wrote for pnputil's add on the old PC (setupapi.dev.log,
+    # 2026-11-30).
+    add = '\n'.join(
+        [
+            '>>>  [Driver Install (DrvSetupInstallDriver) - '
+            'C:\\Program Files\\LumaViewPro 4.0.0\\drivers\\fx2\\Lumascope_Classic.inf]',
+            '      cmd: pnputil.exe /add-driver "C:\\Program Files\\LumaViewPro 4.0.0\\drivers'
+            '\\fx2\\Lumascope_Classic.inf" /install',
+            '!!!  sto: Failed to import driver package. Error = 0x800B0109',
+        ]
+    )
+
+    (kept,) = census_sections('\n'.join([_section('USB\\VID_046D&PID_C52B\\1', '  a mouse'), add]))
+
+    assert kept == add
 
 
 def test_an_unreadable_install_log_is_said_so(tmp_path):

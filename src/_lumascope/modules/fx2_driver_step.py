@@ -2,12 +2,13 @@
 """The Lumascope Classic's driver step on Windows: our WinUSB package takes
 both of the scope's USB identities from every other package.
 
-Run elevated, on the person's desktop, where Windows can ask whether to
-install software from Etaluma: ``install`` by the app's Repair, and
-``install-if-classic`` by the setup bundle at install, from a one-file build
-of this step, which takes over only a PC that has had a Classic
-(``install_if_classic``); ``uninstall`` by the installer. Every
-step and every Windows answer goes to
+Run elevated from the install folder: ``install`` by the app's Repair, on
+the person's desktop, where Windows can ask whether to install software from
+Etaluma; ``uninstall`` by the installer. The installer adds our package
+itself, with Windows' ``pnputil`` (``Package.wxs``), and runs no Python: it
+needs no removal, our package outranking LumaView's. Repair is the net for
+what that leaves: a package declined, or one that outranks ours, which only
+removing it can fix. Every step and every Windows answer goes to
 ``<install>\\logs\\driver_<step>_<version>_<time>.log``.
 
 Install, in order:
@@ -27,8 +28,9 @@ Install, in order:
    remove the past devices of both identities so each is matched afresh on
    its next plug, and record the bindings again.
 
-Uninstall removes our packages and restores nothing, so the scope has no
-driver until LumaViewPro is installed again; it logs what it did.
+Uninstall removes our packages and restores nothing, so the scope falls back
+to any other package still in the store (LumaView's, on a PC that had it) or
+has no driver until LumaViewPro is installed again; it logs what it did.
 
 The app's Repair runs install as an administrator from the installed build
 (``run_as_administrator``); ``repair_refusal`` says where it cannot.
@@ -48,6 +50,7 @@ from _lumascope.drivers.exceptions import CameraUsbLookupFailedError
 from _lumascope.drivers.usb_driver_binding import (
     FX2_BOOTLOADER,
     FX2_FIRMWARE,
+    OUR_INF,
     DeviceBinding,
     StorePackage,
     read_package,
@@ -62,7 +65,6 @@ from _lumascope.modules.path_utils import AppRuntime, app_runtime, launch_root, 
 log = logging.getLogger('LVP.fx2_driver_step')
 
 IDENTITIES = (FX2_BOOTLOADER, FX2_FIRMWARE)
-PACKAGE_INF = 'Lumascope_Classic.inf'
 # Where the installer puts the package, under the install folder.
 PACKAGE_DIR = pathlib.Path('drivers', 'fx2')
 # The installed name of this step's executable, beside the app's; the build
@@ -83,14 +85,12 @@ LOG_UNWRITABLE_EXIT = 4
 
 
 class Installed(enum.Enum):
-    """What install did: both identities bound, some step incomplete, our
-    package not accepted into the driver store and nothing changed, or (the
-    installer's run) nothing changed on a PC that has never had a Classic."""
+    """What install did: both identities bound, some step incomplete, or our
+    package not accepted into the driver store and nothing changed."""
 
     BOUND = 'bound'
     INCOMPLETE = 'incomplete'
     NOT_ACCEPTED = 'not_accepted'
-    NO_CLASSIC = 'no_classic'
 
 
 class Machine(Protocol):
@@ -136,7 +136,7 @@ def install(machine: Machine, package_dir: pathlib.Path) -> Installed:
         package_dir: ``<install>\\drivers\\fx2``: the signed INF and its
             catalog.
     """
-    inf = package_dir / PACKAGE_INF
+    inf = package_dir / OUR_INF
     _record(machine, 'before install')
     code, _ = _pnputil(machine, '/add-driver', str(inf))
     ours = _our_current_package(machine, inf)
@@ -156,26 +156,6 @@ def install(machine: Machine, package_dir: pathlib.Path) -> Installed:
     _record(machine, 'after install')
     complete = all((others_removed, older_removed, past_removed, bound))
     return Installed.BOUND if complete else Installed.INCOMPLETE
-
-
-def install_if_classic(machine: Machine, package_dir: pathlib.Path) -> Installed:
-    """``install`` on a PC that has had a Lumascope Classic; elsewhere nothing.
-
-    The installer runs on every PC, and most never see a Classic; on those
-    the step changes nothing and Windows asks the person nothing. A PC has
-    had one when it has seen a device of the running firmware's identity,
-    present or past, or its store holds a package naming it (LumaView's, on
-    every field PC). The bootloader's identity is every EEPROM-less Cypress
-    FX2's, so a PC with only another vendor's FX2 is not taken over. A
-    Classic first plugged in after the install is taken over by Repair.
-    """
-    if not machine.device_bindings(FX2_FIRMWARE) and not machine.store_packages(FX2_FIRMWARE):
-        log.info(
-            f'this PC has never had a Lumascope Classic: no device of {FX2_FIRMWARE} has '
-            'been seen and no package names it; nothing changed'
-        )
-        return Installed.NO_CLASSIC
-    return install(machine, package_dir)
 
 
 def uninstall(machine: Machine) -> bool:
@@ -317,7 +297,7 @@ def repair_refusal() -> str | None:
     if app_runtime() != AppRuntime.INSTALLED:
         return 'repair_needs_installed_build'
     root = launch_root()
-    if not (root / DRIVER_STEP_EXE).is_file() or not (root / PACKAGE_DIR / PACKAGE_INF).is_file():
+    if not (root / DRIVER_STEP_EXE).is_file() or not (root / PACKAGE_DIR / OUR_INF).is_file():
         return 'repair_needs_driver_package'
     return None
 
@@ -421,25 +401,12 @@ def run_as_administrator(executable: pathlib.Path, argument: str, wait_s: float)
 
 def main(argv: list[str]) -> int:
     """``lvp_fx2_driver_step install|uninstall``, run from the install folder,
-    or ``lvp_fx2_driver_step_setup install-if-classic <log folder>``.
-
-    The setup bundle runs a one-file build of the step from its package
-    cache, the INF and catalog beside it, and names the log folder in
-    LumaViewPro's install folder; Repair and the installer's uninstall run
-    the one in the install folder, its package under ``drivers\\fx2``.
-    """
+    its package under ``drivers\\fx2``."""
     here = launch_root()
-    if len(argv) == 1 and argv[0] in ('install', 'uninstall'):
-        package_dir, logs = here / PACKAGE_DIR, here / 'logs'
-    elif len(argv) == 2 and argv[0] == 'install-if-classic':
-        package_dir, logs = here, pathlib.Path(argv[1])
-    else:
-        print(
-            'usage: lvp_fx2_driver_step install|uninstall, '
-            'or lvp_fx2_driver_step_setup install-if-classic <log folder>',
-            file=sys.stderr,
-        )
+    if len(argv) != 1 or argv[0] not in ('install', 'uninstall'):
+        print('usage: lvp_fx2_driver_step install|uninstall', file=sys.stderr)
         return 2
+    package_dir, logs = here / PACKAGE_DIR, here / 'logs'
     version, _ = read_version()
     stamp = wall_time.now().strftime('%Y%m%d_%H%M%S')
     try:
@@ -461,9 +428,6 @@ def main(argv: list[str]) -> int:
             if argv[0] == 'install':
                 installed = install(WindowsMachine(), package_dir)
                 complete = installed is Installed.BOUND
-            elif argv[0] == 'install-if-classic':
-                installed = install_if_classic(WindowsMachine(), package_dir)
-                complete = installed in (Installed.BOUND, Installed.NO_CLASSIC)
             else:
                 complete = uninstall(WindowsMachine())
         except Exception:

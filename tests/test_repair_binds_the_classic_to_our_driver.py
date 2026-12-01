@@ -18,7 +18,7 @@ own run is the Windows bench (5E).
 
 import pytest
 
-from _lumascope.drivers.usb_driver_binding import FX2_FIRMWARE
+from _lumascope.drivers.usb_driver_binding import FX2_FIRMWARE, OUR_INF
 from _lumascope.modules import fx2_driver_step
 from _lumascope.modules.exceptions import (
     CameraDriverRepairFailedError,
@@ -251,7 +251,7 @@ def test_an_installation_without_the_classic_driver_cannot_repair(installed_on_w
 def test_an_installation_carrying_the_classic_driver_can_repair(installed_on_windows):
     package = installed_on_windows / fx2_driver_step.PACKAGE_DIR
     package.mkdir(parents=True)
-    (package / fx2_driver_step.PACKAGE_INF).write_text('[Version]\n', encoding='ascii')
+    (package / OUR_INF).write_text('[Version]\n', encoding='ascii')
     (installed_on_windows / fx2_driver_step.DRIVER_STEP_EXE).write_bytes(b'exe')
 
     assert fx2_driver_step.repair_refusal() is None
