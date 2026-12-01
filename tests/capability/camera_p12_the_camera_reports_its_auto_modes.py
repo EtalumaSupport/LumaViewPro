@@ -15,7 +15,7 @@ armed at once from the layer's stored gain and exposure.
 
     python tests/capability/camera_p12_the_camera_reports_its_auto_modes.py             # simulator
     python tests/capability/camera_p12_the_camera_reports_its_auto_modes.py --hardware  # a Basler scope
-        [--layer Ex488] [--max-exposure-ms 1000] [--series-only]
+        [--layer Ex488] [--max-exposure-ms 1000] [--series-only] [--x MM --y MM] [--z UM]
 
 `--layer` is the channel lit (BF by default), at the current its layer
 stores in LumaViewPro, set to a mid-range field: a field the loop can only
@@ -25,8 +25,11 @@ arms it) unless `--max-exposure-ms` names one. `--series-only` skips the
 one-shot, the continuous hold and the gain write, whose watches are sized for
 short frames. Each series records a fixed number of frames under the arm, so
 a long ceiling takes longer. On hardware: a sample in the field, nothing
-else moving. It turns the loop and the LED off at the end. Nothing is saved
-and the stage does not move beyond the bring-up home.
+else moving. Bring-up homes the stage, so a field focused in LumaViewPro is
+named back with `--x`, `--y` (plate mm) and `--z` (um), read off the GUI,
+and the stage returns there before the first arm; a fluorescence field is
+read in focus, where its bright objects are. It turns the loop and the LED
+off at the end. Nothing is saved.
 """
 
 import argparse
@@ -37,6 +40,7 @@ import time
 import traceback
 
 from harness import HARDWARE, check, figure, hardware_session, make_session, report
+from _lumascope.modules.coord_transformations import PlateLocation
 from _lumascope.modules.frame_validity import Counter, Credit, FrameValiditySource
 from _lumascope.modules.scope_parts import Board
 from _lumascope.modules.lumascope_api.camera import AutoGainSettings, CameraAutoMode
@@ -65,6 +69,11 @@ def _args():
         help="the loop's exposure ceiling, ms; the layer's channel class's when absent",
     )
     parser.add_argument('--series-only', action='store_true')
+    parser.add_argument(
+        '--x', type=float, default=None, help='the sample, plate mm; bring-up homes it'
+    )
+    parser.add_argument('--y', type=float, default=None, help='the sample, plate mm')
+    parser.add_argument('--z', type=float, default=None, help='the focus Z, um; bring-up homes it')
     return parser.parse_args()
 
 
@@ -242,6 +251,11 @@ def _probe(session, args):
     # Every step below arms a loop this camera does not have.
     if not has_auto_gain:
         return
+    if args.x is not None or args.y is not None:
+        scope.motion.move_to_plate(PlateLocation(x_mm=args.x, y_mm=args.y, z_um=None))
+    if args.z is not None:
+        scope.motion.move_z(args.z)
+    figure('field', {'x_mm': args.x, 'y_mm': args.y, 'z_um': args.z})
     layer = session.get_channel_configs([args.layer])[args.layer]
     settings = AUTO_GAIN.for_channel(
         args.layer, session.scope.read_setting('auto_gain.max_exposure_ms')
@@ -283,7 +297,10 @@ def main():
         with hardware_session(needs=(Board.CAMERA,)) as (session, _runner):
             _probe(session, args)
         return
-    session, _live = make_session('probe_auto_modes')
+    # The simulator comes up unhomed; a named field needs the bring-up home.
+    session, _live = make_session(
+        'probe_auto_modes', home=any(v is not None for v in (args.x, args.y, args.z))
+    )
     try:
         _probe(session, args)
     finally:
