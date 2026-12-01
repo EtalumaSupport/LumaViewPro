@@ -435,6 +435,36 @@ def test_the_servers_own_answers_carry_their_own_reasons(client, reported, ask, 
     assert reported == []
 
 
+def test_a_query_string_is_refused_in_the_words_of_the_route_it_was_sent_to(client, reported):
+    """Each route that reads no query says where what was sent belongs on
+    that route; the member route keeps the words that describe a member."""
+    asked = {
+        'download': lambda c: c.get('/api/v1/files/a.tiff?x=1'),
+        'upload': lambda c: c.put('/api/v1/files/a.tiff?x=1', content=b'\0'),
+        'still': lambda c: c.post('/api/v1/still?x=1', json={}),
+        'events': lambda c: c.get('/api/v1/events?x=1'),
+        'a property': lambda c: c.get('/api/v1/status?x=1'),
+    }
+    said = {}
+    for route, ask in asked.items():
+        body = _problem(ask(client), 422)
+        assert body['reason'] == 'invalid_request', route
+        said[route] = body['detail']
+
+    lead = 'This route takes no query string: '
+    assert said == {
+        'download': lead
+        + 'the file is named in the path, and a part of it is asked for in a Range header.',
+        'upload': lead + 'the file is named in the path, and its bytes are the body.',
+        'still': lead + "a still's arguments are a JSON object in the body.",
+        'events': lead
+        + 'a client that reconnects names the last event it was sent in a Last-Event-ID header.',
+        'a property': lead + "a property takes no arguments, and a call's arguments are a JSON "
+        "object; only a read method's are in the query.",
+    }
+    assert reported == []
+
+
 def test_a_cancel_that_declares_no_cause_is_409(client, session, monkeypatch):
     from concurrent.futures import CancelledError
 

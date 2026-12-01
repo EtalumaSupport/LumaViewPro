@@ -377,7 +377,10 @@ def _add_file_route(app: fastapi.FastAPI, session: ScopeSession) -> None:
         The name is the one a listing and every returned path give, as path
         segments. A range of the file is answered on its own (``Range``).
         """
-        _refuse_query(request)
+        _refuse_query(
+            request,
+            'the file is named in the path, and a part of it is asked for in a Range header.',
+        )
         try:
             path = await asyncio.to_thread(session.live_folder_path, name)
         except Exception as e:
@@ -489,7 +492,10 @@ def _add_upload_route(
         path. Sent again with the same ``Idempotency-Key``, the same name and
         the same bytes, it writes nothing and is answered its first answer.
         """
-        _refuse_query(request)
+        _refuse_query(
+            request,
+            'the file is named in the path, and its bytes are the body.',
+        )
         if closing.begun:
             raise problems.session_closing()
         place = jobs.take_upload()
@@ -594,7 +600,10 @@ def _add_still_route(
         the member's problem. An ``Idempotency-Key`` is not held: a still
         writes nothing, and asked again it takes another.
         """
-        _refuse_query(request)
+        _refuse_query(
+            request,
+            "a still's arguments are a JSON object in the body.",
+        )
         if closing.begun:
             raise problems.session_closing()
         jobs.admit(returns_job=False)
@@ -770,7 +779,10 @@ def _add_event_route(
         A client that reconnects with ``Last-Event-ID`` is sent what it
         missed, or ``reset`` and ``status`` once that is no longer held.
         """
-        _refuse_query(request)
+        _refuse_query(
+            request,
+            'a client that reconnects names the last event it was sent in a Last-Event-ID header.',
+        )
         return StreamingResponse(
             stream.read(request.headers.get('last-event-id')),
             media_type='text/event-stream',
@@ -1433,7 +1445,11 @@ def _add(
         and runs again whatever key it is sent.
         """
         if route.query is None:
-            _refuse_query(request)
+            _refuse_query(
+                request,
+                "a property takes no arguments, and a call's arguments are a JSON object; only a read "
+                "method's are in the query.",
+            )
         if closing.begun:
             raise problems.session_closing()
         if member.hands_out:
@@ -1789,10 +1805,11 @@ def _sign(endpoint: Callable, on_handle: bool, route: Route | None, *, query: bo
     endpoint.__signature__ = inspect.Signature(parameters)
 
 
-def _refuse_query(request: fastapi.Request) -> None:
-    """Refuse a query string where a route reads none: a property, or a call's JSON body."""
+def _refuse_query(request: fastapi.Request, instead: str) -> None:
+    """Refuse a query string where a route reads none.
+
+    *instead* is the route's own words for where what a client might send in
+    the query goes, so each route's refusal describes that route.
+    """
     if request.url.query:
-        raise problems.invalid_request(
-            'This route takes no query string: a property takes no arguments, and a '
-            "call's arguments are a JSON object; only a read method's are in the query."
-        )
+        raise problems.invalid_request(f'This route takes no query string: {instead}')
