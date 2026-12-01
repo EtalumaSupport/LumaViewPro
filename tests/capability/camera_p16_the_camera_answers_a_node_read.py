@@ -1,8 +1,13 @@
-"""Camera P16: a Basler answers a read of its own named settings, idle and while it grabs.
+"""Camera P16: a camera answers a read of its own named settings, idle and while it grabs.
 
 `scope.diagnostics.read_camera_node` reads one GenICam node by the camera's
 own name. It was proven on the simulator and on Basler's emulator, which
-holds none of a daA3840's own nodes; this probe reads them on the body:
+holds none of a body's own nodes; this probe reads them on the body. The
+names read are the family's, chosen by the node maps the camera declares
+(`camera_node_maps`): a Basler offers the instant camera's maps, an IDS the
+data stream's.
+
+A Basler (daA3840, a2A3536):
 
 - `BslChunkTimestampSelector` answers `FrameStart` (the 2026-11-03 read);
 - `DeviceTemperature` answers a value with its unit;
@@ -14,12 +19,22 @@ holds none of a daA3840's own nodes; this probe reads them on the body:
 - `BslEffectiveExposureTime` and `BslResultingAcquisitionFrameRate`, which
   may hold no value while the camera is idle (`CameraNodeNotReadableError`).
 
+An IDS (U3-34L):
+
+- `DeviceTemperature` answers a value with its unit;
+- `PixelFormat`, an enumeration, answers its entry's name;
+- a name the camera has no node for answers None;
+- `HighConversionGain`, and the two names the driver's capability probe
+  asks for, `GainConversionMode` and `ConversionGain`, answer or are absent
+  (the comparison plan's V0: Cockpit showed the first on firmware 3.95);
+- `StreamDeliveredFrameCount` on the `stream` map answers or is absent.
+
 Each read is made idle, then again while live view grabs, which shows whether
 a read during a grab is safe: the grab keeps delivering frames across the
 reads. Each answer, or the refusal it met, is recorded as a figure.
 
     python tests/capability/camera_p16_the_camera_answers_a_node_read.py             # simulator
-    python tests/capability/camera_p16_the_camera_answers_a_node_read.py --hardware  # a Basler scope
+    python tests/capability/camera_p16_the_camera_answers_a_node_read.py --hardware  # a Basler or IDS camera
 
 On the simulator the camera has no named settings, so every read is refused
 `camera_node_unsupported` and nothing reaches the camera: the refusal is the
@@ -36,25 +51,55 @@ from _lumascope.modules.scope_parts import Board
 
 from _lumascope.modules.exceptions import CameraNodeNotReadableError, CameraSettingUnsupportedError
 
-# (name, node map) read idle and while grabbing.
-READS = (
-    ('BslChunkTimestampSelector', 'device'),
-    ('DeviceTemperature', 'device'),
-    ('NumQueuedBuffers', 'instant_camera'),
-    ('ZZZNoSuchNode', 'device'),
-    ('TimestampTickFrequency', 'device'),
-    ('GevTimestampTickFrequency', 'device'),
-    ('BslEffectiveExposureTime', 'device'),
-    ('BslResultingAcquisitionFrameRate', 'device'),
+# What a read must answer: a literal, or one of the kinds `_meets` knows.
+# None records the answer as a figure and checks nothing: whether the node
+# is there is the finding.
+FRAME_START = {'value': 'FrameStart', 'unit': ''}
+NUMBER_WITH_UNIT = 'a number with its unit'
+COUNT = 'a count'
+ENTRY = "an enumeration entry's name"
+ABSENT = 'None, no such node'
+
+# (name, node map, what it must answer), read idle and while grabbing.
+BASLER_READS = (
+    ('BslChunkTimestampSelector', 'device', FRAME_START),
+    ('DeviceTemperature', 'device', NUMBER_WITH_UNIT),
+    ('NumQueuedBuffers', 'instant_camera', COUNT),
+    ('ZZZNoSuchNode', 'device', ABSENT),
+    ('TimestampTickFrequency', 'device', None),
+    ('GevTimestampTickFrequency', 'device', None),
+    ('BslEffectiveExposureTime', 'device', None),
+    ('BslResultingAcquisitionFrameRate', 'device', None),
 )
+IDS_READS = (
+    ('DeviceTemperature', 'device', NUMBER_WITH_UNIT),
+    ('PixelFormat', 'device', ENTRY),
+    ('ZZZNoSuchNode', 'device', ABSENT),
+    ('HighConversionGain', 'device', None),
+    ('GainConversionMode', 'device', None),
+    ('ConversionGain', 'device', None),
+    ('StreamDeliveredFrameCount', 'stream', None),
+)
+# The family's reads, by a node map it declares, in order: a Basler declares
+# a `stream` map too, so the instant camera's is asked first.
+READS_BY_MAP = (('instant_camera', BASLER_READS), ('stream', IDS_READS))
 # How long the grab runs before its reads, so frames are flowing.
 GRAB_WARMUP_S = 2.0
 
 
-def _read_all(diagnostics, when):
-    """Every READS entry read once, its answer or refusal recorded under `when`."""
+def _reads_for(node_maps):
+    """The read table of the first family whose node map the camera declares."""
+    tables = [reads for node_map, reads in READS_BY_MAP if node_map in node_maps]
+    check(
+        'the camera declares a node map of a family this probe reads', bool(tables), str(node_maps)
+    )
+    return tables[0] if tables else ()
+
+
+def _read_all(diagnostics, reads, when):
+    """Every entry of `reads` read once, its answer or refusal recorded under `when`."""
     answers = {}
-    for name, node_map in READS:
+    for name, node_map, _want in reads:
         t0 = time.monotonic()
         try:
             got = diagnostics.read_camera_node(name, node_map)
@@ -69,32 +114,30 @@ def _read_all(diagnostics, when):
     return answers
 
 
-def _check_answers(answers, when):
-    selector = answers['BslChunkTimestampSelector']
-    check(
-        f'{when}: BslChunkTimestampSelector answers FrameStart',
-        selector == {'value': 'FrameStart', 'unit': ''},
-        str(selector),
-    )
-    temperature = answers['DeviceTemperature']
-    check(
-        f'{when}: DeviceTemperature answers a number with its unit',
-        temperature is not None
-        and isinstance(temperature.get('value'), float)
-        and temperature.get('unit') != '',
-        str(temperature),
-    )
-    queued = answers['NumQueuedBuffers']
-    check(
-        f'{when}: NumQueuedBuffers answers a count',
-        queued is not None and isinstance(queued.get('value'), int),
-        str(queued),
-    )
-    check(
-        f'{when}: a name the camera has no node for answers None',
-        answers['ZZZNoSuchNode'] is None,
-        str(answers['ZZZNoSuchNode']),
-    )
+def _meets(answer, want):
+    if want is ABSENT:
+        return answer is None
+    if answer is None or 'value' not in answer:
+        return False
+    value = answer['value']
+    if want is NUMBER_WITH_UNIT:
+        return isinstance(value, float) and answer['unit'] != ''
+    if want is COUNT:
+        return isinstance(value, int) and not isinstance(value, bool)
+    if want is ENTRY:
+        return isinstance(value, str) and value != ''
+    return answer == want
+
+
+def _check_answers(answers, reads, when):
+    for name, _node_map, want in reads:
+        if want is None:
+            continue
+        check(
+            f'{when}: {name} answers {want}',
+            _meets(answers[name], want),
+            str(answers[name]),
+        )
 
 
 def _frames_delivered(imaging):
@@ -126,13 +169,14 @@ def _probe(session):
     if imaging.read_streaming():
         imaging.disable_streaming()
     check('idle: the camera is not grabbing', not imaging.read_streaming())
-    _check_answers(_read_all(scope.diagnostics, 'idle'), 'idle')
+    reads = _reads_for(scope.capabilities.camera_node_maps)
+    _check_answers(_read_all(scope.diagnostics, reads, 'idle'), reads, 'idle')
 
     imaging.enable_streaming()
     try:
         time.sleep(GRAB_WARMUP_S)
         figure('grabbing: delivered rate before the reads', str(_frames_delivered(imaging)))
-        _check_answers(_read_all(scope.diagnostics, 'grabbing'), 'grabbing')
+        _check_answers(_read_all(scope.diagnostics, reads, 'grabbing'), reads, 'grabbing')
         check('grabbing: the camera still grabs after the reads', imaging.read_streaming())
         time.sleep(GRAB_WARMUP_S)
         figure('grabbing: delivered rate after the reads', str(_frames_delivered(imaging)))
