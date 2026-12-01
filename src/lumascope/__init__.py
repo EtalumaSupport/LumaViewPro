@@ -514,7 +514,11 @@ from _lumascope.modules.zproject_method import (
 from _lumascope.rest.app import (
     build_app,
 )
+from _lumascope.rest.served import (
+    Reach,
+)
 from _lumascope.rest.server import (
+    Server,
     build_server,
 )
 
@@ -785,6 +789,7 @@ __all__ = [
     'ProtocolSizeAdvisory',
     'ProtocolStepsInvalidNotice',
     'Quiet',
+    'Reach',
     'RecordIncompleteError',
     'RecordingDetailsNotSavedError',
     'RecordingEndReason',
@@ -828,6 +833,7 @@ __all__ = [
     'ScopeModelDeferredNotice',
     'ScopeSession',
     'SensorExposure',
+    'Server',
     'ServerRefusedError',
     'SessionClosingError',
     'SessionLifecycle',

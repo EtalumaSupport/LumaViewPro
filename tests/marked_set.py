@@ -22,6 +22,7 @@ import importlib
 import inspect
 import pkgutil
 import types
+import typing
 from functools import cache
 
 from _lumascope.modules import wire_encoding
@@ -113,9 +114,34 @@ def marked_members(universe: dict[str, type]) -> dict[str, Marked]:
     return found
 
 
+@cache
+def declared_classes() -> dict[str, type]:
+    """Every class the declared API names: ``project_classes()`` and what a marked function's annotations reach.
+
+    A host's object handed out by a function outside ``src/_lumascope/modules/``
+    (``build_server``'s ``Server``) is named by no class member, so the
+    wire's universe never reaches it: it crosses no wire, and the reference
+    describes it all the same.
+
+    Raises:
+        NameError: as ``wire_encoding.closure`` says.
+        TypeError: as ``wire_encoding.closure`` says.
+    """
+    classes = wire_encoding.project_classes()
+    namespace = {**classes, **wire_encoding.project_type_aliases()}
+    handed_out = {
+        cls
+        for item in marked_functions().values()
+        for hint in typing.get_type_hints(item.value, localns=namespace).values()
+        for cls in wire_encoding._classes_in(hint)
+        if cls.__module__.partition('.')[0] in wire_encoding.PROJECT_PACKAGES
+    }
+    return wire_encoding.closure(set(classes.values()) | handed_out, namespace)
+
+
 def marked_set(universe: dict[str, type] | None = None) -> dict[str, Marked]:
-    """The declared API: *universe*'s marked members and fields, the project's by default, and every marked function."""
-    universe = wire_encoding.project_classes() if universe is None else universe
+    """The declared API: *universe*'s marked members and fields, ``declared_classes()`` by default, and every marked function."""
+    universe = declared_classes() if universe is None else universe
     return marked_members(universe) | marked_functions()
 
 

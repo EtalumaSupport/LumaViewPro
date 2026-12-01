@@ -38,7 +38,7 @@ from types import FrameType
 import uvicorn
 from uvicorn.protocols.http.h11_impl import H11Protocol
 
-from _lumascope.modules.api_surface import api
+from _lumascope.modules.api_surface import api, api_fields
 from _lumascope.modules.exceptions import RestServerNotStartedError
 from _lumascope.modules.scope_session import ScopeSession
 from _lumascope.rest.app import Closing, build_app
@@ -125,12 +125,24 @@ class _Serving(enum.Enum):
     ENDED = 'ended'
 
 
+@api_fields('close_begun', 'close_failed')
 class Server(uvicorn.Server):
     """A uvicorn server that closes its host's session before it stops.
 
-    *shut_down* is the host's close of the session, run inside the server's
-    close; the server never closes the session any other way.
+    ``build_server`` makes it, bound and configured, not yet serving, with
+    the host's close of the session to run inside the server's close; the
+    server never closes the session any other way. When
+    ``run()`` returns with ``close_begun`` false, the server stopped before
+    it served and the host shuts its session down itself.
+
+    Attributes:
+        close_begun: Whether a close began: SIGINT, SIGTERM or ``close()``
+            while it served.
+        close_failed: What the host's shutdown raised, or None.
     """
+
+    close_begun: bool
+    close_failed: BaseException | None
 
     def __init__(
         self,
@@ -158,8 +170,17 @@ class Server(uvicorn.Server):
         # What the host's shutdown raised, if it did.
         self.close_failed: BaseException | None = None
 
+    @api(in_process=True)
     def run(self, sockets: list[socket.socket] | None = None) -> None:
-        """Serve on this thread until the close; on the builder's sockets unless others are given."""
+        """Serve on this thread until the close: SIGINT, SIGTERM or ``close()``.
+
+        Args:
+            sockets: The sockets to serve on; None (the default) serves on
+                the ones ``build_server`` bound.
+
+        Raises:
+            Nothing.
+        """
         super().run(sockets if sockets is not None else self._sockets)
 
     @property
@@ -167,9 +188,14 @@ class Server(uvicorn.Server):
         """Whether its loop is up and no close has begun."""
         return self._state is _Serving.SERVING
 
+    @api(in_process=True)
     @property
     def reach(self) -> Reach:
-        """How a client reaches it: the address and port it is bound on, and whom it admits."""
+        """How a client reaches it: the address and port it is bound on, and whom it admits.
+
+        Raises:
+            Nothing.
+        """
         served = self.config.app.state.served
         return Reach(str(served.address), self.config.port, 'http', len(served.allowed_clients))
 
@@ -197,25 +223,38 @@ class Server(uvicorn.Server):
                 self._loop = asyncio.get_running_loop()
                 self._state = _Serving.SERVING
 
+    @api(in_process=True)
     def refuse_calls(self) -> None:
         """Refuse every member asked from now on (``session_closing``); the host's close follows.
 
         A host that acts before its close begins -- the GUI takes back
         control first -- calls this before it does, so no client's call
         lands in between.
+
+        Raises:
+            Nothing.
         """
         self._closing.begin()
 
+    @api(in_process=True)
     def close(self) -> bool:
         """Close the server and, through the host's shutdown, the session; return once it has stopped.
 
-        Called from any thread but the server's own. True to the call that
-        closed the session this way; what the host's shutdown raised is
-        raised here. False when this call closed nothing, and the host shuts
-        its session down itself: the server is not serving (not started,
-        its start failed, or it has stopped), it was still starting -- it is
-        then told to stop, serves nothing, and is waited for -- or another
-        close was running, which this call waited for.
+        Called from any thread but the server's own.
+
+        Returns:
+            True to the call that closed the session this way. False when
+            this call closed nothing, and the host shuts its session down
+            itself: the server is not serving (not started, its start
+            failed, or it has stopped), it was still starting -- it is then
+            told to stop, serves nothing, and is waited for -- or another
+            close was running, which this call waited for.
+
+        Raises:
+            ScopeDisconnectError: The host's close is ``session.shutdown``
+                and a part of the scope did not shut down cleanly; raised
+                once the server has stopped, and ``close_failed`` holds it
+                too. A host's own close raises what it raises.
         """
         with self._lock:
             state = self._state
@@ -302,18 +341,9 @@ def build_server(session: ScopeSession, *, shut_down: Callable[[], None]) -> Ser
             itself.
 
     Returns:
-        Server: The server, not yet serving. ``run()`` serves on the thread
-            that calls it until the close: SIGINT, SIGTERM or ``close()``.
-            ``close()``, called from any other thread, closes the server
-            and, through ``shut_down``, the session, and answers True once
-            it has stopped, raising what ``shut_down`` raised; it answers
-            False when it closed nothing (the server was not serving), and
-            the host shuts ``session`` down itself. ``close_begun`` is
-            whether a close began; ``close_failed`` is what ``shut_down``
-            raised, or None. ``reach`` is how a client reaches it: its
-            ``address`` and ``port``, the count of ``allowed_clients`` (0
-            admits every client) and the ``url`` a client calls, over HTTP
-            under ``/api/v1/``.
+        Server: The server, not yet serving: its ``run()`` serves it, its
+            ``close()`` closes it and, through ``shut_down``, the session,
+            and its ``reach`` is how a client reaches it.
 
     Raises:
         RestServerNotStartedError: A ``rest_api`` setting cannot be used, or

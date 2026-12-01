@@ -59,6 +59,7 @@ NaN stays a NaN, and a key keeps its type.
 - [`PostProcessingRegistry`](#PostProcessingRegistry)
 - [`Protocol`](#Protocol)
 - [`ProtocolRunner`](#ProtocolRunner)
+- [`Server`](#Server)
 - [`UIRegistry`](#UIRegistry)
 
 **Functions**
@@ -154,6 +155,7 @@ NaN stays a NaN, and a key keeps its type.
 - [`ProcessorResult`](#ProcessorResult)
 - [`ProgramCpu`](#ProgramCpu)
 - [`ProtocolSizeAdvisory`](#ProtocolSizeAdvisory)
+- [`Reach`](#Reach)
 - [`RecordingFinished`](#RecordingFinished)
 - [`Remedy`](#Remedy)
 - [`RunEnded`](#RunEnded)
@@ -12264,6 +12266,36 @@ have to parse it back out.
 - <a id="ProtocolSizeAdvisory.run_mb"></a>`run_mb`: `float | None` -- About how many megabytes a full run writes, every scan of it; None when `scan_mb` is.
 - <a id="ProtocolSizeAdvisory.scan_mb"></a>`scan_mb`: `float | None` -- About how many megabytes one scan of the protocol writes; None when it cannot be sized (the camera's frame size or depth not known, or a video step with no rate to size it at).
 
+<a id="Reach"></a>
+## `lumascope.Reach`
+
+A record ([`to_dict()`](#to_dict)).  
+Returned by: [`Server.reach`](#Server.reach).
+
+How a client reaches a server: what the scope PC shows while it serves.
+
+| Member | Summary |
+|---|---|
+| [`url`](#Reach.url) | The address a client calls the API at: it ends in the `/api/v1/` the routes are under, without the slash. |
+
+**Fields**
+
+- <a id="Reach.address"></a>`address`: `str` -- The address of this computer it is bound on.
+- <a id="Reach.allowed_clients"></a>`allowed_clients`: `int` -- How many entries the allowlist holds; 0 admits every client.
+- <a id="Reach.port"></a>`port`: `int` -- The port it is bound on.
+
+<a id="Reach.url"></a>
+### `Reach.url`
+
+```python
+url: str  # property
+```
+
+Marks: in-process; reads (changes nothing).  
+Raises nothing.
+
+The address a client calls the API at: it ends in the `/api/v1/` the routes are under, without the slash.
+
 <a id="RecordingFinished"></a>
 ## `lumascope.RecordingFinished`
 
@@ -12574,6 +12606,100 @@ gain its pixels were made at.
 - <a id="SensorExposure.y_um"></a>`y_um`: `float | None` -- The stage's Y, likewise.
 - <a id="SensorExposure.z_end_um"></a>`z_end_um`: `float | None` -- Z when the exposure ended (the next frame's start); None until then, and on a scope with no focus axis.
 - <a id="SensorExposure.z_um"></a>`z_um`: `float | None` -- Z when the exposure started; None on a scope with no focus axis.
+
+<a id="Server"></a>
+## `lumascope.Server`
+
+Returned by: [`build_server`](#build_server).
+
+A uvicorn server that closes its host's session before it stops.
+
+`build_server` makes it, bound and configured, not yet serving, with
+the host's close of the session to run inside the server's close; the
+server never closes the session any other way. When
+`run()` returns with `close_begun` false, the server stopped before
+it served and the host shuts its session down itself.
+
+| Member | Summary |
+|---|---|
+| [`close`](#Server.close) | Close the server and, through the host's shutdown, the session; return once it has stopped. |
+| [`reach`](#Server.reach) | How a client reaches it: the address and port it is bound on, and whom it admits. |
+| [`refuse_calls`](#Server.refuse_calls) | Refuse every member asked from now on (`session_closing`); the host's close follows. |
+| [`run`](#Server.run) | Serve on this thread until the close: SIGINT, SIGTERM or `close()`. |
+
+**Fields**
+
+- <a id="Server.close_begun"></a>`close_begun`: `bool` -- Whether a close began: SIGINT, SIGTERM or `close()` while it served.
+- <a id="Server.close_failed"></a>`close_failed`: `BaseException | None` -- What the host's shutdown raised, or None.
+
+<a id="Server.close"></a>
+### `Server.close`
+
+```python
+def close(self) -> bool
+```
+
+Marks: in-process.
+
+Close the server and, through the host's shutdown, the session; return once it has stopped.
+
+Called from any thread but the server's own.
+
+**Returns**
+
+True to the call that closed the session this way. False when this call closed nothing, and the host shuts its session down itself: the server is not serving (not started, its start failed, or it has stopped), it was still starting -- it is then told to stop, serves nothing, and is waited for -- or another close was running, which this call waited for.
+
+**Raises**
+
+- `ScopeDisconnectError`: The host's close is `session.shutdown` and a part of the scope did not shut down cleanly; raised once the server has stopped, and `close_failed` holds it too. A host's own close raises what it raises.
+
+**Outcomes**
+
+- [`ScopeDisconnectError`](#ScopeDisconnectError): `disconnect_failed`
+
+<a id="Server.reach"></a>
+### `Server.reach`
+
+```python
+reach: Reach  # property
+```
+
+Marks: in-process; reads (changes nothing).  
+Raises nothing.
+
+How a client reaches it: the address and port it is bound on, and whom it admits.
+
+<a id="Server.refuse_calls"></a>
+### `Server.refuse_calls`
+
+```python
+def refuse_calls(self) -> None
+```
+
+Marks: in-process.  
+Raises nothing.
+
+Refuse every member asked from now on (`session_closing`); the host's close follows.
+
+A host that acts before its close begins -- the GUI takes back
+control first -- calls this before it does, so no client's call
+lands in between.
+
+<a id="Server.run"></a>
+### `Server.run`
+
+```python
+def run(self, sockets: list[socket.socket] | None = None) -> None
+```
+
+Marks: in-process.  
+Raises nothing.
+
+Serve on this thread until the close: SIGINT, SIGTERM or `close()`.
+
+**Args**
+
+- `sockets`: The sockets to serve on; None (the default) serves on the ones `build_server` bound.
 
 <a id="SettingsChanged"></a>
 ## `lumascope.SettingsChanged`
@@ -13420,7 +13546,7 @@ nothing serves.
 
 **Returns**
 
-Server: The server, not yet serving. `run()` serves on the thread that calls it until the close: SIGINT, SIGTERM or `close()`. `close()`, called from any other thread, closes the server and, through `shut_down`, the session, and answers True once it has stopped, raising what `shut_down` raised; it answers False when it closed nothing (the server was not serving), and the host shuts `session` down itself. `close_begun` is whether a close began; `close_failed` is what `shut_down` raised, or None. `reach` is how a client reaches it: its `address` and `port`, the count of `allowed_clients` (0 admits every client) and the `url` a client calls, over HTTP under `/api/v1/`.
+Server: The server, not yet serving: its `run()` serves it, its `close()` closes it and, through `shut_down`, the session, and its `reach` is how a client reaches it.
 
 **Raises**
 

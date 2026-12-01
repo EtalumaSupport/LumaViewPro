@@ -129,6 +129,7 @@ from tests.api_reference import (
 from tests.ast_seams import REPO_ROOT, RetiredNames, Words, tracked_files
 from tests.marked_set import (
     Marked,
+    declared_classes,
     marked_classes_outside,
     marked_functions,
     marked_members,
@@ -153,8 +154,8 @@ _BLIND = Words({'Any', 'object'})
 
 @pytest.fixture(scope='module')
 def universe() -> dict[str, type]:
-    """Every class the API can name, by name (``wire_encoding.project_classes``)."""
-    return wire_encoding.project_classes()
+    """Every class the API can name, by name (``marked_set.declared_classes``)."""
+    return declared_classes()
 
 
 @pytest.fixture(scope='module')
@@ -441,15 +442,6 @@ def _names_the_source_defines() -> set[str]:
     return found
 
 
-# The names the reference shows today with no anchor to send its reader to,
-# each a private name or a word from inside the code, which the published
-# docstring rewrites in its own words or the reference comes to anchor. The
-# set only shrinks: a name rewritten away must leave it, and a new one fails.
-_UNANCHORED_TODAY = Words({
-    'close',
-})  # fmt: skip
-
-
 def test_every_project_name_the_reference_shows_is_anchored(
     rendered: str, sections: Declared, marked: dict[str, Marked]
 ) -> None:
@@ -480,13 +472,9 @@ def test_every_project_name_the_reference_shows_is_anchored(
             words |= set(inspect.signature(function).parameters)
     shown = set(re.findall(r'`([A-Za-z_]\w*)(?:\(\))?`', _FENCE.sub('', rendered)))
     unanchored = (shown & _names_the_source_defines()) - words
-    assert not unanchored - _UNANCHORED_TODAY, (
+    assert not unanchored, (
         'the reference shows a name from inside the code with no anchor; say in the published '
-        f'docstring what it is: {sorted(unanchored - _UNANCHORED_TODAY)}'
-    )
-    assert not _UNANCHORED_TODAY - unanchored, (
-        f'these names no longer go unanchored; take them off _UNANCHORED_TODAY: '
-        f'{sorted(_UNANCHORED_TODAY - unanchored)}'
+        f'docstring what it is: {sorted(unanchored)}'
     )
 
 
@@ -1046,6 +1034,7 @@ _READER = "the REST request reader's own word: where it found an argument, or it
 _CAPABILITY = 'an API surface a plugin declares it uses, as a dotted path the plugin writes'
 _REQUIREMENT = "a requirement on LumaViewPro's version, as the plugin writes it"
 _URL = 'a web address'
+_HOST_ADDRESS = 'an address of this computer, as the rest_api settings name it'
 
 OPEN_STRINGS: dict[str, str] = {
     'ArgumentRefusedError.argument field': _MEMBER,
@@ -1208,6 +1197,8 @@ OPEN_STRINGS: dict[str, str] = {
     'ProtocolSizeAdvisory.message field': _PROSE,
     'MotionAPI.positions_to_keep parameter then': _PROSE,
     'OpticsStatus.objective field': _OBJECTIVE,
+    'Reach.address field': _HOST_ADDRESS,
+    'Reach.url return': _URL,
     'Remedy.cancel_text field': _PROSE,
     'Remedy.confirm_text field': _PROSE,
     'RunEvents.frame_captured field': _CHANNEL,

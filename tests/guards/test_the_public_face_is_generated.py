@@ -40,7 +40,7 @@ from _lumascope.modules import wire_encoding
 from _lumascope.modules.api_surface import api
 from tests.api_reference import declared, published
 from tests.ast_seams import REPO_ROOT, MemberNames, tracked_files
-from tests.marked_set import Marked, marked_set
+from tests.marked_set import Marked, declared_classes, marked_set
 from tests.public_face import FACE, REGENERATE, WRITE, face_text, homes
 
 # One of each kind the face holds, whose absence would mean a source was
@@ -60,7 +60,7 @@ NOT_VACUOUS = MemberNames(
 
 @pytest.fixture(scope='module')
 def universe() -> dict[str, type]:
-    return wire_encoding.project_classes()
+    return declared_classes()
 
 
 @pytest.fixture(scope='module')

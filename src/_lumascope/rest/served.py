@@ -16,6 +16,7 @@ import socket
 import urllib.parse
 
 from _lumascope.lib.real_numbers import is_integer_number
+from _lumascope.modules.api_surface import api, api_fields
 from _lumascope.modules.exceptions import RestServerNotStartedError
 
 _PORT_RANGE = (1024, 65535)
@@ -105,20 +106,32 @@ class Served:
             return False
 
 
+@api_fields('address', 'port', 'allowed_clients')
 @dataclasses.dataclass(frozen=True)
 class Reach:
-    """How a client reaches a server: what the scope PC shows while it serves."""
+    """How a client reaches a server: what the scope PC shows while it serves.
+
+    Attributes:
+        address: The address of this computer it is bound on.
+        port: The port it is bound on.
+        allowed_clients: How many entries the allowlist holds; 0 admits
+            every client.
+    """
 
     address: str
     port: int
     # 'http'.
     scheme: str
-    # How many entries the allowlist holds; 0 admits every client.
     allowed_clients: int
 
+    @api(in_process=True)
     @property
     def url(self) -> str:
-        """The API's address for a client, under ``/api/v1``."""
+        """The address a client calls the API at: it ends in the ``/api/v1/`` the routes are under, without the slash.
+
+        Raises:
+            Nothing.
+        """
         return f'{self.scheme}://{self._host}:{self.port}/api/v1'
 
     @property
