@@ -97,6 +97,25 @@ program's writes should become LumaViewPro's stored settings: a simulated
 session given it saves what it confirmed, a simulated objective among them,
 into the installation's own `current.json`.
 
+A script that should leave nothing in the source folder also names its own
+live folder and opens no log file. Its captures go to the `live_folder` in
+the settings handed to `create` (the shipped one is `./capture`, under the
+source folder). Its logs go nowhere once it calls
+`lumascope.configure_logging(log_files=False)` before its first session
+call ([Logging](#logging)):
+
+```python
+import lumascope
+from lumascope import ScopeSession
+
+lumascope.configure_logging(log_files=False)        # before any session call: no log file
+session = ScopeSession.create(
+    {'simulator_tier': 'fast', 'live_folder': '/tmp/my_run'},   # stills and runs go here
+    source_path='.',
+    simulate=True,
+)
+```
+
 ### The host reading
 
 When the session's first startup motion ends, it reads the PC once: memory

@@ -175,7 +175,10 @@ that takes it, `ArgumentRefusedError` (`'not_a_number'`; a setting written by
 path, `SettingRefusedError` with the same reason), and its `Raises:` lists it.
 Over REST a number that is not finite is refused before the member runs
 (`'invalid_request'`). A number outside its fixed rule is `'out_of_range'` at
-either door, with `limits` when the rule has both ends.
+either door, with `limits` when the rule includes both its ends. A rule with
+one end, or an end the value must be past (`protocol.autogain.target_brightness`,
+above 0 and at most 1), leaves `limits` null: the rule is in the `detail`'s
+words, and an argument's refusal also says it in `takes`.
 
 ```python raises=ArgumentTypeRefusedError:wrong_argument_type
 scope.motion.move_z('5000')                 # a str where a float is declared

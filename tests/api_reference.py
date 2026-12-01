@@ -71,7 +71,7 @@ from _lumascope.modules.scope_session import ScopeSession
 from _lumascope.rest import problems
 from _lumascope.rest.app import PREFIX, served
 from _lumascope.rest.events import _OFF_THE_STREAM, STREAM_EVENTS, _event_name
-from _lumascope.rest.routes import routes
+from _lumascope.rest.routes import Route, routes
 from tests.ast_seams import REPO_ROOT
 from tests.marked_set import Marked
 from tests.settings_fixtures import shipped_template
@@ -294,8 +294,8 @@ class _Index:
     outcomes: dict[str, type[LumascopeError]]
     # Each class's name -> the marked items whose annotations name it, by edge.
     named_by: dict[str, dict[str, list[str]]]
-    # (owner class, member name) -> its routes, ``METHOD /path``.
-    routes: dict[tuple[type, str], list[str]]
+    # (owner class, member name) -> its routes.
+    routes: dict[tuple[type, str], list[Route]]
     # Each sub-object's class -> its Python path and its wire path.
     reached: dict[type, tuple[str, str]]
     handed_out: frozenset[type]
@@ -373,13 +373,10 @@ def _index(marked: dict[str, Marked], universe: dict[str, type], aliases: dict[s
             delivers[record.__name__].append(f'RunEvents.{field.name}')
     classes, project_aliases = wire_encoding.project_classes(), wire_encoding.project_aliases()
     handed_out = wire_encoding.handed_out(ScopeSession, classes, project_aliases)
-    found_routes: dict[tuple[type, str], list[str]] = collections.defaultdict(list)
+    found_routes: dict[tuple[type, str], list[Route]] = collections.defaultdict(list)
     for root in (ScopeSession, *sorted(handed_out, key=lambda c: c.__name__)):
         for route in routes(root, handed_out=handed_out):
-            path = served(route)[0]
-            found_routes[(route.owner, route.member.name)].append(
-                f'{route.method.upper()} {PREFIX}/{path}'
-            )
+            found_routes[(route.owner, route.member.name)].append(route)
     reached = {ScopeSession: ('session', f'{PREFIX}/')}
     queue = collections.deque([ScopeSession])
     while queue:
@@ -492,13 +489,37 @@ def _marks(item: Marked) -> list[str]:
     return marks
 
 
+def _route_text(route: Route) -> str:
+    """A route as the reference names it, ``METHOD /path``."""
+    return f'{route.method.upper()} {PREFIX}/{served(route)[0]}'
+
+
+def _route_fact(route: Route, item: Marked) -> str:
+    """The route's line: a setter's ``PUT`` answers its read after the write, not the setter's own return."""
+    line = f'Route: `{_route_text(route)}`'
+    if route.sets is None:
+        return line + '.'
+    read = f'[`{route.sets.name}`](#{item.owner_name}.{route.sets.name})'
+    return f'{line}; it answers {read} as read after the write, not what this member returns.'
+
+
+# Said before a job route's outcomes: the route answers 202 whatever the
+# operation meets, so a status listed is the route's only when the call raises it.
+JOB_OUTCOMES = (
+    "The route answers `202` with the operation's job. An outcome below is the "
+    "route's answer when the call raises it, and otherwise the error the job ends with "
+    "([Jobs](guide/rest.md#jobs)); the member's **Raises** says which."
+)
+
+
 def _said(name: str, reasons: list[str]) -> str:
     return f'[`{name}`](#{name})' + (f': {", ".join(f"`{r}`" for r in reasons)}' if reasons else '')
 
 
 def _outcomes(doc: str, item: Marked, index: _Index) -> str:
     """The outcomes a member's ``Raises:`` and its doors declare: by the REST status each answers, for a member on the wire."""
-    on_the_wire = bool(index.routes.get((item.owner, item.member)))
+    found = index.routes.get((item.owner, item.member), [])
+    on_the_wire = bool(found)
     declared = problems.declared(
         doc, index.outcomes, admitted_by_of(item.value), on_the_wire=on_the_wire
     )
@@ -509,7 +530,8 @@ def _outcomes(doc: str, item: Marked, index: _Index) -> str:
             f'- {status}: ' + '; '.join(_said(n, r) for n, r in response['x-outcomes'].items())
             for status, response in declared.items()
         ]
-        return '**Outcomes by REST status**\n\n' + '\n'.join(lines)
+        lead = [JOB_OUTCOMES] if any(r.member.returns_job for r in found) else []
+        return '\n\n'.join(['**Outcomes by REST status**', *lead, '\n'.join(lines)])
     merged: dict[str, list[str]] = {}
     for response in declared.values():
         for name, reasons in response['x-outcomes'].items():
@@ -541,7 +563,7 @@ def _member(item: Marked, index: _Index) -> str:
     if marks:
         facts.append('Marks: ' + '; '.join(marks) + '.')
     for route in index.routes.get((item.owner, item.member), []):
-        facts.append(f'Route: `{route}`.')
+        facts.append(_route_fact(route, item))
     doc = inspect.getdoc(function) or ''
     # A section that is the one line ``Nothing.`` is said with the facts, not as a heading of its own.
     section = RAISES_SECTION.search(doc)
@@ -677,8 +699,20 @@ def _class(owner: _Owner, index: _Index, *, outcome: bool = False) -> str:
         facts.append(f'{kind[0].upper()}{kind[1:]}; bases {bases}.')
     elif cls in index.in_process_only:
         held = index.in_process_only[cls]
-        verb = 'has' if len(held) == 1 else 'have'
-        facts.append(f'In-process only: {", ".join(f"`{n}`" for n in held)} {verb} no wire form.')
+        delivering = {k for keys in index.delivers.values() for k in keys}
+        callbacks = [n for n in held if f'{owner.name}.{n}' in delivering]
+        others = [n for n in held if n not in callbacks]
+        if others:
+            verb = 'has' if len(others) == 1 else 'have'
+            names = ', '.join(f'`{n}`' for n in others)
+            facts.append(f'In-process only: {names} {verb} no wire form.')
+        if callbacks:
+            names = ', '.join(f'`{n}`' for n in callbacks)
+            facts.append(
+                f'In-process only: {names}, callbacks a Python caller hands the run. '
+                'A REST client hears their events as [Events](#events) says, '
+                'most on the event stream.'
+            )
     elif is_record(cls):
         facts.append('A record ([`to_dict()`](#to_dict)).')
     facts += _reached(cls, index)
@@ -732,7 +766,7 @@ def _routes_table(index: _Index) -> str:
     rows = []
     for (owner, member), found in index.routes.items():
         for route in found:
-            method, path = route.split(' ', 1)
+            method, path = _route_text(route).split(' ', 1)
             rows.append(
                 (path, method, f'[`{owner.__name__}.{member}`](#{owner.__name__}.{member})')
             )

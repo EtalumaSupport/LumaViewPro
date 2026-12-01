@@ -8,7 +8,14 @@ before it meets a scope. The camera images a specimen fixed to the stage, so mov
 stage moves the image. It is the model the settings declare (`microscope`,
 shipped `LS850`), so on the shipped settings the simulated scope is an LS850.
 Its camera is `SimulatedCamera-3840x2160` on an EL-0940 model, and the FX2
-camera on a Classic.
+camera on a Classic. A frame is the stored frame size (`frame`), cut from the
+sensor: 1900 x 1900 on the shipped settings, not 3840 x 2160.
+
+Every channel the model has lights the specimen. The fluorescence channels
+are far dimmer than BF, PC and DF: on the `fast` tier at 50 mA, 20 ms and
+2 dB an Ex405, Ex488 or Ex589 frame's brightest pixel is about 3 of 255, and
+at 100 mA, 100 ms and 10 dB about 82. A dark fluorescence frame is the
+specimen, not a fault; raise the current, the exposure or the gain to see it.
 
 The simulator's surface -- `SimulationAPI` (`scope.simulation`),
 `SimulatedScope` (the `simulated=` of `create`) and every type only those two

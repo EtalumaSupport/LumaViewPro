@@ -111,8 +111,11 @@ from _lumascope.lib.lumascope_error import LumascopeError
 from _lumascope.modules import wire_encoding
 from _lumascope.modules.api_surface import API, Admission, api, entries_of, own_doc
 from _lumascope.modules.image_utils import FILE_FACTS, FactKind
+from _lumascope.modules.scope_session import ScopeSession
 from _lumascope.rest.events import STREAM_EVENTS
+from _lumascope.rest.routes import routes
 from tests.api_reference import (
+    JOB_OUTCOMES,
     PRIVATE_PATH,
     REFERENCE,
     REGENERATE,
@@ -387,6 +390,41 @@ def test_the_reference_names_no_private_path(rendered: str) -> None:
         'the reference names a private path; name the home, `lumascope`, or say what '
         'the private code does:\n' + '\n'.join(named)
     )
+
+
+def test_a_route_that_answers_other_than_its_member_says_so(rendered: str) -> None:
+    """A REST client reads the route's answer from the member's entry, so where
+    the two differ the entry says it: a job route's outcomes are the route's
+    answer only when the call raises them, else the job's error (a still with
+    another LED lit answers 202 and its job fails 409), and a setter's ``PUT``
+    answers its read after the write, not the setter's return
+    (``select_labware`` returns a bool, ``PUT /labware_id`` the plate's name)."""
+    handed_out = wire_encoding.handed_out(
+        ScopeSession, wire_encoding.project_classes(), wire_encoding.project_aliases()
+    )
+    wrong, jobs, puts = [], 0, 0
+    for root in (ScopeSession, *handed_out):
+        for route in routes(root, handed_out=handed_out):
+            key = f'{route.owner.__name__}.{route.member.name}'
+            heading = f'<a id="{key}"></a>\n'
+            if heading not in rendered:
+                # A published field, a read listed under its class's Fields.
+                assert not route.member.returns_job and route.sets is None, f'{key}: no entry'
+                continue
+            entry = rendered.split(heading, 1)[1].split('\n<a id="', 1)[0]
+            led = JOB_OUTCOMES in entry
+            if route.member.returns_job and '**Outcomes by REST status**' in entry:
+                jobs += 1
+                if not led:
+                    wrong.append(f"{key}: a job route's outcomes without the lead-in")
+            elif led:
+                wrong.append(f'{key}: the job lead-in on a route that is no job')
+            if route.sets is not None:
+                puts += 1
+                if f'it answers [`{route.sets.name}`]' not in entry:
+                    wrong.append(f'{key}: a PUT that does not say it answers {route.sets.name}')
+    assert jobs and puts, 'no job route with outcomes, or no PUT setter: the walk found nothing'
+    assert not wrong, '\n'.join(wrong)
 
 
 def test_every_type_alias_the_reference_names_says_what_it_stands_for(rendered: str) -> None:

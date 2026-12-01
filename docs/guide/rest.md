@@ -240,7 +240,16 @@ route. Any other call is answered `200` with its result within the wait, a
 `202` job past it. `GET /api/v1/jobs/<id>` reads a job and answers `200`
 whatever its status. It waits as `Prefer: wait` says. With
 `Prefer: respond-async` it answers at once, which is how you poll the job's
-`progress`. Once it has ended it carries `result` or `error` (the problem). A job's
+`progress`. Once it has ended it carries `result` or `error` (the problem).
+
+So a status in a member's "Outcomes by REST status" is the route's own answer
+only when the call raises it before answering. What the operation meets
+after that is the job's `error`, the same problem with the same `status`:
+`start_save_still` with another LED lit answers `202`, and its job ends
+`failed`, its `error` a `409` `other_led_lit`. A call answered `202` because
+it ran past its wait is read the same way. The member's **Raises** says which
+outcomes the call raises and which the operation does. Read the job to its
+end before taking an operation as done. A job's
 `status` says whether the call answered a problem, not how the operation went:
 a stopped run's job is `completed` with its outcome `aborted`, a stopped move's
 `failed` with its stop notice. A run's job also carries `files`, the job of
@@ -398,9 +407,14 @@ the top of the picture, as LumaViewPro's window and its saved files have it.
   `Frame.seq`), and `X-Frame-Timestamp`, the host's clock when the frame
   arrived, ISO 8601. The camera's delivered frame rate is
   `GET /api/v1/scope/imaging/delivered_rate`.
-- `GET /api/v1/live.jpg` -- one frame, with the same two headers, `max_width`
+- `GET /api/v1/live.jpg` -- the newest frame, with the same two headers, `max_width`
   as for `/live`; `503` (`'no_frame_yet'`, with `Retry-After`) when the camera
-  sends none in time.
+  sends none in time. With nobody else watching, it is the first frame to
+  arrive after the request: when the last watcher leaves, the view lets go of
+  its frame. While a `/live` stream or another `/live.jpg` watches, it can
+  answer a frame already answered, with the same `X-Frame-Ordinal`, so a
+  client counting frames compares ordinals. The ordinal counts only the
+  frames received while someone watches.
 - `GET /api/v1/live_folder_listing?name=<folder>` -- what a folder in the live
   folder holds, one level, each entry by its full name. A download sends that
   name percent-encoded, its `/` kept as `/`: a run's `sequence_name` can put a

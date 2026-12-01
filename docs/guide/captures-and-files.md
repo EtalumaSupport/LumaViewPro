@@ -105,7 +105,10 @@ session.light_shown_channel(False)
 ```
 
 Over REST: `POST /api/v1/manual_capture/start_save_still`, answered `202` with
-its job, whose `result` is the files written ([Jobs](rest.md#jobs)). A file
+its job, whose `result` is the files written ([Jobs](rest.md#jobs)). The `202`
+says only that the still started: a still refused once started, such as
+`other_led_lit` with another LED lit, ends the job `failed`, the refusal its
+`error`. Read the job to its end. A file
 downloads by its name in the live folder, `GET /api/v1/files/<name>`
 ([The live view and files](rest.md#the-live-view-and-files)).
 

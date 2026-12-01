@@ -922,7 +922,7 @@ def assign_turret_objective(self, slot: int, objective_id: str) -> None
 ```
 
 Marks: sets [`turret_objective`](#ScopeSession.turret_objective); enters: `guarded_write`.  
-Route: `PUT /api/v1/turret_objective`.
+Route: `PUT /api/v1/turret_objective`; it answers [`turret_objective`](#ScopeSession.turret_objective) as read after the write, not what this member returns.
 
 Bind `objective_id` to the turret's `slot`: a person saying which glass the slot holds.
 
@@ -1712,6 +1712,8 @@ raise goes on as it is.
 
 **Outcomes by REST status**
 
+The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
+
 - 409: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `turret_objectives_unassigned`, `turret_slot_reassigned`, `turret_slot_ambiguous`, `objective_not_mounted`; [`AxisStateUnknownError`](#AxisStateUnknownError): `position_unknown`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `exclusive_activity_running`; [`MoveStoppedError`](#MoveStoppedError): `stopped`, `lid_open_mid_move`, `superseded`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
 - 422: [`StepNotFoundError`](#StepNotFoundError): `no_such_step`; [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `step_position_missing`, `values_out_of_range`; [`ArgumentRefusedError`](#ArgumentRefusedError): `channel_unknown`, `gain_range_inverted`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_on_this_scope`, `activity_ended`; [`PositionOutOfRangeError`](#PositionOutOfRangeError): `position_out_of_range`
 - 500: [`ConfigurationDefectError`](#ConfigurationDefectError): `channels_unresolved`; [`MoveFaultError`](#MoveFaultError): `driver_failed`, `board_lost`, `stalled`, `position_unread_after_move`, `status_unread`, `monitor_ended_mid_move`, `faulted`; [`CameraSettingRejected`](#CameraSettingRejected): `camera_read_failed`, `camera_rejected`, `camera_no_answer`; [`MotorStopFailedError`](#MotorStopFailedError): `motor_stop_failed`; [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
@@ -2136,6 +2138,8 @@ stop: once started it runs to its end.
 
 **Outcomes by REST status**
 
+The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
+
 - 503: [`SessionClosingError`](#SessionClosingError): `session_closing`
 
 <a id="ScopeSession.make_support_report"></a>
@@ -2214,6 +2218,8 @@ runs to its end, a step the hardware fails written into the ZIP.
 - `SessionClosingError`: `'session_closing'`, the session's close is running or has finished; nothing was started. Every refusal and failure `make_support_report` raises, the operation raises.
 
 **Outcomes by REST status**
+
+The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
 - 503: [`SessionClosingError`](#SessionClosingError): `session_closing`
 
@@ -2831,7 +2837,7 @@ def select_labware(self, labware_id: str) -> bool
 ```
 
 Marks: sets [`labware_id`](#ScopeSession.labware_id); enters: `guarded_write`.  
-Route: `PUT /api/v1/labware_id`.
+Route: `PUT /api/v1/labware_id`; it answers [`labware_id`](#ScopeSession.labware_id) as read after the write, not what this member returns.
 
 Make `labware_id` the current plate. Returns whether it changed.
 
@@ -2870,7 +2876,7 @@ def select_model(self, model: str) -> None
 ```
 
 Marks: sets [`selected_model`](#ScopeSession.selected_model); enters: `guarded_write`.  
-Route: `PUT /api/v1/selected_model`.
+Route: `PUT /api/v1/selected_model`; it answers [`selected_model`](#ScopeSession.selected_model) as read after the write, not what this member returns.
 
 Save the operator's scope model, for a scope that does not report its own.
 
@@ -2985,6 +2991,8 @@ The pick's `Operation`: its `result()` is whether the active objective changed, 
 
 **Outcomes by REST status**
 
+The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
+
 - 409: [`ArgumentRefusedError`](#ArgumentRefusedError): `turret_objectives_unassigned`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `exclusive_activity_running`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
 - 422: [`CatalogNameRefusedError`](#CatalogNameRefusedError): `objective_not_in_catalog`; [`ArgumentRefusedError`](#ArgumentRefusedError): `objective_in_several_slots`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `axis_absent`, `activity_ended`
 - 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_connected`, `scope_disconnected`; [`SessionClosingError`](#SessionClosingError): `session_closing`
@@ -3038,7 +3046,7 @@ def set_channel_settings(
 ```
 
 Marks: sets [`channel_settings`](#ScopeSession.channel_settings); enters: `lane_call`, `guarded_write`.  
-Route: `PUT /api/v1/channel_settings`.
+Route: `PUT /api/v1/channel_settings`; it answers [`channel_settings`](#ScopeSession.channel_settings) as read after the write, not what this member returns.
 
 Write any of `channel`'s settings, judged whole: all of them are stored, or none.
 
@@ -3114,7 +3122,7 @@ def set_engineering_mode(self, enabled: bool) -> None
 ```
 
 Marks: sets [`engineering_mode`](#ScopeSession.engineering_mode); enters: `guarded_write`.  
-Route: `PUT /api/v1/engineering_mode`.
+Route: `PUT /api/v1/engineering_mode`; it answers [`engineering_mode`](#ScopeSession.engineering_mode) as read after the write, not what this member returns.
 
 Turn engineering mode on or off.
 
@@ -3254,7 +3262,7 @@ def set_scale_bar_enabled(self, enabled: bool) -> None
 ```
 
 Marks: sets [`scale_bar_enabled`](#ScopeSession.scale_bar_enabled); enters: `guarded_write`.  
-Route: `PUT /api/v1/scale_bar_enabled`.
+Route: `PUT /api/v1/scale_bar_enabled`; it answers [`scale_bar_enabled`](#ScopeSession.scale_bar_enabled) as read after the write, not what this member returns.
 
 Draw the scale bar on captured images, or stop, and store it.
 
@@ -3656,6 +3664,8 @@ One `Operation` for the moves started, done once every one is.
 
 **Outcomes by REST status**
 
+The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
+
 - 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `lid_open_before_motion`, `exclusive_activity_running`; [`AxisStateUnknownError`](#AxisStateUnknownError): `position_unknown`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
 - 422: [`ArgumentRefusedError`](#ArgumentRefusedError): `not_offered`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `axis_absent`, `activity_ended`; [`PositionOutOfRangeError`](#PositionOutOfRangeError): `position_out_of_range`
 - 500: [`MoveFaultError`](#MoveFaultError): `driver_failed`, `board_lost`; [`MotorStopFailedError`](#MotorStopFailedError): `motor_stop_failed`; [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
@@ -3696,6 +3706,8 @@ The started move, as `MotionAPI.start_move_z` returns it.
 - `MoveFaultError`: `'driver_failed'`, the board did not take the command; `'board_lost'`, the board is no longer connected.
 
 **Outcomes by REST status**
+
+The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
 - 409: [`FocusNotSavedError`](#FocusNotSavedError): `focus_not_saved`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `position_unread`, `exclusive_activity_running`; [`AxisStateUnknownError`](#AxisStateUnknownError): `position_unknown`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
 - 422: [`ArgumentRefusedError`](#ArgumentRefusedError): `channel_unknown`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `axis_absent`, `activity_ended`; [`PositionOutOfRangeError`](#PositionOutOfRangeError): `position_out_of_range`
@@ -4086,6 +4098,8 @@ An `Operation` whose result is a `SavedStill` per file written, the unmarked fil
 
 **Outcomes by REST status**
 
+The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
+
 - 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `capture_in_flight`, `camera_not_streaming`, `other_led_lit`, `exclusive_activity_running`; [`ObjectiveUnknownError`](#ObjectiveUnknownError): `slot_unknown`, `slot_unassigned`, `not_in_catalog`, `none_selected`; [`LiveFolderPathRefusedError`](#LiveFolderPathRefusedError): `capture_location_unusable`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
 - 422: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `activity_ended`
 - 500: [`CaptureFailedError`](#CaptureFailedError): `no_frame`, `deadline_expired`, `no_fresh_frame`, `chunk_rejected`, `record_read_failed`; [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
@@ -4211,6 +4225,8 @@ The recording's `Operation`: done once its frames, MP4 close and any hyperstack 
 - `CameraReadFailedError`: The camera did not answer the read of its frame size, or the latch of its clock the recording maps every frame through. Nothing is committed.
 
 **Outcomes by REST status**
+
+The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
 - 409: [`RecordingRefusedError`](#RecordingRefusedError): `recording_active`, `exclusive_activity_running`, `post_processing_running`, `falsifying_change_in_flight`, `other_led_lit`, `camera_holds_another_channel`, `changes_not_in_force`, `capture_location_unusable`, `names_exhausted`, `disk_space_insufficient`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`; [`ObjectiveUnknownError`](#ObjectiveUnknownError): `slot_unknown`, `slot_unassigned`, `not_in_catalog`, `none_selected`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `exclusive_activity_running`
 - 422: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `activity_ended`
@@ -4367,6 +4383,8 @@ its end.
 
 **Outcomes by REST status**
 
+The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
+
 - 409: [`PostProcessingRefusedError`](#PostProcessingRefusedError): `exclusive_activity_running`, `files_writing`, `files_writing_stalled`, `disk_space_insufficient`, `capture_location_unusable`
 - 422: [`PostProcessingRefusedError`](#PostProcessingRefusedError): `invalid_setting`
 - 503: [`SessionClosingError`](#SessionClosingError): `session_closing`
@@ -4498,6 +4516,8 @@ raised. A count has no stop: once started it runs to its end.
 
 **Outcomes by REST status**
 
+The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
+
 - 409: [`PostProcessingRefusedError`](#PostProcessingRefusedError): `exclusive_activity_running`, `files_writing`, `files_writing_stalled`, `disk_space_insufficient`, `capture_location_unusable`
 - 422: [`ArgumentRefusedError`](#ArgumentRefusedError): `channel_unknown`
 - 503: [`SessionClosingError`](#SessionClosingError): `session_closing`
@@ -4598,6 +4618,8 @@ it runs to its end.
 - `SessionClosingError`: `'session_closing'`, the session's close is running or has finished; nothing was started. Every refusal and failure `enhance` raises, the operation raises.
 
 **Outcomes by REST status**
+
+The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
 - 409: [`PostProcessingRefusedError`](#PostProcessingRefusedError): `exclusive_activity_running`, `files_writing`, `files_writing_stalled`, `disk_space_insufficient`, `capture_location_unusable`
 - 503: [`SessionClosingError`](#SessionClosingError): `session_closing`
@@ -5701,7 +5723,7 @@ def set_auto_exposure(self, mode: CameraAutoMode) -> None
 ```
 
 Marks: sets [`auto_exposure`](#CameraAPI.auto_exposure); enters: `lane_call`.  
-Route: `PUT /api/v1/scope/camera/auto_exposure`.
+Route: `PUT /api/v1/scope/camera/auto_exposure`; it answers [`auto_exposure`](#CameraAPI.auto_exposure) as read after the write, not what this member returns.
 
 Put the camera's auto-exposure in `mode`, and wait for it.
 
@@ -5783,7 +5805,7 @@ def set_binning(self, size: int) -> FrameSize
 ```
 
 Marks: sets [`binning`](#CameraAPI.binning); enters: `lane_call`, `guarded_write`.  
-Route: `PUT /api/v1/scope/camera/binning`.
+Route: `PUT /api/v1/scope/camera/binning`; it answers [`binning`](#CameraAPI.binning) as read after the write, not what this member returns.
 
 Bin the camera by `size`, keep the framed region, and save both.
 
@@ -5825,7 +5847,7 @@ def set_black_level(self, level: float) -> float | None
 ```
 
 Marks: sets [`black_level`](#CameraAPI.black_level); enters: `lane_call`.  
-Route: `PUT /api/v1/scope/camera/black_level`.
+Route: `PUT /api/v1/scope/camera/black_level`; it answers [`black_level`](#CameraAPI.black_level) as read after the write, not what this member returns.
 
 Set the camera's black level, wait for it, and answer with the
 value in effect.
@@ -5867,7 +5889,7 @@ def set_exposure_ms(self, exposure_ms: float) -> float | None
 ```
 
 Marks: sets [`exposure_ms`](#CameraAPI.exposure_ms); enters: `lane_call`.  
-Route: `PUT /api/v1/scope/camera/exposure_ms`.
+Route: `PUT /api/v1/scope/camera/exposure_ms`; it answers [`exposure_ms`](#CameraAPI.exposure_ms) as read after the write, not what this member returns.
 
 Set the camera exposure time, wait for it, and answer with the
 exposure in effect.
@@ -5910,7 +5932,7 @@ def set_frame_size(self, width: int, height: int) -> FrameSize
 ```
 
 Marks: sets [`frame_size`](#CameraAPI.frame_size); enters: `lane_call`, `guarded_write`.  
-Route: `PUT /api/v1/scope/camera/frame_size`.
+Route: `PUT /api/v1/scope/camera/frame_size`; it answers [`frame_size`](#CameraAPI.frame_size) as read after the write, not what this member returns.
 
 Frame the camera at `width` x `height` at the binning it holds, and save it.
 
@@ -5956,7 +5978,7 @@ def set_gain_db(self, gain_db: float) -> float | None
 ```
 
 Marks: sets [`gain_db`](#CameraAPI.gain_db); enters: `lane_call`.  
-Route: `PUT /api/v1/scope/camera/gain_db`.
+Route: `PUT /api/v1/scope/camera/gain_db`; it answers [`gain_db`](#CameraAPI.gain_db) as read after the write, not what this member returns.
 
 Set the camera gain, wait for it, and answer with the gain in effect.
 
@@ -6004,7 +6026,7 @@ def set_high_conversion_gain(self, enabled: bool) -> None
 ```
 
 Marks: sets [`high_conversion_gain`](#CameraAPI.high_conversion_gain); enters: `lane_call`, `guarded_write`.  
-Route: `PUT /api/v1/scope/camera/high_conversion_gain`.
+Route: `PUT /api/v1/scope/camera/high_conversion_gain`; it answers [`high_conversion_gain`](#CameraAPI.high_conversion_gain) as read after the write, not what this member returns.
 
 Turn the camera's high conversion gain on or off, then save it.
 
@@ -6039,7 +6061,7 @@ def set_image_mode(self, mode: ImageMode) -> None
 ```
 
 Marks: sets [`image_mode`](#CameraAPI.image_mode); enters: `lane_call`, `guarded_write`.  
-Route: `PUT /api/v1/scope/camera/image_mode`.
+Route: `PUT /api/v1/scope/camera/image_mode`; it answers [`image_mode`](#CameraAPI.image_mode) as read after the write, not what this member returns.
 
 Capture in `mode`: apply the camera format it needs, then save it.
 
@@ -6075,7 +6097,7 @@ def set_line_noise_reduction(self, enabled: bool) -> None
 ```
 
 Marks: sets [`line_noise_reduction`](#CameraAPI.line_noise_reduction); enters: `lane_call`, `guarded_write`.  
-Route: `PUT /api/v1/scope/camera/line_noise_reduction`.
+Route: `PUT /api/v1/scope/camera/line_noise_reduction`; it answers [`line_noise_reduction`](#CameraAPI.line_noise_reduction) as read after the write, not what this member returns.
 
 Turn the camera's line-noise filter on or off, then save it.
 
@@ -7079,6 +7101,8 @@ a home, and nothing once the home has ended.
 
 **Outcomes by REST status**
 
+The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
+
 - 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `home_in_flight`, `exclusive_activity_running`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
 - 422: [`ArgumentRefusedError`](#ArgumentRefusedError): `not_offered`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `activity_ended`
 - 500: [`ConfigurationDefectError`](#ConfigurationDefectError): `scope_not_composed`
@@ -7197,6 +7221,8 @@ One `Operation` for the moves started, done once every one is; its `result()` ra
 
 **Outcomes by REST status**
 
+The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
+
 - 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `lid_open_before_motion`, `exclusive_activity_running`; [`AxisStateUnknownError`](#AxisStateUnknownError): `position_unknown`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
 - 422: [`ArgumentRefusedError`](#ArgumentRefusedError): `plate_frame_axis`, `not_a_number`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `axis_absent`, `activity_ended`; [`PositionOutOfRangeError`](#PositionOutOfRangeError): `position_out_of_range`
 - 500: [`MoveFaultError`](#MoveFaultError): `driver_failed`, `board_lost`; [`MotorStopFailedError`](#MotorStopFailedError): `motor_stop_failed`; [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
@@ -7283,6 +7309,8 @@ One `Operation` for the moves started, done once every one is; its `result()` is
 
 **Outcomes by REST status**
 
+The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
+
 - 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `lid_open_before_motion`, `exclusive_activity_running`; [`AxisStateUnknownError`](#AxisStateUnknownError): `position_unknown`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
 - 422: [`ArgumentRefusedError`](#ArgumentRefusedError): `plate_frame_axis`, `not_a_number`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `axis_absent`, `activity_ended`
 - 500: [`MoveFaultError`](#MoveFaultError): `driver_failed`, `board_lost`; [`MotorStopFailedError`](#MotorStopFailedError): `motor_stop_failed`; [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
@@ -7361,6 +7389,8 @@ Otherwise as `start_move_to_plate` for both axes.
 
 **Outcomes by REST status**
 
+The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
+
 - 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `lid_open_before_motion`, `exclusive_activity_running`; [`AxisStateUnknownError`](#AxisStateUnknownError): `position_unknown`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
 - 422: [`ArgumentRefusedError`](#ArgumentRefusedError): `well_unknown`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `axis_absent`, `activity_ended`; [`PositionOutOfRangeError`](#PositionOutOfRangeError): `position_out_of_range`
 - 500: [`MoveFaultError`](#MoveFaultError): `driver_failed`, `board_lost`; [`MotorStopFailedError`](#MotorStopFailedError): `motor_stop_failed`; [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
@@ -7436,6 +7466,8 @@ after: a stop asked before the change reached the lane withholds it.
 - `PositionOutOfRangeError`: The slot is not a whole number 1 to 4. Nothing was driven.
 
 **Outcomes by REST status**
+
+The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
 - 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `exclusive_activity_running`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
 - 422: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `axis_absent`, `activity_ended`; [`PositionOutOfRangeError`](#PositionOutOfRangeError): `position_out_of_range`
@@ -7532,6 +7564,8 @@ One `Operation` for the axes given, done once every one is; its `result()` raise
 
 **Outcomes by REST status**
 
+The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
+
 - 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `lid_open_before_motion`, `exclusive_activity_running`; [`AxisStateUnknownError`](#AxisStateUnknownError): `position_unknown`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
 - 422: [`ArgumentRefusedError`](#ArgumentRefusedError): `not_a_number`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `axis_absent`, `activity_ended`; [`PositionOutOfRangeError`](#PositionOutOfRangeError): `position_out_of_range`
 - 500: [`MoveFaultError`](#MoveFaultError): `driver_failed`, `board_lost`; [`MotorStopFailedError`](#MotorStopFailedError): `motor_stop_failed`; [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
@@ -7614,6 +7648,8 @@ target is read and refused before either axis drives.
 - `MotorStopFailedError`: Y's command failed after X was driven, and the board did not take that STOP or X did not settle after it.
 
 **Outcomes by REST status**
+
+The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
 - 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `position_unread`, `lid_open_before_motion`, `exclusive_activity_running`; [`AxisStateUnknownError`](#AxisStateUnknownError): `position_unknown`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
 - 422: [`ArgumentRefusedError`](#ArgumentRefusedError): `not_a_number`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `axis_absent`, `activity_ended`; [`PositionOutOfRangeError`](#PositionOutOfRangeError): `position_out_of_range`
@@ -7706,6 +7742,8 @@ The move's `Operation`. It is done once Z has been set at rest, or given up, and
 
 **Outcomes by REST status**
 
+The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
+
 - 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `position_unread`, `exclusive_activity_running`; [`AxisStateUnknownError`](#AxisStateUnknownError): `position_unknown`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
 - 422: [`ArgumentRefusedError`](#ArgumentRefusedError): `not_a_number`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `axis_absent`, `activity_ended`; [`PositionOutOfRangeError`](#PositionOutOfRangeError): `position_out_of_range`
 - 500: [`MoveFaultError`](#MoveFaultError): `driver_failed`, `board_lost`; [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
@@ -7789,6 +7827,8 @@ The move's `Operation`, as `start_move_z`'s.
 - `MoveFaultError`: `'driver_failed'`, the board did not take the command; `'board_lost'`, the board is no longer connected.
 
 **Outcomes by REST status**
+
+The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
 - 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `position_unread`, `exclusive_activity_running`; [`AxisStateUnknownError`](#AxisStateUnknownError): `position_unknown`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
 - 422: [`ArgumentRefusedError`](#ArgumentRefusedError): `not_a_number`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `axis_absent`, `activity_ended`; [`PositionOutOfRangeError`](#PositionOutOfRangeError): `position_out_of_range`
@@ -7993,6 +8033,8 @@ One `Operation` for the moves started, as `start_move_xy_by`'s.
 
 **Outcomes by REST status**
 
+The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
+
 - 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `position_unread`, `lid_open_before_motion`, `exclusive_activity_running`; [`AxisStateUnknownError`](#AxisStateUnknownError): `position_unknown`; [`ObjectiveUnknownError`](#ObjectiveUnknownError): `slot_unknown`, `slot_unassigned`, `not_in_catalog`, `none_selected`; [`PixelSizeUnknownError`](#PixelSizeUnknownError): `binning_unread`, `frame_size_unread`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
 - 422: [`ArgumentRefusedError`](#ArgumentRefusedError): `not_a_number`, `out_of_range`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `axis_absent`, `activity_ended`; [`PixelSizeUnknownError`](#PixelSizeUnknownError): `optics_undeclared`; [`PositionOutOfRangeError`](#PositionOutOfRangeError): `position_out_of_range`
 - 500: [`MoveFaultError`](#MoveFaultError): `driver_failed`, `board_lost`; [`MotorStopFailedError`](#MotorStopFailedError): `motor_stop_failed`; [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
@@ -8039,6 +8081,8 @@ The move's `Operation`, as `start_move_z_by`'s.
 - `MoveFaultError`: `'driver_failed'`, the board did not take the command; `'board_lost'`, the board is no longer connected.
 
 **Outcomes by REST status**
+
+The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
 - 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `position_unread`, `lid_open_before_motion`, `exclusive_activity_running`; [`AxisStateUnknownError`](#AxisStateUnknownError): `position_unknown`; [`ObjectiveUnknownError`](#ObjectiveUnknownError): `slot_unknown`, `slot_unassigned`, `not_in_catalog`, `none_selected`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
 - 422: [`ArgumentRefusedError`](#ArgumentRefusedError): `not_offered`, `not_a_number`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `axis_absent`, `activity_ended`; [`PositionOutOfRangeError`](#PositionOutOfRangeError): `position_out_of_range`
@@ -8785,6 +8829,8 @@ An operation done once the move has halted at the hold, for a caller acting on a
 - `HoldEndedError`: `'stopped'`, `'superseded'`, `'homed'` or `'released'`, the hold ended before the move reached it; the operation raises it, never the call.
 
 **Outcomes by REST status**
+
+The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
 - 409: [`HoldEndedError`](#HoldEndedError): `stopped`, `superseded`, `homed`, `released`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
 - 422: [`ArgumentRefusedError`](#ArgumentRefusedError): `not_offered`, `needs_simulated_scope`, `not_a_number`, `fault_bound`, `fault_unknown`, `not_injectable_on_board`
@@ -11955,6 +12001,8 @@ The run's operation, to wait on or to ignore; its result() is the run's outcome.
 
 **Outcomes by REST status**
 
+The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
+
 - 409: [`AxisMovingError`](#AxisMovingError): `axis_moving`; [`ObjectiveUnknownError`](#ObjectiveUnknownError): `slot_unknown`, `slot_unassigned`, `not_in_catalog`, `none_selected`; [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `already_running`, `autofocus_running`, `camera_not_delivering`, `camera_not_streaming`, `camera_range_unread`, `capture_location_unusable`, `disk_space_insufficient`, `exclusive_activity_running`, `files_writing`, `files_writing_stalled`, `frame_size_unknown`, `lid_open_before_motion`, `objective_not_mounted`, `position_unknown`, `post_processing_running`, `recording_active`, `stage_unpowered_before_motion`, `turret_objectives_unassigned`, `turret_slot_ambiguous`, `turret_slot_reassigned`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `exclusive_activity_running`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
 - 422: [`ArgumentRefusedError`](#ArgumentRefusedError): `channel_unknown`, `no_channel_selected`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `activity_ended`; [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `channel_unknown`, `empty_protocol`, `not_on_this_scope`, `objectives_require_turret`, `positions_outside_travel`, `positions_unreachable`, `sequence_name_invalid`, `step_position_missing`, `validation_failed`
 - 500: [`RunCheckFailedError`](#RunCheckFailedError): `validation_crashed`; [`CameraReadFailedError`](#CameraReadFailedError): `camera_read_failed`; [`BoardNoReplyError`](#BoardNoReplyError): `board_no_reply`; [`BoardPortFailedError`](#BoardPortFailedError): `board_port_failed`; [`BoardReplyUnreadableError`](#BoardReplyUnreadableError): `board_reply_unreadable`; [`BoardReportedError`](#BoardReportedError): `board_reported_error`; [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
@@ -12014,6 +12062,8 @@ The run's operation, to wait on or to ignore; its result() is the run's outcome.
 
 **Outcomes by REST status**
 
+The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
+
 - 409: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `already_running`, `autofocus_running`, `camera_not_delivering`, `camera_not_streaming`, `camera_range_unread`, `capture_location_unusable`, `disk_space_insufficient`, `exclusive_activity_running`, `files_writing`, `files_writing_stalled`, `frame_size_unknown`, `lid_open_before_motion`, `objective_not_mounted`, `position_unknown`, `post_processing_running`, `recording_active`, `stage_unpowered_before_motion`, `turret_objectives_unassigned`, `turret_slot_ambiguous`, `turret_slot_reassigned`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `exclusive_activity_running`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
 - 422: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `channel_unknown`, `empty_protocol`, `not_on_this_scope`, `objectives_require_turret`, `positions_outside_travel`, `positions_unreachable`, `sequence_name_invalid`, `step_position_missing`, `validation_failed`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `activity_ended`
 - 500: [`RunCheckFailedError`](#RunCheckFailedError): `validation_crashed`; [`CameraReadFailedError`](#CameraReadFailedError): `camera_read_failed`; [`BoardNoReplyError`](#BoardNoReplyError): `board_no_reply`; [`BoardPortFailedError`](#BoardPortFailedError): `board_port_failed`; [`BoardReplyUnreadableError`](#BoardReplyUnreadableError): `board_reply_unreadable`; [`BoardReportedError`](#BoardReportedError): `board_reported_error`; [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
@@ -12066,6 +12116,8 @@ The run's operation, to wait on or to ignore; its result() is the run's outcome.
 
 **Outcomes by REST status**
 
+The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
+
 - 409: [`AxisMovingError`](#AxisMovingError): `axis_moving`; [`ObjectiveUnknownError`](#ObjectiveUnknownError): `slot_unknown`, `slot_unassigned`, `not_in_catalog`, `none_selected`; [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `already_running`, `autofocus_running`, `camera_not_delivering`, `camera_not_streaming`, `camera_range_unread`, `capture_location_unusable`, `disk_space_insufficient`, `exclusive_activity_running`, `files_writing`, `files_writing_stalled`, `frame_size_unknown`, `lid_open_before_motion`, `objective_not_mounted`, `position_unknown`, `post_processing_running`, `recording_active`, `stage_unpowered_before_motion`, `turret_objectives_unassigned`, `turret_slot_ambiguous`, `turret_slot_reassigned`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `exclusive_activity_running`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
 - 422: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `composite_needs_two_channels`, `composite_two_transmitted_channels`, `composite_video_channel`, `channel_unknown`, `empty_protocol`, `not_on_this_scope`, `objectives_require_turret`, `positions_outside_travel`, `positions_unreachable`, `sequence_name_invalid`, `step_position_missing`, `validation_failed`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `activity_ended`
 - 500: [`RunCheckFailedError`](#RunCheckFailedError): `validation_crashed`; [`CameraReadFailedError`](#CameraReadFailedError): `camera_read_failed`; [`BoardNoReplyError`](#BoardNoReplyError): `board_no_reply`; [`BoardPortFailedError`](#BoardPortFailedError): `board_port_failed`; [`BoardReplyUnreadableError`](#BoardReplyUnreadableError): `board_reply_unreadable`; [`BoardReportedError`](#BoardReportedError): `board_reported_error`; [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
@@ -12115,6 +12167,8 @@ The run's operation. Its result() is the run's outcome -- the status, reason, ti
 - `BoardReportedError`: `'board_reported_error'`, the motor board refused the interlocks read.
 
 **Outcomes by REST status**
+
+The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
 - 409: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `already_running`, `autofocus_running`, `camera_not_delivering`, `camera_not_streaming`, `camera_range_unread`, `capture_location_unusable`, `disk_space_insufficient`, `exclusive_activity_running`, `files_writing`, `files_writing_stalled`, `frame_size_unknown`, `lid_open_before_motion`, `objective_not_mounted`, `position_unknown`, `post_processing_running`, `recording_active`, `stage_unpowered_before_motion`, `turret_objectives_unassigned`, `turret_slot_ambiguous`, `turret_slot_reassigned`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `exclusive_activity_running`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
 - 422: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `channel_unknown`, `empty_protocol`, `not_on_this_scope`, `objectives_require_turret`, `positions_outside_travel`, `positions_unreachable`, `sequence_name_invalid`, `step_position_missing`, `validation_failed`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `activity_ended`
@@ -12168,6 +12222,8 @@ The run's operation. Its result() is the run's outcome -- the status, reason, ti
 - `BoardReportedError`: `'board_reported_error'`, the motor board refused the interlocks read.
 
 **Outcomes by REST status**
+
+The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
 - 409: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `already_running`, `autofocus_running`, `camera_not_delivering`, `camera_not_streaming`, `camera_range_unread`, `capture_location_unusable`, `disk_space_insufficient`, `exclusive_activity_running`, `files_writing`, `files_writing_stalled`, `frame_size_unknown`, `lid_open_before_motion`, `objective_not_mounted`, `position_unknown`, `post_processing_running`, `recording_active`, `stage_unpowered_before_motion`, `turret_objectives_unassigned`, `turret_slot_ambiguous`, `turret_slot_reassigned`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `exclusive_activity_running`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
 - 422: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `positions_outside_travel`, `channel_unknown`, `empty_protocol`, `not_on_this_scope`, `objectives_require_turret`, `positions_unreachable`, `sequence_name_invalid`, `step_position_missing`, `validation_failed`; [`ArgumentRefusedError`](#ArgumentRefusedError): `not_a_number`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `activity_ended`
@@ -12241,6 +12297,8 @@ The run's operation, to wait on or to ignore; its result() is the run's outcome.
 - `BoardReportedError`: `'board_reported_error'`, the motor board refused the interlocks read.
 
 **Outcomes by REST status**
+
+The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
 - 409: [`AxisMovingError`](#AxisMovingError): `axis_moving`; [`ObjectiveUnknownError`](#ObjectiveUnknownError): `slot_unknown`, `slot_unassigned`, `not_in_catalog`, `none_selected`; [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `already_running`, `autofocus_running`, `camera_not_delivering`, `camera_not_streaming`, `camera_range_unread`, `capture_location_unusable`, `disk_space_insufficient`, `exclusive_activity_running`, `files_writing`, `files_writing_stalled`, `frame_size_unknown`, `lid_open_before_motion`, `objective_not_mounted`, `position_unknown`, `post_processing_running`, `recording_active`, `stage_unpowered_before_motion`, `turret_objectives_unassigned`, `turret_slot_ambiguous`, `turret_slot_reassigned`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `exclusive_activity_running`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
 - 422: [`ArgumentRefusedError`](#ArgumentRefusedError): `channel_unknown`, `no_channel_selected`; [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `zstack_not_configured`, `zslices_outside_travel`, `channel_unknown`, `empty_protocol`, `not_on_this_scope`, `objectives_require_turret`, `positions_outside_travel`, `positions_unreachable`, `sequence_name_invalid`, `step_position_missing`, `validation_failed`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `activity_ended`
@@ -12348,7 +12406,7 @@ A `run_ended` event, sent once the run has let go of the scope and its outcome h
 <a id="RunEvents"></a>
 ## `lumascope.RunEvents`
 
-In-process only: `files_written`, `frame_captured`, `run_ended`, `scan_ended`, `scan_started`, `step_started`, `video_progress` have no wire form.  
+In-process only: `files_written`, `frame_captured`, `run_ended`, `scan_ended`, `scan_started`, `step_started`, `video_progress`, callbacks a Python caller hands the run. A REST client hears their events as [Events](#events) says, most on the event stream.  
 Taken by: [`ManualCaptureController.start_save_still`](#ManualCaptureController.start_save_still), [`ProtocolRunner.run_autofocus`](#ProtocolRunner.run_autofocus), [`ProtocolRunner.run_autofocus_all_steps`](#ProtocolRunner.run_autofocus_all_steps), [`ProtocolRunner.run_composite`](#ProtocolRunner.run_composite), [`ProtocolRunner.run_protocol`](#ProtocolRunner.run_protocol), [`ProtocolRunner.run_single_scan`](#ProtocolRunner.run_single_scan), [`ProtocolRunner.run_zstack`](#ProtocolRunner.run_zstack), [`ProtocolRunner.start_autofocus`](#ProtocolRunner.start_autofocus), [`ProtocolRunner.start_autofocus_all_steps`](#ProtocolRunner.start_autofocus_all_steps), [`ProtocolRunner.start_composite`](#ProtocolRunner.start_composite), [`ProtocolRunner.start_protocol`](#ProtocolRunner.start_protocol), [`ProtocolRunner.start_single_scan`](#ProtocolRunner.start_single_scan), [`ProtocolRunner.start_zstack`](#ProtocolRunner.start_zstack).
 
 The handlers a run calls as it goes, each optional; a misspelled one raises `TypeError` here.
@@ -14615,7 +14673,7 @@ replaces were, so a caller catching a bad argument keeps working.
   - `'not_a_number'` -- a number was needed and the value is not a finite one: NaN, an infinity, a `bool` or not a number at all. Every comparison with NaN is False, so a range check alone passes it.
   - `'plate_frame_axis'` -- a plate coordinate for an axis the plate frame does not define (`offered`: X and Y).
   - `'well_unknown'` -- a well label the selected plate (`labware_id`) does not have.
-  - `'out_of_range'` -- a number outside the fixed rule its member holds it to (`takes`, in words: `'at least 0'`, a whole number of at least 1, `'from 0 to 100'`), with `limits` where the rule has both ends. A value past the attached hardware's limit is clamped to it and told (`ValueClampedNotice`), not refused.
+  - `'out_of_range'` -- a number outside the fixed rule its member holds it to (`takes`, in words: `'at least 0'`, a whole number of at least 1, `'from 0 to 100'`), with `limits` where the rule includes both its ends. A value past the attached hardware's limit is clamped to it and told (`ValueClampedNotice`), not refused.
   - `'channel_unknown'` -- the name is not one of this release's channels (`offered`, the catalog). Names are exact: `'bf'` is not `'BF'`. A channel this model lacks is a name, and is refused as absent hardware, not here.
   - `'no_channel_selected'` -- the member needs a channel and was given None (`offered`, the catalog).
   - `'led_address_unknown'` -- an LED address that is not one of the attached LED board's addresses (`offered`). A `bool` is not an address.
@@ -14651,7 +14709,7 @@ them beside the words; the client already holds the value it sent.
 - <a id="ArgumentRefusedError.argument"></a>`argument`: `str` -- The name of the argument refused.
 - <a id="ArgumentRefusedError.board"></a>`board`: `str | None` -- The simulated board, in words, for `'not_injectable_on_board'`, `'argument_not_on_board'` and `'needs_simulated_firmware'`; None otherwise.
 - <a id="ArgumentRefusedError.labware_id"></a>`labware_id`: `str | None` -- The `Labware.id` of the plate looked on, for `'well_unknown'`; None otherwise.
-- <a id="ArgumentRefusedError.limits"></a>`limits`: `tuple[float, float] | None` -- The lowest and highest value the argument takes, for an `'out_of_range'` whose rule has both ends; None otherwise.
+- <a id="ArgumentRefusedError.limits"></a>`limits`: `tuple[float, float] | None` -- The lowest and highest value the argument takes, for an `'out_of_range'` whose rule includes both its ends; None otherwise, a rule with one end or an end the value must be past (`'above 0 and at most 1'`) said in `takes` alone.
 - <a id="ArgumentRefusedError.member"></a>`member`: `str | None` -- The member to read instead, for `'has_member'`; None otherwise.
 - <a id="ArgumentRefusedError.offered"></a>`offered`: `tuple[str | int, ...] | None` -- The values the argument takes, where it takes a list; None otherwise.
 - <a id="ArgumentRefusedError.takes"></a>`takes`: `str | None` -- The value the argument takes, in words, for `'out_of_range'`, `'wrong_kind'`, `'fault_bound'` and `'argument_not_on_board'`, and when it is read, for `'not_read'`; None otherwise.
@@ -17656,7 +17714,7 @@ responses branches on `reason`; a person reads the message.
 
 - `reason`: `'has_member'` -- the setting is changed by its own member, named in `member` by its path from the session (the camera's as `scope.camera.<name>`). `'host_only'` -- that member is in-process or not published: only the application hosting the scope changes the setting, and a REST client reads it. `'not_a_setting'` -- no setting has this path. `'block'` -- the path names a block of settings, which is written one setting at a time. `'installation_only'` -- the setting is read only from the installation's settings file. `'not_a_number'` -- the setting holds a number and the value is not a finite one: a string, a `bool`, NaN or an infinity, as an argument is refused for it (`ArgumentRefusedError`). `'wrong_kind'` -- the value is not the other kind the setting holds. `'out_of_range'` -- the value is outside the setting's range. `'model_named_by_board'` -- the scope model was chosen on a scope whose board names its own, which it runs as at every start (`ScopeSession.select_model`). `'not_offered'` -- the setting holds a closed set (a `StrEnum`, such as `image_mode`'s `ImageMode`) and the value is not one of its values.
 - `detail`: Why, as a clause about the value (`'it must be above 0, not 0'`), for a caller that names the setting its own way: a protocol step's column.
-- `takes`: The range the value is outside, as a clause (`'at least 0'`, `'above 0 and at most 1'`), for an `'out_of_range'` refused by a range's bound; otherwise None. A caller judging an argument by a setting's rule says it in the argument's own words.
+- `takes`: The range the value is outside, as a clause (`'at least 0'`, `'above 0 and at most 1'`), for an `'out_of_range'` refused by a range's bound; otherwise None. In-process: a REST problem carries the message, as its `detail`, not this. A caller judging an argument by a setting's rule says it in the argument's own words.
 
 `path`, `member` and `limits` are published, so a REST problem
 names the setting refused, the member and the range, beside the words:
@@ -17665,7 +17723,7 @@ the in-process one only the host calls.
 
 **Fields**
 
-- <a id="SettingRefusedError.limits"></a>`limits`: `tuple[float, float] | None` -- The lowest and highest value the setting takes, for an `'out_of_range'` setting with both ends; otherwise None.
+- <a id="SettingRefusedError.limits"></a>`limits`: `tuple[float, float] | None` -- The lowest and highest value the setting takes, for an `'out_of_range'` whose rule includes both its ends; otherwise None. A rule with one end, or an end the value must be past (`'above 0 and at most 1'`), has no lowest or highest value to name: its words are the message's alone.
 - <a id="SettingRefusedError.member"></a>`member`: `str | None` -- The member that changes the setting, for `'has_member'`, and for `'host_only'` when that member is published (in-process); otherwise None.
 - <a id="SettingRefusedError.path"></a>`path`: `str` -- The dotted path that was written.
 

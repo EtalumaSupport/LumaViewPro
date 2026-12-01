@@ -2078,11 +2078,16 @@ class SettingRefusedError(Refusal, ConfigError):
             and for ``'host_only'`` when that member is published
             (in-process); otherwise None.
         limits: The lowest and highest value the setting takes, for an
-            ``'out_of_range'`` setting with both ends; otherwise None.
+            ``'out_of_range'`` whose rule includes both its ends; otherwise
+            None. A rule with one end, or an end the value must be past
+            (``'above 0 and at most 1'``), has no lowest or highest value to
+            name: its words are the message's alone.
         takes: The range the value is outside, as a clause (``'at least
             0'``, ``'above 0 and at most 1'``), for an ``'out_of_range'``
-            refused by a range's bound; otherwise None. A caller judging an
-            argument by a setting's rule says it in the argument's own words.
+            refused by a range's bound; otherwise None. In-process: a REST
+            problem carries the message, as its ``detail``, not this. A
+            caller judging an argument by a setting's rule says it in the
+            argument's own words.
 
     ``path``, ``member`` and ``limits`` are published, so a REST problem
     names the setting refused, the member and the range, beside the words:
@@ -4894,7 +4899,7 @@ class ArgumentRefusedError(Refusal, ValueError):
             - ``'out_of_range'`` -- a number outside the fixed rule its
               member holds it to (``takes``, in words: ``'at least 0'``, a
               whole number of at least 1, ``'from 0 to 100'``), with
-              ``limits`` where the rule has both ends. A value past the
+              ``limits`` where the rule includes both its ends. A value past the
               attached hardware's limit is clamped to it and told
               (``ValueClampedNotice``), not refused.
             - ``'channel_unknown'`` -- the name is not one of this release's
@@ -4975,7 +4980,9 @@ class ArgumentRefusedError(Refusal, ValueError):
         offered: The values the argument takes, where it takes a list;
             None otherwise.
         limits: The lowest and highest value the argument takes, for an
-            ``'out_of_range'`` whose rule has both ends; None otherwise.
+            ``'out_of_range'`` whose rule includes both its ends; None
+            otherwise, a rule with one end or an end the value must be past
+            (``'above 0 and at most 1'``) said in ``takes`` alone.
         takes: The value the argument takes, in words, for
             ``'out_of_range'``, ``'wrong_kind'``, ``'fault_bound'`` and
             ``'argument_not_on_board'``, and when it is read, for
