@@ -92,6 +92,7 @@ from _lumascope.modules.exceptions import (
     ScopeModelDeferredNotice,
     SessionClosingError,
     SettingRefusedError,
+    SimulatorTierFallbackNotice,
     SettingsFileNotWrittenError,
     SettingsNotSavedNotice,
     ValueClampedNotice,
@@ -104,6 +105,7 @@ from _lumascope.modules.live_work import LiveWork, SessionLifecycle, WorkItem, W
 from _lumascope.modules.lumascope_api import AxisPosition, TurretStatus
 from _lumascope.modules.lumascope_api.imaging import SlowCameraStop
 from _lumascope.modules.lumascope_api._constants import (
+    SimulatorTier,
     refuse_inverted_gain_range,
     refuse_unless_turret_slot,
 )
@@ -509,6 +511,7 @@ class ControlsLock:
     'camera_streaming',
     'host_reading',
     'slow_camera_stop',
+    'simulator_tier',
 )
 @dataclasses.dataclass(frozen=True)
 class Status:
@@ -553,6 +556,10 @@ class Status:
             first stop this session that outlasted the camera's maximum
             exposure by 5 s, told then as ``CameraStopStalledNotice``. None
             until one is told.
+        simulator_tier: The tier the simulated scope runs on: the
+            ``simulator_tier`` setting's, or ``fast`` where this computer has
+            no MicroPython runtime for it, told then as
+            ``SimulatorTierFallbackNotice``. None on a real scope.
     """
 
     live_work: LiveWork
@@ -565,6 +572,7 @@ class Status:
     camera_streaming: bool | None
     host_reading: HostReading | None
     slow_camera_stop: SlowCameraStop | None
+    simulator_tier: SimulatorTier | None
 
 
 @api_fields('paths')
@@ -825,6 +833,8 @@ class ScopeSession:
         # The GPU the host's window draws on, which the reading judges;
         # None for a host with no window.
         self._drawing_gpu: DrawingGpu | None = None
+        # The tier a simulated scope runs on, set by create; None on a real one.
+        self._simulator_tier_run: SimulatorTier | None = None
         # A diagnostic's claim whose lent run outlived the diagnostic's wait:
         # released when that run ends, so a claim is never left with nobody
         # to release it -- a close would wait on it for ever.
@@ -1603,6 +1613,7 @@ class ScopeSession:
             'turret': self.scope.motion.turret_status,
             'host_reading': self._host_reading,
             'slow_camera_stop': self.scope.imaging.slow_camera_stop,
+            'simulator_tier': self._simulator_tier_run,
         }
         return lambda: Status(**at_edge, camera_streaming=self._camera_streaming())
 
@@ -2128,12 +2139,13 @@ class ScopeSession:
         try:
             import _lumascope.modules.lumascope_api as lumascope_api
 
+            tier_run = cls._simulator_tier(settings) if simulate else None
             scope = lumascope_api.Lumascope(
                 simulate=simulate,
                 warn_pre_release=warn_pre_release,
                 configured_model=settings.get('microscope'),
                 sim_model=simulated.model,
-                sim_tier=cls._simulator_tier(settings) if simulate else 'fast',
+                sim_tier=tier_run or SimulatorTier.FAST,
                 source_path=root,
                 sim_camera_stall=simulated.camera_stall,
                 sim_focal_spread_um=simulated.focal_spread_um,
@@ -2183,6 +2195,7 @@ class ScopeSession:
             )
             session._host_opened = host_opened
             session._drawing_gpu = drawing_gpu
+            session._simulator_tier_run = tier_run
             if outcome_listener is not None:
                 session._outcome_listeners.append(outcome_listener)
             report_step(on_progress, CONFIGURING)
@@ -2246,7 +2259,7 @@ class ScopeSession:
             self._scheduler.unschedule(handles[0])
 
     @staticmethod
-    def _simulator_tier(settings: dict) -> str:
+    def _simulator_tier(settings: dict) -> SimulatorTier:
         """The simulated motor board's tier from the settings, resolved for
         this machine.
 
@@ -2254,20 +2267,21 @@ class ScopeSession:
         tier. The firmware tier needs a MicroPython runtime on this
         machine; where there is none -- an unsupported platform, or a Linux
         machine that has not built it -- the session runs the fast tier and
-        says why, because a simulated scope that cannot start on a
-        developer's machine is worse than one on the lighter tier. A
-        runtime that is present but broken raises further down.
+        tells it (``SimulatorTierFallbackNotice``), because a simulated
+        scope that cannot start on a developer's machine is worse than one
+        on the lighter tier. A runtime that is present but broken raises
+        further down.
         """
         from _lumascope.drivers.sim_wire.backend import DEFAULT_DIALECT, runtime_missing
+        from _lumascope.modules.notification_center import notifications
 
-        tier = settings['simulator_tier']
-        missing = runtime_missing(DEFAULT_DIALECT) if tier != 'fast' else None
+        tier = SimulatorTier(settings['simulator_tier'])
+        missing = runtime_missing(DEFAULT_DIALECT) if tier != SimulatorTier.FAST else None
         if missing is not None:
-            logger.warning(
-                f'[Session  ] simulator_tier is {tier}, but there is no MicroPython runtime '
-                f'here ({missing}): running the fast tier'
+            notifications.report_outcome(
+                SimulatorTierFallbackNotice(tier, missing), solicited=False, category='Simulator'
             )
-            return 'fast'
+            return SimulatorTier.FAST
         return tier
 
     @api(in_process=True)
@@ -5390,14 +5404,15 @@ class ScopeSession:
 
     @api(in_process=True)
     @_guarded_write
-    def set_live_folder(self, folder: str) -> None:
+    def set_live_folder(self, folder: FilePath) -> None:
         """Make ``folder`` the live folder, where captures and runs are saved.
 
-        Stored in ``live_folder`` as a load stores it.
+        Stored in ``live_folder`` as a load stores it, as text.
 
         Args:
-            folder: The folder's path; one given relative to the installation
-                is made absolute, and the folder is created.
+            folder: The folder's path, as text or a path object; one given
+                relative to the installation is made absolute, and the folder
+                is created.
 
         Raises:
             SettingRefusedError: ``'out_of_range'``, ``folder`` is a string
@@ -5405,6 +5420,9 @@ class ScopeSession:
                 be created (a file in the way, no permission, a drive that is
                 not there). Nothing is written.
         """
+        # Text before anything reads it: an absolute path object is stored as
+        # given, and the settings hold text.
+        folder = os.fspath(folder)
         try:
             stored, unreachable = settings_init.bring_up_live_folder(folder, self.scope.source_path)
         except ValueError as e:

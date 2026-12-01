@@ -227,6 +227,7 @@ from _lumascope.modules.exceptions import (
     SettingsFileNotReplacedError,
     SettingsFileNotWrittenError,
     SettingsNotSavedNotice,
+    SimulatorTierFallbackNotice,
     SingleScanNotice,
     SlowFileWritesNotice,
     StoredSettingReplacedNotice,
@@ -273,6 +274,7 @@ from _lumascope.modules.live_work import (
 )
 from _lumascope.modules.lumascope_api._constants import (
     AxisPosition,
+    SimulatorTier,
     TurretStatus,
 )
 from _lumascope.modules.lumascope_api._lumascope import (
@@ -853,6 +855,8 @@ __all__ = [
     'SimulatedStall',
     'SimulatedUsbBinding',
     'SimulationAPI',
+    'SimulatorTier',
+    'SimulatorTierFallbackNotice',
     'SingleScanNotice',
     'SizeSliderStops',
     'SkippedBuild',

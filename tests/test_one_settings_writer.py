@@ -456,6 +456,13 @@ def test_a_relative_live_folder_is_stored_absolute_and_created(tmp_path):
         s.shutdown()
 
 
+def test_a_live_folder_given_as_a_path_is_stored_as_its_text(session, tmp_path):
+    folder = tmp_path / 'as_a_path'
+    session.set_live_folder(folder)
+    assert session.setting('live_folder') == str(folder)
+    assert folder.is_dir()
+
+
 @pytest.mark.parametrize(
     ('member', 'camera_body', 'path'),
     [

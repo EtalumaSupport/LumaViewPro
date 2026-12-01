@@ -12,7 +12,6 @@ template runs it, and the firmware tier the tests run stays instant.
 """
 
 import pathlib
-import logging
 import sys
 import time
 
@@ -28,9 +27,14 @@ from _lumascope.drivers.sim_wire.backend import LED_DEVICE, SimWireBackend
 from _lumascope.drivers.tmcm6110 import Tmcm6110Board
 from _lumascope.drivers.simulated_ledboard import SimulatedLEDBoard
 from _lumascope.drivers.simulated_motorboard import SimulatedMotorBoard
-from _lumascope.modules.exceptions import CatalogNameRefusedError, SettingRefusedError
+from _lumascope.modules.exceptions import (
+    CatalogNameRefusedError,
+    SettingRefusedError,
+    SimulatorTierFallbackNotice,
+)
 from _lumascope.modules.channel_record import load_scope_models, model_axes
 from _lumascope.modules.lumascope_api import Lumascope
+from _lumascope.modules.lumascope_api._constants import SimulatorTier
 from _lumascope.modules.lumascope_api.illumination import LedState
 from _lumascope.modules.scope_session import ScopeSession
 from tests.settings_fixtures import complete_settings
@@ -167,18 +171,38 @@ class TestTheSessionReadsTheTier:
         try:
             assert isinstance(session.scope._motion_driver, MotorBoard)
             assert set(session.scope.capabilities.axes) == {'X', 'Y', 'Z', 'T'}
+            assert session.status.simulator_tier == SimulatorTier.FIRMWARE
         finally:
             session.shutdown()
 
+    def test_a_computer_with_no_runtime_runs_the_fast_tier_and_tells_it_once(self, monkeypatch):
+        import _lumascope.drivers.sim_wire.backend as backend
+
+        # a stand-in by design: the runtime's absence is the fact under test,
+        # and the computer running the suite has one.
+        monkeypatch.setattr(backend, 'runtime_missing', lambda dialect: 'none built here')
+        heard = []
+        session = ScopeSession.create(
+            complete_settings(simulator_tier='realistic'),
+            simulate=True,
+            outcome_listener=heard.append,
+        )
+        try:
+            assert session.status.simulator_tier == SimulatorTier.FAST
+            # The choice stands: the fallback is this computer's, not the setting's.
+            assert session.setting('simulator_tier') == 'realistic'
+        finally:
+            session.shutdown()
+        (told,) = [n for n in heard if n.reason == 'simulator_tier_fallback']
+        assert told.title == SimulatorTierFallbackNotice.title
+        assert 'runs the fast tier, not realistic' in told.message
+        assert '(none built here)' in told.message
+
     @pytest.mark.parametrize('asked', ['firmware', 'realistic'])
-    def test_a_platform_with_no_runtime_runs_the_fast_tier_and_says_so(
-        self, monkeypatch, caplog, asked
-    ):
+    def test_a_platform_with_no_runtime_runs_the_fast_tier(self, monkeypatch, asked):
         monkeypatch.setattr(sys, 'platform', 'win32')
         tier = ScopeSession._simulator_tier(complete_settings(simulator_tier=asked))
         assert tier == 'fast'
-        said = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
-        assert any('no MicroPython runtime' in s for s in said), said
 
     def test_a_linux_machine_that_has_not_built_the_runtime_runs_the_fast_tier(self, monkeypatch):
         # The Linux runtime is built where it runs, not committed: a Linux

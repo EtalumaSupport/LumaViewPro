@@ -1296,7 +1296,6 @@ OPEN_STRINGS: dict[str, str] = {
     'ScopeSession.select_objective parameter objective_id': _OBJECTIVE,
     'ScopeSession.set_channel_settings parameter channel': _CHANNEL,
     'ScopeSession.set_channel_settings parameter display_color': _COLOUR,
-    'ScopeSession.set_live_folder parameter folder': _PATH,
     'ScopeSession.set_protocol_capture_root parameter root': _PATH,
     'ScopeSession.set_protocol_labware return': _LABWARE,
     'ScopeSession.set_protocol_labware parameter labware_id': _LABWARE,

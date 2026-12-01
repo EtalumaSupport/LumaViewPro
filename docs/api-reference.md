@@ -256,6 +256,7 @@ NaN stays a NaN, and a key keeps its type.
 - [`RunStatus`](#RunStatus)
 - [`SessionLifecycle`](#SessionLifecycle)
 - [`SettingSource`](#SettingSource)
+- [`SimulatorTier`](#SimulatorTier)
 - [`Slide`](#Slide)
 - [`StageAxis`](#StageAxis)
 - [`StitchAlgorithm`](#StitchAlgorithm)
@@ -428,6 +429,7 @@ NaN stays a NaN, and a key keeps its type.
 - [`SettingsFileNotReplacedError`](#SettingsFileNotReplacedError)
 - [`SettingsFileNotWrittenError`](#SettingsFileNotWrittenError)
 - [`SettingsNotSavedNotice`](#SettingsNotSavedNotice)
+- [`SimulatorTierFallbackNotice`](#SimulatorTierFallbackNotice)
 - [`SingleScanNotice`](#SingleScanNotice)
 - [`SlowFileWritesNotice`](#SlowFileWritesNotice)
 - [`StepEditRefusedError`](#StepEditRefusedError)
@@ -3146,18 +3148,18 @@ prepared keeps the mode it was prepared with.
 ### `ScopeSession.set_live_folder`
 
 ```python
-def set_live_folder(self, folder: str) -> None
+def set_live_folder(self, folder: FilePath) -> None
 ```
 
 Marks: in-process.
 
 Make `folder` the live folder, where captures and runs are saved.
 
-Stored in `live_folder` as a load stores it.
+Stored in `live_folder` as a load stores it, as text.
 
 **Args**
 
-- `folder`: The folder's path; one given relative to the installation is made absolute, and the folder is created.
+- `folder`: The folder's path, as text or a path object; one given relative to the installation is made absolute, and the folder is created.
 
 **Raises**
 
@@ -13080,6 +13082,7 @@ can describe slightly different moments: an axis can read HOMING in
 - <a id="Status.live_work"></a>`live_work`: `LiveWork` -- Everything the session is still doing (`ScopeSession.live_work`).
 - <a id="Status.lock"></a>`lock`: `ControlsLock` -- Which of a person's controls the Session locks, and why (`ScopeSession.controls_lock`): its editing policy, not a refusal.
 - <a id="Status.run_refused"></a>`run_refused`: `ProtocolRunRefusedError | None` -- The refusal a run's start would give now for the scope's state alone, None when the state refuses none. None does not promise a run starts: the protocol, an axis's position, the camera feed and the interlocks are judged when the run is asked.
+- <a id="Status.simulator_tier"></a>`simulator_tier`: `SimulatorTier | None` -- The tier the simulated scope runs on: the `simulator_tier` setting's, or `fast` where this computer has no MicroPython runtime for it, told then as `SimulatorTierFallbackNotice`. None on a real scope.
 - <a id="Status.slow_camera_stop"></a>`slow_camera_stop`: `SlowCameraStop | None` -- The camera's slow stop (`SlowCameraStop`): the first stop this session that outlasted the camera's maximum exposure by 5 s, told then as `CameraStopStalledNotice`. None until one is told.
 - <a id="Status.something_to_stop"></a>`something_to_stop`: `bool` -- Whether a press of STOP has anything to stop (`ScopeSession.something_to_stop`). A `status` event's is as of its run-state edge, as its `axes` are; to follow moves, watch the position and turret events.
 - <a id="Status.turret"></a>`turret`: `TurretStatus | None` -- The turret's state and slot (`MotionAPI.turret_status`), None on a scope with no turret; `moving` or `homing` while it turns.
@@ -14429,6 +14432,15 @@ READ: a read of the camera's setting beside the grab, for a frame that
 
 - `frame`
 - `read`
+
+<a id="SimulatorTier"></a>
+### `lumascope.SimulatorTier`
+
+Held in: [`Status.simulator_tier`](#Status.simulator_tier).
+
+- `fast`
+- `firmware`
+- `realistic`
 
 <a id="Slide"></a>
 ### `lumascope.Slide`
@@ -17796,6 +17808,25 @@ that it will not be there.
 - `file`: The file the writes would have been saved to.
 
 Reasons `settings_provisional`, `settings_unmeasured`: no cause, reported, never an answer.
+
+<a id="SimulatorTierFallbackNotice"></a>
+### `lumascope.SimulatorTierFallbackNotice`
+
+A notice; bases `Notice`, `Exception`.
+
+A simulated scope runs the fast tier where its settings chose another.
+
+The firmware and realistic tiers run the boards' firmware in a
+MicroPython process, and this computer has no runtime for it. Told once,
+at the session's create, and kept on `Status.simulator_tier` for a
+client that was not listening; the setting is left as chosen.
+
+**Attributes**
+
+- `declared`: The tier the settings chose.
+- `missing`: Why the runtime is not there, as the runtime check says it.
+
+Reason `simulator_tier_fallback`: no cause, reported, never an answer.
 
 <a id="SingleScanNotice"></a>
 ### `lumascope.SingleScanNotice`

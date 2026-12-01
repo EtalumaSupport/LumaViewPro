@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from _lumascope.modules.api_surface import FilePath
     from _lumascope.modules.lumascope_api import Lumascope
     from _lumascope.modules.scope_display_thread import ScopeDisplayThread
     from _lumascope.modules.scope_session import ScopeSession, SettingsLock
@@ -181,7 +182,7 @@ class AppContext:
         """Write one setting by its dotted path; ``ScopeSession.update_settings``."""
         self._require_session().update_settings(path, value)
 
-    def set_live_folder(self, folder: str) -> None:
+    def set_live_folder(self, folder: 'FilePath') -> None:
         """Make ``folder`` the live folder; ``ScopeSession.set_live_folder``."""
         self._require_session().set_live_folder(folder)
 

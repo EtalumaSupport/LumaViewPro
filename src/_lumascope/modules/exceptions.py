@@ -653,6 +653,31 @@ class CameraStopStalledNotice(Notice, Exception):  # noqa: N818 -- a notice, not
         self.stop = stop
 
 
+class SimulatorTierFallbackNotice(Notice, Exception):  # noqa: N818 -- a notice, not an error
+    """A simulated scope runs the fast tier where its settings chose another.
+
+    The firmware and realistic tiers run the boards' firmware in a
+    MicroPython process, and this computer has no runtime for it. Told once,
+    at the session's create, and kept on ``Status.simulator_tier`` for a
+    client that was not listening; the setting is left as chosen.
+
+    Attributes:
+        declared: The tier the settings chose.
+        missing: Why the runtime is not there, as the runtime check says it.
+    """
+
+    title = 'Simulator on the Fast Tier'
+    causes: ClassVar[dict[str, RefusalCause | None]] = {'simulator_tier_fallback': None}
+
+    def __init__(self, declared: str, missing: str):
+        super().__init__(
+            f'The simulator runs the fast tier, not {declared}: this computer has no '
+            f'MicroPython runtime for the firmware ({missing}). Moves and homes end at once.'
+        )
+        self.declared = declared
+        self.missing = missing
+
+
 def _figures(number: float) -> str:
     """A number as a sentence states it: in figures, thousands grouped.
 
