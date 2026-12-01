@@ -159,7 +159,11 @@ what a test sees. The simulated scope is one record,
 `create(settings, simulate=True, simulated=SimulatedScope(model='LS850T'))`.
 Its fields, each with its reference entry:
 
-- `model` builds the scope as another model than the settings declare.
+- `model` builds the scope as another model than the settings declare. A
+  model with no motor board (LS460, LS560, LS620) has no board to name it,
+  so it runs as the settings' model and is told its motor controller was not
+  found, as on the bench; to simulate one as itself, declare it as
+  `microscope` in the settings too.
 - `camera_present=False` brings it up with no camera.
 - `slide` puts a Ronchi ruling on the stage in place of the cells.
 - `camera_stall` stops the camera's frames for a while; `file_stall` stalls

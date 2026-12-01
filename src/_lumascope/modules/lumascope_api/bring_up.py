@@ -101,7 +101,8 @@ class PartStatus:
         expected: Whether this scope's model has one. A manual scope has no
             motor board, so its absence is not a failure; until the model is
             known every part is expected.
-        reason: Why the part is not up; on a part that is up, a problem it
+        reason: Why the part is not up, which a part that is not up always
+            names; on a part that is up, a problem it
             met coming up, the one a person acts on first when it met
             several (``PartReason`` lists them); None when nothing is wrong.
         detail: The driver's or the error's own words, for the log and the
@@ -120,6 +121,13 @@ class PartStatus:
     reason: PartReason | None = None
     detail: str = ''
     remedy: Remedy | None = None
+
+    def __post_init__(self) -> None:
+        # Every reader of a part that is not up is told its cause: the
+        # notice its absence raises is worded by it, and a client branches
+        # on it. A record without one is a defect where it is built.
+        if not self.up and self.reason is None:
+            raise TypeError(f'{self.part.label} is not up and names no reason')
 
     @property
     def missing(self) -> bool:

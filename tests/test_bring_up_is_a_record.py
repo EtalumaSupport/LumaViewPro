@@ -30,6 +30,7 @@ from _lumascope.drivers.simulated_camera import SimulatedCamera
 from _lumascope.drivers.simulated_ledboard import SimulatedLEDBoard
 from _lumascope.drivers.simulated_motorboard import SimulatedMotorBoard
 from _lumascope.drivers.usb_driver_binding import FX2_FIRMWARE
+from _lumascope.modules.channel_record import entry_axes, load_scope_models
 from _lumascope.modules.exceptions import (
     ArgumentRefusedError,
     BinningSubstitutedNotice,
@@ -146,6 +147,13 @@ class TestEachPartNamesItsCause:
         from lumascope import PartReason
 
         assert status.reason is PartReason.CAMERA_FIRMWARE_MISSING
+
+    def test_a_part_that_is_not_up_is_refused_without_its_cause(self):
+        # The notice a missing board raises is worded by its cause, so a
+        # record that names none is refused where it is built.
+        with pytest.raises(TypeError, match='Motor Controller is not up and names no reason'):
+            PartStatus(Board.MOTOR, up=False)
+        assert PartStatus(Board.MOTOR, up=True).reason is None
 
     def test_a_motor_board_whose_port_is_held_is_on_the_record_and_told_once_with_its_remedy(
         self, monkeypatch, tmp_path, centre_posts
@@ -348,7 +356,8 @@ class TestASimulatedScopeReportsNothing:
 
 
 class TestASimulatedManualScope:
-    def test_its_motor_board_is_neither_up_nor_missing(self, tmp_path, centre_posts):
+    def test_its_motor_board_is_not_detected_and_not_missing(self, tmp_path, centre_posts):
+        # As on the bench (``test_a_manual_scope_is_not_missing_the_motor_board_it_never_had``).
         s = ScopeSession.create(
             complete_settings(live_folder=str(tmp_path), microscope='LS620'),
             simulate=True,
@@ -356,11 +365,50 @@ class TestASimulatedManualScope:
         )
         try:
             motor = _status(s.bring_up_record, Board.MOTOR)
-            assert (motor.up, motor.expected, motor.reason) == (False, False, None)
+            assert (motor.up, motor.expected, motor.reason) == (False, False, 'not_detected')
             assert s.bring_up_record.missing == ()
             assert centre_posts == []
         finally:
             s.shutdown()
+
+    def test_under_a_motorised_model_s_settings_it_runs_as_that_model_told_its_motor_missing(
+        self, tmp_path, centre_posts
+    ):
+        # A manual model names no model of its own, so it comes up as a real
+        # one plugged in under these settings does: as the settings' model,
+        # its motor controller told not found, once. One walk over every
+        # model the catalogue gives no axes; an offender is a model that
+        # came up otherwise.
+        models = load_scope_models()
+        manual = sorted(model for model in models if not entry_axes(models[model]))
+        settings = complete_settings(live_folder=str(tmp_path))
+        assert entry_axes(models[settings['microscope']])
+        offenders = []
+        for model in manual:
+            centre_posts.clear()
+            s = ScopeSession.create(
+                settings,
+                simulate=True,
+                simulated=SimulatedScope(model=model),
+                warn_pre_release=False,
+            )
+            try:
+                motor = _status(s.bring_up_record, Board.MOTOR)
+                came_up = (
+                    s.scope.channel_identity.model,
+                    (motor.up, motor.expected, motor.reason),
+                    [(n.title, n.reason) for n in _outcomes(centre_posts, OutcomeKind.FAULT)],
+                )
+            finally:
+                s.shutdown()
+            if came_up != (
+                settings['microscope'],
+                (False, True, 'not_detected'),
+                [(MotorBoardUnavailableError.titles['not_detected'], 'not_detected')],
+            ):
+                offenders.append((model, came_up))
+        assert manual
+        assert offenders == []
 
 
 class TestAClassicRefusedItsDriver:

@@ -251,7 +251,11 @@ class SimulatedScope:
     Attributes:
         model: The model the simulated scope is, when it is not the one the
             settings declare: a stored file that disagrees with the scope
-            attached, which bring-up settles by the scope's answer. None is
+            attached, which bring-up settles by the scope's answer. A model
+            with no motor board (LS460, LS560, LS620) has nothing that
+            answers, so it runs as the declared model and its motor
+            controller is told not found, as on the bench; declare it in the
+            settings to run it as itself. None is
             the declared model. With a ``unit_config`` it picks the LED
             board and the camera only; the motor board is the unit's.
         model_answer: The model the simulated motor board names as its own

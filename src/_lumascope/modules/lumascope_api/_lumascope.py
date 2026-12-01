@@ -1129,9 +1129,14 @@ class Lumascope:
             self._motion_driver, simulated_motor = self._build_simulated_motor_board(
                 model, sim_axes, sim_motor_board, sim_tier, motorconfig_defaults, sim_unit_config
             )
-            # A simulated manual scope gets the null board, as the bench
-            # finds none: not up, and not missing once the model says so.
-            parts[Board.MOTOR] = PartStatus(Board.MOTOR, up=sim_motor_board is not None)
+            # A simulated manual scope gets the null board and its record, as
+            # the bench finds none: not detected, and not missing once the
+            # model says so. Under settings declaring a model with a motor
+            # board it is missing, told as a real one plugged in there is.
+            parts[Board.MOTOR] = _board_status(
+                Board.MOTOR,
+                None if sim_motor_board is not None else DriverFallback('not_detected', ()),
+            )
         else:
             self._motion_driver, fallback = motor_registry.create_with_fallback(
                 'auto',
