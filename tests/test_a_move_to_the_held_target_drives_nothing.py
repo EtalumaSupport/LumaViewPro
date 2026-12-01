@@ -58,16 +58,18 @@ def _wire(driver) -> list[str]:
 
 
 def _wire_but_the_monitor(driver) -> list[str]:
-    """Record the commands sent to the simulated board, in order, but the motion monitor's.
+    """Record the commands sent to the simulated board, in order, but the motion monitor's reads.
 
     The monitor polls positions on its own thread while an axis moves;
-    only the move's own reads decide its backlash leg.
+    only the move's own reads decide its backlash leg. The monitor's
+    target writes are recorded: it writes a Z move's final target once the
+    move's leg arrives.
     """
     sent: list[str] = []
     real = driver.exchange_command
 
     def recorded(command, *args, **kwargs):
-        if threading.current_thread().name != 'motion-monitor':
+        if threading.current_thread().name != 'motion-monitor' or command.startswith('TARGET_W'):
             sent.append(command)
         return real(command, *args, **kwargs)
 

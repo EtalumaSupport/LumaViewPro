@@ -40,7 +40,6 @@ from _lumascope.drivers import host_clock
 from _lumascope.drivers.exceptions import (
     HardwareError,
     MotionInterlockError,
-    MotionNotCompletedError,
 )
 from _lumascope.drivers.null_motorboard import NullMotionBoard
 from _lumascope.lib import profile_trace
@@ -127,19 +126,6 @@ def _home_runs_its_own_moves(body):
 
     return run
 
-
-# How long the Z overshoot leg may take to reach its point before the move
-# fails. The leg's wait is the one loop in a move with no reply timeout of
-# its own: the board answers every STATUS_R, it is the stage that may never
-# arrive, so without a bound a leg that never arrived held the IO lane for
-# good and the caller got the lane's bare TimeoutError at 30 s while the
-# loop ran on. Sized to fit inside the motion API's 30 s dispatch bound
-# beside one 5 s poll overrun, the move's other exchanges and its queue
-# residence. The worst legitimate leg, measured: on an LS850T (motor board
-# firmware 2024-09-10) a full-travel downward Z move with overshoot, 13,950
-# to 125 um, took 3.38 s whole, the leg inside it; the simulator's ramp
-# model, derived, puts the worst across every config in data/ at 6.25 s.
-OVERSHOOT_LEG_TIMEOUT_S = 15.0
 
 # The axes a plate coordinate is defined for: the plate lies in X and Y.
 _PLATE_AXES = ('X', 'Y')
@@ -244,38 +230,61 @@ class _Move:
         stop_generation: ``MotionAPI._stop_generation`` as the move's body
             read it before driving; a different one at the move's IDLE
             means a STOP the board took ended it.
-        armed: Whether the move's final target is known written, so the
-            board's reached bit is this move's: set by ``_publish_drive``.
-            Until then a reached bit is the previous target's, or the
-            backlash leg's, and the monitor writes no verdict for the move.
+        armed: Whether the move's first target is known written, so the
+            board's reached bit is this move's -- its backlash leg's while
+            ``pending`` is set, else its final target's: set by
+            ``_publish_drive``. Until then a reached bit is the previous
+            target's, and the monitor neither judges the move nor runs its
+            stall clock.
+        pending: The final target still to write after the move's backlash
+            leg, which the monitor writes once the leg arrives
+            (``_finish_leg``); None for a move with no leg. Set only while
+            the leg is live: cleared by the final write, by a STOP
+            (``_send_stop``), and by the move's settling, so a reader never
+            asks anything else of it. A move with one is never judged
+            arrived: the reached bit is the leg's.
         outcome: ``'arrived'``, ``'stopped'``, ``'lid_open_mid_move'``,
             ``'superseded'`` or ``'faulted'``; None until settled.
         fault: The error an UNKNOWN ending carried, or None.
         target: The final target the move wrote to the board, set by
-            ``_publish_drive``; None until written, and for good when a stop
-            withheld it.
+            ``_publish_drive``, or by ``_finish_leg`` after a leg; None until
+            written, and for good when a stop withheld it.
         operation: The move as its caller holds it: done by ``publish``,
             once the hold that settled the move has been released and the
             axis's listeners told.
     """
 
-    __slots__ = ('armed', 'axis', 'fault', 'operation', 'outcome', 'stop_generation', 'target')
+    __slots__ = (
+        'armed',
+        'axis',
+        'fault',
+        'operation',
+        'outcome',
+        'pending',
+        'stop_generation',
+        'target',
+    )
 
     def __init__(self, axis: str, stop_generation: int, stop: Callable[[], None]) -> None:
         self.axis = axis
         self.stop_generation = stop_generation
         self.armed = False
+        self.pending: float | None = None
         self.outcome: str | None = None
         self.fault: MoveFaultError | None = None
         self.target: float | None = None
         self.operation = Operation(stop=stop)
 
     def settle(self, outcome: str, fault: MoveFaultError | None = None) -> bool:
-        """Fix the outcome, unless the move is already settled; whether this call fixed it."""
+        """Fix the outcome, unless the move is already settled; whether this call fixed it.
+
+        A settled move's leg is over, so its final target is no longer pending.
+        """
         if self.outcome is not None:
             return False
         self.outcome = outcome
         self.fault = fault
+        self.pending = None
         return True
 
     def publish(self) -> None:
@@ -685,7 +694,7 @@ class MotionAPI:
         for axis, state in states.items():
             if state == AxisState.MOVING:
                 self._begin_move(axis, self._stop_generation)
-                self._publish_drive(axis, False, None)
+                self._publish_drive(axis, False, None, after_leg=False)
             else:
                 self._set_axis_state(axis, state, stop_generation=self._stop_generation)
 
@@ -1219,6 +1228,14 @@ class MotionAPI:
             # took the STOP, so a move in flight cannot be vouched for as
             # arrived.
             self._stop_generation += 1
+            # A leg the STOP ended has no final target left to drive to:
+            # the stage is where the STOP left it. Cleared after the bump,
+            # so a drive publishing its leg after this hold sees the bump
+            # and records none (``_publish_drive``).
+            with self._axis_state_lock:
+                for move in self._current_move.values():
+                    if move is not None:
+                        move.pending = None
         logger.info('[SCOPE API ] stop_motion: motors stopped')
 
     @contextlib.contextmanager
@@ -2538,17 +2555,26 @@ class MotionAPI:
     def _commanded_target(state: str, move: _Move | None) -> float | None:
         """The target rule: the move's commanded target where it is in flight or arrived, else None (the caller answers the cache).
 
+        The commanded target is the final target the move wrote, or, while
+        its backlash leg runs, the final target it will write once the leg
+        arrives (``_Move.pending``): a move in its leg is going there, and
+        every reader -- the published targets, the turret's Z restore, a
+        home's put-back, a relative move's base -- answers that one place.
+
         Called with ``_axis_state_lock`` held, so the move cannot be settled
         between the tests. An UNKNOWN after an arrival leaves the move
         settled 'arrived', so the state is tested as well as the outcome.
         """
         if (
-            move is not None
-            and move.target is not None
-            and state in (AxisState.MOVING, AxisState.IDLE)
-            and move.outcome in (None, 'arrived')
+            move is None
+            or state not in (AxisState.MOVING, AxisState.IDLE)
+            or move.outcome not in (None, 'arrived')
         ):
+            return None
+        if move.target is not None:
             return float(move.target)
+        if move.pending is not None:
+            return float(move.pending)
         return None
 
     def _target_position(self, axis: str) -> float | None:
@@ -2573,13 +2599,14 @@ class MotionAPI:
 
         The last target this API wrote to the board for each axis, while
         the move runs and after it arrives: the commanded number, not the
-        polled position, which sits up to a microstep off it. A relative
+        polled position, which sits up to a microstep off it. While a Z
+        move's backlash leg runs, it is the move's final target, the one it
+        approaches from below once the leg arrives. A relative
         move's target is the board's own target plus the offset, so it
         carries that target's microstep rounding. Where no target was
         reached it is the polled position: before the axis's first move,
-        after a home, after a STOP ended the move, and while a move has not
-        yet written its final target (a Z backlash leg). A refused move
-        writes nothing, so the previous target stands.
+        after a home, and after a STOP ended the move, its leg included. A
+        refused move writes nothing, so the previous target stands.
 
         An axis whose position is not known -- UNKNOWN or HOMING, or every
         axis while the motor board is lost, as ``axis_positions`` answers
@@ -2868,7 +2895,10 @@ class MotionAPI:
                 Nothing of this axis was driven.
             MoveFaultError: ``'driver_failed'``, the board did not take the
                 command;
-                ``'board_lost'``, the board is no longer connected.
+                ``'board_lost'``, the board is no longer connected. For the
+                move's first target only: a final target written after a
+                backlash leg that fails ends the move, through its
+                ``Operation``.
             None of these for a move to the target the axis holds, which
             reads and sends nothing.
         """
@@ -2884,11 +2914,15 @@ class MotionAPI:
             arrived.target if arrived is not None else None,
         )
         stop_generation = self._generation_asked()
+        # A move with a backlash leg writes the leg here and returns; the
+        # monitor writes the final target once the leg arrives
+        # (_finish_leg), so the start never waits on the stage.
+        first = position if leg is None else leg
         try:
             move, written = self._send_drive(
                 axis,
                 stop_generation,
-                lambda: self._drive_to(axis, position, leg, stop_generation),
+                lambda: self._write_unless_stopped(axis, first, stop_generation),
                 member,
             )
         except (HardwareCommandRefusedError, ControlSessionRefusedError):
@@ -2896,11 +2930,11 @@ class MotionAPI:
         except Exception:
             _api_log.error(f'{said} FAILED')
             raise
-        self._publish_drive(axis, written, float(position))
+        self._publish_drive(axis, written, float(position), after_leg=leg is not None)
         # No move-init cache write: the cache holds the CURRENT position
         # until _motion_monitor_loop reads it from hardware on its first
-        # cycle. The target is the move's own (_Move.target), where
-        # _target_position reads it.
+        # cycle. The target is the move's own (_Move.target, or
+        # _Move.pending through its leg), where _target_position reads it.
         self._fire_position_listeners(axis)
         _api_log.log(VERBOSE, said)
         return move.operation
@@ -2955,10 +2989,17 @@ class MotionAPI:
         # number is range-checked, published and driven. The API's cache was
         # the base before, beside the driver driving TARGET_R plus the
         # offset, and the cache can hold a position the monitor never read.
-        try:
-            start_pos = self._driver.target_pos(axis)
-        except HardwareError as e:
-            raise self._position_unread(member) from e
+        # A move in its backlash leg is going to its final target, not to
+        # the leg's point the board holds, so that is the base; a STOP
+        # clears it, and the base is then where the STOP left the stage.
+        with self._axis_state_lock:
+            in_flight = self._current_move.get(axis)
+            start_pos = in_flight.pending if in_flight is not None else None
+        if start_pos is None:
+            try:
+                start_pos = self._driver.target_pos(axis)
+            except HardwareError as e:
+                raise self._position_unread(member) from e
         target_pos = start_pos + float(distance)
 
         # The same travel refusal as the absolute path, against the target
@@ -3084,8 +3125,11 @@ class MotionAPI:
         """Run one motion command for an external caller, on the right thread.
 
         The body runs on the scope's io lane, serialized against every other
-        hardware write, and this blocks until it has. A lane that will not
-        accept work tells the caller so, because the alternative is `put`
+        command, and this blocks until it has. A move's body starts it and
+        returns; the motion monitor writes what the move sends later (a Z
+        move's target after its backlash leg) under the stop's lock. A lane
+        that will not accept work tells the caller so, because the
+        alternative is `put`
         returning None and the command disappearing with nothing raised and
         nothing logged.
 
@@ -3609,7 +3653,9 @@ class MotionAPI:
         """Start Z moving to a place, in um; return the started move.
 
         A move of Z to a place approaches it from below, so the backlash
-        is always taken the same way.
+        is always taken the same way. Returns once the move is started,
+        whichever way Z goes: a move down drives first to the backlash below
+        the target and then up to it, and both run after the return.
 
         Args:
             z_um: Where Z goes, in um.
@@ -3626,7 +3672,9 @@ class MotionAPI:
             ``result()`` returns None when Z arrived, and raises
             ``MoveNotCompletedError`` otherwise -- the monitor's fault
             (``'stalled'``, ``'board_lost'``, ``'position_unread_after_move'``,
-            ``'status_unread'`` or ``'monitor_ended_mid_move'``) or
+            ``'status_unread'`` or ``'monitor_ended_mid_move'``, or
+            ``'driver_failed'``, the board did not take the target after a
+            move down's backlash leg) or
             ``'faulted'``, each leaving Z UNKNOWN;
             ``MoveStoppedError`` ``'stopped'``, a stop the board took while
             it moved, or ``'lid_open_mid_move'``, the lid opened while it moved;
@@ -3634,7 +3682,9 @@ class MotionAPI:
             a home took Z first. The outcome is the one the move ended
             with, however late it is read. Its ``stop()`` is
             ``stop_motion`` while this move still has Z, and nothing once
-            it has ended; the board's STOP halts every axis.
+            it has ended; the board's STOP halts every axis. A move down
+            that has started finishes its approach from below even if
+            another session takes control of the scope during it.
 
         Raises:
             ArgumentRefusedError: ``'not_a_number'``, the position is not a
@@ -3652,7 +3702,7 @@ class MotionAPI:
             AxisStateUnknownError: Z does not know its position. Nothing
                 was driven.
             MoveFaultError: ``'driver_failed'``, the board did not take the
-                command;
+                move's first target;
                 ``'board_lost'``, the board is no longer connected.
         """
         return self._dispatch_motion(
@@ -4359,7 +4409,9 @@ class MotionAPI:
         happens only if the axis is still MOVING with that move and, with
         ``armed_only``, that move is armed. Otherwise the axis has moved on
         (a later move or a home owns it, or a drive is in flight) and
-        nothing is written.
+        nothing is written. An IDLE verdict is refused, too, for a move
+        whose final target is still pending (``_Move.pending``): the reached
+        bit it read was the backlash leg's, which is no arrival.
 
         The axis's current move is settled in the same hold as the write
         that ends it (see ``_Move``), so no exit from MOVING leaves it open:
@@ -4397,6 +4449,7 @@ class MotionAPI:
                 old_state != AxisState.MOVING
                 or self._current_move.get(axis) is not verdict_for
                 or (armed_only and not verdict_for.armed)
+                or (state == AxisState.IDLE and verdict_for.pending is not None)
             ):
                 return False
             current = self._current_move.get(axis)
@@ -4552,35 +4605,45 @@ class MotionAPI:
             return position - backlash
         return None
 
-    def _drive_to(
-        self, axis: str, position: float, leg: float | None, stop_generation: int
-    ) -> bool:
-        """Drive ``axis`` to ``position``, through the backlash leg first when there is one.
+    def _finish_leg(self, axis: str, move: _Move) -> None:
+        """Drive ``move`` from its arrived backlash leg to its final target: the monitor's write.
 
-        Runs inside ``_send_drive``, with the axis MOVING and disarmed: the
-        leg is part of the move, and its arrival is nobody's verdict.
-        Each target goes out through ``_write_unless_stopped``, so a STOP
-        that lands during the move, the leg included, ends it there.
+        The leg is the move's first target; the start wrote it and returned,
+        and the monitor, finding the leg's reached bit, sends the final
+        target here, so the approach from below is made without anyone
+        waiting on the leg. Written under ``_stop_lock``, as every target
+        write is (``_write_unless_stopped``), and only while ``move`` still
+        has its final target pending, read in that hold: a STOP, another
+        move or a home that took the axis has cleared it, and nothing is
+        written. A move another session took control of meanwhile still
+        finishes: its approach was admitted with the move, as a ramp the
+        board was already sent runs on.
 
-        Returns:
-            bool: Whether the target was written; False when a stop withheld it.
-
-        Raises:
-            HardwareError: the board did not answer a target write, or the
-                leg did not reach its point within ``OVERSHOOT_LEG_TIMEOUT_S``.
+        A board that does not take the write ends the move here, given up
+        with ``'board_lost'`` or ``'driver_failed'`` for ``move`` alone,
+        outside ``_stop_lock``, which a stall's halt takes.
         """
-        if leg is not None:
-            if not self._write_unless_stopped(axis, leg, stop_generation):
-                return False
-            deadline = time.monotonic() + OVERSHOOT_LEG_TIMEOUT_S
-            while not self._driver.target_status(axis):
-                if time.monotonic() > deadline:
-                    raise MotionNotCompletedError(
-                        f'move {axis} to {position}: the overshoot leg did not reach '
-                        f'its point within {OVERSHOOT_LEG_TIMEOUT_S:.0f} s'
-                    )
-                time.sleep(self._MOTION_POLL_INTERVAL)
-        return self._write_unless_stopped(axis, position, stop_generation)
+        failed = None
+        with self._stop_lock:
+            with self._axis_state_lock:
+                final = move.pending if self._current_move.get(axis) is move else None
+            if final is None:
+                return
+            try:
+                self._driver.move_abs_pos(axis, final)
+            except HardwareError as e:
+                failed = e
+            else:
+                with self._axis_state_lock:
+                    move.target = final
+                    move.pending = None
+        if failed is not None:
+            self._give_axis_up(
+                axis,
+                'board_lost' if self._board_lost() else 'driver_failed',
+                verdict_for=move,
+                cause=failed,
+            )
 
     def _write_unless_stopped(self, axis: str, position: float, stop_generation: int) -> bool:
         """Write ``axis``'s target unless a stop landed since the move read ``stop_generation``.
@@ -4692,8 +4755,10 @@ class MotionAPI:
         The one way a move body reaches the driver. The move is motion from
         its first target write, so every reader -- the waits, the state,
         the positions, frame validity -- sees it from here, a Z backlash
-        leg included. Until ``_publish_drive`` arms the axis, the board's
-        reached bit is the previous target's, or the leg's, and the monitor
+        leg included. ``send`` writes the move's first target: the final
+        one, or the leg's, whose arrival the monitor answers with the final
+        write (``_finish_leg``). Until ``_publish_drive`` arms the axis, the
+        board's reached bit is the previous target's, and the monitor
         writes nothing for the axis: it polls and refreshes the position,
         and runs no stall clock. A raise makes the axis UNKNOWN
         (``_fail_drive``), or, for the interlock's refusal before anything
@@ -4729,7 +4794,9 @@ class MotionAPI:
             self._set_axis_state(axis, AxisState.UNKNOWN)
             raise
 
-    def _publish_drive(self, axis: str, written: bool, target_pos: float | None) -> None:
+    def _publish_drive(
+        self, axis: str, written: bool, target_pos: float | None, *, after_leg: bool
+    ) -> None:
         """Publish a sent drive's target, then arm ``axis``: its verdicts may land.
 
         The target is the move's own (``_Move.target``), so it stays the
@@ -4739,16 +4806,33 @@ class MotionAPI:
         axis is armed all the same, so the monitor judges it there. An axis
         given up while its drive was sent (a lost board) is left as it is:
         neither target nor arming belongs to it.
+
+        With ``after_leg``, the drive sent was the backlash leg, and
+        ``target_pos`` is the final target still to write: it is recorded
+        as pending (``_Move.pending``) for the monitor to write once the leg
+        arrives, unless a STOP landed since the move began. The STOP moves
+        the generation before it clears pending targets in this lock, so a
+        publish after it sees the new generation and records none, and one
+        before it is cleared by it.
         """
         with self._axis_state_lock:
             move = self._current_move.get(axis)
             if self._axis_state.get(axis) != AxisState.MOVING or move is None:
                 return
-            if written:
+            if written and not after_leg:
                 move.target = target_pos
+            elif written and self._stop_generation == move.stop_generation:
+                move.pending = target_pos
             move.armed = True
 
-    def _give_axis_up(self, axis: str, reason: str, *, verdict_for: _Move | None = None) -> bool:
+    def _give_axis_up(
+        self,
+        axis: str,
+        reason: str,
+        *,
+        verdict_for: _Move | None = None,
+        cause: Exception | None = None,
+    ) -> bool:
         """The monitor gives a moving axis up: one fault, reported, then UNKNOWN.
 
         The fault is reported before the UNKNOWN write that settles the
@@ -4762,12 +4846,15 @@ class MotionAPI:
         A stall passes ``verdict_for``, the move whose clock ran out: the
         report and the write each happen only while the axis is still that
         move's armed MOVING one. A lost board passes none: a
-        lost board is lost whichever move holds the axis.
+        lost board is lost whichever move holds the axis. A failed final
+        write after a backlash leg (``_finish_leg``) passes its move, and the
+        driver's error as ``cause``, chained to the fault.
 
         Returns:
             bool: Whether the axis was given up.
         """
         fault = MoveFaultError(axis, reason)
+        fault.__cause__ = cause
         with self._axis_state_lock:
             if verdict_for is not None and (
                 self._axis_state.get(axis) != AxisState.MOVING
@@ -4893,6 +4980,7 @@ class MotionAPI:
                         with self._axis_state_lock:
                             noted = self._current_move.get(ax)
                             armed = noted is not None and noted.armed
+                            in_leg = armed and noted.pending is not None
                         # The arrival check: firmware-authoritative via the
                         # position_reached (STATUS_R bit 22) signal. The motor
                         # owns this -- it knows when XACTUAL == XTARGET at the
@@ -4918,6 +5006,13 @@ class MotionAPI:
                                     f'motion monitor: {ax} arrival read failed ({e}); '
                                     f'retrying until the stall window'
                                 )
+                        # A move in its backlash leg that reads reached has
+                        # reached the leg's point: the final target is
+                        # written now, and the bit, the leg's, is no
+                        # arrival, so this poll judges nothing.
+                        if arrived and in_leg:
+                            self._finish_leg(ax, noted)
+                            arrived = False
                         # A STOP sets target = actual, so the board then
                         # reports reached wherever the axis halted: a reached
                         # bit is a stop, not an arrival, when a STOP was taken

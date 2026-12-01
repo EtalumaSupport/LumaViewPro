@@ -1009,8 +1009,9 @@ class MotorBoard(SerialBoard):
     def move_abs_pos(self, axis: str, pos: float) -> None:
         """Move an axis to an absolute position in user units, in one leg.
 
-        The Z backlash approach is the motion API's (``MotionAPI._drive_to``),
-        which drives each of its legs through here.
+        The Z backlash approach is the motion API's (``MotionAPI._drive``
+        writes the leg, ``MotionAPI._finish_leg`` the final target), which
+        drives each of its legs through here.
 
         Args:
             axis: Axis letter ('X', 'Y', 'Z', 'T').

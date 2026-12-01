@@ -64,3 +64,32 @@ def test_a_z_move_asked_mid_change_runs_after_the_restore(sim_turreted_session):
     assert outcome == {'turret': 'returned', 'z': 'returned'}
     assert motion.turret_status.slot == 2
     assert motion.get_current_position('Z') == pytest.approx(_ASKED_Z_UM, abs=0.1)
+
+
+def test_a_turret_change_asked_during_a_z_moves_leg_restores_that_moves_target(
+    sim_turreted_session,
+):
+    """The other order: a Z move down is in its backlash leg when the turret
+    change is asked. The change saves Z's target for its restore, and a
+    move in its leg is going to its final target, not to where the stage
+    stands mid-leg, so Z ends where it was asked.
+
+    Red at the parent only through the start: there ``start_move_z`` waited
+    out the leg, which the hold keeps from arriving. The restore's own red,
+    Z put back at the mid-leg point, shows with the start returning at once
+    and the target rule answering only written targets.
+    """
+    scope = sim_turreted_session.scope
+    motion = scope.motion
+    motion.move_turret(1)
+    motion.move_z(_ASKED_Z_UM)
+    motion._driver.set_timing_mode('realistic')
+
+    held = scope.simulation.hold_axis('Z')
+    motion.start_move_z(_START_Z_UM)
+    held.result(_WAIT_S)
+    # The park's target ends the hold, as a new target does on a real stage.
+    motion.move_turret(2)
+
+    assert motion.turret_status.slot == 2
+    assert motion.get_current_position('Z') == pytest.approx(_START_Z_UM, abs=0.1)

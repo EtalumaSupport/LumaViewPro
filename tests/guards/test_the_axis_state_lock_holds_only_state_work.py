@@ -39,6 +39,7 @@ _STATE_WORK = frozenset(
         'self._axis_state.values',
         'self._commanded_target',  # reads the move's fields and compares; a float at most
         'self._current_move.get',
+        'self._current_move.values',
         'self._position_known',  # a set-membership test on the state
         'self._stop_reason',  # a dict read of the interlock stops' reasons
         'host_clock.steady_ns',

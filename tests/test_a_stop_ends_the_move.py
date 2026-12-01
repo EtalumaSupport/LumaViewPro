@@ -117,20 +117,13 @@ def test_a_stop_during_the_backlash_leg_ends_the_move_there(session):
     driver.set_timing_mode('realistic')
     sent = _wire(driver)
     final = f'TARGET_WZ{driver.position_to_steps("Z", 1000.0)}'
-    # The move's first Z target is its backlash leg's.
+    # The move's first Z target is its backlash leg's; the leg runs after
+    # start_move_z returns, and the stop comes once it stands part of the
+    # way down.
     held = session.scope.simulation.hold_axis('Z')
-
-    def stop_during_the_leg():
-        # The leg runs inside the move's body, before start_move_z
-        # returns, so the stop comes from another thread, once the leg
-        # stands part of the way down.
-        held.result(_HOLD_WAIT_S)
-        motion.stop_motion()
-
-    stopper = threading.Thread(target=stop_during_the_leg)
-    stopper.start()
     handle = motion.start_move_z(1000.0, overshoot_enabled=True)
-    stopper.join()
+    held.result(_HOLD_WAIT_S)
+    motion.stop_motion()
 
     assert _reason(handle) == 'stopped'
     after_stop = sent[sent.index('STOP') :]
@@ -140,6 +133,31 @@ def test_a_stop_during_the_backlash_leg_ends_the_move_there(session):
     stopped_at = driver.current_pos('Z')
     assert 1000.0 < stopped_at < 3000.0
     assert motion.get_current_position('Z') == pytest.approx(stopped_at, abs=0.1)
+
+
+def test_a_relative_move_after_a_stop_during_the_leg_starts_where_the_stop_left_z(session):
+    """A STOP during a Z move's backlash leg leaves the stage where it
+    stopped, and the move's final target is no longer anyone's: a relative
+    move asked next adds its offset to where Z stopped, not to the stopped
+    move's target. Red at the parent only through the start, which waited
+    out the leg the hold keeps from arriving; its own red, Z driven to the
+    stopped move's target plus the offset, shows with the start returning
+    at once and a STOP that leaves the final target pending."""
+    motion = session.scope.motion
+    driver = motion._driver
+    driver.set_timing_mode('fast')
+    motion.move_z(3000.0)
+    driver.set_timing_mode('realistic')
+    held = session.scope.simulation.hold_axis('Z')
+    stopped = motion.start_move_z(1000.0, overshoot_enabled=True)
+    held.result(_HOLD_WAIT_S)
+    motion.stop_motion()
+    assert _reason(stopped) == 'stopped'
+    stopped_at = driver.current_pos('Z')
+
+    motion.move_z_by(10.0)
+
+    assert driver.current_pos('Z') == pytest.approx(stopped_at + 10.0, abs=0.1)
 
 
 def test_a_stop_before_the_write_withholds_it(session, monkeypatch):

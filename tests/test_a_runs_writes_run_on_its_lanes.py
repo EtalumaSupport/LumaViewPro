@@ -6,7 +6,10 @@ the instrument from its own threads -- the protocol thread, the autofocus
 thread, cleanup's -- because the public members refused the run's own work
 while it held the lanes. Now the lanes ask the activity claim, so the run
 calls the public members under its taking and each write executes on the
-lane's worker: LED and motion on IO, the camera on CAMERA.
+lane's worker: LED and motion on IO, the camera on CAMERA. The one write
+made off a lane is a Z move's final target after its backlash leg: the
+lane admits the move and writes its leg, and the motion monitor writes the
+rest once the leg arrives.
 
 What that must not cost, each driven on the simulator:
 - a camera setting the camera rejects mid-run is reported and the run goes on;
@@ -55,6 +58,21 @@ _WRITES = {
     ),
 }
 _LANE_OF = {'_led_driver': 'io', '_motion_driver': 'io', '_camera_driver': 'camera'}
+
+
+def _finishes_an_admitted_move(driver: str, name: str, thread: str) -> bool:
+    """A Z move's final target after its backlash leg, which the motion monitor writes.
+
+    The move was admitted on the IO lane, which wrote its leg; the monitor
+    writes the rest of it once the leg arrives, as the board runs a ramp it
+    was already sent, so the start never holds the lane through the leg.
+    It is the one instrument write made off a lane, and it is not run code.
+    """
+    return (
+        driver == '_motion_driver'
+        and name in ('move_abs_pos', 'move')
+        and thread == 'motion-monitor'
+    )
 
 
 def _record_write_threads(scope, monkeypatch) -> list:
@@ -135,7 +153,10 @@ def test_every_instrument_write_of_a_run_executes_on_its_lane(sim_session, tmp_p
     kinds = {driver for driver, _, _ in seen}
     assert kinds == set(_WRITES), f'the run must write LEDs, motion and the camera; saw {kinds}'
     off_lane = [
-        (driver, name, thread) for driver, name, thread in seen if thread != lanes[_LANE_OF[driver]]
+        (driver, name, thread)
+        for driver, name, thread in seen
+        if thread != lanes[_LANE_OF[driver]]
+        and not _finishes_an_admitted_move(driver, name, thread)
     ]
     assert off_lane == [], (
         'every write the run makes -- its steps, its autofocus sweep, its cleanup -- '

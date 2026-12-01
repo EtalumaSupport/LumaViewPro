@@ -4,8 +4,8 @@ The arrival plan's bench row. Through the motion API, on a homed scope:
 
 1. The overshoot leg at its longest: Z from the top of its travel down to
    the lowest target that still takes the leg (just above the bottom by the
-   board's backlash), overshoot on. The leg is bounded by
-   ``OVERSHOOT_LEG_TIMEOUT_S``, derived on the simulator; this measures the
+   board's backlash), overshoot on. The leg is bounded by the motion
+   monitor's stall and lost-board bounds, as every move is; this measures the
    move whole, and the leg itself is read off ``serial.log`` (the time
    between the leg's ``TARGET_WZ`` and the target's).
 2. X, Y and Z moves, each waited: the position the API holds against a

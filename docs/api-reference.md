@@ -7722,7 +7722,9 @@ Route: `POST /api/v1/scope/motion/start_move_z`.
 Start Z moving to a place, in um; return the started move.
 
 A move of Z to a place approaches it from below, so the backlash
-is always taken the same way.
+is always taken the same way. Returns once the move is started,
+whichever way Z goes: a move down drives first to the backlash below
+the target and then up to it, and both run after the return.
 
 **Args**
 
@@ -7732,7 +7734,7 @@ is always taken the same way.
 
 **Returns**
 
-The move's `Operation`. It is done once Z has been set at rest, or given up, and the position listeners told: its `result()` returns None when Z arrived, and raises `MoveNotCompletedError` otherwise -- the monitor's fault (`'stalled'`, `'board_lost'`, `'position_unread_after_move'`, `'status_unread'` or `'monitor_ended_mid_move'`) or `'faulted'`, each leaving Z UNKNOWN; `MoveStoppedError` `'stopped'`, a stop the board took while it moved, or `'lid_open_mid_move'`, the lid opened while it moved; `MoveStoppedError` `'superseded'`, another move or a home took Z first. The outcome is the one the move ended with, however late it is read. Its `stop()` is `stop_motion` while this move still has Z, and nothing once it has ended; the board's STOP halts every axis.
+The move's `Operation`. It is done once Z has been set at rest, or given up, and the position listeners told: its `result()` returns None when Z arrived, and raises `MoveNotCompletedError` otherwise -- the monitor's fault (`'stalled'`, `'board_lost'`, `'position_unread_after_move'`, `'status_unread'` or `'monitor_ended_mid_move'`, or `'driver_failed'`, the board did not take the target after a move down's backlash leg) or `'faulted'`, each leaving Z UNKNOWN; `MoveStoppedError` `'stopped'`, a stop the board took while it moved, or `'lid_open_mid_move'`, the lid opened while it moved; `MoveStoppedError` `'superseded'`, another move or a home took Z first. The outcome is the one the move ended with, however late it is read. Its `stop()` is `stop_motion` while this move still has Z, and nothing once it has ended; the board's STOP halts every axis. A move down that has started finishes its approach from below even if another session takes control of the scope during it.
 
 **Raises**
 
@@ -7740,7 +7742,7 @@ The move's `Operation`. It is done once Z has been set at rest, or given up, and
 - `HardwareCommandRefusedError`: `'not_connected'` or `'axis_absent'`, no motor controller or no Z; `'position_unread'`, an approach from below whose start no arrival of Z's last move tells and the board did not report; `'monitor_ended'`, the motion monitor has ended, so nothing would judge the move. Nothing was driven.
 - `PositionOutOfRangeError`: `'position_out_of_range'`, the target is outside Z's configured travel and `ignore_limits` is False. Nothing was driven.
 - `AxisStateUnknownError`: Z does not know its position. Nothing was driven.
-- `MoveFaultError`: `'driver_failed'`, the board did not take the command; `'board_lost'`, the board is no longer connected.
+- `MoveFaultError`: `'driver_failed'`, the board did not take the move's first target; `'board_lost'`, the board is no longer connected.
 
 **Outcomes by REST status**
 
@@ -8141,13 +8143,14 @@ The target of every stage axis the scope has a position for (where it is command
 
 The last target this API wrote to the board for each axis, while
 the move runs and after it arrives: the commanded number, not the
-polled position, which sits up to a microstep off it. A relative
+polled position, which sits up to a microstep off it. While a Z
+move's backlash leg runs, it is the move's final target, the one it
+approaches from below once the leg arrives. A relative
 move's target is the board's own target plus the offset, so it
 carries that target's microstep rounding. Where no target was
 reached it is the polled position: before the axis's first move,
-after a home, after a STOP ended the move, and while a move has not
-yet written its final target (a Z backlash leg). A refused move
-writes nothing, so the previous target stands.
+after a home, and after a STOP ended the move, its leg included. A
+refused move writes nothing, so the previous target stands.
 
 An axis whose position is not known -- UNKNOWN or HOMING, or every
 axis while the motor board is lost, as `axis_positions` answers
