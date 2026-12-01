@@ -110,7 +110,7 @@ from lumascope import ScopeSession
 
 lumascope.configure_logging(log_files=False)        # before any session call: no log file
 session = ScopeSession.create(
-    {'simulator_tier': 'fast', 'live_folder': '/tmp/my_run'},   # stills and runs go here
+    {'live_folder': '/tmp/my_run'},                     # stills and runs go here
     source_path='.',
     simulate=True,
 )
