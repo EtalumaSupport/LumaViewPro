@@ -167,19 +167,16 @@ class TestWhatASubscriberHears:
     def test_a_fault_whose_type_says_fatal_is_shown_through_the_mute_with_its_remedy(
         self, session, unattended_run
     ):
-        from _lumascope.modules.exceptions import Remedy
+        from _lumascope.modules.exceptions import Remedy, RunFailedError
 
         remedy = Remedy('recover_file_writer', 'Discard and unlock', 'Keep waiting')
-
-        class _WriterStalledError(Exception):
-            fatal = True
-
-            def __init__(self):
-                super().__init__('The file writer stopped.')
-                self.remedy = remedy
+        # A fault whose type says fatal, given a remedy as every outcome
+        # takes one: per instance, on the field the root declares.
+        fault = RunFailedError(reason='camera_failure', message='The camera stopped.')
+        fault.remedy = remedy
 
         heard = _listening(session)
-        notifications.report_outcome(_WriterStalledError(), solicited=False, category='Files')
+        notifications.report_outcome(fault, solicited=False, category='Files')
 
         assert [(n.kind, n.fatal, n.shown, n.remedy) for n in heard] == [
             (OutcomeKind.FAULT, True, True, remedy)

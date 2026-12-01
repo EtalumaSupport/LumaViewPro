@@ -15,7 +15,25 @@ class that keeps the built-in base it has (``Exception``, ``ValueError``,
 
 from collections.abc import Mapping
 from enum import StrEnum
-from typing import ClassVar
+from typing import ClassVar, Protocol
+
+
+class RemedyLike(Protocol):
+    """An outcome's remedy as the root declares it: what ``Remedy`` is.
+
+    A protocol because ``Remedy`` is defined in ``modules/exceptions.py``,
+    which this module, imported by drivers, may not import; ``Remedy`` is
+    the one class that satisfies it.
+    """
+
+    @property
+    def member(self) -> str: ...
+
+    @property
+    def confirm_text(self) -> str: ...
+
+    @property
+    def cancel_text(self) -> str: ...
 
 
 class RefusalCause(StrEnum):
@@ -140,11 +158,16 @@ class LumascopeError(BaseException):
         titles: Each reason's title, on a class whose title differs by
             reason; it may hold more reasons than the class carries, where
             it is a store several classes share.
+        remedy: The ``Remedy`` that answers this outcome, when one exists;
+            the reporter then shows it as an offer to take it. Set per
+            instance: one reason of a type can have a remedy that its others
+            do not. None for every outcome that has none, whatever its kind.
     """
 
     reason: str = _Reason()
     cause: RefusalCause | None = _Cause()
     title: str = _Title()
+    remedy: RemedyLike | None = None
     causes: ClassVar[Mapping[str, RefusalCause | None]]
     titles: ClassVar[Mapping[str, str]]
     same_fact_as: ClassVar[tuple[type['LumascopeError'], ...]] = ()

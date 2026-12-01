@@ -155,15 +155,11 @@ class Refusal(LumascopeError):  # noqa: N818 -- a kind of outcome, not an error
     under its class in Outcomes: whether the same request could succeed
     later with the caller changing nothing.
 
-    Attributes:
-        remedy: The action that answers this refusal, when one exists; the
-            reporter then shows the refusal as an offer to take it. Set per
-            instance: one reason of a refusal type can have a remedy that its
-            others do not.
+    A refusal with a remedy (the root's ``remedy``) is shown as an offer to
+    take it.
     """
 
     title: str
-    remedy: Remedy | None = None
     _needs_cause = True
 
 
@@ -273,7 +269,6 @@ class Notice(LumascopeError):  # noqa: N818 -- a kind of outcome, not an error
     """
 
     title: str
-    remedy: Remedy | None = None
     _needs_cause = None
 
 

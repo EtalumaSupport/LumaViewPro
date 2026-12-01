@@ -32,6 +32,7 @@ from enum import StrEnum
 from av.error import FFmpegError
 
 from _lumascope.lib import profile_trace
+from _lumascope.lib.lumascope_error import LumascopeError
 from _lumascope.modules.exceptions import (
     INTERNAL_FAULT_SENTENCE,
     InputFramesUnusableError,
@@ -229,7 +230,9 @@ def outcome_of(exception: BaseException) -> Outcome:
             else getattr(type(exception), 'person_words', INTERNAL_FAULT_SENTENCE)
         ),
         reason=getattr(exception, 'reason', None) or '',
-        remedy=getattr(exception, 'remedy', None),
+        # Every outcome the scope raises declares its remedy; anything
+        # else, a Python error or a cancellation, has none.
+        remedy=exception.remedy if isinstance(exception, LumascopeError) else None,
         fatal=fault and bool(getattr(exception, 'fatal', False)),
         cause=_cause_of(exception) if not fault else None,
     )

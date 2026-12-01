@@ -85,15 +85,14 @@ _LINE = 88
 # A path a user cannot import or open: the private package, or the
 # checkout's source folder. What a reader is told to use is ``lumascope``.
 PRIVATE_PATH = re.compile(r'\b_lumascope\b|(?<![\w/.])src/')
-# The fields an outcome carries by its kind: the root's, on every outcome,
-# and a refusal's remedy. The reference publishes them in those classes'
-# entries, never with ``@api_fields``: each is a member every REST problem
-# carries already, which a published field would add twice
+# The fields an outcome carries by its kind: the root's, on every outcome.
+# The reference publishes them in the root's entry, never with
+# ``@api_fields``: each is a member every REST problem carries already,
+# which a published field would add twice
 # (``tests/guards/test_an_outcomes_published_fields_reach_its_problem.py``),
 # and the root is on the floor layer, which may not import the marker.
 OUTCOME_FIELDS: dict[type, tuple[str, ...]] = {
-    LumascopeError: ('reason', 'cause', 'title'),
-    Refusal: ('remedy',),
+    LumascopeError: ('reason', 'cause', 'title', 'remedy'),
 }
 
 # Each door a member's marks can name, with its meaning, from ``Admission``.

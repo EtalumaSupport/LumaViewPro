@@ -14438,6 +14438,7 @@ The root of every exception the scope raises: catch it to catch them all.
 - <a id="LumascopeError.reason"></a>`reason`: `str` -- The machine-readable code a client branches on: one of the reasons its class lists under Outcomes, set where the outcome is raised, or the class's one reason.
 - <a id="LumascopeError.cause"></a>`cause`: `RefusalCause | None` -- Whether the same request could succeed later: its reason's cause in its class's list; None for a fault and a notice that is only reported.
 - <a id="LumascopeError.title"></a>`title`: `str` -- The heading a person reads: its class's one title, or its reason's.
+- <a id="LumascopeError.remedy"></a>`remedy`: `RemedyLike | None` -- The `Remedy` that answers this outcome, when one exists; the reporter then shows it as an offer to take it. Set per instance: one reason of a type can have a remedy that its others do not. None for every outcome that has none, whatever its kind.
 
 <a id="AlreadyStartedError"></a>
 ### `lumascope.AlreadyStartedError`
@@ -17164,9 +17165,8 @@ Every reason a refusal carries maps to its `RefusalCause`, listed
 under its class in Outcomes: whether the same request could succeed
 later with the caller changing nothing.
 
-**Fields**
-
-- <a id="Refusal.remedy"></a>`remedy`: `Remedy | None` -- The action that answers this refusal, when one exists; the reporter then shows the refusal as an offer to take it. Set per instance: one reason of a refusal type can have a remedy that its others do not.
+A refusal with a remedy (the root's `remedy`) is shown as an offer to
+take it.
 
 <a id="RestServerNotStartedError"></a>
 ### `lumascope.RestServerNotStartedError`

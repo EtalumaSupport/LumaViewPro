@@ -382,6 +382,19 @@ class TestEveryHostReadsAnOutcomeAlike:
             'bad shape (3,)',
         )
 
+    def test_an_outcome_of_any_kind_with_no_remedy_answers_none(self):
+        """``remedy`` is every outcome's field: a fault that never has one answers None, as a refusal does."""
+        from _lumascope.modules.exceptions import CaptureFailedError, LiveFolderPathRefusedError
+        from _lumascope.modules.notification_center import outcome_of
+
+        fault = CaptureFailedError('no_frame')
+        refusal = LiveFolderPathRefusedError('outside_live_folder', '..', 'Not there.')
+
+        assert (fault.remedy, refusal.remedy) == (None, None)
+        assert outcome_of(fault).remedy is None
+        # Anything the scope does not raise has no remedy to offer.
+        assert outcome_of(ValueError('bad shape (3,)')).remedy is None
+
     def test_a_quiet_kind_crosses_a_wire_as_its_value(self):
         from _lumascope.modules.notification_center import OutcomeKind
 

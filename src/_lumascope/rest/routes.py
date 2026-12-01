@@ -27,8 +27,8 @@ import typing
 import pydantic
 
 from _lumascope.modules import api_surface, wire_encoding
-from _lumascope.modules.exceptions import Refusal, RefusalCause
-from _lumascope.modules.notification_center import OutcomeKind
+from _lumascope.modules.exceptions import RefusalCause
+from _lumascope.modules.notification_center import Outcome, OutcomeKind
 from _lumascope.modules.operation import Operation
 from _lumascope.modules.wire_encoding import WireMember, WireParameter
 
@@ -649,11 +649,13 @@ class RefusalAnswer(pydantic.BaseModel):
     remedy: _REMEDY
 
 
-# A refusal's remedy, described as the record every other answer carrying
-# one is, so the remedy is one component.
+# An outcome's remedy, described as the record every other answer carrying
+# one is, so the remedy is one component: read from the Outcome a problem's
+# remedy is written from, which names the Remedy record the root's protocol
+# stands for.
 _REMEDY = answer_type(
     wire_encoding.outbound(
-        wire_encoding.field_text(Refusal, 'remedy'),
+        wire_encoding.field_text(Outcome, 'remedy'),
         wire_encoding.project_classes(),
         wire_encoding.project_aliases(),
     )
@@ -679,7 +681,7 @@ class Problem(pydantic.BaseModel):
         description='Whether the same request could succeed later; null for a fault.'
     )
     remedy: _REMEDY = pydantic.Field(
-        description='The one action that answers a refusal, when one exists.'
+        description='The one action that answers the outcome, when one exists, whatever its kind.'
     )
 
 
