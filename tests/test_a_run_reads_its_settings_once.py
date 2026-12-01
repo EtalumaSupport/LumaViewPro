@@ -76,6 +76,8 @@ def _runner_over_a_store_edited_after_the_first_read():
     type(session).settings_snapshot = PropertyMock(side_effect=snapshot)
     session.plate_position_on.return_value = _POSITION
     session.scope.objective_helper.get_objective_info.return_value = objective(magnification=10)
+    # No control session is held: the engine's judge answers no refusal.
+    session._sequenced_capture_runner.control_refusal.return_value = None
     return ProtocolRunner(session, engine=session._sequenced_capture_runner)
 
 

@@ -1250,37 +1250,50 @@ class SequencedCaptureRunner:
                 axes_without_position=unknown_axes,
             )
 
+    def control_refusal(
+        self, borrowed_claim: BorrowedClaim | None
+    ) -> ControlSessionRefusedError | None:
+        """The refusal of a run this thread's caller asks for while another holds a control session, or None.
+
+        Asked first by ``prepare``, and at the entry of a start that reads
+        the scope or builds its protocol before ``prepare``: the session is
+        what stands in such a caller's way, and no argument it corrects gets
+        past it, so it is told before anything about its arguments. The
+        session's status does not ask it, so its answer stays the
+        activity's whoever reads it.
+
+        Args:
+            borrowed_claim: The claim the run is lent, as ``prepare`` takes
+                it; None for a run that takes the session's own.
+
+        Raises:
+            Nothing.
+        """
+        claim = borrowed_claim if borrowed_claim is not None else self._activity_claim
+        session = claim.refusing_control(current_taking())
+        return None if session is None else control_refused(session)
+
     def state_refusal(
-        self, claim: 'ActivityClaim | BorrowedClaim', *, for_this_caller: bool = False
-    ) -> ProtocolRunRefusedError | ControlSessionRefusedError | None:
+        self, claim: 'ActivityClaim | BorrowedClaim'
+    ) -> ProtocolRunRefusedError | None:
         """The refusal a run would get now for the scope's state alone, or None.
 
         The gates that need no protocol and make no hardware exchange: what
         holds ``claim``, a run already live, a run's files still writing, a
         build on the post-processing lane, an
         orphaned autofocus sweep, a part not connected. ``prepare`` raises
-        this first and the session's status reads it, so the two cannot
-        disagree. Read without the run lock: a run-state listener asks it
-        from inside a run's own transition. None does not mean a run would
-        start: the protocol, the positions, the camera feed and the
-        interlocks are ``prepare``'s to judge.
+        this after ``control_refusal`` and the session's status reads it, so
+        the two cannot disagree. Read without the run lock: a run-state
+        listener asks it from inside a run's own transition. None does not
+        mean a run would start: the protocol, the positions, the camera feed
+        and the interlocks are ``prepare``'s to judge.
 
         Args:
             claim: The claim the run would take, or the one it was lent.
-            for_this_caller: Also refuse while a control session is held by
-                someone other than the caller on this thread, with
-                ``ControlSessionRefusedError``. ``prepare`` asks it; the
-                status does not, so its answer stays the activity's whoever
-                reads it.
 
         Raises:
             Nothing.
         """
-        if for_this_caller:
-            session = claim.refusing_control(current_taking())
-            if session is not None:
-                return control_refused(session)
-
         # A foreign exclusive activity (a video recording, a diagnostic) is
         # the durable, user-actionable reason a run cannot start -- so a
         # refusal for the transient file drain below would report "files
@@ -1446,7 +1459,7 @@ class SequencedCaptureRunner:
         """
         started = time.monotonic()
         claim = borrowed_claim if borrowed_claim is not None else self._activity_claim
-        refusal = self.state_refusal(claim, for_this_caller=True)
+        refusal = self.control_refusal(borrowed_claim) or self.state_refusal(claim)
         if refusal is not None:
             raise refusal
 

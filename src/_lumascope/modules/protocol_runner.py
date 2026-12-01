@@ -304,6 +304,7 @@ class ProtocolRunner:
         """
         import _lumascope.modules.config_helpers as config_helpers
 
+        self._refuse_while_controlled(None)
         settings = self.session.capture_settings_snapshot()
         input_config = config_helpers.get_composite_capture_config_from_settings(
             settings,
@@ -398,7 +399,7 @@ class ProtocolRunner:
                 through. Nothing is started.
             ArgumentRefusedError: ``'channel_unknown'``, or
                 ``'no_channel_selected'`` for None; asked before anything
-                is read from the scope.
+                is read from the scope, after the control session.
             HardwareCommandRefusedError: ``'not_connected'``, the motor
                 controller is not connected, so the position the run is
                 built around cannot be read. Nothing is started.
@@ -441,6 +442,7 @@ class ProtocolRunner:
         """
         import _lumascope.modules.config_helpers as config_helpers
 
+        self._refuse_while_controlled(claim)
         refuse_unknown_channel(channel)
         settings = self.session.capture_settings_snapshot()
         input_config = config_helpers.get_standalone_capture_config_from_settings(
@@ -629,7 +631,7 @@ class ProtocolRunner:
                 through. Nothing is started.
             ArgumentRefusedError: ``'channel_unknown'``, or
                 ``'no_channel_selected'`` for None; asked before anything
-                is read from the scope.
+                is read from the scope, after the control session.
             HardwareCommandRefusedError: ``'not_connected'``, the motor
                 controller is not connected, so the position the run is
                 built around cannot be read. Nothing is started.
@@ -675,6 +677,7 @@ class ProtocolRunner:
         """
         import _lumascope.modules.config_helpers as config_helpers
 
+        self._refuse_while_controlled(None)
         refuse_unknown_channel(channel)
         settings = self.session.capture_settings_snapshot()
         position = self.session.plate_position_on(settings['protocol']['labware'])
@@ -1253,6 +1256,22 @@ class ProtocolRunner:
                 message, settled.merge_reason, merge_failure=settled.merge_failure
             )
         return settled
+
+    def _refuse_while_controlled(self, claim: HeldClaim | None) -> None:
+        """Refuse a start, at its entry, whose caller another's control session stands in the way of.
+
+        For a start that reads the scope or builds its protocol before
+        ``prepare``: the session is told before anything about the start's
+        arguments, asked of the claim the run will take, a lent ``claim``'s
+        when it runs under one.
+
+        Raises:
+            ControlSessionRefusedError: ``'control_session_held'``, a
+                control session is held by someone else.
+        """
+        refusal = self._executor.control_refusal(claim.lend() if claim is not None else None)
+        if refusal is not None:
+            raise refusal
 
     def _run(
         self,

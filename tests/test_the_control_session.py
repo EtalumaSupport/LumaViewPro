@@ -33,7 +33,9 @@ from _lumascope.modules.operation import Operation
 from tests.scope_fakes import home_sim_scope
 from _lumascope.modules.caller import Caller, calling
 from _lumascope.modules.lumascope_api.illumination import LedState
+from _lumascope.lib.lumascope_error import LumascopeError
 from _lumascope.modules.exceptions import (
+    ArgumentRefusedError,
     ControlSessionRefusedError,
     HardwareCommandRefusedError,
     SessionClosingError,
@@ -365,6 +367,43 @@ class TestEveryDoorRefusesAsOneClass:
             sim_session.show_channel(other)
         assert refused.value.reason == 'control_session_held'
         assert sim_session.shown_channel.channel != other
+
+    def test_a_run_start_is_refused_for_the_session_before_its_arguments(self, sim_session, held):
+        """A start a non-holder asks with a wrong channel is refused for the session, not the channel.
+
+        What stands in the caller's way is the session, which no argument it
+        could correct would get past; the holder's own wrong channel is still
+        refused for the channel.
+        """
+        runner = sim_session.protocol_runner()
+        answered = {}
+        for label, start in {
+            'start_zstack': lambda: runner.start_zstack('NoSuchChannel'),
+            'start_autofocus': lambda: runner.start_autofocus('NoSuchChannel'),
+            'start_zstack(None)': lambda: runner.start_zstack(None),
+        }.items():
+            try:
+                start()
+            except LumascopeError as refused:
+                answered[label] = refused.reason
+        assert answered == dict.fromkeys(
+            ('start_zstack', 'start_autofocus', 'start_zstack(None)'), 'control_session_held'
+        )
+        assert sim_session._activity_claim.holder is None
+        with sim_session.acting_in_control(held), pytest.raises(ArgumentRefusedError) as own:
+            runner.start_zstack('NoSuchChannel')
+        assert own.value.reason == 'channel_unknown'
+
+    @pytest.mark.parametrize('sim_session', [{'objective_confirmed': None}], indirect=True)
+    def test_a_composite_is_refused_for_the_session_before_its_objective(self, sim_session, held):
+        """A composite a non-holder asks with no objective confirmed is refused for the session.
+
+        Without a confirmed objective the composite cannot be built; the
+        session is still what stands in the caller's way, and it is told first.
+        """
+        with pytest.raises(ControlSessionRefusedError) as refused:
+            sim_session.protocol_runner().start_composite()
+        assert refused.value.reason == 'control_session_held'
 
 
 class TestGuardedWrites:
