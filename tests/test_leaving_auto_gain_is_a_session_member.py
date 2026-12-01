@@ -39,7 +39,8 @@ _GAIN_DB = 7.0
 
 def _armed(session, layer='BF', exposure_ms=_EXPOSURE_MS):
     """Show *layer* at *exposure_ms* and arm its auto-gain: the simulated loop
-    converges the gain to the middle of its bounds and leaves the exposure."""
+    leaves the exposure and puts the gain at its lower bound, or at its upper
+    bound when the exposure is at the ceiling."""
     session.set_channel_settings(layer, exposure_ms=exposure_ms)
     session.set_channel_settings(layer, gain_db=_GAIN_DB)
     session.show_channel(layer)
@@ -82,8 +83,8 @@ def test_turning_off_stores_what_the_lock_reached(sim_session, exposure_ms, stat
 
 
 def test_the_stored_values_carry_the_settings_resolution(sim_session):
-    sim_session.update_settings('protocol.autogain.min_gain_db', 2.0)
-    sim_session.update_settings('protocol.autogain.max_gain_db', 2.12)
+    sim_session.update_settings('protocol.autogain.min_gain_db', 2.06)
+    sim_session.update_settings('protocol.autogain.max_gain_db', 2.5)
     _armed(sim_session, exposure_ms=5.0049)
 
     sim_session.set_channel_settings('BF', auto_gain=False)

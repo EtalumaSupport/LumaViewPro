@@ -9387,7 +9387,7 @@ minimum gain above the maximum, `'gain_range_inverted'`.
 
 - <a id="AutoGainSettings.max_exposure_ms"></a>`max_exposure_ms`: `float | None = None` -- The longest exposure the loop may set, in ms, above 0; None for the camera's own longest.
 - <a id="AutoGainSettings.max_gain_db"></a>`max_gain_db`: `float` -- The highest gain the loop may set, in dB, at least `min_gain_db`.
-- <a id="AutoGainSettings.min_exposure_ms"></a>`min_exposure_ms`: `float | None = None` -- The exposure at or below which a lock is `AT_MINIMUM`, in ms, above 0; None for no floor.
+- <a id="AutoGainSettings.min_exposure_ms"></a>`min_exposure_ms`: `float | None = None` -- The exposure at or below which a lock with gain at its minimum is `AT_MINIMUM`, in ms, above 0; None for no floor.
 - <a id="AutoGainSettings.min_gain_db"></a>`min_gain_db`: `float` -- The lowest gain the loop may set, in dB, 0 or more.
 - <a id="AutoGainSettings.target_brightness"></a>`target_brightness`: `float` -- The brightness the loop drives the frame to, a fraction of full scale: above 0, at most 1.
 
@@ -13690,11 +13690,17 @@ Held in: [`AutoGainLock.state`](#AutoGainLock.state), [`FrameRecord.auto_gain`](
 
 Where a continuous auto-gain arm landed when the capture locked it.
 
-CONVERGED: exposure inside the channel class's usable range.
-AT_MAXIMUM: exposure pinned at the class ceiling -- the scene is too dark
-    for the range, so target brightness was not reached.
-AT_MINIMUM: exposure at or below the class usable floor -- the scene
-    is too bright for the range.
+The camera's loop moves two axes, exposure and gain, so a limit state
+is the pair at one end of both; an exposure at its ceiling with gain
+still under its limit is a converged lock, the loop having raised gain
+instead.
+
+CONVERGED: target brightness reached inside the arm's range.
+AT_MAXIMUM: exposure at the arm's ceiling and gain at its maximum -- the
+    scene is too dark for the range, so target brightness was not
+    reached.
+AT_MINIMUM: exposure at or below the class usable floor and gain at its
+    minimum -- the scene is too bright for the range.
 FAILED: the camera reported no usable achieved value, so the capture
     ran without an exposure/gain evidence gate.
 The limit states are outcomes, not failures: the frame is saved with
@@ -15772,9 +15778,11 @@ Reason `duplicate_capture_filenames`: no cause, reported, never an answer.
 
 A notice; bases `Notice`, `Exception`.
 
-Auto-gain reached its exposure ceiling and the scene was still too dark.
+Auto-gain reached its exposure ceiling and its gain limit, and the
+scene was still too dark.
 
-The setting keeps the ceiling; the person can add light or raise it.
+The setting keeps the ceiling; the person can add light or raise either
+limit.
 
 Reason `exposure_at_maximum`: no cause, reported, never an answer.
 

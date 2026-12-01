@@ -116,11 +116,17 @@ _guarded_write = guarded_write(lambda camera: camera._scope._activity_claim)
 class AutoGainConvergence(enum.StrEnum):
     """Where a continuous auto-gain arm landed when the capture locked it.
 
-    CONVERGED: exposure inside the channel class's usable range.
-    AT_MAXIMUM: exposure pinned at the class ceiling -- the scene is too dark
-        for the range, so target brightness was not reached.
-    AT_MINIMUM: exposure at or below the class usable floor -- the scene
-        is too bright for the range.
+    The camera's loop moves two axes, exposure and gain, so a limit state
+    is the pair at one end of both; an exposure at its ceiling with gain
+    still under its limit is a converged lock, the loop having raised gain
+    instead.
+
+    CONVERGED: target brightness reached inside the arm's range.
+    AT_MAXIMUM: exposure at the arm's ceiling and gain at its maximum -- the
+        scene is too dark for the range, so target brightness was not
+        reached.
+    AT_MINIMUM: exposure at or below the class usable floor and gain at its
+        minimum -- the scene is too bright for the range.
     FAILED: the camera reported no usable achieved value, so the capture
         ran without an exposure/gain evidence gate.
     The limit states are outcomes, not failures: the frame is saved with
@@ -131,6 +137,40 @@ class AutoGainConvergence(enum.StrEnum):
     AT_MAXIMUM = 'AT_MAXIMUM'
     AT_MINIMUM = 'AT_MINIMUM'
     FAILED = 'FAILED'
+
+
+# How near an axis's limit the achieved value is still at it: an exposure is
+# read back quantised to the sensor's line time, a gain to the node's step.
+_EXPOSURE_AT_LIMIT = 0.01
+_GAIN_AT_LIMIT_DB = 0.05
+
+
+def _lock_state(
+    exposure_ms: float,
+    gain_db: float,
+    settings: AutoGainSettings,
+    ceiling_ms: float | None,
+) -> AutoGainConvergence:
+    """Where an arm landed, judged on both of the loop's axes.
+
+    ``ceiling_ms`` is the exposure ceiling the arm wrote, resolved against
+    the camera's range; the gain limits are the arm's own, which the camera
+    took or refused the arm.
+    """
+    floor = settings.min_exposure_ms or None
+    if (
+        ceiling_ms is not None
+        and exposure_ms >= ceiling_ms * (1 - _EXPOSURE_AT_LIMIT)
+        and gain_db >= settings.max_gain_db - _GAIN_AT_LIMIT_DB
+    ):
+        return AutoGainConvergence.AT_MAXIMUM
+    if (
+        floor is not None
+        and exposure_ms <= floor * (1 + _EXPOSURE_AT_LIMIT)
+        and gain_db <= settings.min_gain_db + _GAIN_AT_LIMIT_DB
+    ):
+        return AutoGainConvergence.AT_MINIMUM
+    return AutoGainConvergence.CONVERGED
 
 
 class CameraAutoMode(enum.StrEnum):
@@ -168,8 +208,8 @@ class AutoGainSettings:
             ``min_gain_db``.
         max_exposure_ms: The longest exposure the loop may set, in ms, above
             0; None for the camera's own longest.
-        min_exposure_ms: The exposure at or below which a lock is
-            ``AT_MINIMUM``, in ms, above 0; None for no floor.
+        min_exposure_ms: The exposure at or below which a lock with gain at
+            its minimum is ``AT_MINIMUM``, in ms, above 0; None for no floor.
     """
 
     target_brightness: float
@@ -2421,12 +2461,7 @@ class CameraAPI:
                 write_back(value)
             except CameraSettingRejected as rejected:
                 self._report_refused_write(rejected)
-        if ceiling is not None and exp_ms >= ceiling * 0.99:
-            state = AutoGainConvergence.AT_MAXIMUM
-        elif floor is not None and exp_ms <= floor:
-            state = AutoGainConvergence.AT_MINIMUM
-        else:
-            state = AutoGainConvergence.CONVERGED
+        state = _lock_state(exp_ms, gain, settings, ceiling)
         line = (
             f'[AG CONVERGE] locked: state={state.value} exposure={exp_ms:.3f} ms '
             f'gain={gain:.2f} dB (class floor={floor} ms ceiling={ceiling} ms)'
@@ -2462,7 +2497,7 @@ class CameraAPI:
         if not lock.resume_after_capture:
             return
         if lock.state == AutoGainConvergence.AT_MAXIMUM:
-            outcome = ExposureAtMaximumNotice(lock.ceiling_ms)
+            outcome = ExposureAtMaximumNotice(lock.ceiling_ms, lock.settings.max_gain_db)
         elif lock.state == AutoGainConvergence.AT_MINIMUM:
             outcome = ExposureAtMinimumNotice(lock.exposure_ms, lock.settings.min_exposure_ms)
         elif lock.state == AutoGainConvergence.FAILED:

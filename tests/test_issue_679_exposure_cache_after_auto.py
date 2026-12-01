@@ -121,8 +121,8 @@ class TestAutoGainOnceRefreshesCache:
     refresh must fire."""
 
     def test_auto_gain_once_refreshes_cache(self, sim_camera):
-        # The simulator's auto_gain_once converges gain to the
-        # midpoint of [min_gain_db, max_gain_db]; that's the hardware
+        # The simulator's auto_gain_once moves the gain to its lower
+        # bound (the exposure is under any ceiling); that's the hardware
         # value the cache must catch up to.
         camera, cam = sim_camera
         camera.set_gain_db(5.0)

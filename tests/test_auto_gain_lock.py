@@ -29,7 +29,11 @@ import pytest
 import _lumascope.modules.config_helpers as config_helpers
 from _lumascope.lib.log_helpers import VERBOSE
 from _lumascope.drivers.exceptions import CameraReadFailedError
-from _lumascope.modules.exceptions import CaptureFailedError, ExposureAtMinimumNotice
+from _lumascope.modules.exceptions import (
+    CaptureFailedError,
+    ExposureAtMaximumNotice,
+    ExposureAtMinimumNotice,
+)
 from _lumascope.drivers.camera import ImageHandlerBase
 from _lumascope.drivers.simulated_camera import SimulatedCamera
 from _lumascope.modules.lumascope_api import Lumascope
@@ -92,11 +96,20 @@ class _ChunkAeSim(SimulatedCamera):
     On auto_gain(True, ..., ae_max_exposure_ms=c) the auto loop lands the
     exposure on clamp(ae_lands_on_ms, camera_floor_ms, c): the value the
     camera picks is deliberately NOT the value the caller last requested.
+    The gain lands where the simulator's loop puts it for that exposure,
+    or on ``gain_lands_on_db`` when given: the gain a field's brightness
+    drives the loop to, which the simulator has no brightness to reach.
     """
 
-    def __init__(self, ae_lands_on_ms: float, camera_floor_ms: float = 0.03):
+    def __init__(
+        self,
+        ae_lands_on_ms: float,
+        camera_floor_ms: float = 0.03,
+        gain_lands_on_db: float | None = None,
+    ):
         super().__init__()
         self.ae_lands_on_ms = ae_lands_on_ms
+        self.gain_lands_on_db = gain_lands_on_db
         self.camera_floor_ms = camera_floor_ms
         self.chunks_absent = False
         self.fail_readback = False
@@ -117,7 +130,13 @@ class _ChunkAeSim(SimulatedCamera):
                 ceiling = ae_max_exposure_ms if ae_max_exposure_ms is not None else 1e9
                 landed = min(max(self.ae_lands_on_ms, self.camera_floor_ms), ceiling)
                 self._exposure_us = landed * 1000.0
-                self._gain = ((min_gain_db or 0.0) + (max_gain_db or 20.0)) / 2.0
+                self._auto_gain_min = min_gain_db or 0.0
+                self._auto_gain_max = max_gain_db or 20.0
+                self._gain = (
+                    self.gain_lands_on_db
+                    if self.gain_lands_on_db is not None
+                    else self._converged_gain(ae_max_exposure_ms)
+                )
         return True
 
     def get_exposure_t(self) -> float:
@@ -142,8 +161,10 @@ class _StubIllumination:
         return ()
 
 
-def _build(ae_lands_on_ms: float) -> tuple[ImagingAPI, CameraAPI, _ChunkAeSim]:
-    cam = _ChunkAeSim(ae_lands_on_ms)
+def _build(
+    ae_lands_on_ms: float, gain_lands_on_db: float | None = None
+) -> tuple[ImagingAPI, CameraAPI, _ChunkAeSim]:
+    cam = _ChunkAeSim(ae_lands_on_ms, gain_lands_on_db=gain_lands_on_db)
     cam.active = True
     scope = Lumascope.__new__(Lumascope)
     bind_settings_like_a_session(scope)
@@ -236,6 +257,46 @@ def test_lock_result_carries_the_value_to_store():
     _arm(camera, AG_SETTINGS_FLUORESCENCE, resume_after_capture=False)
     grab_a_frame_made_after_now(_cam)  # the lock reads the newest frame's chunks
     assert camera._lock_auto_gain_impl().stored_exposure_ms == 62.003
+
+
+# (settings, the exposure the loop lands on in ms, the gain in dB, the state)
+_LOCK_STATES = [
+    # #876's four false notices: the ceiling reached, 10 dB of gain unused.
+    (AG_SETTINGS_FLUORESCENCE, 200.0, 10.5, AutoGainConvergence.CONVERGED),
+    # #876's fifth, true: both axes at their limits.
+    (AG_SETTINGS_FLUORESCENCE, 200.0, 20.0, AutoGainConvergence.AT_MAXIMUM),
+    (AG_SETTINGS_FLUORESCENCE, 1.0, 6.0, AutoGainConvergence.CONVERGED),
+    (AG_SETTINGS_FLUORESCENCE, 1.0, 0.0, AutoGainConvergence.AT_MINIMUM),
+    (AG_SETTINGS_TRANSMITTED, 0.05, 0.0, AutoGainConvergence.AT_MINIMUM),
+]
+
+
+def test_a_lock_is_at_a_limit_only_when_exposure_and_gain_both_are():
+    """The camera's loop moves exposure and gain, so an exposure at its
+    ceiling with gain short of its limit is a converged lock, and the
+    limit states are the pair at one end of both (#876: four of five
+    "Exposure at the maximum" notices fired at 200 ms and 10.5 dB of 20)."""
+    wrong = []
+    for settings, exposure_ms, gain_db, state in _LOCK_STATES:
+        _imaging, camera, cam = _build(ae_lands_on_ms=exposure_ms, gain_lands_on_db=gain_db)
+        _arm(camera, settings, resume_after_capture=False)
+        grab_a_frame_made_after_now(cam)  # the lock reads the newest frame's chunks
+        lock = camera.lock_auto_gain()
+        if lock.state is not state:
+            wrong.append((exposure_ms, gain_db, state.value, lock.state.value))
+    assert wrong == [], '(exposure, gain, expected, got)'
+
+
+def test_a_live_view_lock_at_both_limits_names_both(centre_posts):
+    _imaging, camera, cam = _build(ae_lands_on_ms=500.0)
+    _arm(camera, AG_SETTINGS_FLUORESCENCE, resume_after_capture=True)
+    grab_a_frame_made_after_now(cam)  # the lock reads the newest frame's chunks
+    assert camera.lock_auto_gain().state is AutoGainConvergence.AT_MAXIMUM
+    assert [(n.kind, n.reason) for n in centre_posts] == [
+        (OutcomeKind.NOTICE, ExposureAtMaximumNotice.reason)
+    ]
+    assert '200 ms exposure ceiling' in centre_posts[0].message
+    assert '20 dB gain limit' in centre_posts[0].message
 
 
 def test_auto_gain_capture_failed_readback_fails_the_capture(caplog):
@@ -369,7 +430,8 @@ class _InertAeSim(_ChunkAeSim):
     behaviour the bench recorded when the exposure was armed already above
     the class cap (100 ms under a 50 ms upper limit stayed at 100 ms for
     twenty seconds while only gain moved). With the loop inert, the ONLY
-    code that can move the exposure at arm time is the API's clamp."""
+    code that can move the exposure at arm time is the API's clamp; the
+    gain moves as the simulator's loop moves it for the exposure held."""
 
     def auto_gain(
         self,
@@ -381,6 +443,10 @@ class _InertAeSim(_ChunkAeSim):
     ):
         with self._lock:
             self._auto_gain_enabled = state
+            if state:
+                self._auto_gain_min = min_gain_db or 0.0
+                self._auto_gain_max = max_gain_db or 20.0
+                self._gain = self._converged_gain(ae_max_exposure_ms)
         return True
 
 

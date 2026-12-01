@@ -284,8 +284,9 @@ def get_ag_ae_min_exposure_ms(channel: str) -> float:
     treats as usable: a setting written below it produces near-black
     protocol steps on ordinary scenes, and fluorescence / luminescence
     sliders cannot show sub-millisecond values at all. An auto-gain lock
-    at or below this floor reports AT_MINIMUM, and the exposure a caller
-    leaving auto-gain stores is floored to it (``stored_exposure_ms``).
+    at or below this floor with gain at its minimum reports AT_MINIMUM,
+    and the exposure a caller leaving auto-gain stores is floored to it
+    (``stored_exposure_ms``).
     Unknown channels fall back to the
     fluorescence floor, as the ceiling sibling does.
     """

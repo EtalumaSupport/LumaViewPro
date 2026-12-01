@@ -2126,19 +2126,31 @@ class SimulatedCamera(Camera):
             logger.debug(f'[CAM Sim   ] Gain set to {value}')
         return float(value)
 
-    def _converged_gain(self) -> float:
+    def _converged_gain(self, ae_max_exposure_ms: float | None) -> float:
         """Return the gain the simulated auto-gain loop settles on.
 
-        The midpoint of the auto-gain bounds, held inside the range the
-        gain node declares: a real body's auto loop drives the same node a
-        manual write does and cannot leave its range, so a caller whose
-        bounds reach past the profile (a ``current.json`` carried over from
-        a body with a higher ceiling) still gets a gain this camera accepts
-        when it writes it back.
+        The order Basler documents for the ``MinimizeGain`` profile LVP
+        writes: the exposure moves first and gain stays at its lower bound
+        until the exposure reaches its upper bound, then rises. The
+        simulator has no brightness to converge against, so an exposure
+        held at the ceiling stands for a field too dark for it, and gain
+        goes to its upper bound. Held inside the range the gain node
+        declares: a real body's auto loop drives the same node a manual
+        write does and cannot leave its range, so a caller whose bounds
+        reach past the profile (a ``current.json`` carried over from a body
+        with a higher ceiling) still gets a gain this camera accepts when
+        it writes it back.
+
+        Args:
+            ae_max_exposure_ms: The arm's exposure ceiling, in ms; None for
+                no ceiling.
         """
-        midpoint = (self._auto_gain_min + self._auto_gain_max) / 2.0
-        low = self.min_gain if self.min_gain is not None else midpoint
-        return min(max(midpoint, low), self.max_gain)
+        at_ceiling = (
+            ae_max_exposure_ms is not None and self._exposure_us >= ae_max_exposure_ms * 1000.0
+        )
+        gain = self._auto_gain_max if at_ceiling else self._auto_gain_min
+        low = self.min_gain if self.min_gain is not None else gain
+        return min(max(gain, low), self.max_gain)
 
     def auto_gain(
         self,
@@ -2151,16 +2163,16 @@ class SimulatedCamera(Camera):
         """Enable or disable simulated continuous auto-gain and auto-exposure.
 
         The two loops switch together, as a Basler body's ``GainAuto`` and
-        ``ExposureAuto`` do. On enable, the simulator converges immediately
-        by setting gain to the midpoint of [min_gain_db, max_gain_db].
+        ``ExposureAuto`` do. On enable, the simulator converges immediately:
+        it leaves the exposure and sets the gain ``_converged_gain`` gives.
 
         Args:
             state: True to enable, False to disable.
             target_brightness: Normalized brightness target (0.0-1.0).
             min_gain_db: Optional lower bound in dB.
             max_gain_db: Optional upper bound in dB.
-            ae_max_exposure_ms: Accepted for interface parity; the
-                simulator has no auto-exposure bound to apply.
+            ae_max_exposure_ms: The exposure ceiling; an exposure held at
+                it takes gain to ``max_gain_db``.
         """
         with self._lock:
             self._auto_gain_enabled = state
@@ -2171,7 +2183,7 @@ class SimulatedCamera(Camera):
                     self._auto_gain_min = min_gain_db
                 if max_gain_db is not None:
                     self._auto_gain_max = max_gain_db
-                self._gain = self._converged_gain()
+                self._gain = self._converged_gain(ae_max_exposure_ms)
             _cam_log.info(
                 f'sim auto_gain(state={state}, target={target_brightness}, min_db={min_gain_db}, max_db={max_gain_db})'
             )
@@ -2186,14 +2198,14 @@ class SimulatedCamera(Camera):
     ) -> None:
         """Run a single simulated auto-gain iteration.
 
-        Converges on the midpoint of [min_gain_db, max_gain_db], held inside
-        the gain node's range (see ``_converged_gain``).
+        Converges on the gain ``_converged_gain`` gives, as an arm does.
 
         Args:
             state: True to run, False to no-op.
             target_brightness: Normalized brightness target (0.0-1.0).
             min_gain_db: Optional lower bound in dB.
             max_gain_db: Optional upper bound in dB.
+            ae_max_exposure_ms: The exposure ceiling, as ``auto_gain``'s.
         """
         if state:
             with self._lock:
@@ -2202,7 +2214,7 @@ class SimulatedCamera(Camera):
                     self._auto_gain_min = min_gain_db
                 if max_gain_db is not None:
                     self._auto_gain_max = max_gain_db
-                self._gain = self._converged_gain()
+                self._gain = self._converged_gain(ae_max_exposure_ms)
 
     # ------------------------------------------------------------------
     # Test pattern

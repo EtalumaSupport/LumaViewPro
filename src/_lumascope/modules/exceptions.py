@@ -293,19 +293,21 @@ class Notice(LumascopeError):  # noqa: N818 -- a kind of outcome, not an error
 
 
 class ExposureAtMaximumNotice(Notice, Exception):  # noqa: N818 -- a notice, not an error
-    """Auto-gain reached its exposure ceiling and the scene was still too dark.
+    """Auto-gain reached its exposure ceiling and its gain limit, and the
+    scene was still too dark.
 
-    The setting keeps the ceiling; the person can add light or raise it.
+    The setting keeps the ceiling; the person can add light or raise either
+    limit.
     """
 
     title = 'Exposure at the maximum'
     causes: ClassVar[dict[str, RefusalCause | None]] = {'exposure_at_maximum': None}
 
-    def __init__(self, ceiling_ms: float):
+    def __init__(self, ceiling_ms: float, max_gain_db: float):
         super().__init__(
-            f'Auto-exposure reached the {_figures(ceiling_ms)} ms ceiling for this '
-            'channel and the scene was still too dark. Add light, or raise the '
-            "channel's auto-gain exposure ceiling."
+            f'Auto-gain reached its {_figures(ceiling_ms)} ms exposure ceiling and its '
+            f'{_figures(max_gain_db)} dB gain limit, and the scene was still too dark. '
+            "Add light, or raise the channel's exposure ceiling or the auto-gain gain limit."
         )
 
 

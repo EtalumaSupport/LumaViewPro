@@ -22,7 +22,7 @@ from tests.settings_fixtures import complete_settings
 
 
 _NOTICES = [
-    (exc.ExposureAtMaximumNotice(200.0), 'exposure_at_maximum'),
+    (exc.ExposureAtMaximumNotice(200.0, 20.0), 'exposure_at_maximum'),
     (exc.ExposureAtMinimumNotice(0.01, 0.05), 'exposure_at_minimum'),
     (exc.CapturePositionNotRecordedNotice(), 'position_not_recorded'),
     (
