@@ -2,6 +2,7 @@
 import atexit
 import math
 import threading
+import weakref  # [DIAG-I0]
 import time
 from typing import Any, ClassVar, NoReturn
 
@@ -418,6 +419,16 @@ class IDSCamera(Camera):
             self._device_key = descriptor.Key()
             step = 'its data stream'
             self.data_stream = self.active.DataStreams()[0].OpenDataStream()
+            for _k, _o in (('device', self.active), ('stream', self.data_stream)):  # [DIAG-I0]
+                try:  # [DIAG-I0]
+                    weakref.finalize(
+                        _o, logger.info, f'[DIAG-I0] released {_k} {id(_o):#x}'
+                    )  # [DIAG-I0]
+                    logger.info(f'[DIAG-I0] opened {_k} {id(_o):#x}, release watched')  # [DIAG-I0]
+                except Exception as _e:  # [DIAG-I0]
+                    logger.info(
+                        f'[DIAG-I0] opened {_k} {id(_o):#x}, release NOT watchable: {_e!r}'
+                    )  # [DIAG-I0]
             step = 'its node map'
             self.remote_nodemap = self.active.RemoteDevice().NodeMaps()[0]
             step = 'its set-up'
@@ -3106,12 +3117,14 @@ class ImageHandler(ImageHandlerBase):
         self._stop_event.set()
         self._slot.stop()
         deadline = time.monotonic() + self._STOP_JOIN_CEILING_S
+        kills = 0  # [DIAG-I0]
         for thread in (self._poll_thread, self._worker_thread):
             while thread is not None and thread.is_alive() and time.monotonic() < deadline:
                 # Unblock a poll thread parked in WaitForFinishedBuffer; harmless
                 # for the worker, which exits via the slot's stop sentinel.
                 try:
                     self.data_stream.KillWait()
+                    kills += 1  # [DIAG-I0]
                 except Exception as e:
                     logger.debug(f'[CAM Class ] KillWait unavailable: {e}')
                 thread.join(timeout=0.5)
@@ -3125,6 +3138,9 @@ class ImageHandler(ImageHandlerBase):
         if not worker_alive:
             self._worker_thread = None
         quiesced = not poll_alive and not worker_alive
+        logger.info(
+            f'[DIAG-I0] stop handler={id(self):#x} stream={id(self.data_stream):#x} KillWaits posted={kills} quiesced={quiesced}'
+        )  # [DIAG-I0]
         if not quiesced:
             _cam_log.error(
                 '[CAM Class ] IDS grab threads did not terminate within '
