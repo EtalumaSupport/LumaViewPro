@@ -10,6 +10,7 @@ in any release. Importing this module loads the whole API.
 """
 
 from _lumascope.drivers.camera import (
+    AutoGainProfile,
     Frame,
 )
 from _lumascope.drivers.exceptions import (
@@ -535,6 +536,7 @@ __all__ = [
     'AutoGainConvergence',
     'AutoGainLock',
     'AutoGainNotSettledError',
+    'AutoGainProfile',
     'AutoGainSettings',
     'AutofocusAborted',
     'AutofocusFailedError',

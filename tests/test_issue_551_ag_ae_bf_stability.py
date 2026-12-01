@@ -21,7 +21,9 @@ Fix
 - ROI now 50%x50% centered (Width.Max/2, Height.Max/2 with centered
   offsets). 16-pixel aligned per Basler ace 2 / dart step granularity.
 - AutoFunctionProfile switched to 'MinimizeGain' (pin gain low,
-  adjust exposure first).
+  adjust exposure first). Since #876 the profile is each arm's own,
+  'MinimizeGain' for transmitted light, written at the arm, and this
+  configuration writes none (``tests/test_an_auto_gain_arm_runs_its_own_profile.py``).
 
 Test approach
 -------------
@@ -49,17 +51,12 @@ from tests.camera_fakes import auto_roi_pylon_camera
 _EXPECTED_DEFAULT_ROI = (1760, 1312, 880, 656)
 
 
-def test_init_auto_gain_focus_uses_minimize_gain_profile():
-    """Every AutoFunctionProfile write must be 'MinimizeGain' -- the
-    'MinimizeExposureTime' profile caused BF gain bouncing."""
+def test_init_auto_gain_focus_writes_no_profile():
+    """The profile is the arm's, written on every arm (``auto_gain``), so
+    the connect-time configuration writes none for an arm to inherit."""
     cam = auto_roi_pylon_camera()
     cam.init_auto_gain_focus()
-    profile_writes = [value for node, value in cam.active.calls if node == 'AutoFunctionProfile']
-    assert profile_writes, 'init_auto_gain_focus must set AutoFunctionProfile. (#551)'
-    assert profile_writes == ['MinimizeGain'], (
-        f'AutoFunctionProfile must be set to "MinimizeGain" for BF '
-        f'stability; got {profile_writes}. (#551)'
-    )
+    assert [node for node, _value in cam.active.calls if node == 'AutoFunctionProfile'] == []
 
 
 def test_init_auto_gain_focus_sets_half_centered_aligned_roi():
@@ -92,10 +89,9 @@ def test_init_auto_gain_focus_zeroes_offsets_before_sizing():
         f'full centered crop {_EXPECTED_DEFAULT_ROI} (zero offsets '
         f'first, then size, then re-center); got {roi}.'
     )
-    profile_writes = [value for node, value in cam.active.calls if node == 'AutoFunctionProfile']
-    assert profile_writes == ['MinimizeGain'], (
+    assert cam.active.calls[-1][0] == 'AutoGainUpperLimit', (
         'The configuration pass must complete (a mid-sequence '
-        'OutOfRange raise would skip the profile write).'
+        'OutOfRange raise would skip the gain limits, its last writes).'
     )
 
 
@@ -115,5 +111,4 @@ def test_init_auto_gain_focus_clamps_to_autofunction_roi_node_max():
     assert (off_x, off_y) == (1264, 912), (
         f'Offsets must re-center the clamped ROI (and 16-px align); got ({off_x}, {off_y}).'
     )
-    profile_writes = [value for node, value in cam.active.calls if node == 'AutoFunctionProfile']
-    assert profile_writes == ['MinimizeGain']
+    assert cam.active.calls[-1][0] == 'AutoGainUpperLimit'

@@ -34,7 +34,7 @@ from _lumascope.modules.exceptions import (
     ExposureAtMaximumNotice,
     ExposureAtMinimumNotice,
 )
-from _lumascope.drivers.camera import ImageHandlerBase
+from _lumascope.drivers.camera import AutoGainProfile, ImageHandlerBase
 from _lumascope.drivers.simulated_camera import SimulatedCamera
 from _lumascope.modules.lumascope_api import Lumascope
 from _lumascope.modules.lumascope_api.camera import (
@@ -123,6 +123,8 @@ class _ChunkAeSim(SimulatedCamera):
         min_gain_db=None,
         max_gain_db=None,
         ae_max_exposure_ms=None,
+        ae_min_exposure_ms=None,
+        profile=AutoGainProfile.MINIMIZE_GAIN,
     ):
         with self._lock:
             self._auto_gain_enabled = state
@@ -135,7 +137,7 @@ class _ChunkAeSim(SimulatedCamera):
                 self._gain = (
                     self.gain_lands_on_db
                     if self.gain_lands_on_db is not None
-                    else self._converged_gain(ae_max_exposure_ms)
+                    else self._converged_gain(ae_max_exposure_ms, ae_min_exposure_ms, profile)
                 )
         return True
 
@@ -440,13 +442,15 @@ class _InertAeSim(_ChunkAeSim):
         min_gain_db=None,
         max_gain_db=None,
         ae_max_exposure_ms=None,
+        ae_min_exposure_ms=None,
+        profile=AutoGainProfile.MINIMIZE_GAIN,
     ):
         with self._lock:
             self._auto_gain_enabled = state
             if state:
                 self._auto_gain_min = min_gain_db or 0.0
                 self._auto_gain_max = max_gain_db or 20.0
-                self._gain = self._converged_gain(ae_max_exposure_ms)
+                self._gain = self._converged_gain(ae_max_exposure_ms, ae_min_exposure_ms, profile)
         return True
 
 

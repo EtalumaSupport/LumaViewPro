@@ -157,7 +157,13 @@ refused `CameraSettingUnsupportedError`. A channel stored with `auto_gain`
 `protocol.autogain.target_brightness`, `min_gain_db` and `max_gain_db`, with its
 exposure capped by `ag_ae_max_exposure_ms.<transmitted|fluorescence|luminescence>`
 for its kind of light, each written by path with `update_settings`
-([Settings](../api-reference.md#settings)). While the shown channel is on
+([Settings](../api-reference.md#settings)). Its kind of light also sets the
+axis the loop moves first (`AutoGainSettings.profile`): transmitted light
+exposure first (`AutoGainProfile.MINIMIZE_GAIN`); fluorescence and
+luminescence gain first (`MINIMIZE_EXPOSURE`), so the light is on for the
+shortest time, exposure growing past the channel's 1 ms floor only once gain
+is at `max_gain_db`. Settings built by hand keep `MINIMIZE_GAIN` unless they
+name a profile. While the shown channel is on
 auto-gain, the camera takes a write to them at once when no activity holds the
 scope; during a home the write is refused (`'exclusive_activity_running'`).
 

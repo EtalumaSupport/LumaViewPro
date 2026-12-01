@@ -165,6 +165,22 @@ class CameraNodeValue:
     unit: str
 
 
+class AutoGainProfile(enum.StrEnum):
+    """Which axis a camera's auto loop moves first toward its target.
+
+    Attributes:
+        MINIMIZE_GAIN: Exposure first; gain rises from its lower bound only
+            once exposure is at its upper bound. Read noise stays lowest,
+            at the cost of exposure time: transmitted light, which is bright.
+        MINIMIZE_EXPOSURE: Gain first; exposure grows from its lower bound
+            only once gain is at its upper bound. The light is on for the
+            shortest time: emitted light, which bleaches.
+    """
+
+    MINIMIZE_GAIN = 'minimize_gain'
+    MINIMIZE_EXPOSURE = 'minimize_exposure'
+
+
 class CameraNodeHasNoValue(enum.StrEnum):
     """A named node the camera has that holds no value to read, by why.
 
@@ -2322,6 +2338,8 @@ class Camera(ABC):
         min_gain_db: float | None = None,
         max_gain_db: float | None = None,
         ae_max_exposure_ms: float | None = None,
+        ae_min_exposure_ms: float | None = None,
+        profile: AutoGainProfile = AutoGainProfile.MINIMIZE_GAIN,
     ) -> None:
         """Enable or disable continuous auto-gain, with auto-exposure.
 
@@ -2336,6 +2354,9 @@ class Camera(ABC):
             ae_max_exposure_ms: Optional per-channel-class upper bound (ms)
                 on the exposure auto-exposure may drive to. Honored where
                 the driver supports auto-exposure bounds; ignored otherwise.
+            ae_min_exposure_ms: Optional lower bound (ms) on that exposure;
+                None for the camera's own shortest. Honored as the upper.
+            profile: Which axis the loop moves first.
 
         Raises:
             CameraWriteFailedError: The camera does not offer it or did not
@@ -2377,6 +2398,8 @@ class Camera(ABC):
         min_gain_db: float | None = None,
         max_gain_db: float | None = None,
         ae_max_exposure_ms: float | None = None,
+        ae_min_exposure_ms: float | None = None,
+        profile: AutoGainProfile = AutoGainProfile.MINIMIZE_GAIN,
     ) -> None:
         """Run a single auto-gain iteration.
 
@@ -2387,6 +2410,9 @@ class Camera(ABC):
             max_gain_db: Optional upper bound in dB.
             ae_max_exposure_ms: Optional per-channel-class exposure upper
                 bound (ms); honored where the driver supports it.
+            ae_min_exposure_ms: Optional exposure lower bound (ms), as
+                ``auto_gain``'s.
+            profile: Which axis the loop moves first.
 
         Raises:
             CameraWriteFailedError: The camera does not offer it or did not

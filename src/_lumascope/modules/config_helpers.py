@@ -21,6 +21,7 @@ import _lumascope.modules.binning as binning
 import _lumascope.modules.common_utils as common_utils
 import _lumascope.modules.image_mode as image_mode
 import _lumascope.modules.wall_time as wall_time
+from _lumascope.drivers.camera import AutoGainProfile
 from _lumascope.lib.real_numbers import is_finite_number
 from _lumascope.lvp_logger import logger, metrics_logger
 from _lumascope.modules.acquire_mode import AcquireMode
@@ -291,6 +292,15 @@ def get_ag_ae_min_exposure_ms(channel: str) -> float:
     fluorescence floor, as the ceiling sibling does.
     """
     return DEFAULT_AG_AE_MIN_EXPOSURE_MS[_ag_ae_channel_class(channel)]
+
+
+def get_ag_ae_profile(channel: str) -> AutoGainProfile:
+    """Return the axis auto-gain moves first for a channel's class.
+
+    Unknown channels fall back to the fluorescence profile, as the floor
+    and the ceiling do.
+    """
+    return AG_AE_PROFILE[_ag_ae_channel_class(channel)]
 
 
 def _ag_ae_channel_class(channel: str) -> Modality:
@@ -1012,6 +1022,18 @@ DEFAULT_AG_AE_MIN_EXPOSURE_MS = {
     Modality.TRANSMITTED: 0.1,
     Modality.FLUORESCENCE: 1.0,
     Modality.LUMINESCENCE: 1.0,
+}
+
+# The axis auto-gain moves first per channel class, by the light it images.
+# Transmitted light is bright and steady: exposure first keeps gain at its
+# floor, where it does not track noise and bounce (gain-first made a red
+# brightfield's brightness hunt). Emitted light bleaches: gain first keeps
+# the LED on for the shortest time, exposure growing past the class floor
+# only once gain is at its limit.
+AG_AE_PROFILE = {
+    Modality.TRANSMITTED: AutoGainProfile.MINIMIZE_GAIN,
+    Modality.FLUORESCENCE: AutoGainProfile.MINIMIZE_EXPOSURE,
+    Modality.LUMINESCENCE: AutoGainProfile.MINIMIZE_EXPOSURE,
 }
 
 

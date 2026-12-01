@@ -427,6 +427,39 @@ class FakeAutoRoiCamera:
         self.AutoFunctionROIOffsetY = _OffsetYNode()
         self.AutoFunctionROIUseBrightness = _Recorder('AutoFunctionROIUseBrightness')
 
+        class _ExposureLimit(_Recorder):
+            """An AutoExposureTime limit, in us, refusing a value that would
+            put the lower limit above the upper, as the SDK refuses it."""
+
+            Min = 20.0
+            Max = 10_000_000.0
+
+            def __init__(self, name, value, below=None):
+                super().__init__(name)
+                self._value = value
+                self._below = below
+
+            def SetValue(self, value):
+                lower, upper = (
+                    (value, self._partner._value) if self._below else (self._partner._value, value)
+                )
+                if lower > upper:
+                    raise RuntimeError(
+                        f'{self._name}.SetValue({value}) out of range: lower {lower} '
+                        f'above upper {upper}'
+                    )
+                super().SetValue(value)
+
+        # Held from an earlier arm: the sensor minimum and a 0.5 ms ceiling.
+        self.AutoExposureTimeLowerLimit = _ExposureLimit(
+            'AutoExposureTimeLowerLimit', 20.0, below=True
+        )
+        self.AutoExposureTimeUpperLimit = _ExposureLimit('AutoExposureTimeUpperLimit', 500.0)
+        self.AutoExposureTimeLowerLimit._partner = self.AutoExposureTimeUpperLimit
+        self.AutoExposureTimeUpperLimit._partner = self.AutoExposureTimeLowerLimit
+        self.GainAuto = _Recorder('GainAuto')
+        self.ExposureAuto = _Recorder('ExposureAuto')
+
     def GetNodeMap(self):
         """The camera's node map: its attributes are its nodes, as pypylon's
         ``camera.<Name>`` and ``GetNodeMap().GetNode('<Name>')`` are one node."""

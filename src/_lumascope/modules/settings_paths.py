@@ -38,6 +38,7 @@ from _lumascope.modules.image_mode import (
 )
 from _lumascope.lib.real_numbers import is_count, is_finite_number, is_integer_number
 from _lumascope.modules.channel_record import parse_display_color
+from _lumascope.modules.config_helpers import DEFAULT_AG_AE_MIN_EXPOSURE_MS
 from _lumascope.modules.lumascope_api._constants import (
     ACCELERATION_PCT_MAX,
     ACCELERATION_PCT_MIN,
@@ -635,9 +636,14 @@ _RANGES: typing.Final[dict[str, typing.Callable[[str, typing.Any], None]]] = {
     # Shipped null, the default cadence; a value set is seconds between samples.
     'profiling.metrics_interval_s': functools.partial(_or_none, _POSITIVE),
     'memory_profile_interval_s': _POSITIVE,
-    'ag_ae_max_exposure_ms.transmitted': _POSITIVE,
-    'ag_ae_max_exposure_ms.fluorescence': _POSITIVE,
-    'ag_ae_max_exposure_ms.luminescence': _POSITIVE,
+    # A ceiling under its class's floor leaves a gain-first loop no range,
+    # and every lock under any profile at a limit.
+    **{
+        f'ag_ae_max_exposure_ms.{modality}': functools.partial(
+            _refuse_below, floor=floor_ms, inclusive=True
+        )
+        for modality, floor_ms in DEFAULT_AG_AE_MIN_EXPOSURE_MS.items()
+    },
     # None is a channel that acquires nothing.
     '*.acquire': functools.partial(
         _or_none, functools.partial(_refuse_unless_member, closed_set=AcquireMode)

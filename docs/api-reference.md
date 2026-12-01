@@ -213,6 +213,7 @@ NaN stays a NaN, and a key keeps its type.
 
 - [`AcquireMode`](#AcquireMode)
 - [`AutoGainConvergence`](#AutoGainConvergence)
+- [`AutoGainProfile`](#AutoGainProfile)
 - [`Axis`](#Axis)
 - [`AxisState`](#AxisState)
 - [`Background`](#Background)
@@ -5198,7 +5199,7 @@ CameraSettingsInEffect: The gain and the exposure now in effect.
 
 **Raises**
 
-- `ArgumentRefusedError`: `'not_offered'`, an `auto_gain` other than `CONTINUOUS` or `OFF`; `'missing_key'`, `CONTINUOUS` without `auto_gain_settings`; `'not_read'`, `auto_gain_settings` with any other `auto_gain`; `'not_a_number'`, one of the settings, the gain or the exposure is not a finite number; `'out_of_range'`, the gain is below 0, the exposure 0 or below, or one of the settings outside its range; `'gain_range_inverted'`, the settings' minimum gain is above their maximum. Nothing was written.
+- `ArgumentRefusedError`: `'not_offered'`, an `auto_gain` other than `CONTINUOUS` or `OFF`; `'missing_key'`, `CONTINUOUS` without `auto_gain_settings`; `'not_read'`, `auto_gain_settings` with any other `auto_gain`; `'not_a_number'`, one of the settings, the gain or the exposure is not a finite number; `'out_of_range'`, the gain is below 0, the exposure 0 or below, or one of the settings outside its range; `'gain_range_inverted'`, the settings' minimum gain is above their maximum; `'not_offered'`, the settings' `profile` is not an `AutoGainProfile`. Nothing was written.
 - `HardwareCommandRefusedError`: `'not_connected'`, naming the camera, with none connected; nothing was written.
 - `CameraSettingRejected`: The camera did not take the gain, the exposure or the auto-gain change. When more than one, `setting` names each, comma-separated, `requested` holds their values in that order, the message carries each sentence, and the reason is the first any of them carries of `'camera_no_answer'`, `'camera_read_failed'` and `'camera_rejected'`. With the camera's range unread (`setting_limits`), `'camera_read_failed'` naming the gain, the exposure and the auto-gain mode asked for, none of which was written.
 
@@ -5790,7 +5791,7 @@ that channel uses, is `ScopeSession.set_channel_settings`' `auto_gain`.
 - `CameraSettingRejected`: `'camera_rejected'`, the camera refused the change or its driver raised from it (chained); `'camera_no_answer'`, it answered neither of two tries, so whether it took the change is not known; `'camera_read_failed'`, the camera's range, which an arm's exposure ceiling is held to, could not be read, so nothing was sent. Nothing was recorded, and nothing is shown here.
 - `CameraSettingUnsupportedError`: `'auto_gain_unsupported'`, turning auto-gain on for a camera without it.
 - `HardwareCommandRefusedError`: `'not_connected'`, naming the camera, for turning auto-gain on with no camera connected or one removed during the write; turning it off is satisfied either way.
-- `ArgumentRefusedError`: `'not_offered'`, a `mode` other than those two: a one-shot is not set here. `'missing_key'`, `CONTINUOUS` without `settings`; `'not_read'`, `OFF` with them. `'not_a_number'`, one of the settings is not a number; `'out_of_range'`, one is outside its range; `'gain_range_inverted'`, their minimum gain is above their maximum. Nothing is sent.
+- `ArgumentRefusedError`: `'not_offered'`, a `mode` other than those two: a one-shot is not set here. `'missing_key'`, `CONTINUOUS` without `settings`; `'not_read'`, `OFF` with them. `'not_a_number'`, one of the settings is not a number; `'out_of_range'`, one is outside its range; `'gain_range_inverted'`, their minimum gain is above their maximum; `'not_offered'`, their `profile` is not an `AutoGainProfile`. Nothing is sent.
 
 **Outcomes by REST status**
 
@@ -9390,8 +9391,9 @@ minimum gain above the maximum, `'gain_range_inverted'`.
 
 - <a id="AutoGainSettings.max_exposure_ms"></a>`max_exposure_ms`: `float | None = None` -- The longest exposure the loop may set, in ms, above 0; None for the camera's own longest.
 - <a id="AutoGainSettings.max_gain_db"></a>`max_gain_db`: `float` -- The highest gain the loop may set, in dB, at least `min_gain_db`.
-- <a id="AutoGainSettings.min_exposure_ms"></a>`min_exposure_ms`: `float | None = None` -- The exposure at or below which a lock with gain at its minimum is `AT_MINIMUM`, in ms, above 0; None for no floor.
+- <a id="AutoGainSettings.min_exposure_ms"></a>`min_exposure_ms`: `float | None = None` -- The exposure at or below which a lock with gain at its minimum is `AT_MINIMUM`, in ms, above 0; None for no floor. Under `MINIMIZE_EXPOSURE` it is also the loop's lower exposure bound; under `MINIMIZE_GAIN` the loop may go below it, to the camera's shortest.
 - <a id="AutoGainSettings.min_gain_db"></a>`min_gain_db`: `float` -- The lowest gain the loop may set, in dB, 0 or more.
+- <a id="AutoGainSettings.profile"></a>`profile`: `AutoGainProfile = AutoGainProfile.MINIMIZE_GAIN` -- Which axis the loop moves first. `MINIMIZE_GAIN`, the default, is the profile every arm ran under before a channel's arm chose one; a channel's own arm takes its class's.
 - <a id="AutoGainSettings.target_brightness"></a>`target_brightness`: `float` -- The brightness the loop drives the frame to, a fraction of full scale: above 0, at most 1.
 
 <a id="AxisLimits"></a>
@@ -13713,6 +13715,21 @@ the achieved values and a run continues.
 - `AT_MAXIMUM`
 - `AT_MINIMUM`
 - `FAILED`
+
+<a id="AutoGainProfile"></a>
+### `lumascope.AutoGainProfile`
+
+Held in: [`AutoGainSettings.profile`](#AutoGainSettings.profile).
+
+Which axis a camera's auto loop moves first toward its target.
+
+**Attributes**
+
+- `MINIMIZE_GAIN`: Exposure first; gain rises from its lower bound only once exposure is at its upper bound. Read noise stays lowest, at the cost of exposure time: transmitted light, which is bright.
+- `MINIMIZE_EXPOSURE`: Gain first; exposure grows from its lower bound only once gain is at its upper bound. The light is on for the shortest time: emitted light, which bleaches.
+
+- `minimize_gain`
+- `minimize_exposure`
 
 <a id="Axis"></a>
 ### `lumascope.Axis`
@@ -18401,9 +18418,9 @@ Every setting a new install holds, by its path: its value on a new install, its 
 | <a id="setting.show_tooltips"></a>`show_tooltips` | `false` | bool | true or false | [`update_settings`](#ScopeSession.update_settings), a preference | The GUI shows a control's tooltip while the pointer rests on it. |
 | <a id="setting.live_view_fps"></a>`live_view_fps` | `30` | number | between 0 and 60 | [`update_settings`](#ScopeSession.update_settings), a preference | The most frames per second the GUI's live view draws; 0 draws every frame. |
 | <a id="setting.capture_shown_s"></a>`capture_shown_s` | `2` | number | a whole number between 1 and 10 | [`update_settings`](#ScopeSession.update_settings), a preference | How long the GUI shows a still or a run's composite just taken before the live view returns, in seconds. |
-| <a id="setting.ag_ae_max_exposure_ms.transmitted"></a>`ag_ae_max_exposure_ms.transmitted` | `50.0` | number | above 0 | [`update_settings`](#ScopeSession.update_settings) | The longest exposure auto-gain may set on a transmitted-light channel, in ms. |
-| <a id="setting.ag_ae_max_exposure_ms.fluorescence"></a>`ag_ae_max_exposure_ms.fluorescence` | `200.0` | number | above 0 | [`update_settings`](#ScopeSession.update_settings) | The longest exposure auto-gain may set on a fluorescence channel, and on any channel neither transmitted nor luminescence, in ms. |
-| <a id="setting.ag_ae_max_exposure_ms.luminescence"></a>`ag_ae_max_exposure_ms.luminescence` | `1000.0` | number | above 0 | [`update_settings`](#ScopeSession.update_settings) | The longest exposure auto-gain may set on a luminescence channel, in ms. |
+| <a id="setting.ag_ae_max_exposure_ms.transmitted"></a>`ag_ae_max_exposure_ms.transmitted` | `50.0` | number | at least 0.1 | [`update_settings`](#ScopeSession.update_settings) | The longest exposure auto-gain may set on a transmitted-light channel, in ms. |
+| <a id="setting.ag_ae_max_exposure_ms.fluorescence"></a>`ag_ae_max_exposure_ms.fluorescence` | `200.0` | number | at least 1 | [`update_settings`](#ScopeSession.update_settings) | The longest exposure auto-gain may set on a fluorescence channel, and on any channel neither transmitted nor luminescence, in ms. |
+| <a id="setting.ag_ae_max_exposure_ms.luminescence"></a>`ag_ae_max_exposure_ms.luminescence` | `1000.0` | number | at least 1 | [`update_settings`](#ScopeSession.update_settings) | The longest exposure auto-gain may set on a luminescence channel, in ms. |
 | <a id="setting.tiling_overlap_percent"></a>`tiling_overlap_percent` | `0.0` | number | between 0 and 50 | [`update_settings`](#ScopeSession.update_settings) | How much neighboring tiles overlap when a protocol is tiled, in percent of a field. |
 | <a id="setting.show_step_locations"></a>`show_step_locations` | `false` | bool | true or false | [`update_settings`](#ScopeSession.update_settings), a preference | The GUI's stage map marks the loaded protocol's step positions. |
 | <a id="setting.protocol_led_on"></a>`protocol_led_on` | `false` | bool | true or false | [`update_settings`](#ScopeSession.update_settings) | Going to a protocol step lights the step's channel at its current, on the step's first visit; off leaves every channel dark. A run is not changed. |

@@ -14,6 +14,7 @@ from typing import Any, ClassVar
 from pypylon import genicam, pylon
 
 from _lumascope.drivers.camera import (
+    AutoGainProfile,
     Camera,
     CameraNodeHasNoValue,
     CameraNodeValue,
@@ -270,6 +271,14 @@ _DEFAULT_MAX_TRANSFER_SIZE = 1024 * 1024  # 1 MB
 # on this strategy (see DAILY_LOG 2026-05-04). OneByOne delivers every
 # frame for apples-to-apples bench comparisons against Pylon Viewer.
 _DEFAULT_GRAB_STRATEGY = 'LatestImageOnly'
+
+
+# The AutoFunctionProfile entry each profile names, as Basler's daA3840,
+# a2A3536 and dmA3536 declare them.
+_PROFILE_NODE_VALUES = {
+    AutoGainProfile.MINIMIZE_GAIN: 'MinimizeGain',
+    AutoGainProfile.MINIMIZE_EXPOSURE: 'MinimizeExposureTime',
+}
 
 
 @camera_registry.register('pylon', priority=100)
@@ -2664,17 +2673,6 @@ class PylonCamera(Camera):
         self.update_auto_gain_target_brightness(auto_target_brightness)
         self.update_auto_gain_min_max(min_gain, max_gain)
 
-        # AG/AE BF stability fix (#551): switch from
-        # 'MinimizeExposureTime' to 'MinimizeGain'. MinimizeGain pins
-        # gain at the lower limit and adjusts exposure first,
-        # yielding stable brightness on BF where light is bright and
-        # consistent. For fluorescence channels this trades higher
-        # exposure time for lower read noise, which is also the right
-        # tradeoff. The previous MinimizeExposureTime preference
-        # caused gain to track noise and bounce, especially on Red BF
-        # where the customer reported the instability.
-        self.write_node('AutoFunctionProfile', 'MinimizeGain')
-
     def update_auto_gain_target_brightness(
         self,
         auto_target_brightness: float,
@@ -2747,13 +2745,20 @@ class PylonCamera(Camera):
             f'pylon AutoGainLowerLimit.SetValue({min_gain_db}) '
             f'AutoGainUpperLimit.SetValue({max_gain_db})'
         )
-        self.write_node('AutoGainLowerLimit', min_gain_db)
-        self.write_node('AutoGainUpperLimit', max_gain_db)
+        self._write_limits_in_order(
+            'AutoGainUpperLimit',
+            min_gain_db,
+            lambda: self.write_node('AutoGainLowerLimit', min_gain_db),
+            lambda: self.write_node('AutoGainUpperLimit', max_gain_db),
+        )
 
-    def _set_auto_exposure_time_bounds(self, max_exposure_ms: float | None = None) -> None:
+    def _set_auto_exposure_time_bounds(
+        self, max_exposure_ms: float | None = None, min_exposure_ms: float | None = None
+    ) -> None:
         """Set AutoExposureTime bounds for the auto-exposure loop.
 
-        Lower bound is opened to the sensor minimum so AG can drop
+        The lower bound is ``min_exposure_ms`` (the API resolves it against
+        the camera's range), or the sensor minimum when None, so AG can drop
         exposure on bright scenes. The UPPER bound is the per-channel
         AG/AE ceiling (`max_exposure_ms`, converted to microseconds; the
         API resolves it against the camera's range before it arrives),
@@ -2780,7 +2785,10 @@ class PylonCamera(Camera):
         if not self._offers('AutoExposureTimeUpperLimit'):
             _cam_log.info('[CAM Class ] No AutoExposureTime limits on this sensor; none set')
             return
-        exp_min = self._bounds('AutoExposureTimeLowerLimit')[0]
+        if min_exposure_ms is not None:
+            exp_min = min_exposure_ms * 1000.0
+        else:
+            exp_min = self._bounds('AutoExposureTimeLowerLimit')[0]
         if max_exposure_ms is not None:
             exp_max = max_exposure_ms * 1000.0
         else:
@@ -2788,10 +2796,50 @@ class PylonCamera(Camera):
         _cam_log.info(
             f'pylon AutoExposureTimeLowerLimit.SetValue({exp_min}) '
             f'AutoExposureTimeUpperLimit.SetValue({exp_max}) '
-            f'(cap={max_exposure_ms}ms)'
+            f'(floor={min_exposure_ms}ms cap={max_exposure_ms}ms)'
         )
-        self.write_node('AutoExposureTimeLowerLimit', exp_min)
-        self.write_node('AutoExposureTimeUpperLimit', exp_max)
+        self._write_limits_in_order(
+            'AutoExposureTimeUpperLimit',
+            exp_min,
+            lambda: self.write_node('AutoExposureTimeLowerLimit', exp_min),
+            lambda: self.write_node('AutoExposureTimeUpperLimit', exp_max),
+        )
+
+    def _write_limits_in_order(
+        self,
+        upper_node: str,
+        lower: float,
+        write_lower: Callable[[], object],
+        write_upper: Callable[[], object],
+    ) -> None:
+        """Run a limit pair's two writes, the upper first when the new lower
+        lies above the upper the camera holds in ``upper_node``.
+
+        A camera refuses a lower limit above its upper one, so written lower
+        then upper, a pair raised past the held upper (a fluorescence arm's
+        1 ms floor after an arm whose ceiling was under it) is refused at
+        its first write. Lowered pairs keep the lower-first order, which is
+        the one that never puts the upper below the held lower.
+
+        Raises:
+            CameraReadFailedError: The held upper could not be read; nothing
+                was written.
+            CameraWriteFailedError: The camera did not take a limit.
+            CameraNoAnswerError: A write or the read timed out.
+        """
+        held = self.read_node(upper_node, 'device')
+        if not isinstance(held, CameraNodeValue):
+            raise CameraReadFailedError(
+                f'{upper_node} holds no value to order the limit writes by; '
+                'neither limit was written'
+            )
+        first, second = (
+            (write_upper, write_lower)
+            if float(lower) > float(held.value)
+            else (write_lower, write_upper)
+        )
+        first()
+        second()
 
     # grab() and grab_new_capture() inherited from Camera base class
 
@@ -3004,22 +3052,36 @@ class PylonCamera(Camera):
         min_gain_db: float | None,
         max_gain_db: float | None,
         ae_max_exposure_ms: float | None,
+        ae_min_exposure_ms: float | None,
+        profile: AutoGainProfile,
     ) -> None:
-        """Write an arm's target and limits, each through its one setter.
+        """Write an arm's profile, target and limits, each through its one setter.
+
+        The profile is written on every arm, so each arm runs under its own
+        and none inherits the last one's. A profile the camera already holds
+        is not written again.
 
         Raises:
             HardwareError: One of the writes, or a read it needs, failed; the
                 arm is then not made.
         """
+        node_value = _PROFILE_NODE_VALUES[profile]
+        if not self._already('AutoFunctionProfile', node_value):
+            _cam_log.info(f'pylon AutoFunctionProfile.SetValue({node_value})')
+            self.write_node('AutoFunctionProfile', node_value)
         self.update_auto_gain_target_brightness(auto_target_brightness=target_brightness)
         self.update_auto_gain_min_max(min_gain_db=min_gain_db, max_gain_db=max_gain_db)
         # Bound AutoExposureTime before enabling AG. Upper bound is the
         # per-class AG/AE ceiling, not the sensor max -- an uncapped bound
         # lets AG drive exposure to the sensor maximum on dim scenes, washing
         # out brightfield and making the live auto loop hunt (issue #655).
-        # Lower bound opened so AG can still drop exposure on saturating
-        # scenes.
-        self._set_auto_exposure_time_bounds(max_exposure_ms=ae_max_exposure_ms)
+        # The lower bound is the arm's: the sensor minimum, so AG can still
+        # drop exposure on saturating scenes, or the class floor of a
+        # gain-first arm, which would otherwise spend gain before exposure
+        # down to the sensor minimum.
+        self._set_auto_exposure_time_bounds(
+            max_exposure_ms=ae_max_exposure_ms, min_exposure_ms=ae_min_exposure_ms
+        )
 
     def _write_auto_modes(self, gain_mode: str | None, exposure_mode: str | None) -> None:
         """Write ``GainAuto``, then ``ExposureAuto``: the one writer of both modes.
@@ -3045,6 +3107,8 @@ class PylonCamera(Camera):
         min_gain_db: float | None = None,
         max_gain_db: float | None = None,
         ae_max_exposure_ms: float | None = None,
+        ae_min_exposure_ms: float | None = None,
+        profile: AutoGainProfile = AutoGainProfile.MINIMIZE_GAIN,
     ) -> None:
         """Enable or disable continuous auto-gain + auto-exposure.
 
@@ -3065,6 +3129,10 @@ class PylonCamera(Camera):
                 exposure AG/AE may drive to, or ``None`` to open the
                 bound to the sensor max. Caller (which knows the layer)
                 supplies the class cap.
+            ae_min_exposure_ms: Lower bound (ms) on that exposure, or
+                ``None`` for the sensor minimum.
+            profile: Which axis the loop moves first
+                (``AutoFunctionProfile``).
 
         Raises:
             HardwareError: A mode, target or limit write, or a read one
@@ -3076,10 +3144,18 @@ class PylonCamera(Camera):
         _cam_log.info(
             f'pylon auto_gain(state={state}, target={target_brightness}, '
             f'min_db={min_gain_db}, max_db={max_gain_db}, '
-            f'ae_max_exp_ms={ae_max_exposure_ms})'
+            f'ae_max_exp_ms={ae_max_exposure_ms}, ae_min_exp_ms={ae_min_exposure_ms}, '
+            f'profile={profile})'
         )
         if state:
-            self._write_arm_limits(target_brightness, min_gain_db, max_gain_db, ae_max_exposure_ms)
+            self._write_arm_limits(
+                target_brightness,
+                min_gain_db,
+                max_gain_db,
+                ae_max_exposure_ms,
+                ae_min_exposure_ms,
+                profile,
+            )
             self._write_auto_modes('Continuous', 'Continuous')
         else:
             self._write_auto_modes('Off', 'Off')
@@ -3092,6 +3168,8 @@ class PylonCamera(Camera):
         min_gain_db: float | None = None,
         max_gain_db: float | None = None,
         ae_max_exposure_ms: float | None = None,
+        ae_min_exposure_ms: float | None = None,
+        profile: AutoGainProfile = AutoGainProfile.MINIMIZE_GAIN,
     ) -> None:
         """Run a single-shot auto-gain + auto-exposure pass.
 
@@ -3111,12 +3189,21 @@ class PylonCamera(Camera):
             ae_max_exposure_ms: Per-channel-class upper bound (ms) on the
                 exposure AG/AE may drive to, or ``None`` for the sensor
                 max.
+            ae_min_exposure_ms: As ``auto_gain``'s.
+            profile: As ``auto_gain``'s.
 
         Raises:
             HardwareError: As ``auto_gain``.
         """
         if state:
-            self._write_arm_limits(target_brightness, min_gain_db, max_gain_db, ae_max_exposure_ms)
+            self._write_arm_limits(
+                target_brightness,
+                min_gain_db,
+                max_gain_db,
+                ae_max_exposure_ms,
+                ae_min_exposure_ms,
+                profile,
+            )
             self._write_auto_modes('Once', 'Once')
         else:
             self._write_auto_modes('Off', 'Off')

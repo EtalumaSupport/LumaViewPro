@@ -124,7 +124,7 @@ def test_bound_helper_converts_ms_cap_to_microseconds():
 
 def test_bound_helper_writes_the_ceiling_it_is_given():
     """The ceiling arrives resolved against the camera's range by the API
-    (``CameraAPI._applied_ae_ceiling_ms``); the driver writes it as given
+    (``CameraAPI._applied_ae_bounds_ms``); the driver writes it as given
     and does not clamp it to the node's range a second time."""
     cam = _bounded_camera(node_max=1_000_000.0)
     cam._set_auto_exposure_time_bounds(max_exposure_ms=2000.0)
@@ -148,7 +148,9 @@ def test_auto_gain_forwards_cap_to_bound_helper():
         cam.update_auto_gain_min_max = MagicMock()
         cam._set_auto_exposure_time_bounds = MagicMock()
         getattr(cam, method_name)(state=True, ae_max_exposure_ms=123.0)
-        cam._set_auto_exposure_time_bounds.assert_called_once_with(max_exposure_ms=123.0)
+        cam._set_auto_exposure_time_bounds.assert_called_once_with(
+            max_exposure_ms=123.0, min_exposure_ms=None
+        )
         cam.active.GainAuto.SetValue.assert_called_once_with(expected_mode)
         cam.active.ExposureAuto.SetValue.assert_called_once_with(expected_mode)
 

@@ -34,7 +34,7 @@ from _lumascope.modules.finite_number import (
 )
 from _lumascope.modules.request_fields import key_path, refuse_unless_kind
 from _lumascope.drivers import host_clock
-from _lumascope.drivers.camera import Frame
+from _lumascope.drivers.camera import AutoGainProfile, Frame
 from _lumascope.drivers.exceptions import CameraNoAnswerError, CameraReadFailedError, HardwareError
 from _lumascope.lib.lumascope_error import Fault
 from _lumascope.lvp_logger import logger
@@ -190,6 +190,7 @@ class CameraAutoMode(enum.StrEnum):
     'max_gain_db',
     'min_exposure_ms',
     'min_gain_db',
+    'profile',
     'target_brightness',
 )
 @dataclasses.dataclass(frozen=True)
@@ -210,6 +211,12 @@ class AutoGainSettings:
             0; None for the camera's own longest.
         min_exposure_ms: The exposure at or below which a lock with gain at
             its minimum is ``AT_MINIMUM``, in ms, above 0; None for no floor.
+            Under ``MINIMIZE_EXPOSURE`` it is also the loop's lower exposure
+            bound; under ``MINIMIZE_GAIN`` the loop may go below it, to the
+            camera's shortest.
+        profile: Which axis the loop moves first. ``MINIMIZE_GAIN``, the
+            default, is the profile every arm ran under before a channel's
+            arm chose one; a channel's own arm takes its class's.
     """
 
     target_brightness: float
@@ -217,6 +224,7 @@ class AutoGainSettings:
     max_gain_db: float
     max_exposure_ms: float | None = None
     min_exposure_ms: float | None = None
+    profile: AutoGainProfile = AutoGainProfile.MINIMIZE_GAIN
 
     @classmethod
     def of_stored(cls, block: Mapping[str, object]) -> AutoGainSettings:
@@ -228,12 +236,13 @@ class AutoGainSettings:
         )
 
     def for_channel(self, channel: str, ceilings: Mapping[str, float]) -> AutoGainSettings:
-        """These settings with ``channel``'s exposure ceiling and floor.
+        """These settings with ``channel``'s exposure ceiling, floor and profile.
 
         The one composition of a channel's arm: the ceiling its channel class
         takes from ``ceilings``, the stored ``ag_ae_max_exposure_ms`` map,
-        and its class's floor, so an arm's lock can say whether the exposure
-        bottomed out of the usable range.
+        its class's floor, so an arm's lock can say whether the exposure
+        bottomed out of the usable range, and its class's profile, the axis
+        the loop moves first.
         """
         import _lumascope.modules.config_helpers as config_helpers
 
@@ -241,6 +250,7 @@ class AutoGainSettings:
             self,
             max_exposure_ms=config_helpers.get_ag_ae_max_exposure_ms(channel, dict(ceilings)),
             min_exposure_ms=config_helpers.get_ag_ae_min_exposure_ms(channel),
+            profile=config_helpers.get_ag_ae_profile(channel),
         )
 
 
@@ -254,7 +264,7 @@ class _AutoGainArm:
 
     ceiling_ms: the exposure ceiling the camera was armed with -- the
     stored ``max_exposure_ms`` resolved against the camera's range
-    (``CameraAPI._applied_ae_ceiling_ms``), None when the arm had none. Every
+    (``CameraAPI._applied_ae_bounds_ms``), None when the arm had none. Every
     reader of the arm's ceiling reads this, never the stored value.
     """
 
@@ -785,7 +795,8 @@ def _refuse_unless_auto_gain_settings(settings: AutoGainSettings, argument: str)
         ArgumentRefusedError: ``'not_a_number'``, naming the field's path
             under ``argument``; ``'out_of_range'`` for a number outside its
             field's range, its words that range; ``'gain_range_inverted'``,
-            a minimum gain above the maximum.
+            a minimum gain above the maximum; ``'not_offered'``, a
+            ``profile`` that is not an ``AutoGainProfile``.
     """
     # By module, at the call: settings_paths imports what imports this module.
     from _lumascope.modules import settings_paths
@@ -810,6 +821,7 @@ def _refuse_unless_auto_gain_settings(settings: AutoGainSettings, argument: str)
             raise ArgumentRefusedError(
                 'out_of_range', argument=key_path(argument, key), value=value, takes='above 0'
             )
+    refuse_unless_offered(AutoGainProfile, settings.profile, key_path(argument, 'profile'))
     refuse_inverted_gain_range(dataclasses.asdict(settings), argument)
 
 
@@ -2191,7 +2203,8 @@ class CameraAPI:
                 with them. ``'not_a_number'``, one of the settings is not a
                 number; ``'out_of_range'``, one is outside its range;
                 ``'gain_range_inverted'``, their minimum gain is above their
-                maximum. Nothing is sent.
+                maximum; ``'not_offered'``, their ``profile`` is not an
+                ``AutoGainProfile``. Nothing is sent.
         """
         _refuse_unless_settable_auto_mode(mode, 'mode')
         arm = _arm_of(mode, settings, 'settings')
@@ -2255,10 +2268,10 @@ class CameraAPI:
                 )
             self._commit_camera_writes({'auto_gain': CameraAutoMode.OFF})
             return
-        ceiling_ms = (
-            self._applied_ae_ceiling_ms(arm.max_exposure_ms, member='set_auto_gain', mode=mode)
+        floor_ms, ceiling_ms = (
+            self._applied_ae_bounds_ms(arm, member='set_auto_gain', mode=mode)
             if state
-            else None
+            else (None, None)
         )
 
         def _write_auto_gain():
@@ -2271,6 +2284,8 @@ class CameraAPI:
                 min_gain_db=arm.min_gain_db,
                 max_gain_db=arm.max_gain_db,
                 ae_max_exposure_ms=ceiling_ms,
+                ae_min_exposure_ms=floor_ms,
+                profile=AutoGainProfile(arm.profile),
             )
 
         # Auto-gain dynamically adjusts the value, so clear the manual gain
@@ -2281,7 +2296,7 @@ class CameraAPI:
         # unchanged, so these are forced, not gated on a value delta.
         arm_settle = state
         if arm_settle:
-            self._clamp_exposure_to_ceiling_before_arm(ceiling_ms)
+            self._clamp_exposure_into_bounds_before_arm(floor_ms, ceiling_ms)
 
         def refused(held: Mapping[str, object]) -> CameraSettingRejected:
             return _mode_rejection('auto_gain', mode, 'auto-gain', held)
@@ -2506,31 +2521,38 @@ class CameraAPI:
             return
         notifications.report_outcome(outcome, solicited=False, category='Auto-gain')
 
-    def _clamp_exposure_to_ceiling_before_arm(self, ceiling_ms: float | None) -> None:
+    def _clamp_exposure_into_bounds_before_arm(
+        self, floor_ms: float | None, ceiling_ms: float | None
+    ) -> None:
         """Bring the exposure inside the auto loop's range before enabling it.
 
-        The loop's upper bound is the class ceiling, but writing the bound
-        does not move an exposure already above it: the camera then leaves
-        the exposure where it is and adjusts gain only, the lock reads the
-        pinned value, and the stored setting clips it to the slider -- the
-        live view halves in brightness at toggle-off. Clamping through the
-        ordinary setter re-targets the gate to the ceiling as well, so the
-        next frame proves it. The cache is a setter's write or a hardware
-        resync at every arm (both arming callers write the exposure just
-        before; every disarm resyncs), so an unknown exposure is the only
-        skip.
+        Writing a bound does not move an exposure already outside it: the
+        camera then leaves the exposure where it is and adjusts gain only.
+        Above the ceiling, the lock reads the pinned value and the stored
+        setting clips it to the slider -- the live view halves in brightness
+        at toggle-off. Under a gain-first arm's floor, gain is found for an
+        exposure the stored setting then raises to the floor, over target.
+        Clamping through the ordinary setter re-targets the gate as well, so
+        the next frame proves it. The cache is a setter's write or a
+        hardware resync at every arm (both arming callers write the
+        exposure just before; every disarm resyncs), so an unknown exposure
+        is the only skip.
         """
-        if ceiling_ms is None:
-            return
         current_ms = self.exposure_ms
-        if current_ms is None or current_ms <= ceiling_ms:
+        if current_ms is None:
+            return
+        if ceiling_ms is not None and current_ms > ceiling_ms:
+            bound_ms, which = ceiling_ms, 'above the class ceiling'
+        elif floor_ms is not None and current_ms < floor_ms:
+            bound_ms, which = floor_ms, 'below the class floor'
+        else:
             return
         logger.info(
-            f'[AG ARM] exposure {current_ms:.3f} ms above the class ceiling '
-            f'{ceiling_ms:g} ms; clamped to the ceiling before arming'
+            f'[AG ARM] exposure {current_ms:.3f} ms {which} {bound_ms:g} ms; '
+            'clamped to it before arming'
         )
         try:
-            self._set_exposure_ms_impl(float(ceiling_ms))
+            self._set_exposure_ms_impl(float(bound_ms))
         except CameraSettingRejected as rejected:
             # The arm goes ahead at the exposure the camera holds.
             self._report_refused_write(rejected)
@@ -4224,20 +4246,25 @@ class CameraAPI:
             exposure=None if exposure_ms is None else _applied_exposure(exposure_ms, limits),
         )
 
-    def _applied_ae_ceiling_ms(
-        self, stored_ceiling_ms: float | None, *, member: str, mode: CameraAutoMode
-    ) -> float | None:
-        """The exposure ceiling an auto loop runs under on the attached camera.
+    def _applied_ae_bounds_ms(
+        self, settings: AutoGainSettings, *, member: str, mode: CameraAutoMode
+    ) -> tuple[float | None, float | None]:
+        """The exposure bounds an auto loop runs between on the attached camera.
 
-        The one resolution of a stored ``max_exposure_ms`` for every reader:
-        the arm's bound write, the exposure brought under it before the arm,
-        the lock's AT_MAXIMUM test, the frame-time bound and the one-shot. A
-        ceiling outside the camera's range applies at the camera's limit and
-        the stored one is kept, the rule a stored channel value follows
-        (``applied_exposure_ms_for``), logged where it is resolved. None,
-        no ceiling, stays None: the loop runs to the camera's own maximum.
-        ``member`` and ``mode`` are the auto-gain write's, which a range
-        whose last read failed refuses.
+        The one resolution of the stored bounds for every reader: the arm's
+        bound writes, the exposure brought inside them before the arm, the
+        lock's AT_MAXIMUM test, the frame-time bound and the one-shot. The
+        upper is ``max_exposure_ms``; the lower is ``min_exposure_ms`` under
+        ``MINIMIZE_EXPOSURE``, whose loop would otherwise spend gain before
+        exposure down to the camera's shortest, and None, the camera's
+        shortest, under ``MINIMIZE_GAIN``. A bound outside the camera's range
+        applies at the camera's limit and the stored one is kept, the rule a
+        stored channel value follows (``applied_exposure_ms_for``), logged
+        where it is resolved. None stays None. ``member`` and ``mode`` are
+        the auto-gain write's, which a range whose last read failed refuses.
+
+        Returns:
+            (lower, upper), in ms.
 
         Raises:
             HardwareCommandRefusedError: ``'not_connected'``, the camera was
@@ -4246,16 +4273,25 @@ class CameraAPI:
                 ``auto_gain``: the camera's range is unread, so the
                 auto-gain write is not sent.
         """
-        if stored_ceiling_ms is None:
-            return None
-        self._range_a_write_needs(member, {'auto_gain': mode})
-        applied = self.applied_exposure_ms_for(stored_ceiling_ms)
-        if applied.capped:
-            logger.info(
-                f'[AG ARM] exposure ceiling {applied.stored_ms:g} ms is outside the '
-                f"camera's range; the loop runs under {applied.applied_ms:g} ms"
-            )
-        return applied.applied_ms
+        lower = (
+            settings.min_exposure_ms
+            if settings.profile == AutoGainProfile.MINIMIZE_EXPOSURE
+            else None
+        )
+        bounds = []
+        for name, stored_ms in (('floor', lower), ('ceiling', settings.max_exposure_ms)):
+            if stored_ms is None:
+                bounds.append(None)
+                continue
+            self._range_a_write_needs(member, {'auto_gain': mode})
+            applied = self.applied_exposure_ms_for(stored_ms)
+            if applied.capped:
+                logger.info(
+                    f'[AG ARM] exposure {name} {applied.stored_ms:g} ms is outside the '
+                    f"camera's range; the loop runs under {applied.applied_ms:g} ms"
+                )
+            bounds.append(applied.applied_ms)
+        return bounds[0], bounds[1]
 
     @api(reads=True)
     def applied_auto_gain_for(self, stored_auto_gain: bool) -> AppliedAutoGain:
@@ -4982,7 +5018,9 @@ class CameraAPI:
                 exposure is not a finite number; ``'out_of_range'``, the gain
                 is below 0, the exposure 0 or below, or one of the settings
                 outside its range; ``'gain_range_inverted'``, the settings'
-                minimum gain is above their maximum. Nothing was written.
+                minimum gain is above their maximum; ``'not_offered'``, the
+                settings' ``profile`` is not an ``AutoGainProfile``. Nothing
+                was written.
             HardwareCommandRefusedError: ``'not_connected'``, naming the
                 camera, with none connected; nothing was written.
             CameraSettingRejected: The camera did not take the gain, the
@@ -5195,7 +5233,7 @@ class CameraAPI:
         See ``_auto_gain_once_impl`` for the settle contract; this adds
         the dispatch described on ``_dispatch_camera`` and the raise below.
         The one-shot aims for ``settings``' target within its gain bounds and
-        exposure ceiling; it records no floor.
+        exposure bounds, under its profile; it records no arm.
 
         Raises:
             CameraSettingRejected: The camera refused the one-shot; nothing
@@ -5249,8 +5287,8 @@ class CameraAPI:
         # target and fall back to skip-frames settling. Both invalidations and
         # target-clears are forced -- one call, two sources, no value write the
         # authority could observe.
-        ceiling_ms = self._applied_ae_ceiling_ms(
-            settings.max_exposure_ms, member='auto_gain_once', mode=CameraAutoMode.ONCE
+        floor_ms, ceiling_ms = self._applied_ae_bounds_ms(
+            settings, member='auto_gain_once', mode=CameraAutoMode.ONCE
         )
 
         def refused(held: Mapping[str, object]) -> CameraSettingRejected:
@@ -5264,6 +5302,8 @@ class CameraAPI:
                     min_gain_db=settings.min_gain_db,
                     max_gain_db=settings.max_gain_db,
                     ae_max_exposure_ms=ceiling_ms,
+                    ae_min_exposure_ms=floor_ms,
+                    profile=AutoGainProfile(settings.profile),
                 ),
                 member='auto_gain_once',
                 refusal=refused,

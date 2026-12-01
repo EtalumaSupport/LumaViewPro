@@ -43,7 +43,7 @@ _RECORD_KEPT_IN = {
     '_lock_auto_gain_impl': 'its own steps, under whichever door called it',
     '_capture_still_impl': "a capture's lock of the standing arm, resumed after",
     '_resume_auto_gain_impl': 'the re-arm of the arm a capture locked',
-    '_clamp_exposure_to_ceiling_before_arm': "the arm's ceiling, part of the arm",
+    '_clamp_exposure_into_bounds_before_arm': "the arm's bounds, part of the arm",
 }
 
 

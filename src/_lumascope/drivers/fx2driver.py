@@ -104,6 +104,7 @@ from _lumascope.lib.log_helpers import VERBOSE
 
 from _lumascope.drivers import libusb_windows
 from _lumascope.drivers.camera import (
+    AutoGainProfile,
     Camera,
     FrameGrid,
     HandOver,
@@ -3170,6 +3171,8 @@ class FX2Camera(Camera):
         min_gain_db: float | None = None,
         max_gain_db: float | None = None,
         ae_max_exposure_ms: float | None = None,
+        ae_min_exposure_ms: float | None = None,
+        profile: AutoGainProfile = AutoGainProfile.MINIMIZE_GAIN,
     ) -> NoReturn:
         raise no_hardware_auto_mode('FX2', 'auto_gain', 'auto-gain')
 
@@ -3180,6 +3183,8 @@ class FX2Camera(Camera):
         min_gain_db: float | None = None,
         max_gain_db: float | None = None,
         ae_max_exposure_ms: float | None = None,
+        ae_min_exposure_ms: float | None = None,
+        profile: AutoGainProfile = AutoGainProfile.MINIMIZE_GAIN,
     ) -> NoReturn:
         raise no_hardware_auto_mode('FX2', 'auto_gain_once', 'auto-gain')
 

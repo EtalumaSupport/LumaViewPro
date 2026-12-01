@@ -20,6 +20,7 @@ from _lumascope.lib.log_helpers import VERBOSE
 from _lumascope.lib.real_numbers import is_finite_number
 
 from _lumascope.drivers.camera import (
+    AutoGainProfile,
     Camera,
     CameraNodeHasNoValue,
     CameraNodeValue,
@@ -2882,6 +2883,8 @@ class IDSCamera(Camera):
         min_gain_db: float | None = None,
         max_gain_db: float | None = None,
         ae_max_exposure_ms: float | None = None,
+        ae_min_exposure_ms: float | None = None,
+        profile: AutoGainProfile = AutoGainProfile.MINIMIZE_GAIN,
     ) -> NoReturn:
         raise no_hardware_auto_mode('IDS', 'auto_gain', 'auto-gain')
 
@@ -2892,6 +2895,8 @@ class IDSCamera(Camera):
         min_gain_db: float | None = None,
         max_gain_db: float | None = None,
         ae_max_exposure_ms: float | None = None,
+        ae_min_exposure_ms: float | None = None,
+        profile: AutoGainProfile = AutoGainProfile.MINIMIZE_GAIN,
     ) -> NoReturn:
         raise no_hardware_auto_mode('IDS', 'auto_gain_once', 'auto-gain')
 
