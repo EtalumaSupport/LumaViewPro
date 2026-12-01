@@ -182,6 +182,14 @@ def test_the_refusal_says_which_member_takes_what(session):
     )
 
 
+def test_the_refusal_names_the_type_given_with_its_own_article(session):
+    """The type is named as a person reads it: "an int", not "a int"."""
+    refused = _refused(
+        lambda: session.select_labware(96), 'ScopeSession.select_labware', 'labware_id'
+    )
+    assert str(refused) == 'ScopeSession.select_labware takes labware_id as str; 96 is an int.'
+
+
 def test_a_member_with_nothing_to_check_is_the_one_marked():
     class Holder:
         def read(self) -> int:

@@ -23,6 +23,7 @@ from _lumascope.modules.exceptions import (
     ArgumentRefusedError,
     FrameDepthError,
     InputFramesUnusableError,
+    a_type_named,
     system_words,
 )
 from _lumascope.modules.channel_record import GRAY, Color, stored_key
@@ -3157,7 +3158,7 @@ def _flattened(key: str, value) -> list[tuple[str, str]]:
         return [(key, str(value))]
     # The annotation's own refusal (_annotated_value): a text made of an
     # unknown type's repr would read as a fact.
-    raise TypeError(f'a saved file cannot state a {type(value).__name__}')
+    raise TypeError(f'a saved file cannot state {a_type_named(value)}')
 
 
 def _view_lines(view: list[tuple[str, str]], *, ascii_only: bool) -> str:
@@ -3267,7 +3268,7 @@ def _annotated_value(value):
         return value.item()
     if isinstance(value, datetime.datetime):
         return value.isoformat()
-    raise TypeError(f'a saved file cannot state a {type(value).__name__}')
+    raise TypeError(f'a saved file cannot state {a_type_named(value)}')
 
 
 def _depth_extratags(significant_bits: int, white_bits: int | None) -> list[tuple]:

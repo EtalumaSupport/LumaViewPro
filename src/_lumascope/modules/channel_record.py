@@ -43,6 +43,7 @@ from _lumascope.modules.exceptions import (
     InstallationFileError,
     MissingPart,
     Notice,
+    a_type_named,
 )
 from _lumascope.modules.scope_parts import Part
 from _lumascope.modules.path_utils import read_installation_file, resolve_data_file
@@ -822,7 +823,7 @@ def _scope_model(
 
     if not isinstance(entry, dict):
         raise InstallationFileError(
-            path, f'has a model {model!r} whose entry is a {type(entry).__name__}, not an object'
+            path, f'has a model {model!r} whose entry is {a_type_named(entry)}, not an object'
         )
     undeclared = sorted(set(entry) - _MODEL_KEYS)
     if undeclared:
@@ -1144,7 +1145,7 @@ def _parse_channel_block(
     trusted in part: the unit has no channels, reported.
     """
     if not isinstance(channels, dict):
-        report(ChannelBlockUnusableNotice(f'its Channels is a {type(channels).__name__}'))
+        report(ChannelBlockUnusableNotice(f'its Channels is {a_type_named(channels)}'))
         return ()
     by_key = {record.key: (position, record) for position, record in enumerate(catalog)}
     records, skipped = [], {}

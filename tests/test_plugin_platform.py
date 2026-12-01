@@ -590,6 +590,52 @@ def test_load_plugins_refuses_a_plugin_older_than_the_hosts_minimum(harness_ctx,
     assert [(f.name, f.message) for f in outcome.failures] == [('etaluma_engineering', reason)]
 
 
+def test_each_plugin_that_did_not_load_is_one_sentence_whatever_its_message_ends_with(
+    harness_ctx,
+):
+    """A plugin's register() writes its own words: one ending in a period
+    and one not each close their sentence with one period, never two."""
+    stopped = _make_plugin_module('stopped')
+    unstopped = _make_plugin_module('unstopped')
+
+    def raises(words):
+        def register(ctx):
+            raise RuntimeError(words)
+
+        return register
+
+    stopped.register = raises('its config is missing.')
+    unstopped.register = raises('its config is missing')
+    eps = [_FakeEntryPoint('stopped', stopped), _FakeEntryPoint('unstopped', unstopped)]
+    with (
+        patch('importlib.metadata.entry_points', return_value=eps),
+        patch('_lumascope.modules.plugins.notifications.report_outcome') as report,
+    ):
+        harness_ctx.plugins.load(harness_ctx, '4.0.0')
+    report.assert_called_once()
+    assert str(report.call_args.args[0]) == (
+        'The "stopped" plugin did not load: its register() raised RuntimeError: its config'
+        ' is missing. The "unstopped" plugin did not load: its register() raised'
+        ' RuntimeError: its config is missing. The rest of LumaViewPro is unaffected.'
+    )
+
+
+def test_a_failed_plugins_own_account_is_one_sentence_whatever_it_ends_with(harness_ctx):
+    """A plugin's failure carries its own account (a processor's message)
+    as the outcome's last sentence: one period, whether the plugin wrote it."""
+    said = {}
+    for detail in ('its folder was gone.', 'its folder was gone'):
+        with patch('_lumascope.modules.plugins.notifications.report_outcome') as report:
+            harness_ctx.plugins.record_runtime_error(
+                'stitcher', 'auto_run_on_protocol_complete', detail=detail
+            )
+        said[detail] = str(report.call_args.args[0]).rsplit(' It said: ', 1)[1]
+    assert said == {
+        'its folder was gone.': 'its folder was gone.',
+        'its folder was gone': 'its folder was gone.',
+    }
+
+
 def test_a_known_plugin_with_no_spec_is_refused_as_older_than_the_hosts_minimum(harness_ctx):
     """Every version of a known plugin at or above its minimum declares a
     PluginSpec, so one found with none is older than the minimum and is told

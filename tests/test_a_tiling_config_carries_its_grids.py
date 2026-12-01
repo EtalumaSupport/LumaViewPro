@@ -46,6 +46,7 @@ _GRIDS = {'1x1': {'m': 1, 'n': 1}}
 _BROKEN = {
     'not JSON': ('{"data": ', 'is not valid JSON'),
     'a list': ([], 'holds a list'),
+    'an int': (5, 'holds an int'),
     'no grids': ({'metadata': {'default': '1x1'}}, "no 'data' object"),
     'a grid with no n': (
         {'metadata': {'default': '1x1'}, 'data': {'1x1': {'m': 1}}},

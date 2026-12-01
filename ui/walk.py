@@ -78,7 +78,7 @@ from kivy.uix.spinner import Spinner
 from kivy.uix.textinput import TextInput
 
 from _lumascope.modules import gui_logger
-from _lumascope.modules.exceptions import Refusal
+from _lumascope.modules.exceptions import Refusal, a_type_named
 from ui import file_dialogs
 from ui.progress_popup import CustomPopup
 from ui.walk_file import DEFAULT_SETTLE_S, ends_in_quit, unattended
@@ -223,7 +223,7 @@ class Walk:
     def _type(self, step):
         field = self._resolve(step['path'])
         if not isinstance(field, TextInput):
-            raise WalkStepError(f'{step["path"]} is a {type(field).__name__}, not a text field')
+            raise WalkStepError(f'{step["path"]} is {a_type_named(field)}, not a text field')
         self._check_usable(field, step['path'])
         field.focus = True
         yield 0
@@ -242,7 +242,7 @@ class Walk:
     def _select(self, step):
         spinner = self._resolve(step['path'])
         if not isinstance(spinner, Spinner):
-            raise WalkStepError(f'{step["path"]} is a {type(spinner).__name__}, not a spinner')
+            raise WalkStepError(f'{step["path"]} is {a_type_named(spinner)}, not a spinner')
         yield from self._touch(spinner, step['path'])
         deadline = time.monotonic() + _ANSWER_TIMEOUT_S
         while not spinner.is_open:

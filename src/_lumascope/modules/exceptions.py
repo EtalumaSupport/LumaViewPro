@@ -114,6 +114,26 @@ def kept_clause(recording_format: 'RecordingFormat') -> str:
     return ' What was saved before it is kept.' if recording_format.writes_frames else ''
 
 
+def a_type_named(value: object) -> str:
+    """*value*'s type as a person reads it after "is": ``an int``, ``a str``, ``an Image``.
+
+    The article is read from the name's first letter, so a sentence written
+    for one type reads right for any other the value turns out to be.
+    """
+    name = type(value).__name__
+    return f'{"an" if name[:1].lower() in "aeiou" else "a"} {name}'
+
+
+def ended(text: str) -> str:
+    """*text* as a whole sentence: one period added unless it already ends one.
+
+    For words a sentence closes but another party wrote (a plugin's message,
+    an exception's text), which may or may not end in their own stop.
+    """
+    text = text.rstrip()
+    return text if text.endswith(('.', '!', '?')) else f'{text}.'
+
+
 class RemedyName(StrEnum):
     """The remedies an outcome can name, each one the Session applies (``ScopeSession.apply_remedy``)."""
 
@@ -4269,7 +4289,7 @@ class PluginNotLoadedError(Fault, PluginError):
 
     def __init__(self, failures: 'Sequence[PluginNotLoaded]'):
         super().__init__(
-            ' '.join(f'The "{f.name}" plugin did not load: {f.message}.' for f in failures)
+            ' '.join(ended(f'The "{f.name}" plugin did not load: {f.message}') for f in failures)
             + ' The rest of LumaViewPro is unaffected.'
         )
         self.failures = tuple(failures)
@@ -4288,7 +4308,7 @@ class PluginFailedError(Fault, PluginError):
     title = 'Plugin Error'
 
     def __init__(self, plugin_name: str, hook: str, detail: str = ''):
-        said = f' It said: {detail}' if detail else ''
+        said = f' It said: {ended(detail)}' if detail else ''
         super().__init__(
             f'The "{plugin_name}" plugin failed ({hook}), so that action did not '
             f'complete. The rest of LumaViewPro is unaffected.{said}'
@@ -5235,7 +5255,7 @@ class ArgumentTypeRefusedError(Refusal, TypeError):
         if len(shown) > 80:
             shown = shown[:77] + '...'
         super().__init__(
-            f'{member} takes {argument} as {declared}; {shown} is a {type(value).__name__}.'
+            f'{member} takes {argument} as {declared}; {shown} is {a_type_named(value)}.'
         )
         self.member = member
         self.argument = argument

@@ -23,6 +23,7 @@ from _lumascope.modules.exceptions import (
     RecordingRefusedError,
     Refusal,
     RefusalCause,
+    a_type_named,
     system_words,
 )
 
@@ -750,5 +751,5 @@ def read_installation_file(path: str | pathlib.Path) -> dict:
     except (ValueError, RecursionError) as e:
         raise InstallationFileError(path, f'could not be parsed ({e})') from e
     if not isinstance(contents, dict):
-        raise InstallationFileError(path, f'holds a {type(contents).__name__}, not a JSON object')
+        raise InstallationFileError(path, f'holds {a_type_named(contents)}, not a JSON object')
     return contents
