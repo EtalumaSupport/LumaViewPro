@@ -497,17 +497,18 @@ class TestARunUnderALentClaim:
             diagnostic.release()
             rig.close()
 
-    def test_a_borrow_whose_lender_has_released_is_refused(self, tmp_path):
-        from _lumascope.modules.exceptions import ProtocolRunRefusedError
+    def test_a_borrow_whose_lender_has_released_is_refused_as_ended(self, tmp_path):
+        """A run lent a claim its lender has let go is told its activity ended, not that another holds the scope."""
+        from _lumascope.modules.exceptions import HardwareCommandRefusedError
 
         rig = _AfRig()
         diagnostic = rig.runner._activity_claim.try_claim('diagnostic')
         borrow = diagnostic.lend()
         diagnostic.release()
         try:
-            with pytest.raises(ProtocolRunRefusedError) as excinfo:
+            with pytest.raises(HardwareCommandRefusedError) as excinfo:
                 rig.start_autofocus(tmp_path, save_data=False, borrowed_claim=borrow)
-            assert excinfo.value.reason == 'exclusive_activity_running'
+            assert excinfo.value.reason == 'activity_ended'
             assert rig.runner._activity_claim.owner is None, (
                 'a refused borrowed start took the claim'
             )

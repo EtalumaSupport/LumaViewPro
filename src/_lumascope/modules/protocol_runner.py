@@ -402,7 +402,9 @@ class ProtocolRunner:
                 is read from the scope, after the control session.
             HardwareCommandRefusedError: ``'not_connected'``, the motor
                 controller is not connected, so the position the run is
-                built around cannot be read. Nothing is started.
+                built around cannot be read; or ``'activity_ended'``, the
+                ``claim`` no longer holds and nothing else holds the scope.
+                Nothing is started.
             ObjectiveUnknownError: The objective in the light path is
                 unknown, so the focus could not say what it was found with.
                 On a turret scope ``'slot_unknown'``, ``'slot_unassigned'``
@@ -914,8 +916,9 @@ class ProtocolRunner:
                 None, as ``start_autofocus``. Nothing was started.
             AxisMovingError: ``'axis_moving'``, as ``start_autofocus``.
                 Nothing was started.
-            HardwareCommandRefusedError: ``'not_connected'``, as
-                ``start_autofocus``. Nothing was started.
+            HardwareCommandRefusedError: ``'not_connected'`` or
+                ``'activity_ended'``, as ``start_autofocus``. Nothing was
+                started.
             ObjectiveUnknownError: ``'slot_unknown'``, ``'slot_unassigned'``,
                 ``'not_in_catalog'`` or ``'none_selected'``, as
                 ``start_autofocus``. Nothing was started.

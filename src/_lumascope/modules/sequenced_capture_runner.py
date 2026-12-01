@@ -1935,6 +1935,9 @@ class SequencedCaptureRunner:
                 prepare-to-start race, 'exclusive_activity_running' when
                 the session's activity claim is held (e.g. a video
                 recording in progress); 'holder' names it.
+            HardwareCommandRefusedError: ``'activity_ended'``, the run was
+                lent a claim whose lender no longer holds it, and nothing
+                else holds the scope (what does is refused as above).
             ControlSessionRefusedError: ``'control_session_held'``, a
                 control session is held by someone else.
         """
@@ -1960,6 +1963,11 @@ class SequencedCaptureRunner:
             # the scope at all.
             held = claim.try_claim(WorkKind.PROTOCOL, run=self._identity_of(plan))
             if held is None:
+                # A borrow answers None only once its lender no longer holds:
+                # the activity this run was to act inside has ended, and that,
+                # not another activity, is what refuses it.
+                if plan.borrowed_claim is not None:
+                    raise HardwareCommandRefusedError('activity_ended', plan.run_mode.value)
                 raise self._exclusive_activity(claim.holder)
             self._held_claim = held
 
