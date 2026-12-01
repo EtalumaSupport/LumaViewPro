@@ -1536,9 +1536,8 @@ class PostProcessingAPI:
         the image's color, brightened to full, and orange on gray.
 
         Args:
-            image: The pixels the caller holds, with their depth and channel
-                (``read_cell_count_image`` reads all three from a file), so a
-                form that adjusts the method reads no file.
+            image: The pixels the caller holds, with their depth and
+                channel, so a form that adjusts the method reads no file.
             method: The cell-count method to count by.
             pixel_size_um: The scale the image states, in um per pixel,
                 or None when it states none.

@@ -1882,8 +1882,12 @@ class ScopeSession:
         Args:
             dispatcher: What hands each callback to the UI thread:
                 ``dispatcher.thread`` is the thread ``schedule`` delivers on,
-                and a run's ``wait()`` on that thread is refused, since what
-                it waits for is delivered there. None (the default) calls
+                and on that thread a waiting form
+                (``ProtocolRunner.run_protocol`` and the rest), or
+                ``Operation.result()`` or ``Operation.exception()`` on an
+                operation not yet done, is refused
+                (``BlockingCallRefusedError``, ``'wait_on_ui_thread'``), since
+                what it waits for is delivered there. None (the default) calls
                 each callback directly on the thread that dispatches it, and
                 a callback's raise is reported rather than raised.
 
@@ -6400,8 +6404,9 @@ class ScopeSession:
     def unload_plugins(self) -> None:
         """Unload each loaded plugin, last loaded first.
 
-        Its frame listener is removed from the camera, then its
-        ``unregister`` is called for its own cleanup.
+        Its frame listener is removed from the camera, then the
+        ``unregister(ctx)`` its module may define is called for its own
+        cleanup (docs/plugin-tutorial.md).
 
         A host whose close has to stop plugin work before anything else --
         the GUI's, before it stops runs and saves settings -- calls this
@@ -7330,7 +7335,8 @@ class ScopeSession:
         run, a recording, a home or a diagnostic asked for meanwhile, or
         still taking the scope once it has finished, raises
         ``SessionClosingError``); plugins unload, so a plugin's own work
-        stops through its ``unregister``, and metrics stop; the live run is
+        stops through the ``unregister(ctx)`` its module may define, and
+        metrics stop; the live run is
         stopped (its ending ``aborted`` / ``shutdown``) and a live recording
         is stopped. Then it waits, without a time limit, until
         ``live_work`` lists nothing: the run's writes and post-run builds,

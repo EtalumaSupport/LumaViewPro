@@ -446,8 +446,7 @@ def _names_the_source_defines() -> set[str]:
 # docstring rewrites in its own words or the reference comes to anchor. The
 # set only shrinks: a name rewritten away must leave it, and a new one fails.
 _UNANCHORED_TODAY = Words({
-    'AccordionItem', 'FrameValidity', 'close', 'is_connected', 'noun', 'read_cell_count_image',
-    'unregister', 'wait',
+    'close',
 })  # fmt: skip
 
 
@@ -457,7 +456,8 @@ def test_every_project_name_the_reference_shows_is_anchored(
     """A backticked bare name the code defines sends a reader looking for it:
     the reference anchors it, as an entry or a member, or it is a word the
     entry itself defines, a parameter, an outcome's attribute, a closed
-    value, a reason, an event the stream sends or a saved file's key. Any
+    value, a reason, an event the stream sends or a saved file's key, its
+    own or its Plane block's (``FrameValidity``, ``judgments``'s). Any
     other is a name from inside the code the reader cannot look up
     (``grab_record``, ``HANDLER_BUDGET_MS``)."""
     anchors = set(_ANCHOR.findall(rendered))
@@ -467,6 +467,7 @@ def test_every_project_name_the_reference_shows_is_anchored(
         a for cls in outcome_classes().values() for a in entries_of(own_doc(cls), 'Attributes')
     }
     words |= set(FILE_FACTS) | set(STREAM_EVENTS)
+    words |= {fact.plane for fact in FILE_FACTS.values() if fact.plane}
     words |= {
         str(said)
         for closed in (*sections.closed, Admission, FactKind)

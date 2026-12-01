@@ -3332,7 +3332,7 @@ run here, each raise reported.
 
 **Args**
 
-- `dispatcher`: What hands each callback to the UI thread: `dispatcher.thread` is the thread `schedule` delivers on, and a run's `wait()` on that thread is refused, since what it waits for is delivered there. None (the default) calls each callback directly on the thread that dispatches it, and a callback's raise is reported rather than raised.
+- `dispatcher`: What hands each callback to the UI thread: `dispatcher.thread` is the thread `schedule` delivers on, and on that thread a waiting form (`ProtocolRunner.run_protocol` and the rest), or `Operation.result()` or `Operation.exception()` on an operation not yet done, is refused (`BlockingCallRefusedError`, `'wait_on_ui_thread'`), since what it waits for is delivered there. None (the default) calls each callback directly on the thread that dispatches it, and a callback's raise is reported rather than raised.
 
 **Raises**
 
@@ -3478,7 +3478,8 @@ First the close: from its first step nothing new takes the scope (a
 run, a recording, a home or a diagnostic asked for meanwhile, or
 still taking the scope once it has finished, raises
 `SessionClosingError`); plugins unload, so a plugin's own work
-stops through its `unregister`, and metrics stop; the live run is
+stops through the `unregister(ctx)` its module may define, and
+metrics stop; the live run is
 stopped (its ending `aborted` / `shutdown`) and a live recording
 is stopped. Then it waits, without a time limit, until
 `live_work` lists nothing: the run's writes and post-run builds,
@@ -3874,8 +3875,9 @@ Raises nothing.
 
 Unload each loaded plugin, last loaded first.
 
-Its frame listener is removed from the camera, then its
-`unregister` is called for its own cleanup.
+Its frame listener is removed from the camera, then the
+`unregister(ctx)` its module may define is called for its own
+cleanup (docs/plugin-tutorial.md).
 
 A host whose close has to stop plugin work before anything else --
 the GUI's, before it stops runs and saves settings -- calls this
@@ -4749,7 +4751,7 @@ the image's color, brightened to full, and orange on gray.
 
 **Args**
 
-- `image`: The pixels the caller holds, with their depth and channel (`read_cell_count_image` reads all three from a file), so a form that adjusts the method reads no file.
+- `image`: The pixels the caller holds, with their depth and channel, so a form that adjusts the method reads no file.
 - `method`: The cell-count method to count by.
 - `pixel_size_um`: The scale the image states, in um per pixel, or None when it states none.
 
@@ -4977,15 +4979,14 @@ The parts this scope needs that are not connected.
 Each term is the one the matching single-board question asks, so
 a run gate and a per-board gate cannot disagree about the same
 hardware. Each term reads its driver's own flags, with no exchange
-with the board or the camera (each board's and the camera's
-`is_connected`).
+with the board or the camera.
 
 A scope whose model has no motor board is not asked for one: a
 manual scope is complete without it.
 
 **Returns**
 
-Each of `LED`, `MOTOR` and `CAMERA` that is not connected, in that order; empty when all are. A sentence names each by its `noun`.
+Each of `LED`, `MOTOR` and `CAMERA` that is not connected, in that order; empty when all are. A sentence names them the LED controller, the motor controller and the camera.
 
 <a id="CameraAPI"></a>
 ## `lumascope.CameraAPI`
@@ -14368,7 +14369,7 @@ contract for that mount.
 
 **Attributes**
 
-- `LEFT_SIDEBAR_ACCORDION`: An item of the left sidebar's accordion; the builder answers a Kivy `AccordionItem`.
+- `LEFT_SIDEBAR_ACCORDION`: An item of the left sidebar's accordion; the builder answers a `kivy.uix.accordion.AccordionItem`.
 
 - `left_sidebar.accordion` (`LEFT_SIDEBAR_ACCORDION`)
 

@@ -89,7 +89,7 @@ class UIMountPoint(enum.StrEnum):
 
     Attributes:
         LEFT_SIDEBAR_ACCORDION: An item of the left sidebar's accordion; the
-            builder answers a Kivy ``AccordionItem``.
+            builder answers a ``kivy.uix.accordion.AccordionItem``.
     """
 
     LEFT_SIDEBAR_ACCORDION = 'left_sidebar.accordion'
