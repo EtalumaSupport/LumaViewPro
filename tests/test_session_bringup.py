@@ -220,7 +220,6 @@ class TestTheSimulatorStartsWhereItsSampleIs:
         for spread, reason in (
             (float('inf'), 'not_a_number'),
             (float('nan'), 'not_a_number'),
-            ('25', 'not_a_number'),
             (-5.0, 'fault_bound'),
         ):
             try:

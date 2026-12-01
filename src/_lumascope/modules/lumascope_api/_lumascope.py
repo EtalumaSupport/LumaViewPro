@@ -271,10 +271,7 @@ def _refuse_an_unbootable_unit_config(
         raise ArgumentRefusedError(
             'needs_simulated_firmware', argument=argument, value=unit_config, board=board
         )
-    if not isinstance(unit_config, Mapping):
-        raise ArgumentRefusedError(
-            'wrong_kind', argument=argument, value=unit_config, takes='a motorconfig.json mapping'
-        )
+    # A mapping: the SimulatedScope record it comes from refused any other type.
     for key, kind, takes in (
         ('Microscope', str, 'the model name the board reports'),
         ('Axis Present', Mapping, 'a mapping of axis to whether it is present'),

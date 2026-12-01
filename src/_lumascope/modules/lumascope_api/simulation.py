@@ -242,7 +242,11 @@ class SimulatedScope:
     builds the scope from it and arms each fault before bring-up, so what
     bring-up does with a fault is what a caller sees. Each part's default
     is the declared scope with no fault. A fault is refused where the
-    ``scope.simulation`` member that injects it later refuses it.
+    ``scope.simulation`` member that injects it later refuses it. A field
+    given a value of another type than it declares -- a string where a
+    bool or a record goes -- is not built: ``ArgumentTypeRefusedError``
+    ``'wrong_argument_type'``, naming the field, in the words a member's
+    argument of another type is refused in.
 
     Attributes:
         model: The model the simulated scope is, when it is not the one the
@@ -343,9 +347,9 @@ class SimulatedScope:
         unidentified_usb_devices: How many devices whose descriptor Windows
             could not read are on the simulated bus (Device Manager's
             "Unknown USB Device", problem code 43), so the USB census meets
-            them. A whole number, 0 or more; any other is refused
-            ``ArgumentRefusedError`` ``'not_a_number'`` or ``'fault_bound'``
-            as the record is built. 0 is none.
+            them. A whole number, 0 or more; a negative one is refused
+            ``ArgumentRefusedError`` ``'fault_bound'`` as the record is
+            built. 0 is none.
     """
 
     model: str | None = None
@@ -376,6 +380,12 @@ class SimulatedScope:
         return self.slide
 
     def __post_init__(self) -> None:
+        # Imported here: the door's checks resolve annotations over every
+        # module, which are not all loaded while this one is.
+        from _lumascope.modules.api_arguments import refuse_fields_of_another_type
+
+        # Every field first, so each check below compares a value of its type.
+        refuse_fields_of_another_type(self)
         # An infinite spread draws a NaN focus, and a NaN spread is one; judged
         # a number first, so the comparison below is one.
         refuse_unless_finite_number(self.focal_spread_um, 'focal_spread_um')
@@ -385,13 +395,11 @@ class SimulatedScope:
             'a distance, 0 or more',
             self.focal_spread_um >= 0,
         )
-        refuse_unless_finite_number(self.unidentified_usb_devices, 'unidentified_usb_devices')
         SimulationAPI._bound(
             'unidentified_usb_devices',
             self.unidentified_usb_devices,
             'a whole number of devices, 0 or more',
-            self.unidentified_usb_devices >= 0
-            and self.unidentified_usb_devices == int(self.unidentified_usb_devices),
+            self.unidentified_usb_devices >= 0,
         )
         if self.ronchi_lines_per_mm is not None:
             # No member's argument check stands before a record's build, so

@@ -225,6 +225,7 @@ if __name__ == '__main__':
     # real scope is given none.
     simulated_scope = None
     if simulate_mode:
+        from _lumascope.modules.exceptions import ArgumentTypeRefusedError
         from _lumascope.modules.lumascope_api.simulation import SimulatedScope
 
         try:
@@ -240,8 +241,10 @@ if __name__ == '__main__':
                 drift=_scene != 'still',
                 **sim_slide_fields,
             )
-        except ValueError as _record_error:
-            # The refusal names the field: the slide's pitch or pictures, or the focal spread.
+        except (ArgumentTypeRefusedError, ValueError) as _record_error:
+            # The refusal names the field: one of another type (a unit config
+            # file holding no object), the slide's pitch or pictures, or the
+            # focal spread.
             sys.exit(f'--simulate: {_record_error}')
     # --walk=<file> performs a walk's steps on the GUI once bring-up
     # has finished (ui/walk.py; what it waits on is _bring_up_owes

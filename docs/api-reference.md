@@ -12672,7 +12672,11 @@ Handed to `ScopeSession.create(simulate=True, simulated=...)`, which
 builds the scope from it and arms each fault before bring-up, so what
 bring-up does with a fault is what a caller sees. Each part's default
 is the declared scope with no fault. A fault is refused where the
-`scope.simulation` member that injects it later refuses it.
+`scope.simulation` member that injects it later refuses it. A field
+given a value of another type than it declares -- a string where a
+bool or a record goes -- is not built: `ArgumentTypeRefusedError`
+`'wrong_argument_type'`, naming the field, in the words a member's
+argument of another type is refused in.
 
 **Fields**
 
@@ -12691,7 +12695,7 @@ is the declared scope with no fault. A fault is refused where the
 - <a id="SimulatedScope.ronchi_lines_per_mm"></a>`ronchi_lines_per_mm`: `float | None = None` -- The Ronchi ruling's pitch, in lines per mm, given only with `slide` `Slide.RONCHI`. None is the bench's 40. A pitch the objective cannot resolve is drawn, not refused: its bars blur together, as on the bench. Given with the cells, or not a positive finite number, the record is not built: `ArgumentRefusedError` `'fault_bound'` or `'not_a_number'`, naming `ronchi_lines_per_mm`.
 - <a id="SimulatedScope.slide"></a>`slide`: `Slide = Slide.CELLS` -- The slide on the stage, which the scope's camera images for the session: the cell specimen; a Ronchi ruling, the target the bench measures a camera's move count on; or a set of pictures, one per channel, which the manual's walks show in the live view. Either simulated camera takes it. The cell specimen is the default.
 - <a id="SimulatedScope.slide_images"></a>`slide_images`: `str | None = None` -- The folder of pictures, given only with `slide` `Slide.IMAGES`, and required with it: every file in it a picture (a JPG) named for its channel's key (`BF.jpg`, `Ex488.jpg`); a hidden file is passed over. A lit channel shows its own picture filling the frame, wherever the stage stands and whatever the objective, at its own levels at the channel's shipped settings on the 20x on the simulated camera (the simulated FX2 shows it brighter, as it shows the cells brighter at the same settings); a lit channel with no picture shows black. The pictures are read as the record is built, and it is not built when the folder is not one, holds no picture, or holds a file that does not decode (`ArgumentRefusedError` `'fault_bound'`, naming `slide_images`), or one named for no channel of the release (`'channel_unknown'`, naming the file).
-- <a id="SimulatedScope.unidentified_usb_devices"></a>`unidentified_usb_devices`: `int = 0` -- How many devices whose descriptor Windows could not read are on the simulated bus (Device Manager's "Unknown USB Device", problem code 43), so the USB census meets them. A whole number, 0 or more; any other is refused `ArgumentRefusedError` `'not_a_number'` or `'fault_bound'` as the record is built. 0 is none.
+- <a id="SimulatedScope.unidentified_usb_devices"></a>`unidentified_usb_devices`: `int = 0` -- How many devices whose descriptor Windows could not read are on the simulated bus (Device Manager's "Unknown USB Device", problem code 43), so the USB census meets them. A whole number, 0 or more; a negative one is refused `ArgumentRefusedError` `'fault_bound'` as the record is built. 0 is none.
 - <a id="SimulatedScope.unit_config"></a>`unit_config`: `Mapping[str, BoardConfigValue] | None = None` -- A unit's own motorconfig.json, as its board's CONFIG answers it, which the simulated motor firmware boots: the scope comes up as that unit does, under the name its board reports, on the axes the config marks present, with its optics, scale and turret positions, and the channels bring-up resolves for it (an OEM unit's own name has the stock optics module's, unless the config carries a `Channels` block). Only the simulated motor firmware runs it: the `firmware` and `realistic` simulator tiers, on a model with an EL-0940 motor board. None boots the model's own board.
 
 <a id="SimulatedStall"></a>
@@ -12709,7 +12713,7 @@ launch argument, a test), so a stall that cannot happen is refused there.
 
 **Raises**
 
-- `ValueError`: `after_s` is negative or `for_s` is not positive.
+- `ValueError`: `after_s` is negative or `for_s` is not positive, either NaN included.
 
 **Fields**
 
@@ -14569,7 +14573,9 @@ script, a plugin, a member calling another -- from the
 member's own annotation, so the body never meets a value of another
 type. A `TypeError`, as Python raises for a call it cannot take. The
 door judges the type only: a number's range and finiteness, a name's
-membership and a dictionary's contents stay their member's.
+membership and a dictionary's contents stay their member's. A record
+a caller builds for a member (`SimulatedScope`) asks the door's
+checks of its own fields as it is built, and raises this for a field.
 
 **Attributes**
 
@@ -14578,9 +14584,9 @@ membership and a dictionary's contents stay their member's.
 
 **Fields**
 
-- <a id="ArgumentTypeRefusedError.argument"></a>`argument`: `str` -- The name of the argument refused.
+- <a id="ArgumentTypeRefusedError.argument"></a>`argument`: `str` -- The name of the argument refused, or of the field.
 - <a id="ArgumentTypeRefusedError.declared"></a>`declared`: `str` -- The type the member takes, as its annotation reads.
-- <a id="ArgumentTypeRefusedError.member"></a>`member`: `str` -- The member called, as `Class.member`.
+- <a id="ArgumentTypeRefusedError.member"></a>`member`: `str` -- The member called, as `Class.member`; for a record's field, the record's class.
 
 Reason `wrong_argument_type`: cause request, REST 422.
 

@@ -32,7 +32,10 @@ def _count_over(cam, seconds):
 
 
 class TestAStallIsRefusedWhereItCannotHappen:
-    @pytest.mark.parametrize('after_s,for_s', [(-1.0, 1.0), (0.0, 0.0), (1.0, -2.0)])
+    @pytest.mark.parametrize(
+        'after_s,for_s',
+        [(-1.0, 1.0), (0.0, 0.0), (1.0, -2.0), (float('nan'), 1.0), (0.0, float('nan'))],
+    )
     def test_a_stall_that_cannot_happen_is_refused_when_built(self, after_s, for_s):
         with pytest.raises(ValueError, match='lasts more than 0 s'):
             SimulatedStall(after_s=after_s, for_s=for_s)

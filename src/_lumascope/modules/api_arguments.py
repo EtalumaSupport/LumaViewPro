@@ -20,6 +20,12 @@ Beyond that the door judges the type and nothing more: NaN is a float, so
 finiteness stays ``finite_number``'s; a name's membership in an open set,
 a subset a member takes, and a dictionary's contents stay the member's own.
 
+A record a caller builds and hands to a member asks the same checks of
+its own fields as it is built (``refuse_fields_of_another_type``), so a
+field of another type is refused in the words an argument is. The door
+does not descend into a record argument itself: it would hand the member
+a copy where the record's identity matters.
+
 Imported by the wrapper at a member's first call, not at import: resolving
 an annotation needs every class under ``src/_lumascope/modules/`` loaded.
 """
@@ -62,6 +68,8 @@ type _Check = Callable[[object], object]
 type _Door = Callable[[tuple, dict], tuple[tuple, dict]]
 
 _namespace: dict[str, object] | None = None
+# Each record class's field checks, built at its first judged build.
+_field_checks: dict[type, tuple[tuple[str, _Check, str], ...]] = {}
 
 
 def _names() -> dict[str, object]:
@@ -294,3 +302,34 @@ def door_for(function: Callable, *, bound: bool) -> _Door:
         return args, kwargs
 
     return admit
+
+
+def refuse_fields_of_another_type(record: object) -> None:
+    """Refuse a dataclass record whose field holds a value of another type than it declares.
+
+    Each field is judged by the check the door gives an argument of the
+    same annotation, so a string where a bool goes is refused, not taken
+    as true. Asked from the record's ``__post_init__``, before its own
+    range checks compare the fields. It judges and never converts: the
+    record keeps the value it was given. A closed-set field has already
+    been judged by membership (``api_surface.api_fields``).
+
+    Raises:
+        ArgumentTypeRefusedError: ``'wrong_argument_type'``, its ``member``
+            the record's class and its ``argument`` the field.
+    """
+    cls = type(record)
+    checks = _field_checks.get(cls)
+    if checks is None:
+        hints = typing.get_type_hints(cls, localns=_names())
+        checks = tuple(
+            (field.name, _check(hints[field.name]), _declared(hints[field.name]))
+            for field in dataclasses.fields(cls)
+        )
+        _field_checks[cls] = checks
+    for name, check, declared in checks:
+        value = getattr(record, name)
+        if check(value) is _REFUSED:
+            raise ArgumentTypeRefusedError(
+                member=cls.__name__, argument=name, declared=declared, value=value
+            )

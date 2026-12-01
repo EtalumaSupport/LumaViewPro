@@ -91,8 +91,7 @@ def test_a_bus_that_cannot_be_read_is_logged_as_that_and_the_scope_comes_up(monk
     )
 
 
-def test_a_negative_or_fractional_count_of_unidentified_devices_is_refused():
-    for count in (-1, 1.5):
-        with pytest.raises(ArgumentRefusedError) as refused:
-            SimulatedScope(unidentified_usb_devices=count)
-        assert refused.value.reason == 'fault_bound'
+def test_a_negative_count_of_unidentified_devices_is_refused():
+    with pytest.raises(ArgumentRefusedError) as refused:
+        SimulatedScope(unidentified_usb_devices=-1)
+    assert refused.value.reason == 'fault_bound'

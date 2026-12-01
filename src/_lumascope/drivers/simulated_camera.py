@@ -77,14 +77,16 @@ class SimulatedStall:
         for_s: How long the stall lasts, in seconds.
 
     Raises:
-        ValueError: ``after_s`` is negative or ``for_s`` is not positive.
+        ValueError: ``after_s`` is negative or ``for_s`` is not positive,
+            either NaN included.
     """
 
     after_s: float
     for_s: float
 
     def __post_init__(self):
-        if self.after_s < 0 or self.for_s <= 0:
+        # Asked as what holds, so a NaN, which fails every comparison, fails it.
+        if not (self.after_s >= 0 and self.for_s > 0):
             raise ValueError(
                 f'a stall starts at 0 s or later and lasts more than 0 s; got '
                 f'after_s={self.after_s}, for_s={self.for_s}'

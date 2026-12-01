@@ -5202,12 +5202,15 @@ class ArgumentTypeRefusedError(Refusal, TypeError):
     member's own annotation, so the body never meets a value of another
     type. A ``TypeError``, as Python raises for a call it cannot take. The
     door judges the type only: a number's range and finiteness, a name's
-    membership and a dictionary's contents stay their member's.
+    membership and a dictionary's contents stay their member's. A record
+    a caller builds for a member (``SimulatedScope``) asks the door's
+    checks of its own fields as it is built, and raises this for a field.
 
     Attributes:
         reason: ``'wrong_argument_type'``.
-        member: The member called, as ``Class.member``.
-        argument: The name of the argument refused.
+        member: The member called, as ``Class.member``; for a record's
+            field, the record's class.
+        argument: The name of the argument refused, or of the field.
         declared: The type the member takes, as its annotation reads.
         value: What was given, as given.
     """
