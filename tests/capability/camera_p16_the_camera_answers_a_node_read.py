@@ -21,12 +21,14 @@ A Basler (daA3840, a2A3536):
 
 An IDS (U3-34L):
 
-- `DeviceTemperature` answers a value with its unit;
+- `ExposureTime` answers a value with its unit (the body has no
+  `DeviceTemperature`);
 - `PixelFormat`, an enumeration, answers its entry's name;
 - a name the camera has no node for answers None;
-- `HighConversionGain`, and the two names the driver's capability probe
-  asks for, `GainConversionMode` and `ConversionGain`, answer or are absent
-  (the comparison plan's V0: Cockpit showed the first on firmware 3.95);
+- `HighConversionGain`, and the two other names a conversion-gain switch
+  goes by, `GainConversionMode` and `ConversionGain`, answer or are absent
+  (the comparison plan's V0: on 4110032410, 2026-11-30, the first is absent
+  on 3.93 and a boolean on 3.95, the other two absent on both);
 - `StreamDeliveredFrameCount` on the `stream` map answers or is absent.
 
 Each read is made idle, then again while live view grabs, which shows whether
@@ -72,7 +74,9 @@ BASLER_READS = (
     ('BslResultingAcquisitionFrameRate', 'device', None),
 )
 IDS_READS = (
-    ('DeviceTemperature', 'device', NUMBER_WITH_UNIT),
+    # A U3-34L has no DeviceTemperature node (3.93 and 3.95, 2026-11-30);
+    # every connect writes ExposureTime, so the body has it.
+    ('ExposureTime', 'device', NUMBER_WITH_UNIT),
     ('PixelFormat', 'device', ENTRY),
     ('ZZZNoSuchNode', 'device', ABSENT),
     ('HighConversionGain', 'device', None),
