@@ -405,7 +405,6 @@ def _startable_pylon_camera():
     # subject is what the driver's start does with what the SDK answers.
     cam = bare_pylon_camera()
     cam._log_stream_grabber_status = MagicMock()
-    cam._cap_the_frame_rate_under_the_link = MagicMock()
     cam._start_stats_poller = MagicMock()
     return cam
 
