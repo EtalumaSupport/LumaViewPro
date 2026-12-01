@@ -251,7 +251,7 @@ class ProtocolRunLoop:
                     'scan_started',
                     p._scan_count,
                     remaining_scans,
-                    p._protocol.period_s,
+                    p._protocol_period_s(),
                 )
 
                 # Initialize per-scan state (curr_step, AF pointer).
@@ -334,7 +334,7 @@ class ProtocolRunLoop:
                     # already been advanced past it.
                     new_count - 1,
                     p._remaining_scans(),
-                    p._protocol.period_s,
+                    p._protocol_period_s(),
                 )
 
                 p._scan_in_progress.clear()

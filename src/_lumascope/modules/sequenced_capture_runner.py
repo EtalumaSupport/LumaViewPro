@@ -265,7 +265,8 @@ class RunProgress:
             run is not live.
         num_steps: The run's step count; None once it is not live.
         scans_remaining: The scans still to run; None once it is not live.
-        period_s: The run's scan period in seconds; None once it is not live.
+        period_s: The run's scan period in seconds; None for a run of one
+            scan, whatever its protocol's schedule, and once it is not live.
         is_scanning: A scan is running: from the start of its first step's
             move until it ends or fails. False between scans, and once the
             run is not live or has an ending (a Stop accepted, a failure).
@@ -726,19 +727,18 @@ class SequencedCaptureRunner:
         if run_mode in (SequencedCaptureRunMode.FULL_PROTOCOL,):
             # Period 0 is the loader's single-scan marker (Manual Z-Stack
             # and single-shot capture write it), and a duration shorter
-            # than one period still runs its first scan: the run loop
-            # captures scan 1 at t=0 before any period elapses. The count is
-            # the protocol's own, divided exactly; the seconds are only
-            # compared here, and schedules a microsecond apart stay apart
-            # as floats. A full protocol always has both: a loaded file and
-            # New each give one.
+            # than two periods runs its first scan only: the run loop
+            # captures scan 1 at t=0, and a second scan needs a second
+            # period inside the duration. The count is the protocol's own,
+            # divided exactly, and it alone decides the notice, so the
+            # notice and the count cannot disagree. A full protocol always
+            # has both: a loaded file and New each give one.
             n_scans = protocol.num_scans
-            period_s, duration_s = protocol.period_s, protocol.duration_s
-            if period_s == 0 or duration_s < period_s:
+            if n_scans == 1:
                 from _lumascope.modules.notification_center import notifications
 
                 notifications.report_outcome(
-                    SingleScanNotice(period_s=period_s, duration_s=duration_s),
+                    SingleScanNotice(period_s=protocol.period_s, duration_s=protocol.duration_s),
                     solicited=False,
                     category='Protocol',
                 )
@@ -1088,10 +1088,19 @@ class SequencedCaptureRunner:
             writer.discard_video_pending()
 
     def _protocol_period_s(self) -> float | None:
+        """How often the run scans, in seconds; None for a run of one scan.
+
+        A run of one scan keeps no period, whatever its protocol's schedule
+        says. The scan events and the run's progress read this one answer.
+        """
         # None before the first run: a status poller may ask before any
         # protocol is loaded, and an AttributeError from a getter is a
         # crash in a UI handler, not an answer.
-        return self._protocol.period_s if self._protocol is not None else None
+        if self._protocol is None:
+            return None
+        with self._protocol_state_lock:
+            one_scan = self._n_scans == 1
+        return None if one_scan else self._protocol.period_s
 
     def _num_steps(self) -> int | None:
         return self._protocol.num_steps if self._protocol is not None else None

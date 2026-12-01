@@ -226,9 +226,10 @@ a well.
 Where a run stands is its operation's `progress`, a
 [`RunProgress`](../api-reference.md#RunProgress) -- `is_live`, `step_index`,
 `scans_remaining`, `run_dir` and the rest. Over REST it is the run's job's
-`progress`, as a poll of the job reads it. Its `period_s` is the protocol's
-schedule, which a single scan reports and does not keep: an empty protocol
-takes the settings' (`protocol.period`, shipped 20 minutes, `period_s` 1200).
+`progress`, as a poll of the job reads it. Its `period_s` is how often the run
+scans, in seconds, and None for a run of one scan: a single scan, or a protocol
+whose duration is shorter than two periods, whatever the protocol's schedule
+says. The scan events' `period_s` is the same answer.
 `is_scanning` is whether a scan is running. `next_scan_at` is when the run's
 schedule starts its next scan: local time with its offset, to the whole second
 (ISO 8601 over REST). It is None while the last scan runs, or once the run has

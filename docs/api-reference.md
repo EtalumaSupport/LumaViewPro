@@ -12376,7 +12376,7 @@ event elsewhere builds the record from them.
 - <a id="RunEvents.on_ui_thread"></a>`on_ui_thread`: `bool = False` -- Whether the handlers above but `frame_captured` run on the UI dispatcher's thread. A GUI sets it for handlers that draw; the default runs each on the sending thread.
 - <a id="RunEvents.run_ended"></a>`run_ended`: `Callable[[RunOutcome, pathlib.Path | None, Protocol], object] | None = None` -- `(outcome, run_dir, protocol)` once the run has let go of the scope and its outcome has settled: for every run at the release, for a composite once its merge settles, which may be before or after its `files_written`. `run_dir` is None for a run that saved nothing.
 - <a id="RunEvents.scan_ended"></a>`scan_ended`: `Callable[[int, int, float | None], object] | None = None` -- `(scan_index, scans_remaining, period_s)` as a scan ends, a stopped one included: how many remain after it.
-- <a id="RunEvents.scan_started"></a>`scan_started`: `Callable[[int, int, float | None], object] | None = None` -- `(scan_index, scans_remaining, period_s)` as a scan begins: the scan's index from 0, how many scans remain with this one, and the protocol's period in seconds, 0 or None for one scan.
+- <a id="RunEvents.scan_started"></a>`scan_started`: `Callable[[int, int, float | None], object] | None = None` -- `(scan_index, scans_remaining, period_s)` as a scan begins: the scan's index from 0, how many scans remain with this one, and the run's period in seconds, None for a run of one scan.
 - <a id="RunEvents.step_started"></a>`step_started`: `Callable[[int], object] | None = None` -- `(step_index)` as each step begins, step 0 included, the index read at the step.
 - <a id="RunEvents.video_progress"></a>`video_progress`: `Callable[[VideoProgress], object] | None = None` -- `(progress)`, a `VideoProgress`, as a video step records and writes.
 
@@ -12449,7 +12449,7 @@ Where one run has got, read in one hold of the run lock: every field is that run
 - <a id="RunProgress.is_stopping"></a>`is_stopping`: `bool` -- Live, and a Stop of it accepted: True until its teardown finishes.
 - <a id="RunProgress.next_scan_at"></a>`next_scan_at`: `datetime | None` -- When the run's schedule starts its next scan, local time with its offset, to the whole second; None when no scan is left to start after the one running, and once the run is not live or has an ending. Scans are a period apart start to start, the first anchored at its first capture. A past instant means at once: the scan before it ran past its period, or the run is about to start, or retry, its first scan. It names when the schedule fires however the wall clock is set meanwhile.
 - <a id="RunProgress.num_steps"></a>`num_steps`: `int | None` -- The run's step count; None once it is not live.
-- <a id="RunProgress.period_s"></a>`period_s`: `float | None` -- The run's scan period in seconds; None once it is not live.
+- <a id="RunProgress.period_s"></a>`period_s`: `float | None` -- The run's scan period in seconds; None for a run of one scan, whatever its protocol's schedule, and once it is not live.
 - <a id="RunProgress.run_dir"></a>`run_dir`: `Path | None` -- The run's folder; None for a run that saves nothing or never started.
 - <a id="RunProgress.scans_remaining"></a>`scans_remaining`: `int | None` -- The scans still to run; None once it is not live.
 - <a id="RunProgress.step_index"></a>`step_index`: `int | None` -- The step executing now, its row from 0; None once the run is not live.
@@ -12490,7 +12490,7 @@ A `scan_ended` event, sent as a scan ends, a stopped one included.
 
 **Fields**
 
-- <a id="ScanEnded.period_s"></a>`period_s`: `float | None` -- How often the protocol scans, in seconds; 0 or None for one scan.
+- <a id="ScanEnded.period_s"></a>`period_s`: `float | None` -- How often the run scans, in seconds; None for a run of one scan, whatever its protocol's schedule.
 - <a id="ScanEnded.scan_index"></a>`scan_index`: `int` -- The index of the scan that ended, from 0.
 - <a id="ScanEnded.scans_remaining"></a>`scans_remaining`: `int` -- How many scans remain after it.
 
@@ -12504,7 +12504,7 @@ A `scan_started` event, sent as a scan begins.
 
 **Fields**
 
-- <a id="ScanStarted.period_s"></a>`period_s`: `float | None` -- How often the protocol scans, in seconds; 0 or None for one scan.
+- <a id="ScanStarted.period_s"></a>`period_s`: `float | None` -- How often the run scans, in seconds; None for a run of one scan, whatever its protocol's schedule.
 - <a id="ScanStarted.scan_index"></a>`scan_index`: `int` -- The scan's index, from 0.
 - <a id="ScanStarted.scans_remaining"></a>`scans_remaining`: `int` -- How many scans remain, this one included.
 

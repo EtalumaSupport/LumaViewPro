@@ -60,9 +60,15 @@ def _make_two_scan_parent():
 
     p._reset_scan_state = _reset_scan_state
     p._is_scanning = False
-    # The scan count and the schedule are the runner's own members over the
-    # stub's state.
-    for member in ('advance_scan_count', '_begin_scan', '_end_failed_scan', '_scan_schedule'):
+    # The scan count, the schedule and the period the events report are the
+    # runner's own members over the stub's state.
+    for member in (
+        'advance_scan_count',
+        '_begin_scan',
+        '_end_failed_scan',
+        '_scan_schedule',
+        '_protocol_period_s',
+    ):
         setattr(p, member, MethodType(getattr(SequencedCaptureRunner, member), p))
     p._step_executor = mock.MagicMock()
     p._scan_in_progress = mock.MagicMock()

@@ -222,7 +222,7 @@ job:
  "requested": "2026-10-29T11:47:56.043-07:00", "ended": null,
  "progress": {"is_last_run": true, "is_live": true, "is_scanning": false,
               "is_stopping": false, "next_scan_at": "2026-10-29T11:47:56-07:00",
-              "num_steps": 1, "period_s": 1200.0,
+              "num_steps": 1, "period_s": null,
               "run_dir": {"name": "ProtocolData/20261029_114756", "host_path": ...},
               "scans_remaining": 1, "step_index": 0},
  "files": {"id": "4", "member": "handles/ProtocolRunner/2/start_single_scan/files",

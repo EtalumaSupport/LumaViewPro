@@ -444,7 +444,9 @@ class SingleScanNotice(Notice, Exception):  # noqa: N818 -- a notice, not an err
             # Shown as H:MM:SS, as a person reads a schedule.
             duration = datetime.timedelta(seconds=duration_s)
             period = datetime.timedelta(seconds=period_s)
-            because = f'the duration ({duration}) is shorter than the capture period ({period})'
+            because = (
+                f'the duration ({duration}) is shorter than two capture periods ({period} each)'
+            )
         super().__init__(f'This run performs a single scan because {because}.')
 
 

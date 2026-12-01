@@ -130,6 +130,7 @@ def _make_parent(
         '_note_first_capture',
         '_end_failed_scan',
         '_scan_schedule',
+        '_protocol_period_s',
     ):
         setattr(p, member, MethodType(getattr(SequencedCaptureRunner, member), p))
 

@@ -72,8 +72,8 @@ class ScanStarted:
     Attributes:
         scan_index: The scan's index, from 0.
         scans_remaining: How many scans remain, this one included.
-        period_s: How often the protocol scans, in seconds; 0 or None for
-            one scan.
+        period_s: How often the run scans, in seconds; None for a run of
+            one scan, whatever its protocol's schedule.
     """
 
     scan_index: int
@@ -89,8 +89,8 @@ class ScanEnded:
     Attributes:
         scan_index: The index of the scan that ended, from 0.
         scans_remaining: How many scans remain after it.
-        period_s: How often the protocol scans, in seconds; 0 or None for
-            one scan.
+        period_s: How often the run scans, in seconds; None for a run of
+            one scan, whatever its protocol's schedule.
     """
 
     scan_index: int
@@ -193,7 +193,7 @@ class RunEvents:
     Attributes:
         scan_started: ``(scan_index, scans_remaining, period_s)`` as a scan
             begins: the scan's index from 0, how many scans remain with
-            this one, and the protocol's period in seconds, 0 or None for
+            this one, and the run's period in seconds, None for a run of
             one scan.
         scan_ended: ``(scan_index, scans_remaining, period_s)`` as a scan
             ends, a stopped one included: how many remain after it.
