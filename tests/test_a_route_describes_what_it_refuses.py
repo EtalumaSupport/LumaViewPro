@@ -211,6 +211,31 @@ def test_no_route_describes_a_blocking_call_refusal(described):
     assert in_process[422]['x-outcomes'] == {'BlockingCallRefusedError': ['wait_on_ui_thread']}
 
 
+def test_no_route_describes_an_argument_that_is_not_a_number(described):
+    """The server refuses a number that is not finite before any member
+    (``invalid_request``), so no route answers ``not_a_number``.
+
+    The members keep it in their ``Raises:``: a Python caller passing NaN
+    meets it. The other reasons of the entry stay on the route.
+    """
+    named_by = sorted(
+        f'{method.upper()} {path}'
+        for path, methods in described['paths'].items()
+        for method, operation in methods.items()
+        for response in operation.get('responses', {}).values()
+        if 'not_a_number' in response.get('x-outcomes', {}).get('ArgumentRefusedError', [])
+    )
+
+    assert named_by == []
+    doc = "Move.\n\nRaises:\n    ArgumentRefusedError: ``'not_a_number'``; ``'out_of_range'``.\n"
+    on_the_wire = problems.declared(doc, problems.outcome_classes(), on_the_wire=True)
+    in_process = problems.declared(doc, problems.outcome_classes(), on_the_wire=False)
+    assert on_the_wire[422]['x-outcomes'] == {'ArgumentRefusedError': ['out_of_range']}
+    assert in_process[422]['x-outcomes'] == {
+        'ArgumentRefusedError': ['not_a_number', 'out_of_range']
+    }
+
+
 def test_two_outcome_classes_of_one_name_fail_the_build():
     """A ``Raises:`` entry names its class by name, so a second class of that name is refused."""
 

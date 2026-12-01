@@ -38,6 +38,7 @@ from _lumascope.lib.lumascope_error import Fault, LumascopeError, defined_classe
 from _lumascope.modules.activity_claim import ActivityClaim
 from _lumascope.modules.api_surface import Admission, raises_of
 from _lumascope.modules.exceptions import (
+    ArgumentRefusedError,
     BlockingCallRefusedError,
     RefusalCause,
     ServerRefusedError,
@@ -146,11 +147,16 @@ def outcome_classes() -> dict[str, type[LumascopeError]]:
     return found
 
 
-# The outcome classes no route answers. Every REST call runs its member on
-# a thread of its own (``JobRegistry.run``): never the UI thread, an
-# executor's worker or the GUI's inline boundary, the only threads a
-# blocking call is refused on.
-NOT_ON_THE_WIRE = frozenset({BlockingCallRefusedError.__name__})
+# The reasons no route answers, by outcome class. Every REST call runs its
+# member on a thread of its own (``JobRegistry.run``): never the UI thread,
+# an executor's worker or the GUI's inline boundary, the only threads a
+# blocking call is refused on. And the server refuses a number that is not
+# finite in a body or a query (``invalid_request``) before any member, so no
+# argument a route hands a member is one.
+NOT_ON_THE_WIRE: dict[str, frozenset[str]] = {
+    BlockingCallRefusedError.__name__: frozenset(BlockingCallRefusedError.causes),
+    ArgumentRefusedError.__name__: frozenset({'not_a_number'}),
+}
 
 
 def declared(
@@ -168,8 +174,8 @@ def declared(
     reason, a fault 500 -- with the reasons the entry quotes, or every
     reason the class can carry when it quotes none. Each status carries
     ``x-outcomes``, class to reasons. ``on_the_wire``: what a route answers,
-    which leaves out ``NOT_ON_THE_WIRE``; False is what an in-process
-    caller can meet.
+    which leaves out the reasons ``NOT_ON_THE_WIRE`` names; False is what an
+    in-process caller can meet.
 
     Raises:
         KeyError: An entry names a class that is not an outcome class.
@@ -179,10 +185,11 @@ def declared(
         entries += raises_of(inspect.getdoc(DOORS[door]) or '')
     by_status: dict[int, dict[str, list[str]]] = {}
     for name, quoted in entries:
-        if on_the_wire and name in NOT_ON_THE_WIRE:
-            continue
         cls = classes[name]
+        unanswered = NOT_ON_THE_WIRE.get(name, frozenset()) if on_the_wire else frozenset()
         for reason in quoted or _reasons_of(cls) or ('',):
+            if reason in unanswered:
+                continue
             said = by_status.setdefault(_status_of(cls, reason), {}).setdefault(name, [])
             if reason and reason not in said:
                 said.append(reason)
