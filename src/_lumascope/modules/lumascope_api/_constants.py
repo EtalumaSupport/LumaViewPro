@@ -8,6 +8,7 @@ the sub-API files.
 """
 
 import dataclasses
+import enum
 
 from _lumascope.lib.real_numbers import is_integer_number
 from _lumascope.modules.finite_number import refuse_unless_finite_number
@@ -18,15 +19,20 @@ from _lumascope.modules.exceptions import (
 from _lumascope.modules.api_surface import api_fields
 from _lumascope.modules.axes import AxisState
 
+
 # The simulated boards a simulated scope can be built on: a Python
 # stand-in with no timing; the production driver against the real firmware
 # in a MicroPython process, its motors moving at once; and the same
 # firmware with its motors moving at the ramp fitted to bench moves, so a
 # move or a home takes seconds rather than none. A home starts with the
 # axes mid-travel, so it is shorter than a stage's (an LS850's 5 s against
-# under 20 s). The session validates the setting against this tuple and
-# the constructor dispatches on it.
-SIMULATOR_TIERS = ('fast', 'firmware', 'realistic')
+# under 20 s). The setting is judged against this set and the constructor
+# dispatches on it.
+class SimulatorTier(enum.StrEnum):
+    FAST = 'fast'
+    FIRMWARE = 'firmware'
+    REALISTIC = 'realistic'
+
 
 # Absolute position bounds in um -- generous outer limits. Per-axis
 # travel is the API's to refuse (MotionAPI.axis_limits).
@@ -58,22 +64,23 @@ def refuse_acceleration_pct(val_pct: object) -> None:
 
     Raises:
         ArgumentRefusedError: ``'not_a_number'``, ``val_pct`` is not a
-            finite number; ``'out_of_range'``, it is not a whole number from
-            ``ACCELERATION_PCT_MIN`` to ``ACCELERATION_PCT_MAX`` (``limits``).
-            A ValueError, so a caller catching a bad argument keeps working.
+            finite number; ``'wrong_kind'``, it has a fraction;
+            ``'out_of_range'``, it is outside ``ACCELERATION_PCT_MIN`` to
+            ``ACCELERATION_PCT_MAX`` (``limits``). A ValueError, so a caller
+            catching a bad argument keeps working.
     """
     refuse_unless_finite_number(val_pct, 'limit_pct')
     # A fraction is refused: every board takes a whole percent.
-    if (
-        not is_integer_number(val_pct)
-        or not ACCELERATION_PCT_MIN <= val_pct <= ACCELERATION_PCT_MAX
-    ):
+    takes = f'a whole number from {ACCELERATION_PCT_MIN} to {ACCELERATION_PCT_MAX}'
+    if not is_integer_number(val_pct):
+        raise ArgumentRefusedError('wrong_kind', argument='limit_pct', value=val_pct, takes=takes)
+    if not ACCELERATION_PCT_MIN <= val_pct <= ACCELERATION_PCT_MAX:
         raise ArgumentRefusedError(
             'out_of_range',
             argument='limit_pct',
             value=val_pct,
             limits=(ACCELERATION_PCT_MIN, ACCELERATION_PCT_MAX),
-            takes=f'a whole number from {ACCELERATION_PCT_MIN} to {ACCELERATION_PCT_MAX}',
+            takes=takes,
         )
 
 

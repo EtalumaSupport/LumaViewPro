@@ -1914,9 +1914,8 @@ class MotionAPI:
                 ``refuse_absent``); asked before the value, and nothing was
                 sent.
             ArgumentRefusedError: ``'not_a_number'`` or ``'out_of_range'``,
-                ``limit_pct`` is not a whole number from
-                ``ACCELERATION_PCT_MIN`` to ``ACCELERATION_PCT_MAX``
-                (``limits``). Refused on every board, real or simulated,
+                ``limit_pct`` is not a number from ``ACCELERATION_PCT_MIN``
+                to ``ACCELERATION_PCT_MAX`` (``limits``). Refused on every board, real or simulated,
                 before it is commanded.
             BoardNoReplyError: the board did not answer the limit's read or
                 its write; the limits written before it stand.

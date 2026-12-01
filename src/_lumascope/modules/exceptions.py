@@ -2082,14 +2082,16 @@ class SettingRefusedError(Refusal, ConfigError):
             holds a number and the value is not a finite one: a string, a
             ``bool``, NaN or an infinity, as an argument is refused for it
             (``ArgumentRefusedError``). ``'wrong_kind'`` -- the value is
-            not the other kind the setting holds.
+            not the other kind the setting holds, or is a number with a
+            fraction where the setting holds a whole number.
             ``'out_of_range'`` -- the value is outside the setting's range.
             ``'model_named_by_board'`` -- the scope model was chosen on a
             scope whose board names its own, which it runs as at every
             start (``ScopeSession.select_model``).
             ``'not_offered'`` -- the setting holds a closed set (a
-            ``StrEnum``, such as ``image_mode``'s ``ImageMode``) and the
-            value is not one of its values.
+            ``StrEnum``, such as ``image_mode``'s ``ImageMode``, or the log
+            level's names, taken in any case) and the value is not one of
+            its values.
         path: The dotted path that was written.
         detail: Why, as a clause about the value (``'it must be above 0,
             not 0'``), for a caller that names the setting its own way: a
@@ -2098,13 +2100,16 @@ class SettingRefusedError(Refusal, ConfigError):
             and for ``'host_only'`` when that member is published
             (in-process); otherwise None.
         limits: The lowest and highest value the setting takes, for an
-            ``'out_of_range'`` whose rule includes both its ends; otherwise
-            None. A rule with one end, or an end the value must be past
+            ``'out_of_range'`` or ``'wrong_kind'`` whose rule includes both
+            its ends; otherwise None. A rule with one end, or an end the value must be past
             (``'above 0 and at most 1'``), has no lowest or highest value to
             name: its words are the message's alone.
         takes: The range the value is outside, as a clause (``'at least
-            0'``, ``'above 0 and at most 1'``), for an ``'out_of_range'``
-            refused by a range's bound; otherwise None. In-process: a REST
+            0'``, ``'above 0 and at most 1'``, ``'a whole number between 1
+            and 100'``), for an ``'out_of_range'`` or ``'wrong_kind'``
+            refused by a range's bound or a whole number's, and for the log
+            level's ``'not_offered'``, whose names no ``StrEnum`` lists;
+            otherwise None. In-process: a REST
             problem carries the message, as its ``detail``, not this. A
             caller judging an argument by a setting's rule says it in the
             argument's own words.

@@ -13,7 +13,7 @@ import warnings
 from _lumascope.lvp_logger import logger
 
 # Import Lumascope Hardware files
-from _lumascope.modules.lumascope_api._constants import SIMULATOR_TIERS
+from _lumascope.modules.lumascope_api._constants import SimulatorTier
 import _lumascope.modules.common_utils as common_utils
 import _lumascope.modules.image_mode as image_mode
 
@@ -740,8 +740,8 @@ class Lumascope:
         registry's auto path would fall back to the null driver and a dead
         emulator would then look exactly like a manual scope.
         """
-        if sim_tier not in SIMULATOR_TIERS:
-            raise ValueError(f'sim_tier {sim_tier!r} is not one of {SIMULATOR_TIERS}')
+        if sim_tier not in SimulatorTier:
+            raise ValueError(f'sim_tier {sim_tier!r} is not one of {", ".join(SimulatorTier)}')
         if motor_board is None:
             logger.info(f'[SCOPE API ] Model {model} has no motor axes: no motor board')
             return NullMotionBoard(), None
@@ -836,7 +836,7 @@ class Lumascope:
         emulator, so an emulator that does not come up raises instead of
         becoming a stand-in. The tier is the one the motor board was just
         built on, which refused any tier that is not one of
-        ``SIMULATOR_TIERS``.
+        ``SimulatorTier``.
         """
         if sim_tier == 'fast':
             board = led_registry.create('auto', simulate=True)

@@ -75,6 +75,10 @@ def test_a_hand_dict_comes_up_with_every_template_key_and_is_told_nothing(tmp_pa
     [
         ('jpg_quality', 500, 'out_of_range'),
         ('motion.acceleration_max_pct', ACCELERATION_PCT_MAX + 400, 'out_of_range'),
+        # A fraction where a whole number is held is the wrong kind of number.
+        ('motion.acceleration_max_pct', 62.5, 'wrong_kind'),
+        ('BF.sum', 2.5, 'wrong_kind'),
+        ('BF.sum', 0, 'out_of_range'),
         # A number setting given anything but a finite number.
         ('motion.acceleration_max_pct', '50', 'not_a_number'),
         ('motion.acceleration_max_pct', None, 'not_a_number'),
@@ -84,6 +88,7 @@ def test_a_hand_dict_comes_up_with_every_template_key_and_is_told_nothing(tmp_pa
         ('show_tooltips', 'yes', 'wrong_kind'),
         # A closed set's leaf: a value outside the set is not one it offers.
         ('image_mode', '16bit', 'not_offered'),
+        ('simulator_tier', 'turbo', 'not_offered'),
     ],
 )
 def test_a_value_the_writer_refuses_is_refused_as_a_write_is_and_nothing_is_built(

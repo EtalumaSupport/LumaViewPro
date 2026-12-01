@@ -157,8 +157,8 @@ class TestTheSessionReadsTheTier:
         # By the writer's rule, at the session's door, before a scope is built.
         with pytest.raises(SettingRefusedError) as refused:
             ScopeSession.create(complete_settings(simulator_tier='turbo'), simulate=True)
-        assert (refused.value.reason, refused.value.path) == ('out_of_range', 'simulator_tier')
-        assert "'turbo' is not one of fast, firmware, realistic" in str(refused.value)
+        assert (refused.value.reason, refused.value.path) == ('not_offered', 'simulator_tier')
+        assert "one of fast, firmware, realistic, not 'turbo'" in str(refused.value)
 
     def test_the_firmware_tier_builds_the_production_driver(self):
         session = ScopeSession.create(

@@ -41,7 +41,7 @@ from _lumascope.modules.channel_record import parse_display_color
 from _lumascope.modules.lumascope_api._constants import (
     ACCELERATION_PCT_MAX,
     ACCELERATION_PCT_MIN,
-    SIMULATOR_TIERS,
+    SimulatorTier,
     refuse_acceleration_pct,
     refuse_inverted_gain_range,
 )
@@ -429,11 +429,11 @@ def _refuse_outside(
     # ``whole`` and ``count`` are judged before the range, each in its own
     # words. An open low bound has no ``limits`` to publish: no number is the
     # lowest a client may send.
+    low, high = limits
     if whole:
-        _refuse_unless_int(path, value)
+        _refuse_unless_int(path, value, (low, high))
     if count:
         _refuse_non_count(path, value)
-    low, high = limits
     if low_open:
         if not low < value <= high:
             takes = f'above {low} and at most {high}'
@@ -451,9 +451,15 @@ def _refuse_outside(
         )
 
 
-def _refuse_unless_int(path: str, value: float) -> None:
+def _refuse_unless_int(path: str, value: float, limits: tuple[float, float]) -> None:
+    # A number with a fraction is the wrong kind of number, whatever its
+    # value: told so, with the range a whole number must then be in.
     if not is_integer_number(value):
-        raise SettingRefusedError('out_of_range', path, f'it must be a whole number, not {value!r}')
+        low, high = limits
+        takes = f'a whole number between {low} and {high}'
+        raise SettingRefusedError(
+            'wrong_kind', path, f'it must be {takes}, not {value!r}', limits=limits, takes=takes
+        )
 
 
 def _refuse_below(path: str, value: float, floor: float, *, inclusive: bool) -> None:
@@ -466,17 +472,12 @@ def _refuse_below(path: str, value: float, floor: float, *, inclusive: bool) -> 
 
 def _refuse_non_count(path: str, value: float) -> None:
     if not (is_count(value) and value >= 1):
+        takes = 'a whole number of at least 1'
         raise SettingRefusedError(
-            'out_of_range', path, f'it must be a whole number of at least 1, not {value!r}'
-        )
-
-
-def _refuse_unknown_format(path: str, value: object, formats: frozenset) -> None:
-    # The kind first: a member asks this rule before any kind check, and an
-    # unhashable value would fail the membership test as a bare TypeError.
-    if not isinstance(value, str) or value not in formats:
-        raise SettingRefusedError(
-            'out_of_range', path, f'{value!r} is not one of {", ".join(sorted(formats))}'
+            'wrong_kind' if not is_count(value) else 'out_of_range',
+            path,
+            f'it must be {takes}, not {value!r}',
+            takes=takes,
         )
 
 
@@ -510,12 +511,15 @@ def _judged(
 
     The judge's own words are kept; ``refused`` is the one exception it
     raises for a value it does not take. ``takes`` says what the setting
-    takes, since the judge's row carries no numbers to say it from.
+    takes, since the judge's row carries no numbers to say it from. A value
+    the judge refuses as the wrong kind (a fraction where it takes a whole
+    number) is refused so here; any other, as outside the range.
     """
     try:
         judge(value)
     except refused as e:
-        raise SettingRefusedError('out_of_range', path, str(e), limits=limits, takes=takes) from e
+        reason = 'wrong_kind' if getattr(e, 'reason', None) == 'wrong_kind' else 'out_of_range'
+        raise SettingRefusedError(reason, path, str(e), limits=limits, takes=takes) from e
 
 
 def _or_none(rule: typing.Callable[[str, typing.Any], None], path: str, value: object) -> None:
@@ -528,7 +532,7 @@ def _log_level(path: str, value: str, *, takes: str) -> None:
     # A level's name in any case: the reader upper-cases it (Eric, 2026-10-09).
     if value.upper() not in logging.getLevelNamesMapping():
         raise SettingRefusedError(
-            'out_of_range', path, f'it must be {takes}, not {value!r}', takes=takes
+            'not_offered', path, f'it must be {takes}, not {value!r}', takes=takes
         )
 
 
@@ -574,7 +578,7 @@ _RANGES: typing.Final[dict[str, typing.Callable[[str, typing.Any], None]]] = {
         ArgumentRefusedError,
         takes="a square label 'NxN', N a whole number of at least 1",
     ),
-    'simulator_tier': functools.partial(_refuse_unknown_format, formats=frozenset(SIMULATOR_TIERS)),
+    'simulator_tier': functools.partial(_refuse_unless_member, closed_set=SimulatorTier),
     'zstack.position': functools.partial(_refuse_unless_member, closed_set=ZStackReference),
     'image_mode': functools.partial(_refuse_unless_member, closed_set=ImageMode),
     'logging.default.level': functools.partial(

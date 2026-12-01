@@ -3,8 +3,9 @@
 
 ``settings_paths._RANGES`` is the one place a setting's range lives. Its two
 halves are a write through ``ScopeSession.update_settings``, which refuses a
-value outside the range with ``SettingRefusedError`` (``out_of_range``, or
-``not_offered`` for a setting that holds a closed set) and writes nothing, and the load, which replaces a stored value outside it with
+value outside the range with ``SettingRefusedError`` (``out_of_range``;
+``not_offered`` for a setting that holds a closed set; ``wrong_kind`` for a
+fraction where a whole number is held) and writes nothing, and the load, which replaces a stored value outside it with
 the shipped value for that key alone and tells it once. The load tests and the
 writer tests each pin the cases they were written for; this guard is the
 completeness check: the table below holds one out-of-range sample per range,
@@ -80,6 +81,8 @@ _OUT_OF_RANGE = {
 _CLOSED_SETS = frozenset(
     {
         'zstack.position',
+        'simulator_tier',
+        'logging.default.level',
         'image_output_format.live',
         'image_output_format.sequenced',
         'video_recording_format',
@@ -87,7 +90,7 @@ _CLOSED_SETS = frozenset(
 )
 
 # A whole-number setting's fraction, inside its bounds: the board and the
-# encoder each take a whole number, so a fraction is outside the range too.
+# encoder each take a whole number, so a fraction is the wrong kind of number.
 _A_FRACTION = {
     'motion.acceleration_max_pct': 62.5,
     'jpg_quality': 85.5,
@@ -135,7 +138,12 @@ def test_a_write_outside_the_range_is_refused_and_nothing_is_written(session):
         else:
             with pytest.raises(SettingRefusedError) as refused:
                 session.update_settings(path, value)
-            expected = 'not_offered' if path in _CLOSED_SETS else 'out_of_range'
+            if path in _CLOSED_SETS:
+                expected = 'not_offered'
+            elif _A_FRACTION.get(path) == value:
+                expected = 'wrong_kind'
+            else:
+                expected = 'out_of_range'
             assert refused.value.reason == expected
             assert refused.value.path == path
         assert session.settings_snapshot == before

@@ -3370,13 +3370,15 @@ do). The value is the stored one, in the
 store's own shape: `setting('stage_offset')` is `{'x': x_um, 'y': y_um}`
 in um.
 
-A setting a member changes is read there, so it has one read:
+A setting a member changes is read there:
 `setting('binning')` is refused for
 `scope.camera.binning`, `setting('objective_id')` for
 `objective_id`, `setting('bookmark')` for `bookmark`,
-`setting('BF.gain_db')` for `channel_settings`. The
-live folder and the protocol file, which only the host moves, are
-read here.
+`setting('BF.gain_db')` for `channel_settings`. A block read
+holds the stored copy of any such setting inside it:
+`setting('scale_bar')` answers the `enabled` that
+`setting('scale_bar.enabled')` refuses. The live folder and the
+protocol file, which only the host moves, are read here.
 
 **Args**
 
@@ -17712,9 +17714,9 @@ responses branches on `reason`; a person reads the message.
 
 **Attributes**
 
-- `reason`: `'has_member'` -- the setting is changed by its own member, named in `member` by its path from the session (the camera's as `scope.camera.<name>`). `'host_only'` -- that member is in-process or not published: only the application hosting the scope changes the setting, and a REST client reads it. `'not_a_setting'` -- no setting has this path. `'block'` -- the path names a block of settings, which is written one setting at a time. `'installation_only'` -- the setting is read only from the installation's settings file. `'not_a_number'` -- the setting holds a number and the value is not a finite one: a string, a `bool`, NaN or an infinity, as an argument is refused for it (`ArgumentRefusedError`). `'wrong_kind'` -- the value is not the other kind the setting holds. `'out_of_range'` -- the value is outside the setting's range. `'model_named_by_board'` -- the scope model was chosen on a scope whose board names its own, which it runs as at every start (`ScopeSession.select_model`). `'not_offered'` -- the setting holds a closed set (a `StrEnum`, such as `image_mode`'s `ImageMode`) and the value is not one of its values.
+- `reason`: `'has_member'` -- the setting is changed by its own member, named in `member` by its path from the session (the camera's as `scope.camera.<name>`). `'host_only'` -- that member is in-process or not published: only the application hosting the scope changes the setting, and a REST client reads it. `'not_a_setting'` -- no setting has this path. `'block'` -- the path names a block of settings, which is written one setting at a time. `'installation_only'` -- the setting is read only from the installation's settings file. `'not_a_number'` -- the setting holds a number and the value is not a finite one: a string, a `bool`, NaN or an infinity, as an argument is refused for it (`ArgumentRefusedError`). `'wrong_kind'` -- the value is not the other kind the setting holds, or is a number with a fraction where the setting holds a whole number. `'out_of_range'` -- the value is outside the setting's range. `'model_named_by_board'` -- the scope model was chosen on a scope whose board names its own, which it runs as at every start (`ScopeSession.select_model`). `'not_offered'` -- the setting holds a closed set (a `StrEnum`, such as `image_mode`'s `ImageMode`, or the log level's names, taken in any case) and the value is not one of its values.
 - `detail`: Why, as a clause about the value (`'it must be above 0, not 0'`), for a caller that names the setting its own way: a protocol step's column.
-- `takes`: The range the value is outside, as a clause (`'at least 0'`, `'above 0 and at most 1'`), for an `'out_of_range'` refused by a range's bound; otherwise None. In-process: a REST problem carries the message, as its `detail`, not this. A caller judging an argument by a setting's rule says it in the argument's own words.
+- `takes`: The range the value is outside, as a clause (`'at least 0'`, `'above 0 and at most 1'`, `'a whole number between 1 and 100'`), for an `'out_of_range'` or `'wrong_kind'` refused by a range's bound or a whole number's, and for the log level's `'not_offered'`, whose names no `StrEnum` lists; otherwise None. In-process: a REST problem carries the message, as its `detail`, not this. A caller judging an argument by a setting's rule says it in the argument's own words.
 
 `path`, `member` and `limits` are published, so a REST problem
 names the setting refused, the member and the range, beside the words:
@@ -17723,7 +17725,7 @@ the in-process one only the host calls.
 
 **Fields**
 
-- <a id="SettingRefusedError.limits"></a>`limits`: `tuple[float, float] | None` -- The lowest and highest value the setting takes, for an `'out_of_range'` whose rule includes both its ends; otherwise None. A rule with one end, or an end the value must be past (`'above 0 and at most 1'`), has no lowest or highest value to name: its words are the message's alone.
+- <a id="SettingRefusedError.limits"></a>`limits`: `tuple[float, float] | None` -- The lowest and highest value the setting takes, for an `'out_of_range'` or `'wrong_kind'` whose rule includes both its ends; otherwise None. A rule with one end, or an end the value must be past (`'above 0 and at most 1'`), has no lowest or highest value to name: its words are the message's alone.
 - <a id="SettingRefusedError.member"></a>`member`: `str | None` -- The member that changes the setting, for `'has_member'`, and for `'host_only'` when that member is published (in-process); otherwise None.
 - <a id="SettingRefusedError.path"></a>`path`: `str` -- The dotted path that was written.
 

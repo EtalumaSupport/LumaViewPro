@@ -25,6 +25,7 @@ from _lumascope.modules.exceptions import (
     Refusal,
     SettingRefusedError,
 )
+from _lumascope.modules import settings_paths
 from _lumascope.modules.coord_transformations import PlateLocation
 from _lumascope.modules.lumascope_api.camera import CameraAPI
 from _lumascope.modules.scope_session import ScopeSession
@@ -78,12 +79,12 @@ def test_a_leaf_with_no_shipped_value_takes_the_kind_it_holds_when_set(session):
         ('zstack.range', math.inf, 'not_a_number'),
         ('video.max_fps', 201, 'out_of_range'),
         ('live_view_fps', 61, 'out_of_range'),
-        # Whole seconds, 1 to 10: none, a fraction, and a whole number held
-        # as a float are each refused.
+        # Whole seconds, 1 to 10: none is outside the range; a fraction, and
+        # a whole number held as a float, are the wrong kind of number.
         ('capture_shown_s', 0, 'out_of_range'),
         ('capture_shown_s', 11, 'out_of_range'),
-        ('capture_shown_s', 2.5, 'out_of_range'),
-        ('capture_shown_s', 2.0, 'out_of_range'),
+        ('capture_shown_s', 2.5, 'wrong_kind'),
+        ('capture_shown_s', 2.0, 'wrong_kind'),
         ('video.max_duration_s', 0, 'out_of_range'),
         ('tiling_overlap_percent', 75.0, 'out_of_range'),
         ('image_output_format.live', 'BMP', 'not_offered'),
@@ -95,6 +96,8 @@ def test_a_leaf_with_no_shipped_value_takes_the_kind_it_holds_when_set(session):
         # is the choice.
         ('video_as_frames', True, 'not_a_setting'),
         ('video_recording_format', 'avi', 'not_offered'),
+        # A closed set judged in its own way: the log level's names, in any case.
+        ('logging.default.level', 'LOUD', 'not_offered'),
     ],
 )
 def test_a_refused_write_names_why_and_writes_nothing(session, path, value, reason):
@@ -309,6 +312,21 @@ def test_a_refusal_whose_judge_says_no_numbers_says_what_the_setting_takes(sessi
     assert judged.value.takes == '0 (one scan) or at least one second'
     assert ruled.value.takes.startswith('a log level, in any case: ')
     assert 'DEBUG' in ruled.value.takes.split(': ')[1].split(', ')
+
+
+def test_a_fraction_where_a_whole_number_is_held_says_the_range_it_must_be_in(session):
+    # The wrong kind of number, never judged by its value, but told the
+    # range a whole number must be in, as a field and in words.
+    with pytest.raises(SettingRefusedError) as refused:
+        session.update_settings('jpg_quality', 50.0)
+    low, high = settings_paths.JPG_QUALITY_RANGE
+    assert (refused.value.reason, refused.value.limits) == ('wrong_kind', (low, high))
+    assert refused.value.takes == f'a whole number between {low} and {high}'
+
+
+def test_a_log_level_is_taken_in_any_case(session):
+    session.update_settings('logging.default.level', 'debug')
+    assert session.setting('logging.default.level') == 'debug'
 
 
 def test_a_minimum_gain_left_above_the_maximum_is_refused_at_the_arm_and_not_stored(tmp_path):

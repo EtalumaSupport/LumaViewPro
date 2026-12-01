@@ -4938,13 +4938,15 @@ class ScopeSession:
         store's own shape: ``setting('stage_offset')`` is ``{'x': x_um, 'y': y_um}``
         in um.
 
-        A setting a member changes is read there, so it has one read:
+        A setting a member changes is read there:
         ``setting('binning')`` is refused for
         ``scope.camera.binning``, ``setting('objective_id')`` for
         ``objective_id``, ``setting('bookmark')`` for ``bookmark``,
-        ``setting('BF.gain_db')`` for ``channel_settings``. The
-        live folder and the protocol file, which only the host moves, are
-        read here.
+        ``setting('BF.gain_db')`` for ``channel_settings``. A block read
+        holds the stored copy of any such setting inside it:
+        ``setting('scale_bar')`` answers the ``enabled`` that
+        ``setting('scale_bar.enabled')`` refuses. The live folder and the
+        protocol file, which only the host moves, are read here.
 
         Args:
             path: The setting's dotted path, each segment a key one level

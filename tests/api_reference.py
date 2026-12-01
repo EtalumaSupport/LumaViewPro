@@ -903,8 +903,6 @@ def _takes(rule: typing.Callable) -> str:
             )
             whole = found.get('whole') or found.get('count')
             return f'a whole number {span}' if whole else span
-        if func is settings_paths._refuse_unknown_format:
-            return 'one of ' + ', '.join(f'`{f}`' for f in sorted(found['formats']))
         if func is settings_paths._refuse_unless_member:
             offered = found.get('within') or tuple(found['closed_set'])
             return 'one of ' + ', '.join(f'`{m.value}`' for m in offered)
