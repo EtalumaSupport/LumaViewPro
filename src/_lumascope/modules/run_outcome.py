@@ -730,8 +730,12 @@ class RunOutcome:
             torn down by a shutdown before it ended.
         cleanup_failures: The steps putting the scope back after the run
             that did not finish ('Restore LED states', 'Return to
-            position', ...); empty when every one did, so the LEDs,
-            camera settings and stage are as the run found them. None
+            position', ...); empty when every one did, so the camera
+            settings and stage are as the run found them, and so are the
+            LEDs after a Z-stack, composite or autofocus. A run over the
+            plate (a scan, an autofocus scan, a protocol) leaves every LED
+            off by design, since it may end with nobody there to turn them
+            off. None
             only for a run settled before its cleanup ran. A host's own
             display work at the run's end is its ``run_ended`` handler's,
             never a step here.

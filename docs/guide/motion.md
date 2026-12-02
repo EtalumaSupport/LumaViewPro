@@ -192,6 +192,12 @@ axis of the scope has no known position, before the objective is asked, so its
 refusal says to home the scope. `jog_step_um(axis,
 coarse)` answers the step itself, for showing it.
 
+A jog asked while one is under way on its axis adds to it, as every move by a
+distance does (`start_move_z_by`, `start_move_xy_by`): the stage travels both.
+The earlier jog's operation ends at once, `MoveStoppedError` `'superseded'`,
+though its distance is still traveled, so only the last jog's operation ends
+with the motion: wait on the last one's `result()`.
+
 ### Centering on a point
 
 `start_center_on(x_fraction, y_fraction)` moves X

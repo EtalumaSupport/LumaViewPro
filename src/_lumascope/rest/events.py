@@ -73,7 +73,10 @@ class EventStream:
     """The events the server has heard, numbered, and the clients reading them.
 
     Heard on whatever thread sends them; numbered and kept on the server's
-    loop, so the order a client reads is the order they were heard.
+    loop, so the order a client reads is the order they reach the loop. A
+    ``job_ended`` is read on a thread first, and a ``status`` on the
+    stream's reader, so either can reach the loop after an event heard
+    later: one job's end can overtake another's.
     """
 
     def __init__(
@@ -432,7 +435,10 @@ def records(session: ScopeSession) -> dict[str, type]:
 # and what each says. The reference's Events table names them beside the
 # members' events, so every event the stream sends has its row.
 STREAM_EVENTS: typing.Final[dict[str, str]] = {
-    'job_ended': 'A job, as `GET /api/v1/jobs/<id>` reads it once it has ended.',
+    'job_ended': (
+        "A job, as `GET /api/v1/jobs/<id>` read it as it ended: a run's `files` as it "
+        'stood then, which can still read `running`.'
+    ),
     'reset': "The buffer has moved past a reconnecting reader's `Last-Event-ID`; `status` follows.",
     'closing': 'The server is closing; the read ends.',
 }
@@ -446,8 +452,8 @@ def published(
     ``status`` is the ``Status`` record, sent whole. Every other event is a
     model of its own, named for it: its record's fields as ``send`` sends
     them, a field that can hold a live object left out, and ``run`` added
-    to a run event. ``job_ended`` is the job, as ``GET /api/v1/jobs/<id>`` reads
-    it once it has ended; ``reset`` and ``closing`` carry nothing.
+    to a run event. ``job_ended`` is the job, as ``GET /api/v1/jobs/<id>`` read
+    it as it ended; ``reset`` and ``closing`` carry nothing.
     """
     classes = wire_encoding.project_classes()
     aliases = wire_encoding.project_aliases()

@@ -219,9 +219,13 @@ shows.
    objective, plate, frame, binning and image mode applied -- with the camera
    streaming. It moves nothing.
 2. `session.run_application_session()` runs the startup motion: every axis
-   homed, then the turret moved to slot 1. `start_application_session()`
+   homed, then the turret moved to slot 1, then, on the simulator, Z moved to
+   the simulated sample's plane. `start_application_session()`
    starts it and returns its [`Operation`](python.md#operations) without
-   waiting. The home holds the scope ([The holders](#the-holders)). Until an
+   waiting. The home holds the scope ([The holders](#the-holders)); a logs
+   zip or support report started meanwhile (`start_make_logs_zip`,
+   `start_make_support_report`) shares its lane, and waits for the motion to
+   end. Until an
    axis is homed, a move and a run are refused `'position_unknown'`
    ([Homing is required](motion.md#homing-is-required)).
 3. A new install does not yet know which objective is mounted. Until its

@@ -3564,7 +3564,10 @@ class MotionAPI:
 
         As ``start_move_xy``. Each distance is added to the axis's board
         target, so a move still under way on it is added to, and every
-        target is read and refused before either axis drives.
+        target is read and refused before either axis drives. The move
+        added to then ends ``MoveStoppedError`` ``'superseded'`` at once,
+        though the stage still travels its distance: of moves added one to
+        another, only the last one's operation ends with the motion.
 
         Args:
             dx_um: How far X moves, in um; None leaves X as it is.
@@ -3765,7 +3768,10 @@ class MotionAPI:
         """Start Z moving by a distance, in um; return the started move.
 
         The distance is added to Z's board target, so a move still under
-        way is added to. A move by a distance takes no approach from below
+        way is added to: that move then ends ``MoveStoppedError``
+        ``'superseded'`` at once, though the stage still travels its
+        distance, and only the last of moves added one to another ends with
+        the motion. A move by a distance takes no approach from below
         unless ``overshoot_enabled`` asks for one.
 
         Args:
@@ -4267,7 +4273,9 @@ class MotionAPI:
             MoveStoppedError: ``'stopped'``, a stop ended one of the three;
                 ``'lid_open_mid_move'``, the lid was opened while it moved;
                 ``'superseded'``, another move or a home took its axis first.
-                The slot is unknown afterwards.
+                The slot is unknown afterwards, and Z stays where the stop
+                left it, parked or part way back: the focus height is lost,
+                and the next change puts Z back where this one left it.
             BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on the
                 UI thread; nothing was started.
         """

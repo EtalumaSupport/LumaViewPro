@@ -262,8 +262,9 @@ class RunProgress:
         is_last_run: The run is the engine's most recent, live or finished.
         run_dir: The run's folder; None for a run that saves nothing or
             never started.
-        step_index: The step executing now, its row from 0; None once the
-            run is not live.
+        step_index: The step executing now, its row from 0; between scans
+            (``is_scanning`` False), the last scan's last step; None once
+            the run is not live.
         num_steps: The run's step count; None once it is not live.
         scans_remaining: The scans still to run; None once it is not live.
         period_s: The run's scan period in seconds; None for a run of one

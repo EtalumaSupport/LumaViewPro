@@ -1938,8 +1938,9 @@ class PostProcessingAPI:
         stale while an earlier build runs. So is the scope's state: a build
         does not start while something holds the scope or a run's files are
         still being written, since it would share the cores, the
-        interpreter lock and the disk with that work. A build already
-        running when a run starts runs on. *writes_beside* says whether
+        interpreter lock and the disk with that work; nor does a run or a
+        recording start while a build runs or waits here, refused
+        ``'post_processing_running'`` (``has_work``). *writes_beside* says whether
         the build's outputs land beside *folder*: its drive is then held to
         the write floor before it starts.
         *saved_in* reads the folder the answer's files landed in, None when

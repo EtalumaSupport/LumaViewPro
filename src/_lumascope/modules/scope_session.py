@@ -1705,7 +1705,10 @@ class ScopeSession:
 
         For a close or any caller that will not wait on the video frames
         ``live_work`` lists; each file is finished with the frames already
-        on disk.
+        on disk. It does not wait for a frame a writer is already writing:
+        that frame may land after the file is finished, one per writer at
+        most, on disk but uncounted by the manifest and unnamed in
+        ``RecordingFinished.files``.
 
         Raises:
             Nothing.
@@ -6319,6 +6322,8 @@ class ScopeSession:
         behind it; the operation is done with what ``make_support_report``
         would have returned or raised. A report has no stop: once started it
         runs to its end, a step the hardware fails written into the ZIP.
+        The lane is the startup motion's and a logs zip's as well: a report
+        started during either waits for it to end.
 
         Args:
             output_dir: As for ``make_support_report``.
@@ -6347,7 +6352,9 @@ class ScopeSession:
         """Start ``make_logs_zip`` without waiting for it; returns its ``Operation``.
 
         The same zip, on the diagnostics lane; the operation is done with
-        what ``make_logs_zip`` would have returned or raised. A zip has no
+        what ``make_logs_zip`` would have returned or raised. The lane is
+        the startup motion's and a support report's as well: a zip started
+        during either waits for it to end. A zip has no
         stop: once started it runs to its end.
 
         Args:
@@ -6828,7 +6835,9 @@ class ScopeSession:
                 unknown afterwards.
             MoveStoppedError: ``'stopped'``, ``'lid_open_mid_move'`` or
                 ``'superseded'``, the Z park, the turret move or the Z
-                restore was ended; the slot is unknown afterwards.
+                restore was ended; the slot is unknown afterwards, and Z
+                stays where the stop left it, as ``MotionAPI.move_turret``
+                says.
         """
         if not self._objective_changes(objective_id, 'select_objective'):
             return False
@@ -6859,7 +6868,8 @@ class ScopeSession:
             The pick's ``Operation``: its ``result()`` is whether the active
             objective changed, or raises as ``move_turret`` does --
             ``AxisStateUnknownError``, ``MoveFaultError``,
-            ``MoveStoppedError`` -- the slot unknown afterwards.
+            ``MoveStoppedError`` -- the slot unknown afterwards, and after
+            a stop Z where the stop left it.
 
         Raises:
             CatalogNameRefusedError: ``'objective_not_in_catalog'``,
@@ -7598,7 +7608,10 @@ class ScopeSession:
         The scope is the startup's from before this returns until the motion
         ends, as it is a home's: every other request, from any client, is
         refused naming the home, and the controls lock. So a turret pick made
-        meanwhile is refused rather than undone by step 2. Asked under a live
+        meanwhile is refused rather than undone by step 2. A logs zip or a
+        support report started meanwhile is not refused: the motion runs on
+        their lane, the diagnostics lane, so it waits for the motion to end.
+        Asked under a live
         taking, the motion is that activity's work and takes nothing. The
         claim is released before the operation is done, so a caller told
         the motion has ended finds the scope free. Its ``stop()`` is

@@ -257,8 +257,9 @@ not start while a run, a recording, a home or a diagnostic holds the scope
 written (`'files_writing'`; `'files_writing_stalled'` with the writer's recovery, as a run's
 start is told).
 Nor does it start on a folder whose drive has less than 2 GB free, the floor a
-run starts above (`'disk_space_insufficient'`). One already running when a run
-starts runs on, on its own lane.
+run starts above (`'disk_space_insufficient'`). A capture and a build never
+share the computer: while a build runs or waits on its lane, a run's start is
+refused (`'post_processing_running'`), and so is a recording's.
 
 `session.post_processing` also enhances an image (`enhance`), counts cells
 (`count_cells`, with saved methods: `save_cell_count_method`,

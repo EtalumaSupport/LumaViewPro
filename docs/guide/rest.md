@@ -380,10 +380,15 @@ step records), `scan_ended`, scan after scan; then `run_ended`,
 `files_written` and the two jobs' `job_ended`, in no fixed order. No event
 marks a step's end: it has ended at the next `step_started` or `scan_ended`.
 Every job's end is a
-`job_ended` event, its data the job. A run's `files` job ends with its own, so
+`job_ended` event, its data the job as it stood when the job ended: a run's
+`files` in a run's `job_ended` can still read `running`, its own `job_ended`
+following. A run's `files` job ends with its own, so
 match a `job_ended` by its `id`. Every notice, and every outcome nobody asked
 for, is an `outcome` event (a model set for the next start among them). A
-refusal or fault that answered a call is not, its asker having had it.
+refusal or fault that answered a call is not, its asker having had it, and
+neither is a notice that ended a REST client's job (a move stopped by its
+`DELETE /api/v1/jobs/<id>`, `'stopped'`): it reaches the stream as that job's
+`job_ended`, its error.
 
 A client that reconnects with `Last-Event-ID` is sent what it missed. When the
 server no longer holds it (more than 1024 events ago, or a restarted server),

@@ -162,6 +162,9 @@ settings alone, touching no hardware and holding nothing. Each answers a
 [`SupportReportSaved`](../api-reference.md#SupportReportSaved), the ZIP's
 `path`. Over REST each is its `start_` form, a job, and `output_dir` is a name
 in the live folder; the ZIP is downloaded from `GET /api/v1/files/<name>`.
+The `start_` forms share one lane with each other and with the startup motion:
+one started during the startup motion, or during the other, waits for it to
+end.
 
 ### Hearing bring-up
 

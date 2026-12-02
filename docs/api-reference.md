@@ -1527,7 +1527,10 @@ Drop every video frame not yet written, a manual recording's and a run's.
 
 For a close or any caller that will not wait on the video frames
 `live_work` lists; each file is finished with the frames already
-on disk.
+on disk. It does not wait for a frame a writer is already writing:
+that frame may land after the file is finished, one per writer at
+most, on disk but uncounted by the manifest and unnamed in
+`RecordingFinished.files`.
 
 **Outcomes by REST status**
 
@@ -2127,7 +2130,9 @@ Route: `POST /api/v1/start_make_logs_zip`.
 Start `make_logs_zip` without waiting for it; returns its `Operation`.
 
 The same zip, on the diagnostics lane; the operation is done with
-what `make_logs_zip` would have returned or raised. A zip has no
+what `make_logs_zip` would have returned or raised. The lane is
+the startup motion's and a support report's as well: a zip started
+during either waits for it to end. A zip has no
 stop: once started it runs to its end.
 
 **Args**
@@ -2209,6 +2214,8 @@ The same report, on the diagnostics lane, so a Stop never waits
 behind it; the operation is done with what `make_support_report`
 would have returned or raised. A report has no stop: once started it
 runs to its end, a step the hardware fails written into the ZIP.
+The lane is the startup motion's and a logs zip's as well: a report
+started during either waits for it to end.
 
 **Args**
 
@@ -2942,7 +2949,7 @@ objective already active is a no-op.
 - `HardwareCommandRefusedError`: A run, a diagnostic or a recording holds the scope (`'exclusive_activity_running'`), nothing written or moved; or the turret move's own refusal, `'not_connected'` or `'axis_absent'`, nothing moved.
 - `AxisStateUnknownError`: The turret has not been homed.
 - `MoveFaultError`: `'driver_failed'`, the board did not take a command; or the Z park, the turret move or the Z restore did not arrive and its axis is UNKNOWN, the motion monitor's `'stalled'`, `'board_lost'`, `'position_unread_after_move'`, `'status_unread'` or `'monitor_ended_mid_move'`, or `'faulted'`; see `MotionAPI.start_move_z`. The slot is unknown afterwards.
-- `MoveStoppedError`: `'stopped'`, `'lid_open_mid_move'` or `'superseded'`, the Z park, the turret move or the Z restore was ended; the slot is unknown afterwards.
+- `MoveStoppedError`: `'stopped'`, `'lid_open_mid_move'` or `'superseded'`, the Z park, the turret move or the Z restore was ended; the slot is unknown afterwards, and Z stays where the stop left it, as `MotionAPI.move_turret` says.
 
 **Outcomes**
 
@@ -2984,7 +2991,7 @@ is done when this returns, with what `select_objective` returns.
 
 **Returns**
 
-The pick's `Operation`: its `result()` is whether the active objective changed, or raises as `move_turret` does -- `AxisStateUnknownError`, `MoveFaultError`, `MoveStoppedError` -- the slot unknown afterwards.
+The pick's `Operation`: its `result()` is whether the active objective changed, or raises as `move_turret` does -- `AxisStateUnknownError`, `MoveFaultError`, `MoveStoppedError` -- the slot unknown afterwards, and after a stop Z where the stop left it.
 
 **Raises**
 
@@ -3589,7 +3596,10 @@ The motion, in order:
 The scope is the startup's from before this returns until the motion
 ends, as it is a home's: every other request, from any client, is
 refused naming the home, and the controls lock. So a turret pick made
-meanwhile is refused rather than undone by step 2. Asked under a live
+meanwhile is refused rather than undone by step 2. A logs zip or a
+support report started meanwhile is not refused: the motion runs on
+their lane, the diagnostics lane, so it waits for the motion to end.
+Asked under a live
 taking, the motion is that activity's work and takes nothing. The
 claim is released before the operation is done, so a caller told
 the motion has ended finds the scope free. Its `stop()` is
@@ -4121,7 +4131,7 @@ The manual recording: start it, stop it, and read how far its saving has got; on
 | Member | Summary |
 |---|---|
 | [`elapsed_s`](#ManualRecordingController.elapsed_s) | Seconds since the recording started; 0.0 when idle. |
-| [`is_draining`](#ManualRecordingController.is_draining) | True while frames already taken are still being written, after the recording has stopped taking them. |
+| [`is_draining`](#ManualRecordingController.is_draining) | True from the recording's start until every frame it took is written, while it records as well. |
 | [`is_recording`](#ManualRecordingController.is_recording) | True from `start` until the recording stops taking frames. |
 | [`pending_writes`](#ManualRecordingController.pending_writes) | Frames taken but not yet on disk. |
 | [`recording_dir`](#ManualRecordingController.recording_dir) | The active (or last) recording's output folder. |
@@ -4152,7 +4162,12 @@ Marks: reads (changes nothing).
 Route: `GET /api/v1/manual_recording/is_draining`.  
 Raises nothing.
 
-True while frames already taken are still being written, after the recording has stopped taking them.
+True from the recording's start until every frame it took is written, while it records as well.
+
+It does not tell recording from saving: `is_recording` does, so
+a recording is saving while this is True and `is_recording` is
+False. A discard (`ScopeSession.discard_pending_video`) ends it at
+once.
 
 <a id="ManualRecordingController.is_recording"></a>
 ### `ManualRecordingController.is_recording`
@@ -7425,7 +7440,7 @@ its own.
 - `AxisStateUnknownError`: The turret position is unknown.
 - `PositionOutOfRangeError`: The slot is not a whole number 1 to 4.
 - `MoveFaultError`: `'driver_failed'`, the board did not take a command; or the Z park, the turret move or the Z restore did not arrive and its axis is UNKNOWN, the motion monitor's `'stalled'`, `'board_lost'`, `'position_unread_after_move'`, `'status_unread'` or `'monitor_ended_mid_move'`, or `'faulted'`. The slot is unknown afterwards, whichever of the three it was.
-- `MoveStoppedError`: `'stopped'`, a stop ended one of the three; `'lid_open_mid_move'`, the lid was opened while it moved; `'superseded'`, another move or a home took its axis first. The slot is unknown afterwards.
+- `MoveStoppedError`: `'stopped'`, a stop ended one of the three; `'lid_open_mid_move'`, the lid was opened while it moved; `'superseded'`, another move or a home took its axis first. The slot is unknown afterwards, and Z stays where the stop left it, parked or part way back: the focus height is lost, and the next change puts Z back where this one left it.
 - `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread; nothing was started.
 
 **Outcomes**
@@ -7634,7 +7649,10 @@ Start X and Y moving by a distance, in um, each that is given; return the starte
 
 As `start_move_xy`. Each distance is added to the axis's board
 target, so a move still under way on it is added to, and every
-target is read and refused before either axis drives.
+target is read and refused before either axis drives. The move
+added to then ends `MoveStoppedError` `'superseded'` at once,
+though the stage still travels its distance: of moves added one to
+another, only the last one's operation ends with the motion.
 
 **Args**
 
@@ -7811,7 +7829,10 @@ Route: `POST /api/v1/scope/motion/start_move_z_by`.
 Start Z moving by a distance, in um; return the started move.
 
 The distance is added to Z's board target, so a move still under
-way is added to. A move by a distance takes no approach from below
+way is added to: that move then ends `MoveStoppedError`
+`'superseded'` at once, though the stage still travels its
+distance, and only the last of moves added one to another ends with
+the motion. A move by a distance takes no approach from below
 unless `overshoot_enabled` asks for one.
 
 **Args**
@@ -12387,7 +12408,7 @@ What a manual recording's operation answers once it is done.
 **Fields**
 
 - <a id="RecordingFinished.end_reason"></a>`end_reason`: `RecordingEndReason | None` -- Why the recording stopped taking frames, the manifest's `end_reason`; None when the recording never got as far as recording.
-- <a id="RecordingFinished.files"></a>`files`: `tuple[Path, ...]` -- Every file the recording wrote: its frames' TIFFs in frame order, or its MP4, then its manifest, then its hyperstack. A file not written is not named: a manifest or a hyperstack that failed is told on its own; an MP4 whose close failed is named, as it is the only copy of what was captured. Empty when nothing was written, or when the finish failed before the recording's result was read (`RecordingFinalizeError`).
+- <a id="RecordingFinished.files"></a>`files`: `tuple[Path, ...]` -- Every file the recording wrote: its frames' TIFFs in frame order, or its MP4, then its manifest, then its hyperstack. A file not written is not named: a manifest or a hyperstack that failed is told on its own; an MP4 whose close failed is named, as it is the only copy of what was captured. Empty when nothing was written, or when the finish failed before the recording's result was read (`RecordingFinalizeError`). After a discard (`ScopeSession.discard_pending_video`) a frame that was being written as it was asked, one per writer at most, may be on disk and not named here.
 - <a id="RecordingFinished.save_wait_s"></a>`save_wait_s`: `float | None` -- Seconds saving ran on after the recording ended; None when its backlog was discarded or it has no measured result.
 
 <a id="Remedy"></a>
@@ -12501,7 +12522,7 @@ it does not apply, so a caller reads one shape.
 - <a id="RunOutcome.autofocus_z_um"></a>`autofocus_z_um`: `float | None` -- The Z a standalone autofocus run chose as focus, where it left the stage; None when it chose none (a degenerate curve, an abort, an error), in which case the stage is back where the run found it. A standalone autofocus run that chose none ends 'failed' ('autofocus_failed', or 'autofocus_not_started' when its first window reached past Z's travel), unless its restore lost Z ('position_lost'); a Stop is a stop. Set only by a standalone autofocus run: a run that autofocuses at several steps has no one focus to report, and reads None.
 - <a id="RunOutcome.axes_without_position"></a>`axes_without_position`: `dict[Axis, AxisState]` -- The axes found without a position when the run ended `'position_lost'`, each mapped to its `AxisState`; empty for every other reason.
 - <a id="RunOutcome.captures"></a>`captures`: `CaptureTally | None` -- What the run captured of what it was asked for. None only for a run settled before its cleanup counted -- a run torn down by a shutdown before it ended.
-- <a id="RunOutcome.cleanup_failures"></a>`cleanup_failures`: `tuple[str, ...] | None` -- The steps putting the scope back after the run that did not finish ('Restore LED states', 'Return to position', ...); empty when every one did, so the LEDs, camera settings and stage are as the run found them. None only for a run settled before its cleanup ran. A host's own display work at the run's end is its `run_ended` handler's, never a step here.
+- <a id="RunOutcome.cleanup_failures"></a>`cleanup_failures`: `tuple[str, ...] | None` -- The steps putting the scope back after the run that did not finish ('Restore LED states', 'Return to position', ...); empty when every one did, so the camera settings and stage are as the run found them, and so are the LEDs after a Z-stack, composite or autofocus. A run over the plate (a scan, an autofocus scan, a protocol) leaves every LED off by design, since it may end with nobody there to turn them off. None only for a run settled before its cleanup ran. A host's own display work at the run's end is its `run_ended` handler's, never a step here.
 - <a id="RunOutcome.focus_failures"></a>`focus_failures`: `tuple[FocusFailure, ...]` -- Each step whose autofocus did not focus (no usable focus score, a window past Z's travel, a sweep that raised), once however many scans it did not focus in, in the order of the scan it first did not, then of the step: a capture protocol captured it at its fallback focus, an autofocus scan left its focus as it was. A scan run again that focuses the step clears that scan's failure. Empty when every autofocus focused, and for a run with none.
 - <a id="RunOutcome.focus_written"></a>`focus_written`: `bool | None` -- Whether the focus the run found was saved where it was asked to save it: an autofocus scan's into the protocol the caller named, a standalone autofocus's as the focus of the channel it focused. None for a run asked to save no focus, which includes a standalone autofocus lent a diagnostic's claim. False when it was asked and saved none, and the protocol or the channel's focus is unchanged: the scan focused no step, or the protocol's steps changed during it (reported once, as 'Focus Not Saved'); the standalone autofocus chose no Z, or its save was refused (reported once, as the refusal).
 - <a id="RunOutcome.merge_failure"></a>`merge_failure`: `str | None` -- The reason of the outcome the merge failed with (`'write_batch_timeout'`, ...), its own class's word, for `MERGE_ERROR` when it had one; None otherwise.
@@ -12532,7 +12553,7 @@ Where one run has got, read in one hold of the run lock: every field is that run
 - <a id="RunProgress.period_s"></a>`period_s`: `float | None` -- The run's scan period in seconds; None for a run of one scan, whatever its protocol's schedule, and once it is not live.
 - <a id="RunProgress.run_dir"></a>`run_dir`: `Path | None` -- The run's folder; None for a run that saves nothing or never started.
 - <a id="RunProgress.scans_remaining"></a>`scans_remaining`: `int | None` -- The scans still to run; None once it is not live.
-- <a id="RunProgress.step_index"></a>`step_index`: `int | None` -- The step executing now, its row from 0; None once the run is not live.
+- <a id="RunProgress.step_index"></a>`step_index`: `int | None` -- The step executing now, its row from 0; between scans (`is_scanning` False), the last scan's last step; None once the run is not live.
 
 <a id="SavedStill"></a>
 ## `lumascope.SavedStill`
@@ -18312,7 +18333,7 @@ The events the event stream sends of its own, which no member delivers.
 | Event | What it says |
 |---|---|
 | `closing` | The server is closing; the read ends. |
-| `job_ended` | A job, as `GET /api/v1/jobs/<id>` reads it once it has ended. |
+| `job_ended` | A job, as `GET /api/v1/jobs/<id>` read it as it ended: a run's `files` as it stood then, which can still read `running`. |
 | `reset` | The buffer has moved past a reconnecting reader's `Last-Event-ID`; `status` follows. |
 
 ## Saved-file facts

@@ -272,7 +272,12 @@ class ManualRecordingController:
     @api
     @property
     def is_draining(self) -> bool:
-        """True while frames already taken are still being written, after the recording has stopped taking them.
+        """True from the recording's start until every frame it took is written, while it records as well.
+
+        It does not tell recording from saving: ``is_recording`` does, so
+        a recording is saving while this is True and ``is_recording`` is
+        False. A discard (``ScopeSession.discard_pending_video``) ends it at
+        once.
 
         Raises:
             Nothing.

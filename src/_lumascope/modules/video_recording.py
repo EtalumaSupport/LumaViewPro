@@ -360,7 +360,10 @@ class RecordingFinished:
             failed is told on its own; an MP4 whose close failed is named, as
             it is the only copy of what was captured. Empty when nothing was
             written, or when the finish failed before the recording's
-            result was read (``RecordingFinalizeError``).
+            result was read (``RecordingFinalizeError``). After a discard
+            (``ScopeSession.discard_pending_video``) a frame that was being
+            written as it was asked, one per writer at most, may be on disk
+            and not named here.
     """
 
     end_reason: RecordingEndReason | None
@@ -719,7 +722,7 @@ class VideoRecordingEngine:
 
     @property
     def is_draining(self) -> bool:
-        """True while the writer lanes still hold queued frames."""
+        """True from a recording's start until its finish: while it takes frames, and while they are still being written."""
         take = self._take
         return take is not None and not take.drained.is_set()
 

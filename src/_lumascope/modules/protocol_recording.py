@@ -316,7 +316,7 @@ class ProtocolVideoStep:
 
     @property
     def is_draining(self) -> bool:
-        """True while the recording has ended and its kept frames are still being written."""
+        """True from the step's recording start until its frames are written, while it records as well."""
         engine = self._engine
         return engine is not None and engine.is_draining
 
