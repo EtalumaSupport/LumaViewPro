@@ -1659,7 +1659,7 @@ def room_to_write(folder: str | os.PathLike, what: str, write_mb: float) -> str 
     Args:
         folder: Where the write lands.
         what: The write, as the words name it mid-sentence ("a scan of 12
-            steps", "a still").
+            steps", "step 3's image").
         write_mb: The write's size in MB.
 
     Returns:

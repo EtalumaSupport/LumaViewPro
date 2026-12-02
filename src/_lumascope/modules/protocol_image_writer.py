@@ -1906,7 +1906,7 @@ class ProtocolImageWriter:
         if save_folder is not None and enable_image_saving:
             no_room = common_utils.room_to_write(
                 save_folder,
-                'a still',
+                f"step {step_index + 1}'s image",
                 write_size.estimate_step_write_mb(
                     step, sizing=self._frame_sizing, video_fps=self._video_sizing_fps
                 ),
