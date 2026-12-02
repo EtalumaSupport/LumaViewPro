@@ -67,6 +67,21 @@ class SequencedCaptureRunMode(enum.Enum):
             SequencedCaptureRunMode.SINGLE_COMPOSITE: 'composite',
         }[self]
 
+    @property
+    def doing(self) -> str:
+        """The run as the session's work names it while it runs ('Running a Z-stack').
+
+        A status, where ``words`` opens a refusal's sentence.
+        """
+        return {
+            SequencedCaptureRunMode.FULL_PROTOCOL: 'Running the protocol',
+            SequencedCaptureRunMode.SINGLE_SCAN: 'Running a scan',
+            SequencedCaptureRunMode.SINGLE_ZSTACK: 'Running a Z-stack',
+            SequencedCaptureRunMode.SINGLE_AUTOFOCUS: 'Autofocusing',
+            SequencedCaptureRunMode.SINGLE_AUTOFOCUS_SCAN: 'Autofocusing all steps',
+            SequencedCaptureRunMode.SINGLE_COMPOSITE: 'Capturing a composite',
+        }[self]
+
 
 class ProtocolState(enum.Enum):
     """Protocol execution state machine.

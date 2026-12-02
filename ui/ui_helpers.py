@@ -872,7 +872,9 @@ MINUS = '\N{MINUS SIGN}'
 def fixed_number(value: float, *, whole_digits: int, decimals: int, signed: bool = False) -> str:
     """A status-line readout padded to the width of its largest value.
 
-    ``whole_digits`` and ``decimals`` are the largest value's; ``signed``
+    For the readouts that open the left-aligned line (the frame rates, the
+    cursor's pixel and plate position), so the work after them holds still
+    as their values change. ``whole_digits`` and ``decimals`` are the largest value's; ``signed``
     keeps a slot for a minus sign. A value larger than its width is shown
     whole, never cut.
     """
@@ -909,10 +911,13 @@ def live_histo_reverse():
 
 
 def work_item_text(item: live_work.WorkItem) -> str:
-    """One piece of the session's live work, as the status line and the close's popups show it."""
+    """One piece of the session's live work, as the status line and the close's popups show it.
+
+    Its figures unpadded: the work follows the line's fixed-width readouts,
+    so a count changing moves only what comes after it.
+    """
     if item.elapsed_s is not None:
-        # Padded, so the line holds still as the seconds count.
-        elapsed = fixed_number(item.elapsed_s, whole_digits=4, decimals=1)
+        elapsed = f'{item.elapsed_s:.1f}'
         if item.total_s is not None:
             return f'{item.name} ({elapsed}s of {item.total_s:.0f}s)'
         return f'{item.name} ({elapsed}s)'

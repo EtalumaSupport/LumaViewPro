@@ -14635,7 +14635,7 @@ so a holder's kind is its item's kind.
 - `recording` -- a recording, which holds the scope.
 - `home` -- a home, which holds the scope.
 - `diagnostic` -- a diagnostic, which holds the scope.
-- `recording_finish` -- a recording that has let the scope go, still writing its frames or closing its file.
+- `recording_finish` -- a recording that has stopped taking frames, still writing them or closing its file.
 - `run_video_finish` -- a run's video, still writing its frames or closing its file after its recording ended.
 - `run_files` -- a run's images, still being written after the run ended.
 - `post_processing` -- a build running on the post-processing lane.

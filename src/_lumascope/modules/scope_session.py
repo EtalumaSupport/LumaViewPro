@@ -52,6 +52,7 @@ from _lumascope.modules.composition import COMPOSED_BY_CREATE, refuse_unless_com
 from _lumascope.modules.activity_claim import (
     SCOPE_HOLDING_KINDS,
     ActivityClaim,
+    ActivityHolder,
     ControlSession,
     HeldClaim,
     a_guarded_write,
@@ -194,10 +195,22 @@ _guarded_write = guarded_write(lambda session: session._activity_claim)
 
 # The work a session counts while it runs, by its live-work kind: work that
 # holds no claim for all of its length, so no claim names it.
-_COUNTED_WORK_NAMES = {
-    live_work.WorkKind.SUPPORT_REPORT: 'A support report',
-    live_work.WorkKind.LOGS_ZIP: 'A logs zip',
-    live_work.WorkKind.PLUGIN_RUN: 'An engineering plugin run',
+_COUNTED_WORK = (
+    live_work.WorkKind.SUPPORT_REPORT,
+    live_work.WorkKind.LOGS_ZIP,
+    live_work.WorkKind.PLUGIN_RUN,
+)
+
+# The session's work as a status names it while it is done ('Homing'), by
+# its live-work kind: the holders that are not runs and the counted work. A
+# run is named by its mode's ``doing``, a recording by where it has got.
+# A status, where a refusal's sentence names a holder by ``the_holder_named``.
+_WORK_WORDS = {
+    live_work.WorkKind.HOME: 'Homing',
+    live_work.WorkKind.DIAGNOSTIC: 'Running a diagnostic',
+    live_work.WorkKind.SUPPORT_REPORT: 'Writing a support report',
+    live_work.WorkKind.LOGS_ZIP: 'Writing a logs zip',
+    live_work.WorkKind.PLUGIN_RUN: 'Running an engineering plugin',
 }
 
 
@@ -850,7 +863,7 @@ class ScopeSession:
         # runs on its caller's thread -- the GUI's diagnostics lane, a
         # script's own, a plugin's -- so the members count them, and the
         # live-work read sees a script's report as it sees the GUI's.
-        self._counted_work = dict.fromkeys(_COUNTED_WORK_NAMES, 0)
+        self._counted_work = dict.fromkeys(_COUNTED_WORK, 0)
         self._counted_lock = threading.Lock()
         # The file every accepted settings write is saved to, and the thread
         # that saves it: both set by create when its host names a file, and
@@ -1487,22 +1500,21 @@ class ScopeSession:
         runner = self._sequenced_capture_runner
         holder = self._activity_claim.holder
         if holder is not None:
-            work.append(self._holder_work(holder.kind, the_holder_named(holder)))
+            work.append(self._holder_work(holder))
             # A run lent the holder's claim (an autofocus inside a
             # diagnostic) holds no claim of its own, so it is named here
             # beside the activity it runs inside.
             lent_run = self._activity_claim.run_holder
             if lent_run is not None and lent_run is not holder:
-                work.append(
-                    self._holder_work(live_work.WorkKind.PROTOCOL, the_holder_named(lent_run))
-                )
+                work.append(self._holder_work(lent_run))
         elif runner.run_live:
-            work.append(WorkItem(live_work.WorkKind.PROTOCOL, 'A run, starting or ending'))
+            work.append(WorkItem(live_work.WorkKind.PROTOCOL, 'Starting or ending a run'))
         work.extend(self._finishing_work())
         work.extend(self.post_processing.work())
+        # One item for each under way: the count is of pieces of work, not
+        # of what one piece has left.
         for kind, count in self._counted_work_now().items():
-            if count:
-                work.append(WorkItem(kind, _COUNTED_WORK_NAMES[kind], left=count))
+            work.extend(WorkItem(kind, _WORK_WORDS[kind]) for _ in range(count))
         if self.manual_capture.in_flight:
             work.append(self._still_work(self.manual_capture.sum_progress))
         return LiveWork(work=tuple(work), lifecycle=self._activity_claim.lifecycle)
@@ -1515,20 +1527,38 @@ class ScopeSession:
         left = progress.of - progress.kept
         return WorkItem(live_work.WorkKind.STILL, 'Capturing a summed still', left=left or None)
 
-    def _holder_work(self, kind: 'live_work.WorkKind', name: str) -> WorkItem:
-        """What holds the scope, with how long it has recorded when it is recording."""
+    def _holder_work(self, holder: ActivityHolder) -> WorkItem:
+        """What holds the scope as a status, with how long it has recorded when it is recording."""
+        kind = holder.kind
         if kind == live_work.WorkKind.RECORDING:
-            return WorkItem(kind, name, elapsed_s=self.manual_recording.elapsed_s)
+            recording = self.manual_recording
+            if recording.is_recording:
+                return WorkItem(kind, 'Recording', elapsed_s=recording.elapsed_s)
+            # The claim is held from the press through the recording's
+            # set-up, before its first frame, and again while the frames it
+            # took are written after it stops; it is let go before the file
+            # is closed.
+            if recording.is_draining:
+                return WorkItem(kind, 'Stopping the recording')
+            return WorkItem(kind, 'Starting the recording')
         if kind == live_work.WorkKind.PROTOCOL:
+            doing = holder.run.mode.doing
             step = self._sequenced_capture_runner.recording_video_step
             if step is not None:
-                return WorkItem(kind, name, elapsed_s=step.elapsed_s, total_s=step.total_s)
-        return WorkItem(kind, name)
+                return WorkItem(
+                    kind,
+                    f'{doing}, recording video',
+                    elapsed_s=step.elapsed_s,
+                    total_s=step.total_s,
+                )
+            return WorkItem(kind, doing)
+        return WorkItem(kind, _WORK_WORDS[kind])
 
     def _finishing_work(self) -> list[WorkItem]:
-        """What finishes after its activity let the scope go: a recording's file, a run's video and images.
+        """What finishes after its activity stops: a recording's frames and file, a run's video and images.
 
-        Read lock-free, and never through the activity claim, so the claim
+        A recording's frames drain with its claim still held; its file is
+        closed after the claim is let go. Read lock-free, and never through the activity claim, so the claim
         can ask it under its own lock (``take_control``).
         """
         work: list[WorkItem] = []
@@ -1543,7 +1573,7 @@ class ScopeSession:
             work.append(
                 WorkItem(
                     live_work.WorkKind.RECORDING_FINISH,
-                    "A recording's file" if draining else 'A recording, finishing',
+                    "Saving the recording's frames" if draining else 'Finishing the recording',
                     left=recording.pending_writes if draining else None,
                     discardable=draining,
                 )
@@ -1553,7 +1583,7 @@ class ScopeSession:
             work.append(
                 WorkItem(
                     live_work.WorkKind.RUN_VIDEO_FINISH,
-                    "A run's video" if draining else "A run's video, finishing",
+                    ("Saving the run's video frames" if draining else "Finishing the run's video"),
                     left=runner.video_pending_writes if draining else None,
                     discardable=draining,
                 )
@@ -1565,7 +1595,7 @@ class ScopeSession:
             work.append(
                 WorkItem(
                     live_work.WorkKind.RUN_FILES,
-                    "A run's images",
+                    "Saving the run's images",
                     left=files.pending,
                     stuck_write=(
                         files.describe_stuck_write() if files.stalled(WRITE_STALL_FATAL_S) else None
@@ -1772,7 +1802,7 @@ class ScopeSession:
         if self.autofocus_thread.is_running:
             still.append('an autofocus sweep')
         if self._counted_work_now()[live_work.WorkKind.PLUGIN_RUN]:
-            still.append(_COUNTED_WORK_NAMES[live_work.WorkKind.PLUGIN_RUN].lower())
+            still.append('an engineering plugin run')
         return still
 
     @api(in_process=True, event=Status)

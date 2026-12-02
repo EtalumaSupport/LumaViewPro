@@ -105,12 +105,12 @@ def test_a_change_is_recorded_once(record):
 
 def test_each_name_is_its_own_record(record):
     gui_logger.display('CONTROLS_LOCKED', 'True by=A home is in progress. recording=False')
-    gui_logger.display('STATUS_WORK', 'A home', stage='A home')
+    gui_logger.display('STATUS_WORK', 'Homing', stage='Homing')
     gui_logger.display('CONTROLS_LOCKED', 'True by=A home is in progress. recording=False')
 
     assert record() == [
         'DISPLAY CONTROLS_LOCKED True by=A home is in progress. recording=False',
-        'DISPLAY STATUS_WORK A home',
+        'DISPLAY STATUS_WORK Homing',
     ]
 
 
@@ -135,11 +135,11 @@ def test_progress_is_recorded_once_per_stage_its_caller_names(record):
     # The status line names its stage by what is being done, so a recording's
     # counting seconds are one line, and what follows it another.
     for elapsed in range(1, 4):
-        gui_logger.display('STATUS_WORK', f'A recording ({elapsed}.0s)', stage='A recording')
+        gui_logger.display('STATUS_WORK', f'Recording ({elapsed}.0s)', stage='Recording')
     gui_logger.display('STATUS_WORK', None, stage=None)
 
     assert record() == [
-        'DISPLAY STATUS_WORK A recording (1.0s)',
+        'DISPLAY STATUS_WORK Recording (1.0s)',
         'DISPLAY STATUS_WORK None',
     ]
 
@@ -383,6 +383,6 @@ def test_a_held_still_is_recorded_once_as_it_is_shown_and_once_as_it_goes(record
         )
 
     assert record() == [
-        'DISPLAY STATUS_WORK Showing the captured still (\N{FIGURE SPACE}2.0s)',
+        'DISPLAY STATUS_WORK Showing the captured still (2.0s)',
         'DISPLAY STATUS_WORK None',
     ]

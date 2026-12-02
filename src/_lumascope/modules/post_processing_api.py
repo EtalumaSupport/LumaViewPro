@@ -697,14 +697,16 @@ class PostProcessingAPI:
             items.append(
                 build
                 if build is not None
-                else WorkItem(live_work.WorkKind.POST_PROCESSING, "a protocol's post-processing")
+                else WorkItem(
+                    live_work.WorkKind.POST_PROCESSING, "Post-processing the protocol's images"
+                )
             )
         queued = self.lane.queue_size()
         if queued:
             items.append(
                 WorkItem(
                     live_work.WorkKind.POST_PROCESSING_QUEUED,
-                    'post-processing waiting to start',
+                    'Post-processing waiting to start',
                     left=queued,
                 )
             )

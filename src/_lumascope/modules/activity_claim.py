@@ -26,6 +26,7 @@ from _lumascope.modules.exceptions import (
 
 if TYPE_CHECKING:
     from _lumascope.modules.operation import Operation
+    from _lumascope.modules.protocol_state_machine import SequencedCaptureRunMode
 
 # How long a control session may go with nothing of its own -- no request
 # naming it, no call in it, nothing it started still running -- before the
@@ -153,16 +154,22 @@ def acting(taking: 'Taking | ControllerTaking | None') -> Iterator[None]:
 
 @dataclass(frozen=True)
 class RunIdentity:
-    """Which run: who started it, and what it is in a person's words.
+    """Which run: who started it, and what kind of run it is.
 
     ``started_by`` is provenance -- the caller the starter's host stamped on
     its thread (``_lumascope.modules.caller``), handed to callers as a refusal's
-    ``holder_trigger``. ``words`` is the run's kind as a sentence names it
-    ('Z-stack'). One object, so the two cannot come from different runs.
+    ``holder_trigger``. ``mode`` is the run's kind, which a refusal names by
+    its ``words`` and the session's work by its ``doing``. One object, so the
+    two cannot come from different runs.
     """
 
     started_by: Caller
-    words: str
+    mode: 'SequencedCaptureRunMode'
+
+    @property
+    def words(self) -> str:
+        """The run's kind as a sentence names it ('Z-stack')."""
+        return self.mode.words
 
 
 def the_run_named(run: RunIdentity | None, *, sentence_start: bool = False) -> str:

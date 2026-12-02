@@ -26,6 +26,7 @@ from _lumascope.modules.activity_claim import ActivityClaim, RunIdentity, acting
 from _lumascope.modules.caller import Caller
 from _lumascope.modules.image_mode import ImageCaptureConfig
 from _lumascope.modules.lumascope_api.camera import AutoGainSettings
+from _lumascope.modules.protocol_state_machine import SequencedCaptureRunMode
 from _lumascope.modules.run_outcome import CaptureTally, RunEnding, RunStatus
 from tests.scope_fakes import swap_lanes
 
@@ -178,9 +179,12 @@ def protocol_step(**overrides):
     return step
 
 
-def run_identity(started_by: Caller = Caller.API, words: str = 'scan') -> RunIdentity:
+def run_identity(
+    started_by: Caller = Caller.API,
+    mode: SequencedCaptureRunMode = SequencedCaptureRunMode.SINGLE_SCAN,
+) -> RunIdentity:
     """A run's identity for a test that takes or dispatches as a run."""
-    return RunIdentity(started_by=started_by, words=words)
+    return RunIdentity(started_by=started_by, mode=mode)
 
 
 def no_post_run_builds() -> MagicMock:

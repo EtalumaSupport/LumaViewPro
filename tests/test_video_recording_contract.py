@@ -34,6 +34,7 @@ from _lumascope.modules.video_recording import (
     VideoRecordingEngine,
 )
 from _lumascope.modules.video_recording import read_memory_headroom as _real_read_memory_headroom
+from _lumascope.modules.protocol_state_machine import SequencedCaptureRunMode
 from tests.video_engine_harness import (
     FakeClock,
     FrameFeed,
@@ -735,7 +736,11 @@ class TestExclusivity:
     @pytest.mark.parametrize(
         ('kind', 'run', 'named'),
         [
-            ('protocol', run_identity(words='Z-stack'), 'The Z-stack run'),
+            (
+                'protocol',
+                run_identity(mode=SequencedCaptureRunMode.SINGLE_ZSTACK),
+                'The Z-stack run',
+            ),
             ('diagnostic', None, 'A diagnostic'),
             ('home', None, 'A home'),
         ],

@@ -43,7 +43,7 @@ class WorkKind(enum.StrEnum):
     DIAGNOSTIC = 'diagnostic', 'a diagnostic, which holds the scope'
     RECORDING_FINISH = (
         'recording_finish',
-        'a recording that has let the scope go, still writing its frames or closing its file',
+        'a recording that has stopped taking frames, still writing them or closing its file',
     )
     RUN_VIDEO_FINISH = (
         'run_video_finish',

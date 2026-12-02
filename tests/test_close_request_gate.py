@@ -348,13 +348,15 @@ def test_the_close_names_each_piece_of_live_work_with_its_progress():
     from ui.ui_helpers import work_item_text
 
     work = (
-        WorkItem(WorkKind.POST_PROCESSING, 'A stack of run1', progress_pct=42.4),
-        WorkItem(WorkKind.RUN_FILES, "A run's images", left=3),
-        WorkItem(WorkKind.PROTOCOL, 'A protocol run'),
+        WorkItem(
+            WorkKind.POST_PROCESSING, "Building a run's hyperstacks in run1", progress_pct=42.4
+        ),
+        WorkItem(WorkKind.RUN_FILES, "Saving the run's images", left=3),
+        WorkItem(WorkKind.PROTOCOL, 'Running the protocol'),
     )
 
     assert [work_item_text(item) for item in work] == [
-        'A stack of run1 (42%)',
-        "A run's images (3 left)",
-        'A protocol run',
+        "Building a run's hyperstacks in run1 (42%)",
+        "Saving the run's images (3 left)",
+        'Running the protocol',
     ]

@@ -52,10 +52,10 @@ class TestANumberHoldsItsWidth:
 
 
 class TestTheStatusLineHoldsItsWidth:
-    @pytest.mark.parametrize('engineering', [True, False])
-    def test_the_frame_rates_hold_their_width(self, engineering):
+    @pytest.mark.parametrize('megabytes_per_s', [None, 123.4])
+    def test_the_frame_rates_hold_their_width(self, megabytes_per_s):
         rates = [(0, 0), (4.26, 4.31), (9.9, 10.2), (42.4, 29.5), (99.4, 99.4)]
-        _one_width([frame_rate_title(c, d, engineering=engineering) for c, d in rates])
+        _one_width([frame_rate_title(c, d, megabytes_per_s=megabytes_per_s) for c, d in rates])
 
     def test_the_cursor_part_holds_its_width_over_the_image(self):
         positions = [

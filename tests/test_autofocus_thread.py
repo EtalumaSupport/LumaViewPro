@@ -24,6 +24,7 @@ import pytest
 
 from _lumascope.modules.autofocus_thread import AutofocusThread
 from _lumascope.modules.exceptions import AutofocusAborted, AutofocusStopped
+from _lumascope.modules.protocol_state_machine import SequencedCaptureRunMode
 from tests.protocol_drives import run_identity
 
 
@@ -158,7 +159,9 @@ class TestRunAutofocus:
         thread = AutofocusThread(afe=afe)
         thread.start()
         try:
-            first = thread.run_autofocus(run=run_identity(words='autofocus'), objective_id='4x')
+            first = thread.run_autofocus(
+                run=run_identity(mode=SequencedCaptureRunMode.SINGLE_AUTOFOCUS), objective_id='4x'
+            )
             assert afe.entered_run.wait(timeout=1.0)
             second = thread.run_autofocus(run=run_identity(), objective_id='4x')
             with pytest.raises(RuntimeError, match='already in progress'):

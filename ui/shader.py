@@ -68,13 +68,20 @@ uniform vec4       color;
 """
 
 
-def frame_rate_title(capture_fps: float, display_fps: float, *, engineering: bool) -> str:
-    """The status line's frame-rate part: tenths in engineering mode, whole
-    numbers otherwise, each at the width of 99 so the line holds still."""
-    decimals = 1 if engineering else 0
-    capture = fixed_number(capture_fps, whole_digits=2, decimals=decimals)
-    display = fixed_number(display_fps, whole_digits=2, decimals=decimals)
-    return f'Capture: {capture} | Display: {display} FPS'
+def frame_rate_title(
+    camera_fps: float, display_fps: float, *, megabytes_per_s: float | None = None
+) -> str:
+    """The status line's frame-rate part, which opens the line.
+
+    Each rate to a tenth, at the width of 99.9, so the work after it holds
+    still as the rates change; ``megabytes_per_s``, the camera's data rate
+    (engineering mode), is said in the camera's part when given.
+    """
+    camera = f'{fixed_number(camera_fps, whole_digits=2, decimals=1)} fps'
+    if megabytes_per_s is not None:
+        camera += f', {fixed_number(megabytes_per_s, whole_digits=3, decimals=1)} MB/s'
+    display = fixed_number(display_fps, whole_digits=2, decimals=1)
+    return f'Camera: {camera} | Display: {display} fps'
 
 
 def work_title(work: tuple[live_work.WorkItem, ...], *, hold: tuple[str, float] | None) -> str:
@@ -86,8 +93,7 @@ def work_title(work: tuple[live_work.WorkItem, ...], *, hold: tuple[str, float] 
     pieces = [work_item_text(item) for item in work]
     if hold is not None:
         label, left_s = hold
-        # Padded, so the line holds still as the seconds count.
-        pieces.append(f'Showing {label} ({fixed_number(left_s, whole_digits=2, decimals=1)}s)')
+        pieces.append(f'Showing {label} ({left_s:.1f}s)')
     doing = ' | '.join(pieces)
     return f' | {doing}' if doing else ''
 
@@ -324,7 +330,7 @@ void main (void) {
     def _update_status_bar(self, dt):
         """Periodic status update (10 Hz): the status line, the one writer of ``status_text``.
 
-        It composes 'Capture: X | Display: Y FPS [ | Camera: Z MB/s ]
+        It composes 'Camera: X fps[, Z MB/s] | Display: Y fps
         [ | Pixel: (px, py) [ | Plate: (sx, sy) mm ] ]', then what the session
         is doing (``ScopeSession.live_work``), each piece as ``work_item_text``
         words it, then the held image the display names. The window's title
@@ -341,11 +347,10 @@ void main (void) {
             status = frame_rate_title(
                 delivered.frame_rate_fps,
                 scope_display.display_fps(),
-                engineering=ctx.session.engineering_mode,
+                megabytes_per_s=(
+                    delivered.megabytes_per_s if ctx.session.engineering_mode else None
+                ),
             )
-            if ctx.session.engineering_mode:
-                mbps = fixed_number(delivered.megabytes_per_s, whole_digits=3, decimals=1)
-                status += f' | Camera: {mbps} MB/s'
 
             # Cursor XY readouts -- pixel + plate coords when mouse
             # hovers the live view. Restored after d423d3c's

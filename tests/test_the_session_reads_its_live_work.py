@@ -61,11 +61,12 @@ def test_an_idle_session_is_doing_nothing_and_says_closed_once_shut_down(sim_ses
     assert sim_session.live_work.lifecycle == SessionLifecycle.CLOSED
 
 
-def test_what_holds_the_scope_is_named(sim_session):
+def test_what_holds_the_scope_is_named_as_a_status(sim_session):
+    """A holder is named as what is being done, not as a refusal's sentence opens ('A diagnostic')."""
     held = sim_session._activity_claim.try_claim('diagnostic')
     try:
         item = _item(sim_session, live_work.WorkKind.DIAGNOSTIC)
-        assert item.name == 'A diagnostic'
+        assert item.name == 'Running a diagnostic'
         assert type(item.kind) is live_work.WorkKind
     finally:
         held.release()
@@ -104,8 +105,62 @@ def test_a_run_lent_a_diagnostics_claim_is_named_beside_it(sim_session):
         live_work.WorkKind.DIAGNOSTIC,
         live_work.WorkKind.PROTOCOL,
     ]
-    assert work[1].name == 'The scan run'
+    assert work[1].name == 'Running a scan'
     assert after == [live_work.WorkKind.DIAGNOSTIC]
+
+
+def test_each_kind_of_run_is_named_by_what_it_does(sim_session):
+    """Every run kind holding the scope reads as its status, from the run's own mode."""
+    from _lumascope.modules.protocol_state_machine import SequencedCaptureRunMode as Mode
+    from tests.protocol_drives import run_identity
+
+    expected = {
+        Mode.FULL_PROTOCOL: 'Running the protocol',
+        Mode.SINGLE_SCAN: 'Running a scan',
+        Mode.SINGLE_ZSTACK: 'Running a Z-stack',
+        Mode.SINGLE_AUTOFOCUS: 'Autofocusing',
+        Mode.SINGLE_AUTOFOCUS_SCAN: 'Autofocusing all steps',
+        Mode.SINGLE_COMPOSITE: 'Capturing a composite',
+    }
+    read = {}
+    for mode in Mode:
+        held = sim_session._activity_claim.try_claim('protocol', run=run_identity(mode=mode))
+        try:
+            read[mode] = _item(sim_session, live_work.WorkKind.PROTOCOL).name
+        finally:
+            held.release()
+
+    assert read == expected
+
+
+def test_a_recording_holding_the_scope_is_named_by_where_it_has_got(sim_session):
+    """A recording holds the scope from the press through its set-up, while
+    it records, and while the frames it took drain after Stop.
+
+    Before its first frame and while its frames drain it is not recording,
+    so it says where it is rather than a recording's 0.0 s (the line read
+    "A recording (0.0s) | A recording's file (119 left)" after a Stop).
+    """
+    held = sim_session._activity_claim.try_claim('recording')
+    read = {}
+    try:
+        for recording, draining in ((False, False), (True, False), (False, True)):
+            # A stand-in by design: the simulator cannot yet hold a
+            # recording's set-up or its drain open, as the counting tests below.
+            sim_session.manual_recording._engine = MagicMock(
+                is_recording=recording, is_draining=draining, pending_writes=0
+            )
+            item = _item(sim_session, live_work.WorkKind.RECORDING)
+            read[(recording, draining)] = (item.name, item.elapsed_s is not None)
+    finally:
+        sim_session.manual_recording._engine = None
+        held.release()
+
+    assert read == {
+        (False, False): ('Starting the recording', False),
+        (True, False): ('Recording', True),
+        (False, True): ('Stopping the recording', False),
+    }
 
 
 def test_a_run_unwinding_after_its_claim_is_still_work(sim_session, monkeypatch):
@@ -190,8 +245,8 @@ def test_a_finish_past_its_drain_is_listed_with_nothing_left_to_discard(sim_sess
         if kind in (live_work.WorkKind.RECORDING_FINISH, live_work.WorkKind.RUN_VIDEO_FINISH)
     }
     assert said == {
-        live_work.WorkKind.RECORDING_FINISH: ('A recording, finishing', None, False),
-        live_work.WorkKind.RUN_VIDEO_FINISH: ("A run's video, finishing", None, False),
+        live_work.WorkKind.RECORDING_FINISH: ('Finishing the recording', None, False),
+        live_work.WorkKind.RUN_VIDEO_FINISH: ("Finishing the run's video", None, False),
     }
 
 
@@ -380,7 +435,7 @@ def test_a_protocols_processors_on_the_lane_are_named_without_progress(sim_sessi
         assert started.wait(SETTLE_S), 'the processors never started'
         assert live_work.WorkKind.POST_PROCESSING in _kinds(sim_session)
         item = _item(sim_session, live_work.WorkKind.POST_PROCESSING)
-        assert item.name == "a protocol's post-processing"
+        assert item.name == "Post-processing the protocol's images"
         assert item.progress_pct is None
     finally:
         gate.set()
@@ -402,7 +457,7 @@ def test_a_scripts_logs_zip_is_seen_on_its_own_thread(sim_session, monkeypatch, 
     script.start()
     assert started.wait(SETTLE_S)
     try:
-        assert _item(sim_session, live_work.WorkKind.LOGS_ZIP).left == 1
+        assert _item(sim_session, live_work.WorkKind.LOGS_ZIP).name == 'Writing a logs zip'
     finally:
         gate.set()
     script.join(SETTLE_S)
@@ -532,9 +587,19 @@ def test_a_camera_removed_mid_sum_leaves_no_still_and_no_count(tmp_path):
 
 
 def test_a_plugin_run_is_work_counted_until_each_ends(sim_session):
+    """Each plugin run under way is its own item, named as what is being done, with no count left."""
+
+    def plugin_runs():
+        return [
+            (item.name, item.left)
+            for item in sim_session.live_work.work
+            if item.kind == live_work.WorkKind.PLUGIN_RUN
+        ]
+
+    one = ('Running an engineering plugin', None)
     with sim_session.plugin_run_in_flight():
-        assert _item(sim_session, live_work.WorkKind.PLUGIN_RUN).left == 1
+        assert plugin_runs() == [one]
         with sim_session.plugin_run_in_flight():
-            assert _item(sim_session, live_work.WorkKind.PLUGIN_RUN).left == 2
-        assert _item(sim_session, live_work.WorkKind.PLUGIN_RUN).left == 1
+            assert plugin_runs() == [one, one]
+        assert plugin_runs() == [one]
     assert sim_session.live_work.work == ()
