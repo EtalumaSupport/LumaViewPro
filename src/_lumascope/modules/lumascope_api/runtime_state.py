@@ -414,8 +414,11 @@ class RuntimeState:
         API returns it (``capture_still().image``): row 0 is the top of the
         picture, as in the live view and a saved file. A fraction is the same
         place on the sample at every binning and frame size. The distance is
-        at the current objective and binning; moving the stage by it brings
-        the point to the center (``MotionAPI.start_center_on``).
+        at the current objective and binning; moving the stage by it from
+        where the frame was taken, a stage at rest, brings the point to the
+        center (``MotionAPI.start_center_on``, refused while X or Y moves).
+        A move by a distance asked during a move adds to that move's
+        target, not to where the frame was taken.
 
         Args:
             x_fraction: How far across the frame's width, from 0 to 1.

@@ -5496,14 +5496,16 @@ class AxisStateUnknownError(Refusal, Exception):
 
 
 class AxisMovingError(Refusal, Exception):
-    """A position was asked for to be kept while an axis it records is moving.
+    """Where the stage is was asked for while an axis it needs is moving.
 
     While an axis moves, the number it answers is the motion monitor's
     last poll, behind the board by up to a poll, so a focus, a bookmark or
     a step saved then records a place the axis was passing through, real-
-    looking and never where it stopped. The state and the number are read
-    in one snapshot, so a move that ends between the two cannot pass a
-    number taken while it ran.
+    looking and never where it stopped. A move measured from where the
+    stage is (centering on a point of the frame) has no place to measure
+    from either. The state and the number are read in one snapshot, so a
+    move that ends between the two cannot pass a number taken while it
+    ran.
 
     A moving axis knows its frame and needs only to stop; the user waits,
     never homes.
@@ -5528,8 +5530,7 @@ class AxisMovingError(Refusal, Exception):
         moving = 'is' if len(axes) == 1 else 'are'
         them = 'it' if len(axes) == 1 else 'them'
         super().__init__(
-            f'{_names(axes)} {moving} still moving, so there is no position to keep. '
-            f'Wait for {them} to stop, then try again.'
+            f'{_names(axes)} {moving} still moving. Wait for {them} to stop, then try again.'
         )
         self.axes = axes
         self.axis = axes[0]

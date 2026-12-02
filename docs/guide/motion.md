@@ -199,8 +199,11 @@ and Y so a point of the camera's frame comes to its center. The point is a
 fraction of the frame's width from column 0 and of its height from row 0, in
 the frame as `capture_still().image` has it. Row 0 is the top of the
 picture, as in the live view and a saved file. A fraction is the same place on the sample at
-any binning. It refuses as a jog does, then with `ObjectiveUnknownError` or
-`PixelSizeUnknownError` when no distance can be measured.
+any binning. The distance is measured from where the frame was taken, so
+unlike a jog it is refused while X or Y moves, with `AxisMovingError`
+`'axis_moving'`, as `plate_position` is, and the move under way runs on to
+its own target. Its other refusals are a jog's, then `ObjectiveUnknownError`
+or `PixelSizeUnknownError` when no distance can be measured.
 `runtime_state.frame_point_distance(x_fraction, y_fraction)` answers the
 distance without moving, refusing as `start_center_on` does when it cannot be
 measured.

@@ -3915,12 +3915,17 @@ class MotionAPI:
         and ``y_fraction`` of its height from its row 0, in the frame as the
         API returns it (``capture_still().image``): row 0 is the top of the
         picture, as in the live view and a saved file. The stage moves by
-        ``RuntimeState.frame_point_distance`` for that point. Its
-        refusals come in the order a jog's do: the arguments, the lane's,
+        ``RuntimeState.frame_point_distance`` for that point, which is
+        measured from where the frame was taken, so it is refused while X
+        or Y moves: a move by a distance adds to the target of a move in
+        flight, and the stage would go to that target plus the distance.
+        Its refusals come in this order: the arguments, the lane's, an
+        absent X or Y, a moving X or Y, a position X or Y does not know,
         the motion gate's, then the objective's and the scale's. X and Y
-        are asked once whether they know their position and started on one
-        task of the IO lane, so a capture asked meanwhile never takes the
-        new X at the old Y.
+        are asked once whether they are at rest and know their position,
+        and started on one task of the IO lane, where every move is
+        started, so no move begins between the question and the drive and
+        a capture asked meanwhile never takes the new X at the old Y.
 
         Args:
             x_fraction: How far across the frame's width, from 0 to 1.
@@ -3940,6 +3945,10 @@ class MotionAPI:
                 connected; ``'position_unread'``, ``'monitor_ended'`` or
                 ``'lid_open_before_motion'``, as ``start_move_xy_by``.
                 Nothing was driven.
+            AxisMovingError: ``'axis_moving'``, naming X, Y or both: a
+                moving axis is not yet where the frame will show it, so no
+                point of the frame can be measured from it. Nothing was
+                driven; the move under way runs on to its own target.
             AxisStateUnknownError: An axis of the scope does not know its
                 position. Nothing was driven.
             ObjectiveUnknownError: The active objective is unknown, so no
@@ -3970,8 +3979,7 @@ class MotionAPI:
     def _center_on_impl(self, x_fraction: float, y_fraction: float) -> Operation:
         """Center on the lane: the argument checks, X and Y asked once, the distance, the moves."""
         refuse_unless_frame_point(x_fraction, y_fraction)
-        self.refuse_absent('start_center_on', 'X')
-        self.refuse_absent('start_center_on', 'Y')
+        self._snapshot_to_keep('start_center_on', Axis, ('X', 'Y'))
         with self.one_command(('X', 'Y'), then='center on the point'):
             self._pre_drive('start_center_on')
             distance = self._scope.runtime_state.resolve_frame_point_distance(

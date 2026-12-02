@@ -8009,12 +8009,17 @@ The point is `x_fraction` of the frame's width from its column 0
 and `y_fraction` of its height from its row 0, in the frame as the
 API returns it (`capture_still().image`): row 0 is the top of the
 picture, as in the live view and a saved file. The stage moves by
-`RuntimeState.frame_point_distance` for that point. Its
-refusals come in the order a jog's do: the arguments, the lane's,
+`RuntimeState.frame_point_distance` for that point, which is
+measured from where the frame was taken, so it is refused while X
+or Y moves: a move by a distance adds to the target of a move in
+flight, and the stage would go to that target plus the distance.
+Its refusals come in this order: the arguments, the lane's, an
+absent X or Y, a moving X or Y, a position X or Y does not know,
 the motion gate's, then the objective's and the scale's. X and Y
-are asked once whether they know their position and started on one
-task of the IO lane, so a capture asked meanwhile never takes the
-new X at the old Y.
+are asked once whether they are at rest and know their position,
+and started on one task of the IO lane, where every move is
+started, so no move begins between the question and the drive and
+a capture asked meanwhile never takes the new X at the old Y.
 
 **Args**
 
@@ -8029,6 +8034,7 @@ One `Operation` for the moves started, as `start_move_xy_by`'s.
 
 - `ArgumentRefusedError`: `'not_a_number'` or `'out_of_range'`, a fraction that is not a number from 0 to 1. Nothing was driven.
 - `HardwareCommandRefusedError`: `'not_connected'` or `'axis_absent'`, no motor controller or no X or Y; `'not_connected'` naming the camera, no camera is connected; `'position_unread'`, `'monitor_ended'` or `'lid_open_before_motion'`, as `start_move_xy_by`. Nothing was driven.
+- `AxisMovingError`: `'axis_moving'`, naming X, Y or both: a moving axis is not yet where the frame will show it, so no point of the frame can be measured from it. Nothing was driven; the move under way runs on to its own target.
 - `AxisStateUnknownError`: An axis of the scope does not know its position. Nothing was driven.
 - `ObjectiveUnknownError`: The active objective is unknown, so no distance can be measured: `'slot_unknown'`, `'slot_unassigned'`, `'not_in_catalog'` or `'none_selected'`. Nothing was driven.
 - `PixelSizeUnknownError`: `'optics_undeclared'`, `'binning_unread'` or `'frame_size_unread'`, the objective is known but no distance can be measured. Nothing was driven.
@@ -8040,7 +8046,7 @@ One `Operation` for the moves started, as `start_move_xy_by`'s.
 
 The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
-- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `position_unread`, `lid_open_before_motion`, `exclusive_activity_running`; [`AxisStateUnknownError`](#AxisStateUnknownError): `position_unknown`; [`ObjectiveUnknownError`](#ObjectiveUnknownError): `slot_unknown`, `slot_unassigned`, `not_in_catalog`, `none_selected`; [`PixelSizeUnknownError`](#PixelSizeUnknownError): `binning_unread`, `frame_size_unread`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
+- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `position_unread`, `lid_open_before_motion`, `exclusive_activity_running`; [`AxisMovingError`](#AxisMovingError): `axis_moving`; [`AxisStateUnknownError`](#AxisStateUnknownError): `position_unknown`; [`ObjectiveUnknownError`](#ObjectiveUnknownError): `slot_unknown`, `slot_unassigned`, `not_in_catalog`, `none_selected`; [`PixelSizeUnknownError`](#PixelSizeUnknownError): `binning_unread`, `frame_size_unread`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
 - 422: [`ArgumentRefusedError`](#ArgumentRefusedError): `out_of_range`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `axis_absent`, `activity_ended`; [`PixelSizeUnknownError`](#PixelSizeUnknownError): `optics_undeclared`; [`PositionOutOfRangeError`](#PositionOutOfRangeError): `position_out_of_range`
 - 500: [`MoveFaultError`](#MoveFaultError): `driver_failed`, `board_lost`; [`MotorStopFailedError`](#MotorStopFailedError): `motor_stop_failed`; [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
 - 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_connected`, `monitor_ended`, `scope_disconnected`
@@ -8269,8 +8275,11 @@ and `y_fraction` of its height from its row 0, in the frame as the
 API returns it (`capture_still().image`): row 0 is the top of the
 picture, as in the live view and a saved file. A fraction is the same
 place on the sample at every binning and frame size. The distance is
-at the current objective and binning; moving the stage by it brings
-the point to the center (`MotionAPI.start_center_on`).
+at the current objective and binning; moving the stage by it from
+where the frame was taken, a stage at rest, brings the point to the
+center (`MotionAPI.start_center_on`, refused while X or Y moves).
+A move by a distance asked during a move adds to that move's
+target, not to where the frame was taken.
 
 **Args**
 
@@ -14935,14 +14944,16 @@ Reason `z_left_at_search_position`: no cause, REST 500.
 
 A refusal; bases `Refusal`, `Exception`.
 
-A position was asked for to be kept while an axis it records is moving.
+Where the stage is was asked for while an axis it needs is moving.
 
 While an axis moves, the number it answers is the motion monitor's
 last poll, behind the board by up to a poll, so a focus, a bookmark or
 a step saved then records a place the axis was passing through, real-
-looking and never where it stopped. The state and the number are read
-in one snapshot, so a move that ends between the two cannot pass a
-number taken while it ran.
+looking and never where it stopped. A move measured from where the
+stage is (centering on a point of the frame) has no place to measure
+from either. The state and the number are read in one snapshot, so a
+move that ends between the two cannot pass a number taken while it
+ran.
 
 A moving axis knows its frame and needs only to stop; the user waits,
 never homes.

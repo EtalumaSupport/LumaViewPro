@@ -6,8 +6,9 @@ when the objective was unknown, log a line and do nothing: the stage stayed
 and nobody was told why. It also converted the click with its own maths,
 and the cursor's plate readout with a second copy. The member takes the
 point as fractions of the camera's frame (row 0 at the top, as
-``capture_still().image`` and a saved file hold it), refuses as a jog does, and moves X and
-Y as one request under one command; ``RuntimeState.frame_point_distance``
+``capture_still().image`` and a saved file hold it), refuses as a jog does
+and, unlike a jog, while X or Y moves, and moves X and Y as one request
+under one command; ``RuntimeState.frame_point_distance``
 is the one conversion both the move and the readout use, and
 ``RuntimeState.frame_point_plate`` the readout's plate position: the
 position, or the refusal that says why it is unknown, never raised.
@@ -23,6 +24,7 @@ import pytest
 import _lumascope.modules.app_context as _app_ctx
 from _lumascope.modules.exceptions import (
     ArgumentRefusedError,
+    AxisMovingError,
     ObjectiveUnknownError,
     PositionOutOfRangeError,
 )
@@ -126,6 +128,42 @@ def test_a_point_whose_y_is_past_travel_moves_neither(turret_session):
     assert (refused.value.reason, refused.value.axis) == ('position_out_of_range', 'Y')
     motion.wait_until_finished_moving(timeout_s=10.0)
     assert _xy(motion) == (60_000.0, y)
+
+
+# How long a held move may take to reach its hold, and then to arrive once let
+# go: far past a slowed host, short enough that a hold that never engages
+# fails promptly.
+_HOLD_WAIT_S = 10.0
+
+
+@pytest.mark.parametrize('moving', [('X', 'Y'), ('X',)])
+def test_a_point_asked_while_x_or_y_moves_is_refused_and_the_move_arrives_where_it_was_going(
+    turret_session, moving
+):
+    """The distance is measured from where the frame was taken, so a moving X or Y refuses it.
+
+    A move by a distance adds to the target of a move in flight: centred
+    mid-move, the stage went to that target plus the distance and the move
+    under way ended superseded, while the center-on reported success. The
+    refusal names every moving axis, drives nothing, and leaves the move
+    under way to arrive at its own target.
+    """
+    motion = turret_session.scope.motion
+    simulation = turret_session.scope.simulation
+    reached = [simulation.hold_axis(axis) for axis in moving]
+    y_um = 55_000.0 if 'Y' in moving else None
+    move = motion.start_move_xy(x_um=80_000.0, y_um=y_um)
+    for hold in reached:
+        hold.result(_HOLD_WAIT_S)
+    try:
+        with pytest.raises(AxisMovingError) as refused:
+            motion.start_center_on(0.9, 0.9)
+    finally:
+        simulation.clear()
+    move.result(timeout=_HOLD_WAIT_S)
+
+    assert (refused.value.reason, refused.value.axes) == ('axis_moving', list(moving))
+    assert _xy(motion) == (80_000.0, y_um if y_um is not None else 40_000.0)
 
 
 def test_a_fraction_outside_the_frame_or_not_a_number_is_refused_and_moves_nothing(turret_session):
