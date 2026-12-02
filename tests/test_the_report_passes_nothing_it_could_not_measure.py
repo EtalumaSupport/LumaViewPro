@@ -308,3 +308,22 @@ def test_the_bandwidth_summary_states_only_what_the_test_measured(session, monke
     summary = (tmp_path / 'bandwidth_test' / 'summary.txt').read_text()
     assert '?' not in summary, summary
     assert 'Configured FPS' not in summary, summary
+
+
+def test_a_camera_lost_during_the_bandwidth_test_is_written_and_the_step_returns(
+    session, monkeypatch, tmp_path
+):
+    # The case the test exists to diagnose: the camera leaving under load.
+    # Its refusal escaped the step, and the report saved nothing at all.
+    # A stand-in by design, as above: three frames of the same API test,
+    # the camera leaving the bus as the test starts.
+    def _lost_under_load(self, progress_callback=None):
+        session.scope.simulation.remove_camera()
+        return session.scope.diagnostics.run_camera_bandwidth_test(num_frames=3)
+
+    monkeypatch.setattr(tech_support_report.CameraBandwidthTest, 'run', _lost_under_load)
+    report = TechSupportReport(session)
+    report._step_bandwidth(tmp_path, lambda *_: None)
+
+    summary = (tmp_path / 'bandwidth_test' / 'summary.txt').read_text()
+    assert MissingPart(Part.CAMERA).sentence in summary, summary

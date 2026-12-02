@@ -2748,7 +2748,14 @@ class TechSupportReport:
             cb(41 + int(pct * 0.07), f'Bandwidth: {msg}')
 
         bw = CameraBandwidthTest(self.scope)
-        results = bw.run(progress_callback=bw_cb)
+        # A camera lost under the test's load is the case the test exists to
+        # diagnose: its words go in the summary, and the report is saved.
+        results = _hardware_reading(lambda: bw.run(progress_callback=bw_cb))
+        if isinstance(results, _NotRead):
+            with open(d / 'summary.txt', 'w', encoding='utf-8') as f:
+                f.write('Camera Bandwidth Test\n' + '=' * 40 + '\n\n')
+                f.write(f'Result: not run to its end; the camera said: {results.words}\n')
+            return
 
         with open(d / 'results.json', 'w', encoding='utf-8') as f:
             json.dump(results, f, indent=2, default=str)
