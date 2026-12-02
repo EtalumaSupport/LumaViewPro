@@ -236,6 +236,8 @@ class ManualCaptureController:
                 has no objective, or has one the catalog lacks; without a
                 turret ``'none_selected'``, no objective has been confirmed.
                 Nothing is captured; the operation raises it, never the call.
+                Also ``'slot_unknown'`` when a turret change begins as the
+                frame is taken: the frame is not saved.
             LiveFolderPathRefusedError: ``'capture_location_unusable'``, the
                 live folder cannot take the still; the operation raises it,
                 never the call.
@@ -399,10 +401,17 @@ class ManualCaptureController:
             ) from exc
         _make_folder(settings, manual_folder)
 
-        # Read beside the grab: the file records the objective the frame was
-        # taken with, and an unknown one refuses before anything is captured.
-        objective_id, _ = scope.runtime_state.resolve_current_objective()
+        # An objective unknown now refuses the still before anything is
+        # captured; which objective the file states is read after the grab.
+        scope.runtime_state.resolve_current_objective()
         channel, still = self._grab_named(scope, capture_config)
+        # After the grab, because the grab waits out a turret change asked
+        # since the read above and keeps a frame through the objective it
+        # turned in. A change leaves the slot unknown from its start and
+        # records the new one only as its last move ends, before any frame
+        # through it counts, so this read names the objective of the frame
+        # the grab kept, or refuses for a change begun since.
+        objective_id, _ = scope.runtime_state.resolve_current_objective()
         # How the file is rendered, the imaged channel's own stored choice, as
         # the drawer's toggle and a client's settings write leave it.
         false_color_on = settings[channel]['false_color']

@@ -650,3 +650,64 @@ class TestAStillReturnsItsRecord:
             'median',
             'percentile_99',
         }
+
+
+def _pearson(a, b) -> float:
+    a = a.astype(np.float64) - a.mean()
+    b = b.astype(np.float64) - b.mean()
+    return float((a * b).sum() / np.sqrt((a * a).sum() * (b * b).sum()))
+
+
+class TestTheObjectiveAStillStates:
+    def test_a_turret_change_during_the_still_is_the_objective_its_file_states(self, tmp_path):
+        """A still's file states the objective its frame came through.
+
+        A turret change asked while a still's sum is under way is waited out
+        by the grab, so the frame comes through the objective the change
+        turns in; the file, and the still the operation answers, state that
+        one, never the one in the light path when the still was asked. Which
+        objective the frame came through is read from its pixels, against a
+        still taken through each: the simulator draws the specimen at the
+        objective in the light path.
+        """
+        settings = _settings(tmp_path)
+        # Sixteen bits, so ten summed frames keep the specimen's detail; ten
+        # frames, so the change, asked once the sum is under way, starts
+        # before it ends: the case is a change during the still.
+        settings['image_mode'] = image_mode.ImageMode.SCIENTIFIC
+        settings['BF']['sum'] = 10
+        with _open_session(settings) as session:
+            capture = session.manual_capture
+            # At the sample, where the two objectives draw different images.
+            session.scope.motion.move_z(session.scope._camera_driver.get_nominal_focal_z())
+            session.scope.illumination.led_on('BF', 5.0)
+            references = {}
+            for objective_id in ('10x Oly', '20x Oly'):
+                session.select_objective(objective_id)
+                (reference,) = _capture(session)
+                references[objective_id] = reference
+            session.select_objective('10x Oly')
+
+            operation = capture.start_save_still()
+            # The sum's progress is published from before its first frame,
+            # after the still has asked which objective is in the light path.
+            deadline = time.monotonic() + RESULT_TIMEOUT_S
+            while capture.sum_progress is None:
+                assert time.monotonic() < deadline, 'the still never began its sum'
+                time.sleep(0.005)
+            turn = session.start_select_objective('20x Oly')
+            (still,) = operation.result(timeout=RESULT_TIMEOUT_S)
+            turn.result(timeout=RESULT_TIMEOUT_S)
+
+        image = read_tiff_with_legacy_collapse(still.file)
+        likeness = {
+            objective_id: _pearson(image, read_tiff_with_legacy_collapse(reference.file))
+            for objective_id, reference in references.items()
+        }
+        came_through = max(likeness, key=likeness.get)
+        assert came_through == '20x Oly', f'the change was not during the still: {likeness}'
+        assert still.objective_id == came_through, likeness
+        assert (
+            read_file_record(still.file)['objective']
+            == read_file_record(references[came_through].file)['objective']
+        )
