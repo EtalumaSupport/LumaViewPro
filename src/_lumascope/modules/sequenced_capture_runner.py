@@ -1763,11 +1763,14 @@ class SequencedCaptureRunner:
             scan_mb = execution_protocol.estimate_write_mb(
                 sizing=frame_sizing, recording_format=recording_format, video_fps=video_fps
             )
+            # A run that records keeps its frames' reserve through its video
+            # steps, as their checks ask.
+            run_mb = scan_mb * n_scans
             no_room = common_utils.room_to_start(
                 parent_dir,
                 f'the run ({n_scans:,} scan{"" if n_scans == 1 else "s"} of about '
                 f'{common_utils.format_disk_size_mb(scan_mb)})',
-                will_write_mb=scan_mb * n_scans,
+                will_write_mb=common_utils.recording_write_mb(run_mb) if has_video else run_mb,
             )
             if no_room is not None:
                 self._refuse(reason=no_room.reason, message=no_room.message)

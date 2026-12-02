@@ -381,7 +381,18 @@ class TestStartRefusals:
         assert e.value.reason == 'disk_space_insufficient'
         assert e.value.title == 'Not Enough Disk Space'
         assert '100.0 MB is free at' in e.value.message, e.value.message
-        assert 'needs 2.0 GB to start' in e.value.message, e.value.message
+        assert 'needs 2.5 GB to start' in e.value.message, e.value.message
+
+    def test_a_recording_starts_only_with_the_room_its_frames_keep(self, tmp_path, monkeypatch):
+        # Its frames keep 2.5 GB free on every check: 2 GB for what it writes
+        # after a stop, plus the headroom every write keeps. A start between
+        # 2 and 2.5 GB would be stopped on its first frame, so it is refused.
+        controller, _, _ = make_controller(tmp_path)
+        free_space_is(monkeypatch, 2300.0)
+        with pytest.raises(RecordingRefusedError) as e:
+            controller.start()
+        assert e.value.reason == 'disk_space_insufficient'
+        assert not controller.is_recording
 
     def test_a_drive_whose_free_space_cannot_be_read_is_refused(self, tmp_path, monkeypatch):
         # The folder is there, and the drive under it does not answer: the

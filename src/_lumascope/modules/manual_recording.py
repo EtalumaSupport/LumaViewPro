@@ -41,7 +41,7 @@ import _lumascope.modules.wall_time as wall_time
 import _lumascope.modules.path_utils as path_utils
 from _lumascope.lvp_logger import logger, version as lvp_version
 from _lumascope.modules.activity_claim import ControlSession, guarded_write
-from _lumascope.modules.common_utils import DiskCheckInterval, room_to_start
+from _lumascope.modules.common_utils import DiskCheckInterval, recording_write_mb, room_to_start
 from _lumascope.modules.coord_transformations import PlateLocation
 from _lumascope.modules.labware import Labware
 from _lumascope.modules.axes import StageAxis
@@ -441,10 +441,11 @@ class ManualRecordingController:
             ) from exc
 
         # A manual recording runs until it is stopped, so what it will write
-        # is not known: the start asks only the floor, and the rolling check
-        # in the write edge carries the guarantee through the recording.
+        # is not known: the start asks the room its frames keep from their
+        # first check, and the rolling check in the write edge carries the
+        # guarantee through the recording.
         # Probed on the live folder -- the save subfolders may not exist yet.
-        no_room = room_to_start(live_folder, 'a recording')
+        no_room = room_to_start(live_folder, 'a recording', will_write_mb=recording_write_mb())
         if no_room is not None:
             raise RecordingRefusedError(reason=no_room.reason, message=no_room.message)
 

@@ -15,18 +15,19 @@ size does not fit.
 from __future__ import annotations
 
 import datetime
+import math
 
 import numpy as np
 import pytest
 
-from _lumascope.modules import channel_record, image_mode, image_utils
+from _lumascope.modules import channel_record, common_utils, image_mode, image_utils
 from _lumascope.modules.exceptions import ProtocolRunRefusedError
 from _lumascope.modules.lumascope_api.frame_record import CapturedStill
 from _lumascope.modules.scope_capabilities import FrameSize
 from _lumascope.modules.sequenced_capture_runner import SequencedCaptureRunMode
 from _lumascope.modules.write_size import FrameSizing, estimate_step_write_mb
 from _lumascope.modules.image_mode import RecordingFormat
-from tests.disk_fakes import free_space_unreadable
+from tests.disk_fakes import PLENTY_MB, free_space_is, free_space_unreadable
 from tests.frame_records import frame_record, unpositioned
 from tests.protocol_drives import a_frame_sizing
 from tests.scope_fakes import bind_settings_like_a_session, build_scope
@@ -251,6 +252,58 @@ def test_a_run_too_big_for_its_disk_is_refused_at_its_start(executor, tmp_path):
     message = refusal.value.message
     assert '60,000,000 scans' in message, message
     assert 'is free at' in message and str(tmp_path) in message, message
+
+
+def _sized(executor, tmp_path, protocol, monkeypatch, **overrides):
+    """One scan's size and the run's whole size in MB, as its start sizes them."""
+    free_space_is(monkeypatch, PLENTY_MB)
+    plan = _prepare(executor, tmp_path, protocol, **overrides)
+    scan_mb = protocol.estimate_write_mb(
+        sizing=plan.frame_sizing,
+        recording_format=plan.recording_format,
+        video_fps=plan.video_sizing_fps,
+    )
+    return scan_mb, scan_mb * plan.n_scans
+
+
+def test_a_run_starts_only_with_its_size_plus_the_headroom_each_write_keeps(
+    executor, tmp_path, monkeypatch
+):
+    # Each scan's check asks its own size plus 500 MB: a run admitted with
+    # less than that past its size would be stopped at its last scan.
+    protocol = _make_single_step_protocol()
+    scan_mb, _ = _sized(executor, tmp_path, protocol, monkeypatch)
+    protocol.modify_time_params(
+        period=datetime.timedelta(minutes=1),
+        duration=datetime.timedelta(minutes=math.ceil(3000 / scan_mb)),
+    )
+    _, total_mb = _sized(executor, tmp_path, protocol, monkeypatch)
+    needs_mb = total_mb + common_utils.MIN_PER_WRITE_DISK_MB
+
+    free_space_is(monkeypatch, total_mb + 200)
+    with pytest.raises(ProtocolRunRefusedError) as refusal:
+        _prepare(executor, tmp_path, protocol)
+    assert refusal.value.reason == 'disk_space_insufficient'
+
+    free_space_is(monkeypatch, needs_mb + 1)
+    _prepare(executor, tmp_path, protocol)
+
+
+def test_a_run_that_records_keeps_the_room_its_frames_keep(executor, tmp_path, monkeypatch):
+    # A video step's frames keep 2.5 GB free on every check while they
+    # write the step: a run admitted with less than that past its size
+    # would be stopped inside its video.
+    protocol = _make_single_step_protocol(acquire='video')
+    _, total_mb = _sized(executor, tmp_path, protocol, monkeypatch, video_max_fps=30)
+    needs_mb = total_mb + common_utils.MIN_REQUIRED_DISK_MB + common_utils.MIN_PER_WRITE_DISK_MB
+
+    free_space_is(monkeypatch, total_mb + 1024)
+    with pytest.raises(ProtocolRunRefusedError) as refusal:
+        _prepare(executor, tmp_path, protocol, video_max_fps=30)
+    assert refusal.value.reason == 'disk_space_insufficient'
+
+    free_space_is(monkeypatch, needs_mb + 1)
+    _prepare(executor, tmp_path, protocol, video_max_fps=30)
 
 
 def test_a_run_whose_drive_cannot_be_read_is_refused_at_its_start(executor, tmp_path, monkeypatch):

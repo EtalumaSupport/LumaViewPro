@@ -1494,9 +1494,9 @@ def read_video_config(step) -> dict:
     return video_config if isinstance(video_config, dict) else {}
 
 
-# Free-space floor (2 GB) below which capture work refuses to start
-# (room_to_start), and the room a running recording keeps for what it
-# writes after a stop (DiskCheckInterval).
+# Free-space floor (2 GB) below which work refuses to start
+# (room_to_start), and the reserve a recording's frames keep for what it
+# writes after a stop (recording_write_mb).
 MIN_REQUIRED_DISK_MB = 2048
 
 # Headroom every write keeps beyond its own estimated size while a run or
@@ -1590,22 +1590,28 @@ def room_to_start(
     The one judge of a start's free space: a run, a manual recording and a
     post-processing build each ask it before anything is committed, and
     raise their own refusal with what it answers. A start needs what it
-    will write, when that is known, and never less than
-    ``MIN_REQUIRED_DISK_MB``. A folder whose free space cannot be read is
-    refused, since nothing that starts there could be kept.
+    will write plus the ``MIN_PER_WRITE_DISK_MB`` every write keeps, as the
+    checks while it writes ask (``room_to_write``), and never less than
+    ``MIN_REQUIRED_DISK_MB``; work that records counts its frames' reserve
+    in what it will write (``recording_write_mb``). A folder whose free
+    space cannot be read is refused, since nothing that starts there could
+    be kept.
 
     Args:
         folder: The save location, already read as there.
         what: The thing starting, as the words name it mid-sentence
             ("a recording", "the run (3 scans of about 4.0 GB)").
         will_write_mb: What the start will write, in MB; None when that is
-            not known before it is made.
+            not known before it is made and nothing written later keeps a
+            reserve (a build).
 
     Returns:
         None when it fits, else why not.
     """
     needs_mb = (
-        MIN_REQUIRED_DISK_MB if will_write_mb is None else max(MIN_REQUIRED_DISK_MB, will_write_mb)
+        MIN_REQUIRED_DISK_MB
+        if will_write_mb is None
+        else max(MIN_REQUIRED_DISK_MB, will_write_mb + MIN_PER_WRITE_DISK_MB)
     )
     try:
         fits, free_mb = check_disk_space_ok(folder, needs_mb)
@@ -1676,14 +1682,25 @@ def room_to_write(folder: str | os.PathLike, what: str, write_mb: float) -> str 
     return message
 
 
+def recording_write_mb(frames_mb: float = 0.0) -> float:
+    """What work that records *frames_mb* of frames is judged as writing, in MB.
+
+    What a recording still has to write after a stop is not known (its
+    backlog in memory, and a stack of its frames when it builds one), so
+    its frames keep ``MIN_REQUIRED_DISK_MB`` free beyond what they write,
+    on every check while they record (``DiskCheckInterval``). A start or a
+    check before the frames asks for the same, so what it admits is not
+    stopped by the frames' first check.
+    """
+    return frames_mb + MIN_REQUIRED_DISK_MB
+
+
 class DiskCheckInterval:
     """A recording's free-space check, read at most once every ``DISK_FLOOR_CHECK_INTERVAL_S``.
 
     A recording's write lanes reach it concurrently; the interval is read
     and set under one lock, so of lanes reaching it together one reads, and
-    at most one reports. What a recording still has to write after a stop
-    is not known (its backlog in memory, and a stack of its frames when it
-    builds one), so it keeps the room a start needs for that.
+    at most one reports. It keeps the frames' reserve (``recording_write_mb``).
     """
 
     def __init__(self, elapsed_clock) -> None:
@@ -1698,7 +1715,7 @@ class DiskCheckInterval:
             if now - self._last_s < DISK_FLOOR_CHECK_INTERVAL_S:
                 return None
             self._last_s = now
-        return room_to_write(folder, what, MIN_REQUIRED_DISK_MB)
+        return room_to_write(folder, what, recording_write_mb())
 
 
 def get_extra_disks_info(exclude_path: str = '/') -> str | None:

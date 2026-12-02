@@ -39,7 +39,7 @@ from _lumascope.drivers import host_clock
 from _lumascope.drivers.camera import Frame
 from _lumascope.lvp_logger import logger, version as lvp_version
 from _lumascope.modules.activity_claim import BorrowedClaim, Taking, acting, current_taking
-from _lumascope.modules.common_utils import DiskCheckInterval, room_to_write
+from _lumascope.modules.common_utils import DiskCheckInterval, recording_write_mb, room_to_write
 import _lumascope.modules.image_utils as image_utils
 import _lumascope.modules.wall_time as wall_time
 import _lumascope.modules.channel_record as channel_record
@@ -375,15 +375,18 @@ class ProtocolVideoStep:
 
         # Per-step disk pre-flight at the run's sizing: the run was sized at
         # its start and each scan at the scan's, but a long recording must
-        # re-check against what is free NOW, before frames start landing.
+        # re-check against what is free NOW, before frames start landing,
+        # asking the reserve its frames keep while they write the step.
         no_room = room_to_write(
             self._save_folder,
             'the video step',
-            estimate_step_write_mb(
-                step,
-                sizing=self._frame_sizing,
-                recording_format=self._recording_format,
-                video_fps=self._video_sizing_fps,
+            recording_write_mb(
+                estimate_step_write_mb(
+                    step,
+                    sizing=self._frame_sizing,
+                    recording_format=self._recording_format,
+                    video_fps=self._video_sizing_fps,
+                )
             ),
         )
         if no_room is not None:

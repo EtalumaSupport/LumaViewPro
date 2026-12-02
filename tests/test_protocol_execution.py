@@ -1997,6 +1997,27 @@ class TestDiskSpaceCheck:
         assert (outcome.status, outcome.reason) == ('failed', 'disk_space_critical'), outcome
         assert 'the video step needs' in outcome.message, outcome.message
 
+    def test_a_video_step_short_of_the_room_its_frames_keep_records_nothing(
+        self, executor, scope, tmp_path, monkeypatch
+    ):
+        """The step fits with its headroom, short of the 2.5 GB its frames keep
+        free on every check: its own check refuses it before a frame is written,
+        never after a one-frame video."""
+        monkeypatch.setattr(
+            common_utils,
+            'check_disk_space_ok',
+            the_first_readings_find_room(2, lambda _path, needs_mb: (needs_mb <= 1500.0, 1500.0)),
+        )
+        protocol = _make_multi_step_protocol(
+            [{'color': 'BF', 'acquire': 'video', 'video_config': {'duration': 1}}]
+        )
+        completed, ended = _run_and_wait(executor, protocol, tmp_path)
+        assert completed
+        outcome = ended['outcome']
+        assert (outcome.status, outcome.reason) == ('failed', 'disk_space_critical'), outcome
+        recorded = [p.name for p in tmp_path.rglob('*') if p.suffix in ('.mp4', '.tiff', '.tif')]
+        assert recorded == [], recorded
+
 
 # ---------------------------------------------------------------------------
 # P1-4: Per-step motion timeout
