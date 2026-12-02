@@ -43,6 +43,7 @@ from _lumascope.modules.protocol_recording import VideoStepEnd
 from _lumascope.modules.protocol_state_machine import ProtocolState
 from _lumascope.modules.run_events import RunEvents, deliver
 from _lumascope.modules.run_outcome import STOP_REASONS, FilesOutcome, RunEnding, RunStatus
+from _lumascope.modules.scope_parts import Board
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -206,6 +207,11 @@ def run_cleanup(
     # any one failing); total silence at the end was the bug. One
     # summary popup, not one per step.
     cleanup_errors: list[tuple[str, str]] = list(failed_before)
+    # The parts the run's ending names as gone: a leg that drives one is not
+    # sent, since its refusal would tell the person the ending's loss a
+    # second time. The outcome still names each such leg as not put back.
+    gone = set(ending.unconnected_parts)
+    not_sent: list[str] = []
 
     try:
         cancel_scheduled_events_fn()
@@ -277,6 +283,9 @@ def run_cleanup(
         # Decided, not undecided: "as found" is the end state, and the
         # caller's fallback for an undecided one is to darken.
         led_end_state_applied = True
+    elif Board.LED in gone:
+        # Undecided: the caller's darken finds the controller gone and logs it.
+        not_sent.append('Restore LED states')
     else:
         try:
             # A fatal abort's terminal LED state is DARK regardless of the user's
@@ -308,7 +317,9 @@ def run_cleanup(
     # so it goes through the run's door while the lane is still in protocol
     # mode.
     try:
-        if saved_camera_state:
+        if saved_camera_state and Board.CAMERA in gone:
+            not_sent.append('Restore camera settings')
+        elif saved_camera_state:
             tag = saved_camera_state.get('tag', '?')
             logger.info(f'[{logger_name}] Cleanup: restoring camera state tag={tag}')
             scope.camera.restore_camera_state(saved_camera_state)
@@ -329,7 +340,9 @@ def run_cleanup(
 
     # --- Return to position ---
     try:
-        if return_to_position is not None:
+        if return_to_position is not None and Board.MOTOR in gone:
+            not_sent.append('Return to position')
+        elif return_to_position is not None:
             logger.info(
                 f'[{logger_name}] Cleanup: returning to position '
                 f'x={return_to_position.x_mm}, y={return_to_position.y_mm}, '
@@ -403,7 +416,7 @@ def run_cleanup(
     # expect.
     # The run's outcome names the steps, so a caller waiting on the run
     # learns the scope was not put back; the person is told once, here.
-    record_cleanup_failures(tuple(step for step, _ in cleanup_errors))
+    record_cleanup_failures(tuple(step for step, _ in cleanup_errors) + tuple(not_sent))
     if cleanup_errors:
         from _lumascope.modules.notification_center import notifications
 
