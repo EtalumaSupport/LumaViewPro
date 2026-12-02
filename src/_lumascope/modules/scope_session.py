@@ -3746,7 +3746,8 @@ class ScopeSession:
                 is not X, Y or Z. Nothing was driven.
             HardwareCommandRefusedError: ``'not_connected'``,
                 ``'axis_absent'``, ``'lid_open_before_motion'`` or ``'monitor_ended'``, as
-                ``MotionAPI.start_move_to_plate``. Nothing was driven.
+                ``MotionAPI.start_move_to_plate`` or ``MotionAPI.start_move_z``.
+                Any move already started is stopped.
             PositionOutOfRangeError: The bookmark is outside what this
                 stage can reach. Any move already started is stopped.
             AxisStateUnknownError: An axis given does not know its
@@ -3794,11 +3795,11 @@ class ScopeSession:
                 ``start_go_to_bookmark``.
             HardwareCommandRefusedError: ``'not_connected'``,
                 ``'axis_absent'``, ``'lid_open_before_motion'`` or ``'monitor_ended'``, as
-                ``MotionAPI.start_move_to_plate``. Nothing was driven.
+                ``start_go_to_bookmark``. Any move already started is stopped.
             PositionOutOfRangeError: The bookmark is outside what this
-                stage can reach. Nothing was driven.
+                stage can reach. Any move already started is stopped.
             AxisStateUnknownError: An axis given does not know its
-                position. Nothing was driven.
+                position. Any move already started is stopped.
             MoveFaultError: ``'driver_failed'``, the board did not take a
                 command; or an axis did not arrive and is UNKNOWN, the motion
                 monitor's ``'stalled'``, ``'board_lost'``,

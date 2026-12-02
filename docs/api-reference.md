@@ -3661,7 +3661,7 @@ One `Operation` for the moves started, done once every one is.
 **Raises**
 
 - `ArgumentRefusedError`: `'not_offered'`, a name in `axes` that is not X, Y or Z. Nothing was driven.
-- `HardwareCommandRefusedError`: `'not_connected'`, `'axis_absent'`, `'lid_open_before_motion'` or `'monitor_ended'`, as `MotionAPI.start_move_to_plate`. Nothing was driven.
+- `HardwareCommandRefusedError`: `'not_connected'`, `'axis_absent'`, `'lid_open_before_motion'` or `'monitor_ended'`, as `MotionAPI.start_move_to_plate` or `MotionAPI.start_move_z`. Any move already started is stopped.
 - `PositionOutOfRangeError`: The bookmark is outside what this stage can reach. Any move already started is stopped.
 - `AxisStateUnknownError`: An axis given does not know its position. Any move already started is stopped.
 - `MoveFaultError`: `'driver_failed'`, the board did not take a command; `'board_lost'`, the board is no longer connected. Any move already started is stopped first, by one STOP that withholds no move asked before it, and waited on until it settles.
