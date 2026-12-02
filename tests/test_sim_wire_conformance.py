@@ -269,8 +269,8 @@ def test_a_unit_config_for_another_scope_is_refused():
         sim_backend.MotorBoardSpec('LS820', frozenset('Z'), unit_config=_UNIT_CONFIG)
 
 
-# parametrize-justified: each dialect boots its own firmware emulator
-@pytest.mark.parametrize('dialect', sim_backend.DIALECTS)
+# parametrize-justified: each pinned runtime is its own binary and its own process
+@pytest.mark.parametrize('dialect', sim_backend.RUNTIME_TAGS)
 def test_the_runtime_computes_in_single_precision_as_the_board_does(dialect):
     # 2**24 + 1 is the smallest integer a single-precision float cannot hold.
     out = subprocess.run(

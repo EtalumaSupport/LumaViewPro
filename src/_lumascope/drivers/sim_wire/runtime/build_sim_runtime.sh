@@ -23,7 +23,7 @@
 # - Ctrl-C is scheduled, not raised from inside the signal handler. Raised
 #   there, it lands wherever the VM is (mid-GC, mid-print), and about one
 #   Ctrl-C in fifteen killed the runtime with 'FATAL: uncaught NLR'. 1.28
-#   gets this from turning the GIL on; 1.19 from its patch.
+#   and 1.29 get this from turning the GIL on; 1.19 from its patch.
 # - patches/<tag>_*.patch: a Ctrl-C that lands just before the
 #   firmware blocks reading stdin waits for the next input byte instead of
 #   firing; the patch makes it fire, as on the board.
@@ -62,8 +62,8 @@ TOOLS="$REPO/build/sim_runtime"
 SRC_CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/lvp-sim-runtime"
 mkdir -p "$OUT" "$TOOLS" "$SRC_CACHE"
 
-# Copy out the unix port binary just built: 1.28 writes it inside the build
-# directory, 1.19 beside the Makefile (so it is copied before the next arch
+# Copy out the unix port binary just built: 1.28 and 1.29 write it inside the
+# build directory, 1.19 beside the Makefile (so it is copied before the next arch
 # overwrites it).
 unix_binary() {
     local src="$1" build="$2" dest="$3"
@@ -81,7 +81,7 @@ build_one() {
     local flags=(MICROPY_PY_FFI=0)
     local cflags=""
     case "$version" in
-        1.28.*) flags+=(MICROPY_PY_THREAD_GIL=1) ;;
+        1.28.*|1.29.*) flags+=(MICROPY_PY_THREAD_GIL=1) ;;
         1.19.*) cflags="-Wno-error" ;;
         *)
             echo "no build recipe for MicroPython $tag" >&2

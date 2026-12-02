@@ -77,8 +77,9 @@ _MOTORCONFIG_BASE = _PACKAGE / 'firmware' / 'motorconfig-base.json'
 
 
 def _runtime_tags() -> dict[str, str]:
-    """Firmware dialect -> the MicroPython tag its boards run. The pin file is
-    the one place this lives; the runtime build reads it too."""
+    """Firmware dialect -> the MicroPython tag its boards run, for every
+    runtime the simulator has. The pin file is the one place this lives; the
+    runtime build reads it too."""
     tags = {}
     for line in (_PACKAGE / 'runtime' / 'MICROPYTHON_PIN').read_text().splitlines():
         fields = line.split()
@@ -88,7 +89,12 @@ def _runtime_tags() -> dict[str, str]:
 
 
 RUNTIME_TAGS = _runtime_tags()
-DIALECTS = tuple(RUNTIME_TAGS)
+# The motor firmwares a simulated motor board can run: the pinned dialects
+# whose motor image the simulator holds. A runtime is pinned before the first
+# firmware built for it has a motor image, so a pin row alone is not one.
+DIALECTS = tuple(
+    dialect for dialect in RUNTIME_TAGS if (_PACKAGE / 'firmware' / f'motor-{dialect}.mpy').exists()
+)
 # The firmware a simulated scope's board runs unless a caller names another:
 # the one the shipped boards run.
 DEFAULT_DIALECT = 'field'

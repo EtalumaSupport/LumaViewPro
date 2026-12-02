@@ -121,8 +121,8 @@ def test_the_axes_the_board_reports_are_the_axes_it_was_given():
 _PENDING_CTRL_C = "import sys\nprint('ready')\nx = sum(range(20000000))\nsys.stdin.readline()\n"
 
 
-# parametrize-justified: each dialect boots its own firmware emulator
-@pytest.mark.parametrize('dialect', sim_backend.DIALECTS)
+# parametrize-justified: each pinned runtime is its own binary and its own process
+@pytest.mark.parametrize('dialect', sim_backend.RUNTIME_TAGS)
 def test_a_ctrl_c_that_lands_before_the_read_fires_when_the_read_begins(dialect):
     # After each reply the firmware collects garbage and then blocks reading
     # the next command. A Ctrl-C landing in that gap is only scheduled, and
@@ -499,6 +499,17 @@ def test_output_nobody_reads_overflows_loudly(monkeypatch):
         assert 'nothing is reading it' in port._failure
     finally:
         port.close()
+
+
+def test_the_motor_firmwares_are_the_motor_images_the_manifest_lists():
+    # A pinned runtime with no motor image is not a motor firmware, and an
+    # image the manifest lists that went missing must not drop out unnoticed.
+    listed = {
+        line.split()[0][len('motor-') : -len('.mpy')]
+        for line in MANIFEST.splitlines()
+        if line.startswith('motor-')
+    }
+    assert set(sim_backend.DIALECTS) == listed
 
 
 def test_a_missing_runtime_is_refused_by_name(monkeypatch, tmp_path):
