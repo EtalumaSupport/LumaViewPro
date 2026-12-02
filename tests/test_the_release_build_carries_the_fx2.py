@@ -461,6 +461,25 @@ def test_the_msi_adds_the_driver_with_pnputil_and_no_python_step_is_built_for_th
     assert 'Fx2DriverStepExe' not in build and 'lvp_fx2_driver_step_setup.exe"' not in build
 
 
+def test_an_upgrade_between_betas_removes_the_old_msi_as_an_upgrade_keeping_the_driver():
+    # pin-justified: the WiX sources run in Windows Installer on the build
+    # box, not here. Windows Installer compares only a product version's first
+    # three fields, and every beta and the release of one series is X.Y.Z.n,
+    # so without AllowSameVersionUpgrades the new MSI found no older product to
+    # remove; Burn then removed the old MSI as a plain uninstall, with no
+    # UPGRADINGPRODUCTCODE, and its driver step deleted our package from the
+    # driver store (beta48 to beta49, 2026-12-01: "Unpublished 'oem16.inf'").
+    wix = '{http://wixtoolset.org/schemas/v4/wxs}'
+    package = ElementTree.parse(BUILD_EXE / 'wix' / 'Package.wxs').getroot()
+
+    (upgrade,) = package.iter(f'{wix}MajorUpgrade')
+    assert upgrade.get('AllowSameVersionUpgrades') == 'yes'
+    (uninstall,) = [
+        c for c in package.iter(f'{wix}Custom') if c.get('Action') == 'UninstallFx2Driver'
+    ]
+    assert uninstall.get('Condition') == 'REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE'
+
+
 def test_a_bundle_variable_that_names_another_is_resolved_when_read():
     # pin-justified: Bundle.wxs runs in Burn on the Windows build box, not
     # here. Burn takes a variable's value literally unless it is declared

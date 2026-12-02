@@ -20,7 +20,14 @@
   <Package Name="$(var.ProductName)" Manufacturer="$(var.Manufacturer)" Version="$(var.Version)" Compressed="yes" UpgradeCode="90907569-ca5a-4e20-b393-2e042e9f8b93" InstallerVersion="500" Scope="perMachine">
     <!-- Embed cabinet files inside the MSI so it's a single file for distribution -->
     <MediaTemplate EmbedCab="yes" />
-    <MajorUpgrade DowngradeErrorMessage="A newer version of [ProductName] is already installed. Please uninstall the newer version before installing this version." />
+    <!-- Windows Installer compares only the first three fields of a product
+         version, and every beta and the release of one series is X.Y.Z.n
+         (build.ps1 Get-InstallerVersion), so without AllowSameVersionUpgrades
+         the new MSI finds no older product to remove and Burn removes the old
+         MSI as a plain uninstall, which runs UninstallFx2Driver and deletes the
+         Classic's driver package from the store. With it, the old MSI is
+         removed inside this install, with UPGRADINGPRODUCTCODE set. -->
+    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer version of [ProductName] is already installed. Please uninstall the newer version before installing this version." />
 	  <DirectoryRef Id="INSTALLFOLDER">
 		  <!-- 
 		  INSTALLFOLDER goes to ProgramFiles LVP folder.
@@ -138,8 +145,9 @@
 	    no driver until LumaViewPro is installed again, logging to
 	    logs\driver_uninstall_<version>_<time>.log under the install folder.
 	    It is skipped when a newer version is removing this one
-	    (UPGRADINGPRODUCTCODE): an upgrade leaves our driver installed and
-	    working, and only a full uninstall removes it.
+	    (UPGRADINGPRODUCTCODE), one beta over another included, through the
+	    MajorUpgrade's AllowSameVersionUpgrades: an upgrade leaves our driver
+	    installed and working, and only a full uninstall removes it.
 	  -->
 	  <DirectoryRef Id="INSTALLFOLDER">
 	    <Directory Id="Fx2DriverDir" Name="drivers">

@@ -171,10 +171,13 @@ function Get-BuildPython {
 }
 
 # The installer's four-part Major.Minor.Patch.Revision version, from
-# version.txt's first line. WiX Bundle ProductVersion + MSI ProductVersion are
-# what Windows Installer compares to decide upgrade-vs-no-op. Without a unique
-# 4th component every beta gets version "4.0.0" and beta3 -> beta6 is
-# invisible to the upgrade engine (related-bundle Detect doesn't fire).
+# version.txt's first line, for the Bundle's ProductVersion and the MSI's
+# Version. Burn compares all four fields to tell an upgrade of the bundle:
+# without a unique 4th component every beta gets version "4.0.0" and
+# beta3 -> beta6 is invisible to it (related-bundle Detect doesn't fire).
+# Windows Installer compares only the first three, so the MSI's MajorUpgrade
+# carries AllowSameVersionUpgrades (Package.wxs) to remove the older beta
+# itself.
 # Encoding rules:
 #
 #   X.Y.Z-betaN     -> X.Y.Z.N    (beta number in revision slot)
