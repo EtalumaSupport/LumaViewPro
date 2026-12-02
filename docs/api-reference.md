@@ -8537,7 +8537,7 @@ it ships with the release.
 | [`clear`](#SimulationAPI.clear) | Every injected fault taken back, newest first: drops, holds, refused writes and stalls lifted, boards plugged back in and answering, faults out of the hardware. A board that found its cable pulled is plugged in but stays disconnected for the rest of the session, as a real one does: nothing reconnects a part during a session. A removed camera, an FX2 unplugged or silenced, and a reboot under way are not undone, as on a real scope. |
 | [`delay_delivery`](#SimulationAPI.delay_delivery) | The camera's frames are stored `frames` behind their hand-over from now on, as through a driver queue that has fallen behind. |
 | [`delay_reply`](#SimulationAPI.delay_reply) | The board's next reply comes `delay_s` seconds late. |
-| [`drop_replies`](#SimulationAPI.drop_replies) | The board answers nothing to its next `count` commands. |
+| [`drop_replies`](#SimulationAPI.drop_replies) | Each of the board's next `count` commands loses its first reply line. |
 | [`exposed_under`](#SimulationAPI.exposed_under) | What a frame the simulated camera delivered was exposed under: the settings its sensor applied when its exposure started, and Z when it ended. |
 | [`fail_home`](#SimulationAPI.fail_home) | `axis`'s home fails in the simulated hardware, until `clear`. |
 | [`hold_axis`](#SimulationAPI.hold_axis) | `axis`'s next move halts part of the way and never arrives, until `clear`. |
@@ -8739,7 +8739,13 @@ def drop_replies(
 Marks: enters: `guarded_write`.  
 Route: `POST /api/v1/scope/simulation/drop_replies`.
 
-The board answers nothing to its next `count` commands.
+Each of the board's next `count` commands loses its first reply line.
+
+The motor board answers a command in one line, so the command gets
+no reply. The firmware LED board echoes a command before it answers,
+so the line lost is the echo: the answer still arrives and the
+command succeeds. For a board that does what it is told while its
+answer never reaches the host, use `delay_reply` past the driver's wait.
 
 **Args**
 

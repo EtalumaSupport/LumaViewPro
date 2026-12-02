@@ -551,7 +551,13 @@ class SimulationAPI:
     @api(admitted_by=(Admission.GUARDED_WRITE,))
     @_guarded_write
     def drop_replies(self, board: Board, count: int | None = 1, command: str | None = None) -> None:
-        """The board answers nothing to its next ``count`` commands.
+        """Each of the board's next ``count`` commands loses its first reply line.
+
+        The motor board answers a command in one line, so the command gets
+        no reply. The firmware LED board echoes a command before it answers,
+        so the line lost is the echo: the answer still arrives and the
+        command succeeds. For a board that does what it is told while its
+        answer never reaches the host, use ``delay_reply`` past the driver's wait.
 
         Args:
             board: ``MOTOR`` or ``LED``, a board this scope has.
