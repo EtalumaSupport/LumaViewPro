@@ -41,6 +41,9 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
+# The repository root, where build/ is: the firmware build tool reads the
+# compilers from there.
+REPO="$(cd "$ROOT/../.." && pwd)"
 PIN_FILE="$ROOT/drivers/sim_wire/runtime/MICROPYTHON_PIN"
 
 case "$(uname -s)-$(uname -m)" in
@@ -52,7 +55,7 @@ case "$(uname -s)-$(uname -m)" in
         ;;
 esac
 OUT="$ROOT/drivers/sim_wire/runtime/$PLATFORM"
-TOOLS="$ROOT/build/sim_runtime"
+TOOLS="$REPO/build/sim_runtime"
 # The MicroPython clones live outside the repository: they are third-party
 # source, including Python that the interpreter running this repo's tools
 # and tests cannot parse.
