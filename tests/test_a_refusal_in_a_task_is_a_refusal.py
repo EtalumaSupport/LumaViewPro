@@ -182,3 +182,41 @@ def test_a_one_axis_move_on_an_unhomed_scope_is_refused_as_not_homed(
     assert [(n.severity, n.title) for n in centre_posts] == [(Severity.WARNING, 'Scope Not Homed')]
     assert centre_posts[0].reason == 'position_unknown'
     assert centre_posts[0].message.startswith('The X, Y and Z positions are unknown.')
+
+
+def test_a_gesture_a_run_refuses_on_its_lane_is_told_once_and_redrawn_once(
+    monkeypatch, centre_posts
+):
+    """A press that reaches the lane during a run is told as the run's refusal.
+
+    The GUI acts under no taking, so the claim refuses its task while the
+    run holds the scope, as it does during a home; the run's fence used to
+    drop it first, and the press was lost with one log line per episode.
+    """
+    from _lumascope.modules.activity_claim import ActivityClaim
+    from tests.protocol_drives import run_identity
+    from ui import ui_helpers
+
+    monkeypatch.setattr(ui_helpers, '_schedule_ui', lambda fn: fn(0))
+    claim = ActivityClaim()
+    lane = SequentialIOExecutor(closed_answer=scope_lane_closed, name='TEST_IO')
+    lane.ask_claim(claim)
+    lane.start()
+    run = claim.try_claim('protocol', run=run_identity())
+    lane.protocol_start(run)
+    ran, redrawn = [], []
+    try:
+        ui_helpers.submit_reported(
+            lambda: ran.append('led_on'), lambda: redrawn.append(True), 'LED_ON', lane=lane
+        )
+    finally:
+        lane.protocol_end()
+        lane.clear_protocol_pending()
+        run.release()
+        lane.shutdown()
+
+    assert [(n.severity, n.reason) for n in _shown(centre_posts)] == [
+        (Severity.WARNING, 'exclusive_activity_running')
+    ]
+    assert ran == []
+    assert redrawn == [True]

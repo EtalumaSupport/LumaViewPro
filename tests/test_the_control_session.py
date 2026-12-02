@@ -43,6 +43,7 @@ from _lumascope.modules.exceptions import (
 from _lumascope.modules.lumascope_api._lumascope import scope_lane_closed
 from _lumascope.modules.sequential_io_executor import IOTask, SequentialIOExecutor
 from _lumascope.modules.wire_encoding import outcome_fields
+from tests.protocol_drives import run_identity
 from tests.test_a_run_says_when_its_files_are_written import held_saves  # noqa: F401 -- a fixture
 from tests.stock_channels import LED1, LED2
 
@@ -251,6 +252,65 @@ class TestTheLanes:
         assert fields['control_session'] == 'plate reader'
         assert fields['holder_trigger'] == 'rest'
         assert fields['holder'] is None
+
+
+@pytest.fixture
+def a_run(claim, lane):
+    """Start a run live on ``lane``, taken under ``controller`` (None: no session); returns its taking."""
+    runs = []
+
+    def start(controller=None):
+        with acting(controller):
+            run = claim.try_claim('protocol', run=run_identity())
+        lane.protocol_start(run)
+        runs.append(run)
+        return run
+
+    yield start
+    for run in runs:
+        lane.protocol_end()
+        lane.clear_protocol_pending()
+        run.release()
+
+
+class TestTheLanesDuringARun:
+    """A lane write made during a run is answered by the claim first.
+
+    The control session is the first thing in a non-holder's way, so a run
+    its holder started does not turn the answer into the run's; a run nobody's
+    session holds is still named by the write's refusal.
+    """
+
+    def test_a_non_holders_submit_during_the_holders_run_is_refused_for_the_session(
+        self, claim, lane, a_run
+    ):
+        a_run(_take(claim, 'plate reader', Caller.REST))
+        ran = threading.Event()
+        with pytest.raises(ControlSessionRefusedError) as refused:
+            lane.submit(IOTask(action=ran.set), 'led_on').result(timeout=_WAIT_S)
+        assert refused.value.reason == 'control_session_held'
+        assert refused.value.control_session == 'plate reader'
+        assert not ran.wait(0.3)
+
+    def test_a_non_holders_put_during_the_holders_run_is_refused_for_the_session(
+        self, claim, lane, a_run
+    ):
+        a_run(_take(claim, 'plate reader', Caller.REST))
+        fut, ran = _run_on_lane(lane, None)
+        assert fut is not None, 'a refused put is answered, not dropped'
+        with pytest.raises(ControlSessionRefusedError) as refused:
+            fut.result(timeout=_WAIT_S)
+        assert refused.value.reason == 'control_session_held'
+        assert not ran.wait(0.3)
+
+    def test_a_write_during_a_run_no_session_holds_is_refused_naming_the_run(
+        self, claim, lane, a_run
+    ):
+        a_run()
+        with pytest.raises(HardwareCommandRefusedError) as refused:
+            lane.submit(IOTask(action=lambda: None), 'led_on').result(timeout=_WAIT_S)
+        assert refused.value.reason == 'exclusive_activity_running'
+        assert refused.value.holder == 'protocol'
 
 
 class TestTheActivitySlot:

@@ -213,10 +213,13 @@ def submit_reported(
     queued or as it left the queue, or the executor was not taking work. A
     widget that shows a request as pending is cleared only by its redraw,
     so a lost redraw leaves it dead. An executor that is not taking work
-    (closing down, or fenced by a run) never runs the task and answers
-    nothing, so that one outcome is redrawn from here; every other outcome
-    reaches the task's callback once. The executor's own narration is the
-    record of a refused or dropped call, under the gesture's label.
+    (closing down, or fenced by a run for work the scope's claim admits)
+    never runs the task and answers nothing, so that one outcome is redrawn
+    from here; every other outcome reaches the task's callback once. On a
+    lane during a run, the claim refuses the gesture first and it is told
+    once as the run's refusal, as it is during a home. The executor's own
+    narration is the record of a refused or dropped call, under the
+    gesture's label.
 
     One executor path runs no callback, so its redraw is lost: a task whose
     worker was abandoned by wedge recovery while stuck inside it.

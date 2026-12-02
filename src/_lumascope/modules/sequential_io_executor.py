@@ -1063,16 +1063,16 @@ class SequentialIOExecutor:
         # for it; anyone else's, and the run's once the mode has ended, through
         # put. The choice and the door's enqueue are one step under the state
         # lock, so the mode cannot turn between them.
-        fut = None
         overriding = override is not None and override is self._override_key
         with self._state_lock:
             if self._is_protocol_door_holder() or (overriding and self.is_protocol_running()):
                 fut = self.protocol_put(task, return_future=True, override=override, waiter=waiter)
-            elif self.accepts_work():
+            else:
                 fut = self.put(task, return_future=True, override=override, waiter=waiter)
         if fut is None:
             if self.pending_shutdown:
                 raise self._closed_answer(member)
+            # The run's fence refused work the claim admitted.
             holder = self._claim.holder if self._claim is not None else None
             raise HardwareCommandRefusedError(
                 'exclusive_activity_running', member, holder.kind if holder is not None else None
@@ -1225,11 +1225,16 @@ class SequentialIOExecutor:
 
         - return_future True, enqueued: the task's waiter (await its result).
         - return_future False, enqueued: ENQUEUED.
-        - lane shut down or fenced by a running protocol: None (dropped).
-        - droppable_live task over the in-flight cap: LIVE_FRAME_DROPPED.
+        - lane shut down: None (dropped).
         - the scope is held and the task is not the holder's: the refusal
           (a waiter already carrying it, when return_future and no
-          ``waiter`` was supplied).
+          ``waiter`` was supplied). Asked before the run's fence, so during
+          a run a task not the run's is refused by the claim, naming a
+          control session first, then the run.
+        - fenced by a running protocol, for a task the claim admits (the
+          holder's own, outside the run's door, or any task on a lane that
+          asks no claim): None (dropped).
+        - droppable_live task over the in-flight cap: LIVE_FRAME_DROPPED.
 
         ``waiter``, with return_future, is registered in place of the
         thread's own (``submit``).
@@ -1243,11 +1248,17 @@ class SequentialIOExecutor:
         # queue the worker may already be running it, and an unnamed task
         # renames its worker thread to the empty string.
         self._stamp(task, override)
-        if not self.accepts_work():
+        # A closed lane first, then the claim, then the run's fence: the
+        # claim names what is in a caller's way -- a control session before
+        # the run it holds -- so the fence refuses only work the claim
+        # admits, a holder's own task outside the run's door.
+        if self.pending_shutdown:
             return self._refuse_submit(_LANE_DEFAULT, self._why_put_refuses(), task)
         refusal = self._claim_refusal(task)
         if refusal is not None:
             return self._refused_at_submit(task, refusal, return_future, waiter)
+        if not self.accepts_work():
+            return self._refuse_submit(_LANE_DEFAULT, self._why_put_refuses(), task)
 
         # Selective backpressure: cap in-flight frame-carrying tasks so a
         # stalled single worker can't pin GBs of frame buffers (the
