@@ -609,6 +609,15 @@ class AutofocusRunner:
             # fallback Z and the report is the record.
             if 'Z' in self._scope.motion.axes_without_position:
                 _af_log.info(f'[AF] {failed} -- on a lost Z, which was told, so not reported')
+            elif self._scope.unconnected_parts:
+                # A part gone under the sweep: its run ends on the loss and
+                # tells it there, once, naming the part. Asked of the scope,
+                # not of the failure: the sweep's capture meets a removed
+                # camera as a refusal, a feed not delivering or a frame not
+                # read, depending on when it looked.
+                _af_log.info(
+                    f'[AF] {failed} -- a part is lost; its run ends on it, so not reported here'
+                )
             elif isinstance(failed, MoveStoppedError):
                 # A STOP cut the sweep's move: its run ends on it, as a
                 # person's Stop ends it, and tells it there, once.

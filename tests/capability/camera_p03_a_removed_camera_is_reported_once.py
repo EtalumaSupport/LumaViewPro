@@ -4,8 +4,8 @@ W2d's bench row B3. A manual still and an autofocus each meet the camera
 leaving partway through, with live-view auto-gain armed. A still raises the
 `not_connected` refusal and the API posts nothing beside it: the raise is
 the report, made once by the caller's boundary. An autofocus is a run: it
-ends `failed`, reported once as the `not_connected` refusal, in words naming
-the camera. Neither is told again by the auto-gain arm's re-arm.
+ends `failed`, `camera_disconnected`, reported once by its ending, in words
+naming the camera. Neither is told again by the auto-gain arm's re-arm.
 
 On hardware each phase is its own run, since the camera has to be plugged
 back in between; on the simulator a run with no phase runs both, each in its
@@ -194,7 +194,7 @@ def _autofocus(session, runner):
                 met = f'between runs: {type(e).__name__}: {getattr(e, "reason", e)}'
                 outcome = None
                 break
-            if any(o.split()[0] == 'not_connected' for o in all_outcomes[seen[1] :]):
+            if outcome.reason == 'camera_disconnected':
                 met = 'under way'
                 break
             runs += 1
@@ -219,8 +219,10 @@ def _autofocus(session, runner):
     # removal is told once, and nothing is told after it.
     reasons = [o.split()[0] for o in outcomes]
     check(
-        'the removal was reported once, as the not_connected refusal, and nothing after it',
-        reasons.count('not_connected') == 1 and reasons[-1] == 'not_connected',
+        "the removal was reported once, as the run's camera_disconnected ending, and nothing after it",
+        reasons.count('camera_disconnected') == 1
+        and reasons[-1] == 'camera_disconnected'
+        and 'not_connected' not in reasons,
         outcomes,
     )
 

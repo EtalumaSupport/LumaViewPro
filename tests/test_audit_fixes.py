@@ -1778,8 +1778,8 @@ def _bare_protocol_writer(**overrides):
         # A brought-up scope answers the objective in the light path; the
         # writer reads it once per capture, for the file name and the scale.
         writer._scope.runtime_state.resolve_current_objective.return_value = ('4x Oly', {})
-        # A brought-up scope's camera is present; a failed capture asks.
-        writer._scope.camera.camera_removed = False
+        # A brought-up scope has every part; a failed capture asks.
+        writer._scope.unconnected_parts = ()
         # A capture hands back its frame's record; a stub's would answer
         # every fact it carries (blown, dark) with a truthy stand-in. A run's
         # capture always measures the frame's saturation.

@@ -55,10 +55,15 @@ import pathlib
 import threading
 import uuid
 from collections.abc import Callable
+from typing import TYPE_CHECKING
+
 from _lumascope.drivers.exceptions import CameraReadFailedError
 from _lumascope.modules.api_surface import api_fields
 from _lumascope.modules.axes import Axis, AxisState, axis_states
 from _lumascope.modules.scope_parts import Board
+
+if TYPE_CHECKING:
+    from _lumascope.modules.lumascope_api._lumascope import Lumascope
 
 
 class RunStatus(enum.StrEnum):
@@ -420,6 +425,29 @@ def disconnected_ending(parts: tuple[Board, ...], *, at_start: bool) -> RunEndin
     if parts == (Board.CAMERA,):
         return RunEnding(status, 'camera_disconnected', message, unconnected_parts=parts)
     return RunEnding(status, 'hardware_disconnected', message, unconnected_parts=parts)
+
+
+def lost_parts_ending(scope: Lumascope, *, at_start: bool) -> RunEnding | None:
+    """The ending of a run whose hardware has left it, or None while every part is there.
+
+    The one question a run asks about its parts: asked of the scope's
+    presence record, never of the failure in hand, so a loss that arrives
+    worded as a focus that failed, a feed not started or a frame not
+    delivered ends the run as the loss it is. Each part's presence is its
+    driver's own flags, read with no exchange, so a run may ask on every
+    tick.
+
+    Args:
+        scope: The run's scope.
+        at_start: As for ``disconnected_ending``.
+
+    Raises:
+        Nothing.
+    """
+    gone = scope.unconnected_parts
+    if not gone:
+        return None
+    return disconnected_ending(gone, at_start=at_start)
 
 
 # Endings whose own popup already told the person the run's files were not

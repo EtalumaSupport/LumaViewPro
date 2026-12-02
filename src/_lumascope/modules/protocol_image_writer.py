@@ -40,7 +40,6 @@ from _lumascope.modules.exceptions import (
 from _lumascope.modules.image_mode import RecordingFormat
 from _lumascope.modules.image_save import save_image
 from _lumascope.modules.channel_record import ChannelColors
-from _lumascope.modules.scope_parts import Board
 from _lumascope.modules.notification_center import notifications
 from _lumascope.modules.protocol import Protocol
 from _lumascope.modules.protocol_execution_record import ProtocolExecutionRecord
@@ -57,7 +56,7 @@ from _lumascope.modules.run_outcome import (
     RunEnding,
     RunStatus,
     StepFrames,
-    disconnected_ending,
+    lost_parts_ending,
 )
 from _lumascope.modules.sequential_io_executor import IOTask
 
@@ -1236,10 +1235,9 @@ class ProtocolImageWriter:
     def _note_capture_strike(self, *, step, curr_step, scan_count, message: str) -> None:
         """The strike counter + the 3-strike fatal abort, row-free.
 
-        A failure whose camera the driver has declared removed ends the run
-        at once instead of counting: no later capture can succeed, and a
-        short run would otherwise step through to a normal ending before a
-        third strike.
+        A failure with a part of the scope gone ends the run at once instead
+        of counting: no later capture can succeed, and a short run would
+        otherwise step through to a normal ending before a third strike.
         """
         with self._tally_lock:
             self._hold_scan_locked(scan_count)
@@ -1249,12 +1247,12 @@ class ProtocolImageWriter:
                 step_name=str(step.get('Name', '?')),
                 message=message,
             )
-        if self._scope.camera.camera_removed:
+        ending = lost_parts_ending(self._scope, at_start=False)
+        if ending is not None:
             logger.error(
                 f'[PROTOCOL] Capture failed for step {curr_step + 1} ({step.get("Name", "?")}), '
-                f'scan {scan_count + 1} -- the camera was removed'
+                f'scan {scan_count + 1} -- {ending.message}'
             )
-            ending = disconnected_ending((Board.CAMERA,), at_start=False)
             self._end_run_fatally(ending)
             return
         self._consecutive_capture_failures += 1

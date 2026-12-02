@@ -28,7 +28,7 @@ from _lumascope.modules.exceptions import (
     describe_unknown_positions,
 )
 from _lumascope.modules.run_events import deliver
-from _lumascope.modules.run_outcome import RunEnding, RunStatus, disconnected_ending
+from _lumascope.modules.run_outcome import RunEnding, RunStatus, lost_parts_ending
 
 if TYPE_CHECKING:
     from _lumascope.modules.sequenced_capture_runner import EngineRun, SequencedCaptureRunner
@@ -204,12 +204,11 @@ class ProtocolRunLoop:
                     # The probe's handler computes a fact and nothing else: an
                     # abort raised or swallowed in here would leave the run
                     # going with the hardware gone.
-                    gone = p._scope.unconnected_parts
-                    if gone:
+                    ending = lost_parts_ending(p._scope, at_start=False)
+                    if ending is not None:
                         logger.error(
                             '[PROTOCOL] Hardware disconnected during run -- aborting protocol'
                         )
-                        ending = disconnected_ending(gone, at_start=False)
                         p.end_run_fatally(ending)
                         return ending
 
@@ -370,13 +369,12 @@ class ProtocolRunLoop:
                 # transient. The consecutive-failure cap below bounds that case;
                 # a true liveness probe (a hardware round-trip) is deferred --
                 # it needs bench validation before it can change classification.
-                gone = p._scope.unconnected_parts
-                if gone:
+                ending = lost_parts_ending(p._scope, at_start=False)
+                if ending is not None:
                     logger.error(
                         f'[Protocol] Hardware disconnect during scan: {ex}',
                         exc_info=True,
                     )
-                    ending = disconnected_ending(gone, at_start=False)
                     p.end_run_fatally(ending)
                     return ending
 

@@ -97,6 +97,7 @@ from _lumascope.modules.run_outcome import (
     RunOutcome,
     RunStatus,
     disconnected_ending,
+    lost_parts_ending,
 )
 
 from _lumascope.modules.scheduler import Scheduler
@@ -1886,8 +1887,9 @@ class SequencedCaptureRunner:
             self._saved_camera_state = self._scope.camera.save_camera_state('protocol')
         except CameraReadFailedError as unread:
             logger.error(f'[{self.LOGGER_NAME} ] The camera snapshot could not be read: {unread}')
-            if self._scope.camera.camera_removed:
-                return disconnected_ending((Board.CAMERA,), at_start=True)
+            lost = lost_parts_ending(self._scope, at_start=True)
+            if lost is not None:
+                return lost
             return RunEnding(
                 RunStatus.FAILED_AT_START,
                 'camera_read_failed',

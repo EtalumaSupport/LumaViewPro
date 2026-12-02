@@ -38,7 +38,7 @@ from _lumascope.modules.lumascope_api.illumination import (
 )
 from _lumascope.modules.notification_center import notifications
 from _lumascope.modules.protocol_state_machine import SequencedCaptureRunMode
-from _lumascope.modules.run_outcome import RunEnding, RunStatus
+from _lumascope.modules.run_outcome import RunEnding, RunStatus, lost_parts_ending
 from _lumascope.modules.sequential_io_executor import IOTask, PROTOCOL_ENQUEUED
 
 if TYPE_CHECKING:
@@ -123,6 +123,15 @@ class ProtocolStepRunner:
         if not p._scan_in_progress.is_set():
             return
         if not p._is_run_live():
+            return
+        # A part lost ends the run on the tick that finds it, before the
+        # autofocus gate: a failure a step keeps for itself (a sweep's
+        # refusal recorded as a focus that failed) would otherwise carry the
+        # run on to every remaining step before anything else asked.
+        lost = lost_parts_ending(p._scope, at_start=False)
+        if lost is not None:
+            logger.error(f'[PROTOCOL] {lost.message}')
+            p.end_run_fatally(lost)
             return
         if p._af_future is not None and not p._af_future.done():
             return
