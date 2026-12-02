@@ -1235,7 +1235,7 @@ class CameraAPI:
         known-stale. The auto write before it took, so its caller is not
         told it failed.
         """
-        if not self._driver or not self._driver.active:
+        if not self._scope.camera_connected:
             return
         gain = self._read_after_auto(self._driver.get_gain)
         exp = self._read_after_auto(self._driver.get_exposure_t)
@@ -1723,7 +1723,7 @@ class CameraAPI:
                 camera, with none active or one removed during the write
                 (``_camera_write``).
         """
-        if not self._driver or not self._driver.active:
+        if not self._scope.camera_connected:
             raise _camera_not_connected('set_gain_db')
         # The validity invalidate must never be gated by the software cache:
         # a cache desynced from hardware once short-circuited it, so a frame at
@@ -1789,7 +1789,7 @@ class CameraAPI:
                 camera, with none active or one removed during the write
                 (``_camera_write``).
         """
-        if not self._driver or not self._driver.active:
+        if not self._scope.camera_connected:
             raise _camera_not_connected('set_exposure_ms')
         # The validity invalidate must never be gated by the software cache:
         # a cache desynced from hardware once short-circuited it, capturing a
@@ -2249,7 +2249,7 @@ class CameraAPI:
                 with no camera answers an off for it (``_asking_for_the_camera``).
         """
 
-        if not self._driver or not self._driver.active:
+        if not self._scope.camera_connected:
             raise _camera_not_connected('set_auto_gain')
         state = arm is not None
         mode = _mode_of(state)
@@ -2648,7 +2648,7 @@ class CameraAPI:
                 camera, with none active, on or off, as ``_set_auto_gain_impl``.
         """
 
-        if not self._driver or not self._driver.active:
+        if not self._scope.camera_connected:
             raise _camera_not_connected('set_auto_exposure')
         state = mode == CameraAutoMode.CONTINUOUS
         if not self._camera_has_auto_exposure():
@@ -3204,7 +3204,7 @@ class CameraAPI:
                 camera, with none active or one removed during the write.
         """
 
-        if not self._driver or not self._driver.active:
+        if not self._scope.camera_connected:
             raise _camera_not_connected('set_frame_size')
 
         def _refused(held: Mapping[str, object]) -> CameraSettingRejected:
@@ -3253,7 +3253,7 @@ class CameraAPI:
                 FOV / stitch derivation built on the recorded factor.
                 Its ``reason`` says how.
         """
-        if not self._driver or not self._driver.active:
+        if not self._scope.camera_connected:
             raise _camera_not_connected('set_binning')
 
         def _refused(held: Mapping[str, object]) -> CameraSettingRejected:
@@ -3308,7 +3308,7 @@ class CameraAPI:
                 key off the recorded format.
                 Its ``reason`` says how.
         """
-        if not self._driver or not self._driver.active:
+        if not self._scope.camera_connected:
             raise _camera_not_connected('set_image_mode')
 
         def _refused(held: Mapping[str, object]) -> CameraSettingRejected:
@@ -3352,7 +3352,7 @@ class CameraAPI:
                 from it (chained).
                 Its ``reason`` says how.
         """
-        if not self._driver or not self._driver.active:
+        if not self._scope.camera_connected:
             raise _camera_not_connected('set_high_conversion_gain')
         driver = self._driver
         if not _has_settable_feature(
@@ -3404,7 +3404,7 @@ class CameraAPI:
                 from it (chained).
                 Its ``reason`` says how.
         """
-        if not self._driver or not self._driver.active:
+        if not self._scope.camera_connected:
             raise _camera_not_connected('set_line_noise_reduction')
         driver = self._driver
         if not _has_settable_feature(
@@ -3588,7 +3588,7 @@ class CameraAPI:
         whether a person asked for it, as ``_tell_clamped`` says.
         """
         driver = self._driver
-        if not driver or not driver.active:
+        if not self._scope.camera_connected:
             raise _camera_not_connected('set_black_level')
         if not _has_settable_feature(
             self._scope.capabilities.camera_supports_black_level,
@@ -3864,7 +3864,7 @@ class CameraAPI:
         Raises:
             Nothing.
         """
-        if not self._driver or not self._driver.active:
+        if not self._scope.camera_connected:
             return FrameSize(width=2, height=2)
         step = self._driver.profile.alignment
         return FrameSize(width=int(step['width']), height=int(step['height']))
@@ -3895,11 +3895,10 @@ class CameraAPI:
         that preceded it landed and returns as it did, and every reader of
         ``setting_limits`` raises the failure until a read succeeds.
         """
-        driver = self._driver
         held: CameraSettingLimits | HardwareError | None = None
-        if driver is not None and driver.active:
+        if self._scope.camera_connected:
             try:
-                held = _setting_limits_of(driver, self._scope.capabilities)
+                held = _setting_limits_of(self._driver, self._scope.capabilities)
             except HardwareError as failed:
                 logger.warning(
                     f"[SCOPE API ] The camera's gain and exposure range read failed: {failed}"
@@ -4444,8 +4443,7 @@ class CameraAPI:
             CameraReadFailedError: ``'camera_read_failed'``, a setting the
                 camera offers could not be read.
         """
-        driver = self._driver
-        if not driver or not driver.active:
+        if not self._scope.camera_connected:
             return {}
         caps = self._scope.capabilities
         now = {key: self._read_fresh(key) for key in ('frame_size', 'pixel_format')}
@@ -5141,7 +5139,7 @@ class CameraAPI:
                 camera, with none active, or one declared removed by the time
                 the range's read failed.
         """
-        if not self._driver or not self._driver.active:
+        if not self._scope.camera_connected:
             raise _camera_not_connected('apply')
         # These arrive as the channel's STORED values, which a smaller camera
         # need not be able to reach. Capping here is what lets the store keep
@@ -5270,7 +5268,7 @@ class CameraAPI:
             HardwareCommandRefusedError: ``'not_connected'``, naming the
                 camera, with none active.
         """
-        if not self._driver or not self._driver.active:
+        if not self._scope.camera_connected:
             raise _camera_not_connected('auto_gain_once')
         if not self._camera_has_auto_gain():
             raise _absent_mode_refusal(

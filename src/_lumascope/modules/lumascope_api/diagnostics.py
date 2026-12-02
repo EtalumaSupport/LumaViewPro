@@ -464,7 +464,7 @@ class DiagnosticsAPI:
 
     def _get_camera_temperatures_degc_impl(self) -> dict[str, float] | None:
         driver = self._scope._camera_driver
-        if not driver or not driver.active:
+        if not self._scope.camera_connected:
             return None
         return driver.get_all_temperatures()
 
@@ -489,7 +489,7 @@ class DiagnosticsAPI:
 
     def _get_camera_link_info_impl(self) -> CameraLink | None:
         driver = self._scope._camera_driver
-        if not driver or not driver.active:
+        if not self._scope.camera_connected:
             return None
         # Built by name, so a field the drivers' link_info gains or loses
         # fails here rather than going unpublished.
@@ -947,9 +947,9 @@ class DiagnosticsAPI:
             'written_to': None,
         }
 
-        if not self._scope._camera_driver or not self._scope._camera_driver.active:
-            results['errors'].append('Camera not active')
-            return results
+        # The lane asked before the body ran; a camera gone since is the
+        # refusal its siblings raise, never a result with an error line.
+        self._scope.camera.refuse_camera_not_connected('run_grab_lifecycle_benchmark')
 
         results['camera_model'] = self._scope.capabilities.camera_model
         results['pylon_version'] = self._scope.capabilities.camera_sdk_version
@@ -1116,9 +1116,8 @@ class DiagnosticsAPI:
 
         Returns:
             dict: The camera's snapshot with the host, the times and the
-                ``output_path``; ``{'connected': False, 'errors': [...]}``
-                with no camera active, and ``'supported': False`` besides for
-                a camera whose driver has no probe.
+                ``output_path``; ``{'connected': False, 'supported': False,
+                'errors': [...]}`` for a camera whose driver has no probe.
 
         Raises:
             HardwareCommandRefusedError: ``'not_connected'``, naming the
@@ -1178,11 +1177,13 @@ class DiagnosticsAPI:
 
         Returns:
             dict: Snapshot from driver plus host / timestamps /
-                output_path metadata. Returns
-                ``{'connected': False, 'errors': [...]}`` if no
-                camera is active, and ``{'connected': False, 'supported':
+                output_path metadata; ``{'connected': False, 'supported':
                 False, 'errors': [...]}`` for a camera whose driver has no
                 probe.
+
+        Raises:
+            HardwareCommandRefusedError: ``'not_connected'``, naming the
+                camera, with none connected.
         """
         if progress_cb is not None:
             try:
@@ -1190,8 +1191,8 @@ class DiagnosticsAPI:
             except Exception:
                 pass
 
-        if not self._scope._camera_driver or not self._scope._camera_driver.active:
-            return {'connected': False, 'errors': ['Camera not active']}
+        # The lane asked before the body ran; a camera gone since is refused.
+        self._scope.camera.refuse_camera_not_connected('run_pylon_diagnostic_probe')
 
         if not hasattr(self._scope._camera_driver, 'read_diagnostic_snapshot'):
             return {

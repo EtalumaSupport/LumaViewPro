@@ -42,6 +42,7 @@ from _lumascope.modules.lumascope_api.illumination import LedState
 from _lumascope.modules.lumascope_api.simulation import SimulatedScope
 from _lumascope.modules.scope_session import ScopeSession, ShownChannel
 from _lumascope.modules.lumascope_api.camera import AutoGainSettings, CameraAutoMode
+from _lumascope.modules.lumascope_api._lumascope import Lumascope
 from tests.test_a_command_for_absent_motion_hardware_is_refused import (
     _protocol,
     _refused,
@@ -213,6 +214,37 @@ def test_with_no_camera_every_diagnostic_runner_is_refused_naming_it(make_sessio
     session = _camera_less(make_session, 'LS850')
 
     assert _not_named_as_the_camera(DIAGNOSTIC_RUNNERS, session.scope.diagnostics) == {}
+
+
+def test_a_diagnostic_runner_whose_camera_leaves_after_the_lane_asked_is_refused_naming_it(
+    make_session, monkeypatch
+):
+    """A camera gone between the lane's question and the runner's body is
+    refused, as with none: two runners answered a result whose error line
+    said "Camera not active", which a sweep recorded as a measurement."""
+    session = make_session('LS850')
+    asks_left = [0]
+
+    def _connected(_scope):
+        if asks_left[0]:
+            asks_left[0] -= 1
+            return True
+        return False
+
+    # A stand-in by design: the simulator cannot drop the camera between the
+    # lane's ask and the body, so the lane's ask answers connected and every
+    # ask after it answers gone.
+    monkeypatch.setattr(Lumascope, 'camera_connected', property(_connected))
+
+    def _admitted_once(command):
+        def run(target):
+            asks_left[0] = 1
+            return command(target)
+
+        return run
+
+    runners = {name: _admitted_once(command) for name, command in DIAGNOSTIC_RUNNERS.items()}
+    assert _not_named_as_the_camera(runners, session.scope.diagnostics) == {}
 
 
 def test_with_no_camera_a_binning_preview_is_refused_naming_it(make_session, monkeypatch):
@@ -714,3 +746,31 @@ def test_a_grab_is_sized_by_its_floors_when_the_camera_never_reported_an_exposur
 
     assert _build_camera(all_reads_fail_driver())._grab_sizing_exposure_s() == 0.0
     assert _build_camera(steady_good_driver())._grab_sizing_exposure_s() == pytest.approx(0.05)
+
+
+def test_a_still_whose_camera_leaves_as_it_is_taken_is_refused_naming_it(make_session, monkeypatch):
+    """A camera removed after the still was admitted is gone to the still.
+
+    The camera stops grabbing the moment its removal is marked, so a still
+    admitted just before the removal found it not grabbing and was refused
+    ``camera_not_streaming``, "start the live feed", for a camera that had
+    left."""
+    session = make_session('LS850')
+    session.scope.imaging.enable_streaming()
+    driver = session.scope._camera_driver
+    grabbing = driver.is_grabbing
+    removed = []
+
+    # A stand-in by design: the removal lands inside the still, as the
+    # still asks whether the camera grabs; the simulator has no member that
+    # removes the camera at a point inside a command.
+    def _removed_as_asked():
+        if not removed:
+            removed.append(True)
+            session.scope.simulation.remove_camera()
+        return grabbing()
+
+    monkeypatch.setattr(driver, 'is_grabbing', _removed_as_asked)
+
+    _assert_names_the_camera(_refused(session.scope.imaging.capture_still))
+    assert removed, 'the still never asked whether the camera grabs'

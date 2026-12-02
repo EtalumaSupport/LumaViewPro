@@ -380,18 +380,32 @@ class TestTheImplsAbsentAnswerIsRefused:
 
     @pytest.fixture
     def gone_after_the_ask(self, camera_plain, monkeypatch):
+        """The camera, and the call that makes its next command's ask the last one answered connected."""
         # A stand-in by design: the simulator cannot drop the camera between the
-        # lane's ask and the body, so the ask answers connected and the driver
-        # is inactive when the body reads it.
-        monkeypatch.setattr(Lumascope, 'camera_connected', property(lambda self: True))
-        camera_plain._driver.active = False
-        return camera_plain
+        # lane's ask and the body, so the lane's ask answers connected and every
+        # ask after it, the body's, answers gone.
+        asks_left = [0]
+
+        def _connected(_scope):
+            if asks_left[0]:
+                asks_left[0] -= 1
+                return True
+            return False
+
+        monkeypatch.setattr(Lumascope, 'camera_connected', property(_connected))
+
+        def _next_command_admitted():
+            asks_left[0] = 1
+
+        return camera_plain, _next_command_admitted
 
     def test_every_write_is_refused_naming_its_member(self, gone_after_the_ask):
+        camera, admit_next = gone_after_the_ask
         answered = {}
         for member, write in _WRITES_AFTER_THE_ASK.items():
+            admit_next()
             try:
-                answer = write(gone_after_the_ask)
+                answer = write(camera)
             except HardwareCommandRefusedError as refusal:
                 if (refusal.reason, refusal.member) != ('not_connected', member):
                     answered[member] = f'refused {refusal.reason} as {refusal.member}'
@@ -400,8 +414,11 @@ class TestTheImplsAbsentAnswerIsRefused:
         assert not answered, answered
 
     def test_an_off_is_satisfied(self, gone_after_the_ask):
-        assert gone_after_the_ask.set_auto_exposure(CameraAutoMode.OFF) is None
-        assert gone_after_the_ask.set_auto_gain(CameraAutoMode.OFF) is None
+        camera, admit_next = gone_after_the_ask
+        admit_next()
+        assert camera.set_auto_exposure(CameraAutoMode.OFF) is None
+        admit_next()
+        assert camera.set_auto_gain(CameraAutoMode.OFF) is None
 
 
 class TestBlackLevelSetterSequence:

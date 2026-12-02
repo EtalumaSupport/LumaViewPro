@@ -609,7 +609,7 @@ class ImagingAPI:
             CameraWriteFailedError: The driver does not offer the knob.
             HardwareError: What the driver's write raises.
         """
-        if not self._driver or not self._driver.active:
+        if not self._scope.camera_connected:
             raise _camera_not_connected(knob)
         write = getattr(self._driver, knob, None)
         if write is None:
@@ -845,7 +845,7 @@ class ImagingAPI:
         """
         # A capture refused at its call records nothing; every capture past
         # it records its evidence in last_capture_info, frame or not.
-        if not self._driver or not self._driver.active:
+        if not self._scope.camera_connected:
             raise _camera_not_connected(member)
 
         # active (connected) is necessary but not sufficient to deliver a
@@ -855,6 +855,10 @@ class ImagingAPI:
         # as that, distinctly, so a stopped or not-yet-started feed is not
         # misread as a grab timeout.
         if not self._driver.is_grabbing():
+            # A camera removed since the check above stops grabbing as its
+            # removal is marked: it is refused as the loss it is.
+            if not self._scope.camera_connected:
+                raise _camera_not_connected(member)
             logger.warning(
                 '[SCOPE API ] capture_still: no active grab (streaming not '
                 'started or stopped) -- refused until the feed is running.'
@@ -990,7 +994,7 @@ class ImagingAPI:
                     owed = self._frame_validity.owed(exclude_sources=exclude_sources)
                     # The removal latch is set the moment a removal is seen;
                     # ``active`` is released later, off-thread.
-                    removed = self._camera.camera_removed or not self._driver.active
+                    removed = not self._scope.camera_connected
                     logger.warning(
                         f'[SCOPE API ] capture_still: frame drain failed -- '
                         f'grab_new_capture returned status=False after '
@@ -1771,7 +1775,7 @@ class ImagingAPI:
                 frame carries (``CapturedStill.significant_bits``).
         """
 
-        if not self._driver or not self._driver.active:
+        if not self._scope.camera_connected:
             return _NoFrame('removed', 'entry')
 
         # The first and last frames kept, for the capture's record, and a
@@ -1809,7 +1813,7 @@ class ImagingAPI:
                     # the whole timeout. The removal latch is set the moment a
                     # removal is seen; ``active`` is released later, off-thread,
                     # so it alone would miss a failure in between.
-                    if self._camera.camera_removed or not self._driver.active:
+                    if not self._scope.camera_connected:
                         logger.error('[SCOPE API ] capture_image: camera disconnected')
                         return _NoFrame('removed', leg)
                     if host_clock.steady_ns() > stop_ns:
@@ -2297,7 +2301,7 @@ class ImagingAPI:
                 no scale-bar setting to read.
         """
         refuse_unless_count(stride, 'stride')
-        if not self._driver or not self._driver.active:
+        if not self._scope.camera_connected:
             return None, None
 
         frame = self._driver.grab()
