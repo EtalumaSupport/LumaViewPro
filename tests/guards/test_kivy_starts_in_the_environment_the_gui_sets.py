@@ -17,6 +17,12 @@ The GUI calls ``set_kivy_environment`` before its first Kivy import; the
 real launch cannot reach that import without opening a window, so the order
 is read from the source. Each child gets a Kivy home of its own, so no run
 reads or writes the developer's ``~/.kivy``.
+
+The Windows build loads Kivy too: PyInstaller's analysis imports it in child
+processes that inherit the spec's environment, and each wrote a log into the
+build host's hidden ``~/.kivy/logs`` while the spec set none. The spec calls
+the same setter before any line that can load Kivy; it runs only on a
+Windows build host, so that order is read from the source as well.
 """
 
 from __future__ import annotations
@@ -60,6 +66,31 @@ def test_the_gui_sets_kivy_s_environment_before_it_imports_kivy():
 
     assert calls, 'lumaviewpro.py never calls set_kivy_environment'
     assert min(calls) < first_kivy
+
+
+_BUILD_SPEC = 'scripts/appBuild/config/lumaviewpro_win_release.spec'
+
+
+def _can_load_kivy_in_the_build(node: ast.AST) -> bool:
+    """An import of Kivy or its Windows binaries, or a PyInstaller call that imports modules."""
+    if isinstance(node, ast.Import):
+        return any(alias.name.split('.')[0] in ('kivy', 'kivy_deps') for alias in node.names)
+    if isinstance(node, ast.ImportFrom):
+        return (node.module or '').split('.')[0] in ('kivy', 'kivy_deps')
+    return (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id.startswith(('collect_', 'Analysis'))
+    )
+
+
+def test_the_build_sets_kivy_s_environment_before_it_loads_kivy():
+    nodes = list(ast.walk(parse_module(_BUILD_SPEC)))
+    first_load = min(n.lineno for n in nodes if _can_load_kivy_in_the_build(n))
+    calls = [n.lineno for n in nodes if _calls_set_kivy_environment(n)]
+
+    assert calls, f'{_BUILD_SPEC} never calls set_kivy_environment'
+    assert min(calls) < first_load
 
 
 def _run_kivy(

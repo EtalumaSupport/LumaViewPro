@@ -1,5 +1,16 @@
 # -*- mode: python ; coding: utf-8 -*-
 
+import os as _os
+import sys as _sys
+
+# Kivy's environment, the app's own, set before anything here loads Kivy:
+# PyInstaller's analysis imports Kivy in child processes that inherit it,
+# and without it each writes a log into the build host's hidden ~/.kivy/logs.
+_sys.path.insert(0, _os.path.join(SPECPATH, 'src'))
+from _lumascope.modules.app_environment import set_kivy_environment
+
+set_kivy_environment()
+
 from kivy_deps import sdl2, glew
 from PyInstaller.utils.hooks import collect_all, collect_data_files, collect_submodules
 
@@ -73,9 +84,6 @@ datas += collect_data_files('imagecodecs', includes=['licenses/*'])
 # The FX2's firmware hex and the driver's Windows libusb, each where the
 # frozen app looks for it; the build is refused without either
 # (fx2_bundle.py says where and why).
-import os as _os
-import sys as _sys
-
 _sys.path.insert(0, _os.path.join(SPECPATH, 'scripts', 'appBuild', 'config'))
 from fx2_bundle import check_fx2_dist, fx2_bundle_entries
 from licence_bundle import bundled_distributions
