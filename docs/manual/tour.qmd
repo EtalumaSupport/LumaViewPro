@@ -119,7 +119,7 @@ recording it started; the controls come back once that work has stopped.
 
 ## The line at the bottom of the window {#sec-status-line}
 
-The line along the bottom of the window shows two frame rates: Capture, the
+The line along the bottom of the window shows two frame rates: Camera, the
 frames per second the camera delivers, and Display, the frames per second
 shown on screen. With the mouse pointer over the live image, it also shows
 the camera pixel under the pointer, as Pixel (x, y). On a Lumascope with a
