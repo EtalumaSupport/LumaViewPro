@@ -4120,12 +4120,19 @@ class MotionAPI:
         Raises:
             ArgumentRefusedError: ``'not_offered'``, ``axis`` is not
                 ``'Z'``, ``'T'`` or ``'ALL'``; nothing was asked of the scope.
-            HardwareCommandRefusedError: ``'home_in_flight'``, while a home
-                asked earlier has not ended; or the home was refused as
-                ``home`` is refused.
+            HardwareCommandRefusedError: ``'not_connected'``, no motor
+                controller, or ``'axis_absent'``, no turret for ``'T'``,
+                asked before the scope is taken; ``'home_in_flight'``, while
+                a home asked earlier has not ended; or the home was refused
+                as ``home`` is refused.
             ConfigurationDefectError: ``'scope_not_composed'``, as for ``home``.
         """
         impl = self._home_body(axis)
+        # Asked at the call, before the scope is taken, as every motion
+        # command asks it before the lane: a missing board or turret is
+        # refused to the caller, not an operation that fails. The body asks
+        # again, for a board lost while the home is queued.
+        self.refuse_absent('start_home', None if axis == HomeTarget.ALL else axis)
         body, release_if_unrun, stop, taking = self.claim_home(self._homing(impl, put_back))
         waiter: concurrent.futures.Future[None] = concurrent.futures.Future()
         # Marked running before the lane holds it, so only the lane settles

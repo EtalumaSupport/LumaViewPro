@@ -7114,7 +7114,7 @@ a home, and nothing once the home has ended.
 **Raises**
 
 - `ArgumentRefusedError`: `'not_offered'`, `axis` is not `'Z'`, `'T'` or `'ALL'`; nothing was asked of the scope.
-- `HardwareCommandRefusedError`: `'home_in_flight'`, while a home asked earlier has not ended; or the home was refused as `home` is refused.
+- `HardwareCommandRefusedError`: `'not_connected'`, no motor controller, or `'axis_absent'`, no turret for `'T'`, asked before the scope is taken; `'home_in_flight'`, while a home asked earlier has not ended; or the home was refused as `home` is refused.
 - `ConfigurationDefectError`: `'scope_not_composed'`, as for `home`.
 
 **Outcomes by REST status**
@@ -7122,9 +7122,9 @@ a home, and nothing once the home has ended.
 The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
 - 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `home_in_flight`, `exclusive_activity_running`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): `not_offered`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `activity_ended`
+- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): `not_offered`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `axis_absent`, `activity_ended`
 - 500: [`ConfigurationDefectError`](#ConfigurationDefectError): `scope_not_composed`
-- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `scope_disconnected`
+- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_connected`, `scope_disconnected`
 
 <a id="MotionAPI.jog_step_um"></a>
 ### `MotionAPI.jog_step_um`
