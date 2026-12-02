@@ -259,8 +259,7 @@ class ProtocolRunner:
                 position the run is built around is a place it is passing
                 through. Nothing is started.
             HardwareCommandRefusedError: ``'not_connected'``, the motor
-                controller is not connected, so the position the run is
-                built around cannot be read. Nothing is started.
+                controller is gone. Nothing is started.
             ObjectiveUnknownError: The objective in the light path is
                 unknown, so no frame could say what it was taken with. On a
                 turret scope ``'slot_unknown'``, ``'slot_unassigned'`` or
@@ -304,7 +303,7 @@ class ProtocolRunner:
         """
         import _lumascope.modules.config_helpers as config_helpers
 
-        self._refuse_while_controlled(None)
+        self._refuse_a_run_now(None)
         settings = self.session.capture_settings_snapshot()
         input_config = config_helpers.get_composite_capture_config_from_settings(
             settings,
@@ -401,10 +400,9 @@ class ProtocolRunner:
                 ``'no_channel_selected'`` for None; asked before anything
                 is read from the scope, after the control session.
             HardwareCommandRefusedError: ``'not_connected'``, the motor
-                controller is not connected, so the position the run is
-                built around cannot be read; or ``'activity_ended'``, the
-                ``claim`` no longer holds and nothing else holds the scope.
-                Nothing is started.
+                controller is gone; or ``'activity_ended'``, the ``claim`` no
+                longer holds and nothing else holds the scope. Nothing is
+                started.
             ObjectiveUnknownError: The objective in the light path is
                 unknown, so the focus could not say what it was found with.
                 On a turret scope ``'slot_unknown'``, ``'slot_unassigned'``
@@ -446,6 +444,7 @@ class ProtocolRunner:
 
         self._refuse_while_controlled(claim)
         refuse_unknown_channel(channel)
+        self._refuse_a_run_now(claim)
         settings = self.session.capture_settings_snapshot()
         input_config = config_helpers.get_standalone_capture_config_from_settings(
             settings,
@@ -635,8 +634,7 @@ class ProtocolRunner:
                 ``'no_channel_selected'`` for None; asked before anything
                 is read from the scope, after the control session.
             HardwareCommandRefusedError: ``'not_connected'``, the motor
-                controller is not connected, so the position the run is
-                built around cannot be read. Nothing is started.
+                controller is gone. Nothing is started.
             ObjectiveUnknownError: The objective in the light path is
                 unknown, so no slice could say what it was taken with. On a
                 turret scope ``'slot_unknown'``, ``'slot_unassigned'`` or
@@ -681,11 +679,13 @@ class ProtocolRunner:
 
         self._refuse_while_controlled(None)
         refuse_unknown_channel(channel)
+        self._refuse_a_run_now(None)
+        # The build stacks around the stage's position and judges the
+        # slices' travel; a position no axis vouches for is the run's to
+        # refuse first, before it is read.
+        self._executor.refuse_unknown_positions()
         settings = self.session.capture_settings_snapshot()
         position = self.session.plate_position_on(settings['protocol']['labware'])
-        # The build stacks around this position and judges the slices'
-        # travel; a position no axis vouches for is the run's to refuse first.
-        self._executor.refuse_unknown_positions()
         input_config = config_helpers.get_standalone_capture_config_from_settings(
             settings,
             self.session.scope.objective_helper,
@@ -1275,6 +1275,24 @@ class ProtocolRunner:
         refusal = self._executor.control_refusal(claim.lend() if claim is not None else None)
         if refusal is not None:
             raise refusal
+
+    def _refuse_a_run_now(self, claim: HeldClaim | None) -> None:
+        """Refuse a start that the run's first gate refuses now, before it reads the scope.
+
+        For a start that reads the scope or builds its protocol before
+        ``prepare``, asked after its arguments: a run already live, or
+        anything else of the scope's state ``prepare`` would refuse first,
+        is told before anything the start reads of the scope, such as a
+        moving axis. Asked of the claim the run will take, a lent
+        ``claim``'s when it runs under one.
+
+        Raises:
+            ControlSessionRefusedError: ``'control_session_held'``, a
+                control session is held by someone else.
+            ProtocolRunRefusedError: ``refuse_a_run_now``'s reasons, such as
+                ``'already_running'``.
+        """
+        self._executor.refuse_a_run_now(claim.lend() if claim is not None else None)
 
     def _run(
         self,

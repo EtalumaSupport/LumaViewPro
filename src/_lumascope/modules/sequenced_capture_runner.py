@@ -1266,12 +1266,12 @@ class SequencedCaptureRunner:
     ) -> ControlSessionRefusedError | None:
         """The refusal of a run this thread's caller asks for while another holds a control session, or None.
 
-        Asked first by ``prepare``, and at the entry of a start that reads
-        the scope or builds its protocol before ``prepare``: the session is
-        what stands in such a caller's way, and no argument it corrects gets
-        past it, so it is told before anything about its arguments. The
-        session's status does not ask it, so its answer stays the
-        activity's whoever reads it.
+        Asked first in ``refuse_a_run_now``, ``prepare``'s first gate, which
+        a start that reads the scope or builds its protocol before
+        ``prepare`` asks at its entry: the session is what stands in such a
+        caller's way, and no argument it corrects gets past it, so it is
+        told before anything about its arguments. The session's status does
+        not ask it, so its answer stays the activity's whoever reads it.
 
         Args:
             borrowed_claim: The claim the run is lent, as ``prepare`` takes
@@ -1292,10 +1292,11 @@ class SequencedCaptureRunner:
         The gates that need no protocol and make no hardware exchange: what
         holds ``claim``, a run already live, a run's files still writing, a
         build on the post-processing lane, an
-        orphaned autofocus sweep, a part not connected. ``prepare`` raises
-        this after ``control_refusal`` and the session's status reads it, so
-        the two cannot disagree. Read without the run lock: a run-state
-        listener asks it from inside a run's own transition. None does not
+        orphaned autofocus sweep, a part not connected.
+        ``refuse_a_run_now`` raises this after ``control_refusal`` and the
+        session's status reads it, so the two cannot disagree. Read without
+        the run lock: a run-state listener asks it from inside a run's own
+        transition. None does not
         mean a run would start: the protocol, the positions, the camera feed
         and the interlocks are ``prepare``'s to judge.
 
@@ -1385,6 +1386,36 @@ class SequencedCaptureRunner:
             )
         return None
 
+    def refuse_a_run_now(self, borrowed_claim: BorrowedClaim | None) -> None:
+        """Refuse a run the control session or the scope's state stands in the way of now.
+
+        ``prepare``'s first gate: ``control_refusal``, then ``state_refusal``.
+        A start that reads the scope or builds its protocol before
+        ``prepare`` asks it at its entry, so what stands in its caller's way
+        -- another's control session, then a run already live -- is told
+        before anything the start reads of the scope, such as a moving axis.
+
+        Args:
+            borrowed_claim: The claim the run is lent, as ``prepare`` takes
+                it; None for a run that takes the session's own.
+
+        Raises:
+            ControlSessionRefusedError: ``'control_session_held'``, a
+                control session is held by someone else.
+            ProtocolRunRefusedError: an activity holds the scope
+                (``'recording_active'``, ``'exclusive_activity_running'``),
+                a run is already live (``'already_running'``), a run's files
+                are still writing (``'files_writing'``,
+                ``'files_writing_stalled'``), a build is running
+                (``'post_processing_running'``), an earlier run's autofocus
+                sweep is stuck (``'autofocus_running'``), or a part is not
+                connected (``'not_connected'``).
+        """
+        claim = borrowed_claim if borrowed_claim is not None else self._activity_claim
+        refusal = self.control_refusal(borrowed_claim) or self.state_refusal(claim)
+        if refusal is not None:
+            raise refusal
+
     def prepare(
         self,
         protocol: Protocol,
@@ -1469,10 +1500,7 @@ class SequencedCaptureRunner:
                 control session is held by someone else.
         """
         started = time.monotonic()
-        claim = borrowed_claim if borrowed_claim is not None else self._activity_claim
-        refusal = self.control_refusal(borrowed_claim) or self.state_refusal(claim)
-        if refusal is not None:
-            raise refusal
+        self.refuse_a_run_now(borrowed_claim)
 
         # Ahead of the empty-protocol gate: a composite with no channel set
         # to capture is an empty protocol too, and "turn on another channel"
