@@ -365,12 +365,14 @@ def test_sign_classic_driver_signs_in_the_builds_own_clone_and_copies_out_only_a
 def test_the_signing_mode_asks_the_branch_and_never_assigns_the_package_type():
     # pin-justified: build.ps1 runs on the Windows build box, not here. An
     # empty assignment to the ValidateSet-checked $BuildType throws, which
-    # stopped -SignClassicDriver run alone; the mode clones a branch, so it
-    # asks for one as a build does.
+    # stopped -SignClassicDriver run alone; a signing mode (the catalog's or
+    # the committed binaries') clones a branch, so it asks for one as a build
+    # does, and asks neither build question.
     build = _build_script()
 
     assert 'if (-not $Branch) {' in build
-    questions = _block(build, 'if (-not $SignClassicDriver) {')
+    assert '$signing_mode = $SignClassicDriver -or $SignCommittedBinaries' in build
+    questions = _block(build, 'if (-not $signing_mode) {')
     assert '$BuildType = "Release"' in questions and '$BuildType = "Dev"' in questions
     assignments = re.findall(r'^\s*\$BuildType = .*$|\{ \$BuildType = [^}]*\}', build, re.MULTILINE)
     assert assignments == ['{ $BuildType = "Release" }', '{ $BuildType = "Dev" }']
@@ -383,11 +385,11 @@ def test_a_build_reads_the_certificate_only_when_signing_is_asked_for():
     # or a yes at the interactive question does, default no.
     build = _build_script()
 
-    lookup = _block(build, 'if ($sign_build -or $SignClassicDriver) {')
+    lookup = _block(build, 'if ($sign_build -or $signing_mode) {')
     assert 'ReadAllText($signing_file)' in lookup
     assert build.count('ReadAllText($signing_file)') == 1
     assert '[switch]$Sign,' in build and '$sign_build = [bool]$Sign' in build
-    questions = _block(build, 'if (-not $SignClassicDriver) {')
+    questions = _block(build, 'if (-not $signing_mode) {')
     ask = 'if (-not $sign_build -and -not $build_type_given -and (Test-Path $signing_file)) {'
     assert ask in questions
     assert 'Read-Host -Prompt "Sign this build? [y/N]"' in questions

@@ -249,6 +249,19 @@ verify. Its receipt says
 `Signed: yes, 5 files verified (Etaluma, Inc., <thumbprint>)`, or
 `Signed: NO`.
 
+A Windows binary the repository commits into the app (today the Classic's
+`src\_lumascope\drivers\libusb_windows\libusb-1.0.dll`, which Etaluma
+builds from libusb's source) is signed once and committed signed, since
+Smart App Control refuses to load an unsigned file only Etaluma ships.
+When one is committed or rebuilt, `.\build.ps1 -SignCommittedBinaries`
+clones the branch as a build does, finds every Windows binary under its
+`src\` by header (`scripts\appBuild\config\committed_binaries.py`), signs
+each one not already carrying Etaluma's timestamped signature, one
+signature each, and copies them to
+`exe_artifacts\committed_binaries_<yyyyMMdd_HHmmss>\src\`, each at its
+path under `src\`, for commit. It builds nothing, needs the same
+certificate as a signed build, and refuses one issued to anyone else.
+
 #### FX2 WinUSB Driver (Lumascope Classic: LS460 / LS560 / LS620 / LS720)
 
 Nothing to drop in. The driver package is signed once and committed:

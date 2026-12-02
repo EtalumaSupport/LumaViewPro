@@ -15,6 +15,10 @@
 #   .\build.ps1 -SignClassicDriver       # sign the Classic driver package in
 #                                        # the branch's fresh clone and leave
 #                                        # it in exe_artifacts; no build
+#   .\build.ps1 -SignCommittedBinaries   # sign the Windows binaries the
+#                                        # branch commits (a rebuilt libusb)
+#                                        # in its fresh clone and leave them
+#                                        # in exe_artifacts; no build
 #
 # Output: <build_dir>\exe_artifacts\LumaViewPro-X.X.X_<yyyyMMdd_HHmmss>\
 
@@ -23,7 +27,8 @@ param(
     [ValidateSet("Dev", "Release")]
     [string]$BuildType = "",
     [switch]$Sign,
-    [switch]$SignClassicDriver
+    [switch]$SignClassicDriver,
+    [switch]$SignCommittedBinaries
 )
 
 $ErrorActionPreference = "Stop"
@@ -128,7 +133,15 @@ $ErrorActionPreference = "Stop"
 # no build signs or passes lvp_fx2_driver_step_setup.exe, and a signed build
 # signs five files. A v15 copy stops on that exe not being built, so
 # MIN_BUILD_SCRIPT_VERSION is 16.
-$script_version = 16
+#
+# v17: -SignCommittedBinaries signs, in the branch's own clone, each Windows
+# binary the branch commits into the app that does not already carry
+# Etaluma's timestamped signature, and leaves them in exe_artifacts for
+# commit. Smart App Control refuses an unsigned file only Etaluma ships,
+# and -SignClassicDriver cannot carry them: it re-signs the driver's catalog
+# with a new DriverVer every run. A v16 copy still builds this branch
+# correctly, so MIN_BUILD_SCRIPT_VERSION is unchanged.
+$script_version = 17
 
 $repo_url = "https://github.com/EtalumaSupport/LumaViewPro.git"
 $script_dir = Split-Path -Parent $PSCommandPath
@@ -220,12 +233,17 @@ if ($change -eq "y" -or $change -eq "Y") {
 # Save preference
 Set-Content $config_file $build_dir
 
-# The package type and the signing choice belong to a build: the signing
+# The package type and the signing choice belong to a build: a signing
 # mode builds nothing and asks neither. $BuildType is assigned only a value
 # its ValidateSet accepts; an empty assignment to it throws.
+if ($SignClassicDriver -and $SignCommittedBinaries) {
+    Write-Host "ERROR: -SignClassicDriver and -SignCommittedBinaries are separate runs; give one."
+    Exit 1
+}
+$signing_mode = $SignClassicDriver -or $SignCommittedBinaries
 $signing_file = Join-Path $script_dir "dependencies\signing\thumbprint.txt"
 $sign_build = [bool]$Sign
-if (-not $SignClassicDriver) {
+if (-not $signing_mode) {
     $build_type_given = [bool]$BuildType
     if (-not $build_type_given) {
         Write-Host "`nPackage type:"
@@ -548,8 +566,9 @@ $wix_exe = (Get-Command wix).Source
 # A certificate is configured by its SHA-1 thumbprint in
 # dependencies\signing\thumbprint.txt; the certificate and its key are in the
 # build account's certificate store, where the CA's cloud signing tool puts
-# them. The file is read only for a signed run (-Sign, the yes above, or
-# -SignClassicDriver): a configured box still builds unsigned unless asked.
+# them. The file is read only for a signed run (-Sign, the yes above,
+# -SignClassicDriver or -SignCommittedBinaries): a configured box still
+# builds unsigned unless asked.
 # A signed build signs every file Windows checks the publisher of; every build,
 # signed or not, carries the Lumascope Classic driver as committed, its
 # catalog signed once by -SignClassicDriver, so no build requires the
@@ -564,7 +583,7 @@ $timestamp_url = "http://timestamp.digicert.com"
 $publisher_name = "Etaluma, Inc."
 $signing_name = ""
 $signed_count = 0
-if ($sign_build -or $SignClassicDriver) {
+if ($sign_build -or $signing_mode) {
     if (-not (Test-Path $signing_file)) {
         Write-Host "ERROR: signing was asked for and dependencies\signing\thumbprint.txt is not there. Put the certificate's thumbprint in it, or build unsigned."
         Exit 1
@@ -732,6 +751,50 @@ if ($SignClassicDriver) {
     Copy-Item $fx2_package_cat -Destination (Join-Path $fx2_package_out "Lumascope_Classic.cat")
     Write-Host "Signed and verified: commit Lumascope_Classic.inf and Lumascope_Classic.cat from $fx2_package_out"
     Copy-Item $build_log -Destination (Join-Path $fx2_package_out "sign.log") -Force
+    Exit 0
+}
+
+# ---------------------------------------------------------------------------
+# -SignCommittedBinaries: the Windows binaries the branch commits, signed
+# ---------------------------------------------------------------------------
+# Run when a binary is committed or rebuilt (the Classic's libusb). Smart App
+# Control refuses to load an unsigned file the cloud has never seen, and a
+# binary only Etaluma ships is always one, so each ships with Etaluma's
+# signature and a timestamp, which keeps it valid after the certificate's
+# year ends. committed_binaries.py finds them by their header under the
+# clone's src\, the folder laid out at the install's root. Each is signed in
+# this run's own clone, which the next run deletes; one already carrying
+# Etaluma's timestamped signature is not signed again, since each signature
+# spends the certificate's monthly allowance. Only verified files are copied
+# out, each at its path under src\, into their own folder under
+# exe_artifacts, for commit.
+if ($SignCommittedBinaries) {
+    Write-Phase "Committed Windows binaries"
+    $committed = @(& $python.Command @($python.Args + @(
+        (Join-Path $clone "scripts\appBuild\config\committed_binaries.py"), $clone)))
+    if ($LASTEXITCODE -ne 0) { Write-Host "ERROR: the committed Windows binaries could not be listed"; Exit 1 }
+    if ($committed.Count -eq 0) { Write-Host "No Windows binary is committed under src\: nothing to sign."; Exit 0 }
+    $binaries_out = Join-Path $artifacts "committed_binaries_$build_log_ts"
+    $binaries_signed = 0
+    foreach ($relative in $committed) {
+        $binary = Join-Path $clone "src\$($relative -replace '/', '\')"
+        $signature = Get-AuthenticodeSignature -FilePath $binary
+        $signer = if ($signature.SignerCertificate) {
+            $signature.SignerCertificate.GetNameInfo([System.Security.Cryptography.X509Certificates.X509NameType]::SimpleName, $false)
+        } else { '' }
+        if ($signature.Status -eq 'Valid' -and $signer -eq $publisher_name -and $signature.TimeStamperCertificate) {
+            Write-Host "  Already signed by $publisher_name, timestamped: src\$relative"
+            continue
+        }
+        Invoke-Sign $binary
+        $binary_out = Join-Path $binaries_out "src\$($relative -replace '/', '\')"
+        New-Item (Split-Path -Parent $binary_out) -ItemType Directory -Force | Out-Null
+        Copy-Item $binary -Destination $binary_out
+        $binaries_signed += 1
+    }
+    if ($binaries_signed -eq 0) { Write-Host "Every committed Windows binary is already signed: nothing to commit."; Exit 0 }
+    Write-Host "Signed and verified: commit the $binaries_signed file(s) under $binaries_out\src\ at the same paths under src\"
+    Copy-Item $build_log -Destination (Join-Path $binaries_out "sign.log") -Force
     Exit 0
 }
 
