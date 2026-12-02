@@ -248,9 +248,11 @@ Under [Execute Protocol]{.guilabel}:
   interval is followed by the next one at once, and the button reads
   "Next scan starting now".
 
-When you start a run, LumaViewPro works out how much it will save, from
-the steps, the scans and the frame size, and won't start a run that doesn't
-fit in the free space of the drive it saves to ("Not Enough Disk Space").
+When you start a run, LumaViewPro works out how much disk space it will
+require, from the steps, the scans and the frame size. It won't start the
+run unless the drive it saves to has that much free plus 500 MB, and 2 GB
+more if the run records video, and never with less than 2 GB free ("Not
+Enough Disk Space").
 Free some space, or choose a destination folder on another drive
 (@sec-image-files), and start it again.
 
