@@ -15,7 +15,7 @@ armed at once from the layer's stored gain and exposure.
 
     python tests/capability/camera_p12_the_camera_reports_its_auto_modes.py             # simulator
     python tests/capability/camera_p12_the_camera_reports_its_auto_modes.py --hardware  # a Basler scope
-        [--layer Ex488] [--max-exposure-ms 1000] [--series-only] [--x MM --y MM] [--z UM]
+        [--layer Ex488] [--max-exposure-ms 1000] [--series-only] [--unlit] [--x MM --y MM] [--z UM]
 
 `--layer` is the channel lit (BF by default), at the current its layer
 stores in LumaViewPro, set to a mid-range field: a field the loop can only
@@ -30,6 +30,13 @@ named back with `--x`, `--y` (plate mm) and `--z` (um), read off the GUI,
 and the stage returns there before the first arm; a fluorescence field is
 read in focus, where its bright objects are. It turns the loop and the LED
 off at the end. Nothing is saved.
+
+`--unlit` arms the layer's auto-gain settings (its class's profile, floor
+and ceiling) and never touches an LED, for a scope without the layer's LED:
+the field is whatever light reaches the camera, the third series is armed
+from the layer's stored gain and exposure with nothing lit, and the verdict
+says so. It shows how the body's loop moves under the class's settings, not
+a fluorescence field.
 """
 
 import argparse
@@ -69,6 +76,9 @@ def _args():
         help="the loop's exposure ceiling, ms; the layer's channel class's when absent",
     )
     parser.add_argument('--series-only', action='store_true')
+    parser.add_argument(
+        '--unlit', action='store_true', help="the layer's settings, no LED lit or turned off"
+    )
     parser.add_argument(
         '--x', type=float, default=None, help='the sample, plate mm; bring-up homes it'
     )
@@ -271,10 +281,12 @@ def _probe(session, args):
             'exposure_ms': layer['exposure_ms'],
             'exposure_ceiling_ms': settings.max_exposure_ms,
             'exposure_floor_ms': settings.min_exposure_ms,
+            'unlit': args.unlit,
         },
     )
-    light = (args.layer, layer['illumination_ma'])
-    scope.illumination.led_on(*light)
+    light = None if args.unlit else (args.layer, layer['illumination_ma'])
+    if light is not None:
+        scope.illumination.led_on(*light)
     try:
         if not args.series_only:
             _one_shot(camera)
@@ -283,11 +295,17 @@ def _probe(session, args):
         for label, gain_db, exposure_ms in STARTS:
             _series(scope, label, settings, gain_db, exposure_ms)
         _series(
-            scope, 'lit_and_armed_at_once', settings, layer['gain_db'], layer['exposure_ms'], light
+            scope,
+            'armed_at_the_stored_values' if light is None else 'lit_and_armed_at_once',
+            settings,
+            layer['gain_db'],
+            layer['exposure_ms'],
+            light,
         )
     finally:
         camera.set_auto_gain(CameraAutoMode.OFF)
-        scope.illumination.leds_off()
+        if light is not None:
+            scope.illumination.leds_off()
     check('both loops read Off at the end', _modes(camera) == (CameraAutoMode.OFF,) * 2)
 
 
