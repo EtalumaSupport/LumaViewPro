@@ -1,7 +1,20 @@
 # Setting up Windows for a time-lapse {#sec-windows-timelapse}
 
-A computer that sleeps, or restarts for an update, interrupts a run.
-Before a long time-lapse, set up Windows 11 as below.
+A computer that sleeps, or restarts for an update, interrupts a run, and a
+graphics driver that Windows Update installs while LumaViewPro is open
+closes LumaViewPro. Before a long time-lapse, set up Windows 11 as below.
+
+## Restarting before a run {#sec-windows-restart}
+
+Restart the computer before a long run, then start LumaViewPro. Windows may
+already have updates downloaded or installed and waiting for a restart;
+pausing updates or disconnecting from the network afterwards doesn't stop
+Windows from installing those or restarting for them during the run.
+
+LumaViewPro shows the notice "Windows Can Stop a Run" when it starts and
+when a protocol run starts, if a restart is waiting or Windows Update can
+reach the computer. It can't tell whether updates are paused, so it shows
+the notice on a computer with paused updates that is connected to a network.
 
 ## Keeping the computer awake {#sec-windows-power}
 
@@ -31,6 +44,10 @@ If the computer doesn't need a network during the run (recommended):
    This stops all wireless communication: Wi-Fi, Bluetooth and cellular.
    Don't reconnect to a network afterwards; that turns Wi-Fi back on.
 
+Airplane Mode stops Windows from downloading new updates. It doesn't stop
+an update that is already downloaded from installing, or a restart that is
+already waiting: restart first (@sec-windows-restart).
+
 If the computer needs a network during the run:
 
 1. Open Settings, Network & Internet, Wi-Fi.
@@ -46,6 +63,10 @@ If the computer needs a network during the run:
    restart; start the next run after that.
 3. Choose Advanced options, then Delivery Optimization, and set "Allow
    downloads from other PCs" to Off (@fig-windows-delivery).
+
+On a computer your IT department manages, ask them to turn on the policy
+"Do not include drivers with Windows Updates". Windows Update then never
+installs a graphics driver while LumaViewPro is open.
 
 ![Windows Update in Windows 11 Settings](images/windows-update.jpg){#fig-windows-update width=90%}
 
