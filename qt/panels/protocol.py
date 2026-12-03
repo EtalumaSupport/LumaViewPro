@@ -1,0 +1,804 @@
+# Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
+"""The Protocol panel: the person's protocol, its steps, its z-stack and tiling, and its runs.
+
+The panel holds the protocol a person is editing (New, Load and Save act on
+it), as the Kivy window's protocol panel does; the protocol is the API's
+object, and every change to it is a Session member (``new_protocol``,
+``open_protocol``, ``save_protocol``, ``add_step``, ``update_step``,
+``delete_step``, ``rename_step``, ``set_protocol_schedule``,
+``set_protocol_capture_root``, ``set_protocol_labware``, ``apply_tiling``,
+``apply_zstacking``, ``point_steps_at_turret_slot``), sent off the UI thread
+through ``qt.actions.submit``. Every refusal is the member's, reported by the
+executor; the panel then draws the protocol as it is.
+
+The step pointer -- which step the panel shows -- is the panel's own view
+state. A person's navigation moves it only once ``start_go_to_step`` has
+returned without a refusal; a run's ``step_started`` moves it to the step
+the run is executing, without moving anything.
+
+While one of the panel's edits is on its way, the protocol is the worker's:
+the panel draws nothing of it until that edit's redraw, so it never reads a
+protocol part-way through a change.
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+from collections.abc import Callable
+from typing import TYPE_CHECKING
+
+from PySide6.QtCore import QLocale
+from PySide6.QtGui import QIntValidator
+from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QCheckBox,
+    QComboBox,
+    QFileDialog,
+    QFormLayout,
+    QGroupBox,
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QLineEdit,
+    QMessageBox,
+    QPushButton,
+    QTableView,
+    QVBoxLayout,
+    QWidget,
+)
+
+from _lumascope.modules import common_utils, gui_logger
+from _lumascope.modules.protocol import schedule_from_units
+from _lumascope.modules.ui_queue import schedule_ui_latest
+
+from qt.actions import submit
+from qt.panels import Dock, Panel, PanelContext
+from qt.panels.protocol_runs import ProtocolRuns
+from qt.panels.protocol_steps import StepTableModel
+from qt.panels.protocol_zstack import ZStackSection
+
+if TYPE_CHECKING:
+    from _lumascope.modules.protocol import Protocol
+
+logger = logging.getLogger('LVP.qt.protocol')
+
+
+def _row(*widgets: QWidget) -> QWidget:
+    holder = QWidget()
+    layout = QHBoxLayout(holder)
+    layout.setContentsMargins(0, 0, 0, 0)
+    for widget in widgets:
+        layout.addWidget(widget)
+    return holder
+
+
+def _button(text: str, tip: str, pressed: Callable[[], None]) -> QPushButton:
+    button = QPushButton(text)
+    button.setToolTip(tip)
+    button.clicked.connect(lambda _checked=False: pressed())
+    return button
+
+
+class ProtocolPanel(Panel):
+    title = 'Protocol'
+    dock = Dock.RIGHT
+    order = 40
+
+    def __init__(self, context: PanelContext) -> None:
+        super().__init__(context)
+        session = self.session
+        capabilities = session.scope.capabilities
+        # Until the remembered protocol is opened, an empty one, so the panel
+        # always draws a protocol.
+        self.protocol: Protocol = session.create_empty_protocol()
+        # The step shown, from 0; -1 for none.
+        self.curr_step = -1
+        # The name of a remembered protocol the start-up open refused, kept on
+        # screen over the empty protocol so the person knows which to reload.
+        self._kept_name = ''
+        # The panel's edits still on their way to the worker.
+        self._in_flight = 0
+        # The steps table is read again only when a change may have touched it.
+        self._steps_dirty = True
+        self._closed = False
+
+        outer = QVBoxLayout(self)
+
+        # ---- the file ----
+        file_box = QGroupBox('Protocol file')
+        file_form = QFormLayout(file_box)
+        # Fields take the panel's width: the macOS default keeps a line edit
+        # at its hint, too narrow for a step name or a prefix.
+        file_form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+        self.new_button = _button(
+            'New',
+            'A new protocol at every well of the plate, for each channel set to acquire',
+            self._new_pressed,
+        )
+        self.load_button = _button('Load', 'Load a saved protocol', self._load_pressed)
+        self.save_button = _button('Save', 'Save the protocol to its file', self._save_pressed)
+        self.save_as_button = _button(
+            'Save As', 'Save the protocol to a new file', self._save_as_pressed
+        )
+        file_form.addRow(
+            _row(self.new_button, self.load_button, self.save_button, self.save_as_button)
+        )
+        self.file_name = QLabel('')
+        self.file_name.setObjectName('protocol_file_name')
+        # No word wrap: a wrapped label in a form under a scroll area is laid
+        # out one line tall and its second line clipped; the unsaved mark is
+        # its own line instead.
+        file_form.addRow('Protocol', self.file_name)
+        self.capture_root = QLineEdit()
+        self.capture_root.setPlaceholderText('Filename prefix')
+        self.capture_root.setToolTip('Prefix of the saved files')
+        self.capture_root.editingFinished.connect(self._capture_root_typed)
+        file_form.addRow('Root', self.capture_root)
+        self.labware = QComboBox()
+        self.labware.setToolTip('The plate the protocol is on')
+        for plate in session.scope.all_labware:
+            self.labware.addItem(plate.id)
+        self.labware.activated.connect(self._labware_chosen)
+        if capabilities.has_xy_stage:
+            file_form.addRow('Labware', self.labware)
+        else:
+            self.labware.hide()
+        self.period = QLineEdit()
+        self.period.setToolTip('Interval between scans, in minutes')
+        self.period.editingFinished.connect(
+            lambda: self._schedule_typed('period', self.period, 'PROTOCOL_PERIOD')
+        )
+        self.duration = QLineEdit()
+        self.duration.setToolTip('Total length of the protocol, in hours')
+        self.duration.editingFinished.connect(
+            lambda: self._schedule_typed('duration', self.duration, 'PROTOCOL_DURATION')
+        )
+        file_form.addRow('Interval (min)', self.period)
+        file_form.addRow('Duration (h)', self.duration)
+        self.advisory = QLabel('')
+        self.advisory.setWordWrap(True)
+        self.advisory.setStyleSheet('color: #c80;')
+        file_form.addRow(self.advisory)
+        outer.addWidget(file_box)
+
+        # ---- the runs ----
+        # Under the file, so the buttons, a run's progress and its outcome
+        # are in view without scrolling past the steps.
+        runs_box = QGroupBox('Run')
+        runs_layout = QVBoxLayout(runs_box)
+        self.runs = ProtocolRuns(self)
+        if not capabilities.has_focus:
+            self.runs.hide_button('autofocus_scan')
+        runs_layout.addWidget(self.runs)
+        outer.addWidget(runs_box)
+
+        # ---- the steps ----
+        steps_box = QGroupBox('Steps')
+        steps_layout = QVBoxLayout(steps_box)
+        self.steps_model = StepTableModel()
+        self.steps_view = QTableView()
+        self.steps_view.setModel(self.steps_model)
+        self.steps_view.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.steps_view.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.steps_view.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.steps_view.horizontalHeader().setSectionResizeMode(
+            QHeaderView.ResizeMode.ResizeToContents
+        )
+        self.steps_view.verticalHeader().setDefaultSectionSize(20)
+        self.steps_view.setMinimumHeight(180)
+        self.steps_view.clicked.connect(self._row_clicked)
+        steps_layout.addWidget(self.steps_view)
+
+        self.prev_button = _button('<', 'Go to the previous step', self._prev_pressed)
+        self.next_button = _button('>', 'Go to the next step', self._next_pressed)
+        self.step_number = QLineEdit()
+        self.step_number.setValidator(QIntValidator(self))
+        self.step_number.validator().setLocale(QLocale.c())
+        self.step_number.setMaximumWidth(60)
+        self.step_number.setToolTip('The step to go to')
+        self.step_number.editingFinished.connect(self._step_number_typed)
+        self.step_total = QLabel('of 0')
+        steps_layout.addWidget(
+            _row(
+                QLabel('Step'),
+                self.prev_button,
+                self.step_number,
+                self.step_total,
+                self.next_button,
+            )
+        )
+
+        editor = QFormLayout()
+        editor.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+        self.step_name = QLineEdit()
+        self.step_name.setPlaceholderText('Step Name')
+        self.step_name.setToolTip("The step's label; blank keeps its name")
+        self.step_name.editingFinished.connect(self._step_name_typed)
+        editor.addRow('Step name', self.step_name)
+        self.focus_z = QLabel('')
+        self.focus_z.setToolTip("The step's Z. To set it, go to the step, focus, and press Change.")
+        if capabilities.has_focus:
+            editor.addRow('Focus', self.focus_z)
+        steps_layout.addLayout(editor)
+        self.delete_button = _button('Delete', 'Delete the current step', self._delete_pressed)
+        self.change_button = _button(
+            'Change',
+            'Rewrite the current step from the shown channel, the stage position and the name',
+            self._change_pressed,
+        )
+        self.add_button = _button(
+            'Add', 'Add steps here, after the current step', self._add_pressed
+        )
+        steps_layout.addWidget(_row(self.delete_button, self.change_button, self.add_button))
+        outer.addWidget(steps_box)
+
+        # ---- tiling and z-stacking ----
+        build_box = QGroupBox('Tiling and Z-stacking')
+        build_form = QFormLayout(build_box)
+        self.tiling = QComboBox()
+        self.tiling.setToolTip('The tile grid New and Apply use')
+        tiling_config = session.tiling_config
+        self.tiling.addItems(list(tiling_config.available))
+        self.tiling.setCurrentText(tiling_config.default)
+        self.tiling.activated.connect(
+            lambda index: gui_logger.select('TILING_SIZE', self.tiling.itemText(index))
+        )
+        self.apply_tiling_button = _button(
+            'Apply', 'Tile the steps not yet tiled', self._apply_tiling_pressed
+        )
+        build_form.addRow('Tiling', _row(self.tiling, self.apply_tiling_button))
+        self.use_zstack = QCheckBox('Enable Z-Stack')
+        self.use_zstack.setToolTip(
+            'New and Add make each step a z-stack of the stored Z-stack settings'
+        )
+        self.use_zstack.toggled.connect(
+            lambda checked: gui_logger.toggle('ACQUIRE_ZSTACK', checked)
+        )
+        self.apply_zstack_button = _button(
+            'Apply',
+            'Make a z-stack around each step not yet stacked',
+            self._apply_zstacking_pressed,
+        )
+        if capabilities.has_focus:
+            build_form.addRow('Z-Stacking', _row(self.use_zstack, self.apply_zstack_button))
+        outer.addWidget(build_box)
+
+        self.zstack = ZStackSection(self)
+        if capabilities.has_focus:
+            outer.addWidget(self.zstack)
+        else:
+            self.zstack.hide()
+
+        outer.addStretch(1)
+
+        self._editing_widgets: tuple[QWidget, ...] = (
+            self.new_button,
+            self.load_button,
+            self.capture_root,
+            self.labware,
+            self.period,
+            self.duration,
+            self.prev_button,
+            self.next_button,
+            self.step_number,
+            self.step_name,
+            self.delete_button,
+            self.change_button,
+            self.add_button,
+            self.tiling,
+            self.apply_tiling_button,
+            self.use_zstack,
+            self.apply_zstack_button,
+            self.steps_view,
+        )
+
+        session.add_status_listener(self._status_edge)
+        session.add_settings_listener(self._settings_written)
+        self.redraw()
+
+    # ---- the API's events ----
+
+    def _status_edge(self) -> None:
+        schedule_ui_latest((self, 'status'), lambda dt: self.redraw())
+
+    def _settings_written(self, paths: tuple[str, ...]) -> None:
+        if 'protocol.labware' in paths or 'protocol' in paths:
+            schedule_ui_latest((self, 'labware'), lambda dt: self._draw_labware())
+
+    def started(self) -> None:
+        """Open the protocol the last session left, once the startup motion has ended.
+
+        Non-navigating: it fills the panel without driving the stage. A
+        refused open keeps the remembered path, whose name the panel shows
+        over an empty protocol.
+        """
+        opened: list[Protocol | None] = []
+
+        def _show() -> None:
+            if opened and opened[0] is not None:
+                self._adopt(opened[0], navigate=False)
+                return
+            remembered = self.session.setting('protocol.filepath')
+            self._kept_name = os.path.basename(remembered) if remembered else ''
+            self.redraw()
+
+        self._edit(
+            'LOAD_PROTOCOL', lambda: opened.append(self.session.open_remembered_protocol()), _show
+        )
+
+    # ---- requests ----
+
+    def _edit(
+        self, label: str, call: Callable[[], object], then: Callable[[], None] | None = None
+    ) -> None:
+        """Send a change of the protocol to the worker; ``then`` and a redraw on the UI thread once it has run."""
+        self._in_flight += 1
+
+        def _done() -> None:
+            self._in_flight -= 1
+            self._steps_dirty = True
+            if self._closed:
+                return
+            if then is not None:
+                then()
+            self.redraw()
+
+        submit(self.session, call, label=label, redraw=_done)
+
+    def go_to_step(self, step_index: int) -> None:
+        """A person going to step ``step_index``: the Session goes there; the pointer follows once it has."""
+        protocol = self.protocol
+        if protocol.num_steps <= 0:
+            self.curr_step = -1
+            self.redraw()
+            return
+        revision = protocol.step_list_revision
+        went: list[int] = []
+
+        def superseded() -> bool:
+            # An edit of the step list, or another protocol, landed meanwhile:
+            # the index names another step, or none.
+            return self.protocol is not protocol or protocol.step_list_revision != revision
+
+        def _go() -> None:
+            if superseded():
+                return
+            self.session.start_go_to_step(protocol, step_index)
+            went.append(step_index)
+
+        def _arrived() -> None:
+            if went and not superseded():
+                self.curr_step = step_index
+
+        self._edit('GO_TO_STEP', _go, _arrived)
+
+    def steps_changed(self) -> None:
+        """A run wrote into the panel's protocol (an autofocus scan's focus): read its steps again."""
+        self._steps_dirty = True
+        self.redraw()
+
+    def show_run_step(self, protocol: Protocol, step_index: int) -> None:
+        """A run's ``step_started``: point at the step it is executing; nothing moves."""
+        self.curr_step = step_index
+        self._draw_pointer()
+        name = protocol.step_row(step_index)['Name']
+        gui_logger.display('STEP_POINTER', f'{step_index + 1}/{protocol.num_steps} {name}')
+
+    # ---- the file ----
+
+    def _unsaved_words(self) -> str | None:
+        protocol = self.protocol
+        if not protocol.has_unsaved_changes:
+            return None
+        name = 'The new protocol' if protocol.file_path is None else protocol.file_path.name
+        return f'{name} has changes that are not saved.'
+
+    def _ask_before_replacing(self, replace: Callable[[], None]) -> None:
+        """Run ``replace``, a New or a Load, once the person agrees to lose unsaved changes."""
+        unsaved = self._unsaved_words()
+        if unsaved is None:
+            replace()
+            return
+        title = 'Unsaved Changes'
+        words = f'{unsaved} Discard them?'
+        gui_logger.dialog(title, words)
+        box = QMessageBox(self)
+        box.setWindowTitle(title)
+        box.setText(words)
+        discard = box.addButton('Discard', QMessageBox.ButtonRole.DestructiveRole)
+        box.addButton('Cancel', QMessageBox.ButtonRole.RejectRole)
+
+        def answered(button) -> None:
+            confirmed = button is discard
+            gui_logger.popup_response(title, 'Discard' if confirmed else 'Cancel')
+            if confirmed:
+                replace()
+
+        box.buttonClicked.connect(answered)
+        box.show()
+
+    def _new_pressed(self) -> None:
+        gui_logger.button('NEW_PROTOCOL')
+        self._ask_before_replacing(self._new)
+
+    def _new(self) -> None:
+        # The two authoring choices live only in this panel's widgets, so the
+        # panel states them; the Session builds everything else.
+        tiling = self.tiling.currentText()
+        use_zstacking = self.use_zstack.isChecked()
+        period_s, duration_s = self.protocol.period_s, self.protocol.duration_s
+        built: list[Protocol] = []
+
+        def _build() -> None:
+            protocol = self.session.new_protocol(
+                tiling=tiling, use_zstacking=use_zstacking, period_s=period_s, duration_s=duration_s
+            )
+            built.append(protocol)
+            gui_logger.protocol_action('NEW', f'steps={protocol.num_steps}')
+            # A new protocol has no file: none is opened at the next start.
+            self.session.set_protocol_filepath('')
+            if protocol.num_steps > 0:
+                self.session.start_go_to_step(protocol, 0)
+
+        def _adopt_built() -> None:
+            if built:
+                self.protocol = built[0]
+                self._kept_name = ''
+                self.curr_step = 0 if built[0].num_steps > 0 else -1
+
+        self._edit('NEW_PROTOCOL', _build, _adopt_built)
+
+    def _load_pressed(self) -> None:
+        gui_logger.button('FILE_CHOOSE_OPEN', 'context=load_protocol')
+        path, _filter = QFileDialog.getOpenFileName(
+            self, 'Load Protocol', str(self.session.setting('live_folder')), 'Protocol (*.tsv)'
+        )
+        if not path:
+            gui_logger.select('FILE_CHOOSE', 'context=load_protocol canceled')
+            return
+        gui_logger.select('FILE_CHOOSE', f'context=load_protocol path={path}')
+        self._ask_before_replacing(lambda: self.load(path, navigate=True))
+
+    def load(self, path: str, *, navigate: bool) -> None:
+        """Open the protocol at ``path`` through the Session and show it; ``navigate`` goes to its first step."""
+        gui_logger.protocol_action('LOAD', path)
+        opened: list[Protocol] = []
+        self._edit(
+            'LOAD_PROTOCOL',
+            lambda: opened.append(self.session.open_protocol(path)),
+            lambda: self._adopt(opened[0], navigate=navigate) if opened else None,
+        )
+
+    def _adopt(self, protocol: Protocol, *, navigate: bool) -> None:
+        """Make ``protocol``, opened by the Session, the panel's and draw it."""
+        self.protocol = protocol
+        self._kept_name = ''
+        self.curr_step = 0 if protocol.num_steps > 0 else -1
+        # Tiling is baked into the steps; the picker shows the grid they carry.
+        self.tiling.setCurrentText(protocol.tiling or '')
+        self._steps_dirty = True
+        self.redraw()
+        self._ask_turret_slots(
+            protocol, then=(lambda: self.go_to_step(self.curr_step)) if navigate else None
+        )
+
+    def _ask_turret_slots(self, protocol: Protocol, then: Callable[[], None] | None) -> None:
+        """Ask each turret slot question the Session has about ``protocol``, in turn; then ``then``."""
+        questions = list(self.session.turret_slot_questions(protocol))
+
+        def ask_next() -> None:
+            if self._closed:
+                return
+            if not questions:
+                if then is not None:
+                    then()
+                return
+            question = questions.pop(0)
+            which = ', '.join(str(index + 1) for index in question.step_indexes)
+            slots = ' and '.join(str(slot) for slot in question.choices)
+            if question.reassigned_step_indexes:
+                first = (
+                    f'Steps {which} use {question.objective_id}. The turret slot some of them were '
+                    f'made at now holds another objective; {question.objective_id} is in slot {slots}.'
+                )
+            else:
+                first = (
+                    f'Steps {which} use {question.objective_id}, which is in turret slots {slots}, '
+                    'and this protocol does not record which.'
+                )
+            title = 'Turret Slot'
+            words = f'{first}\nWhich slot do these steps use?'
+            gui_logger.dialog(title, words)
+            box = QMessageBox(self)
+            box.setWindowTitle(title)
+            box.setText(words)
+            choices = {
+                box.addButton(f'Slot {slot}', QMessageBox.ButtonRole.AcceptRole): slot
+                for slot in question.choices
+            }
+            box.addButton('Later', QMessageBox.ButtonRole.RejectRole)
+
+            def answered(button, question=question) -> None:
+                slot = choices.get(button)
+                gui_logger.popup_response(title, 'Later' if slot is None else f'Slot {slot}')
+                if slot is None:
+                    ask_next()
+                    return
+                self._edit(
+                    'TURRET_SLOT_ANSWER',
+                    lambda: self.session.point_steps_at_turret_slot(
+                        protocol, question.objective_id, slot
+                    ),
+                    ask_next,
+                )
+
+            box.buttonClicked.connect(answered)
+            box.show()
+
+        ask_next()
+
+    def _save_pressed(self) -> None:
+        protocol = self.protocol
+        if protocol.file_path is None:
+            gui_logger.protocol_action('SAVE', '')
+            self._save_as_pressed()
+            return
+        self._save(protocol, str(protocol.file_path))
+
+    def _save_as_pressed(self) -> None:
+        gui_logger.button('FILE_SAVE_OPEN', 'context=saveas_protocol')
+        # The protocol shown as the dialog opens is the one saved.
+        protocol = self.protocol
+        dialog = QFileDialog(
+            self, 'Save Protocol As', str(self.session.setting('live_folder')), 'Protocol (*.tsv)'
+        )
+        dialog.setAcceptMode(QFileDialog.AcceptMode.AcceptSave)
+        dialog.setDefaultSuffix('tsv')
+        if not dialog.exec() or not dialog.selectedFiles():
+            gui_logger.select('FILE_SAVE', 'context=saveas_protocol canceled')
+            return
+        path = dialog.selectedFiles()[0]
+        gui_logger.select('FILE_SAVE', f'context=saveas_protocol path={path}')
+        self._save(protocol, path)
+
+    def save(self, path: str) -> None:
+        """Save the panel's protocol to ``path``, as Save As does once a file is chosen."""
+        self._save(self.protocol, path)
+
+    def _save(self, protocol: Protocol, path: str) -> None:
+        gui_logger.protocol_action('SAVE', path)
+
+        def _write() -> None:
+            written = self.session.save_protocol(protocol, path)
+            # Reached only once the file is written; only the panel's own
+            # protocol is the one the next start opens.
+            if protocol is self.protocol:
+                self.session.set_protocol_filepath(str(written))
+
+        self._edit('SAVE_PROTOCOL', _write)
+
+    def _capture_root_typed(self) -> None:
+        text = self.capture_root.text()
+        gui_logger.text_input('CAPTURE_ROOT', text)
+        protocol = self.protocol
+        self._edit('CAPTURE_ROOT', lambda: self.session.set_protocol_capture_root(protocol, text))
+
+    def _schedule_typed(self, key: str, box: QLineEdit, label: str) -> None:
+        text = box.text()
+        gui_logger.text_input(label, text)
+        protocol = self.protocol
+
+        def _reschedule() -> None:
+            # The field's minutes or hours, in the API's seconds; the Session
+            # judges whether the protocol can run it.
+            schedule = {'period_s': protocol.period_s, 'duration_s': protocol.duration_s}
+            schedule[f'{key}_s'] = schedule_from_units(key, text, judged=False).total_seconds()
+            self.session.set_protocol_schedule(protocol, **schedule)
+
+        self._edit(label, _reschedule)
+
+    def _labware_chosen(self, index: int) -> None:
+        selected = self.labware.itemText(index)
+        gui_logger.select('LABWARE', selected)
+        protocol = self.protocol
+
+        def _select() -> None:
+            # The protocol takes the plate only once the scope has.
+            self.session.select_labware(selected)
+            self.session.set_protocol_labware(protocol, selected)
+
+        self._edit('LABWARE', _select)
+
+    # ---- the steps ----
+
+    def _row_clicked(self, index) -> None:
+        gui_logger.select('PROTOCOL_STEP_ROW', index.row() + 1)
+        self.go_to_step(index.row())
+
+    def _prev_pressed(self) -> None:
+        gui_logger.button('PREV_STEP')
+        self.go_to_step(max(self.curr_step - 1, 0))
+
+    def _next_pressed(self) -> None:
+        gui_logger.button('NEXT_STEP')
+        self.go_to_step(min(self.curr_step + 1, self.protocol.num_steps - 1))
+
+    def _step_number_typed(self) -> None:
+        typed = self.step_number.text()
+        gui_logger.text_input('STEP_NUMBER', typed)
+        # The box shows the current step until the move has landed; a number
+        # the protocol has no step for is the Session's refusal.
+        self._draw_pointer()
+        self.go_to_step(int(typed) - 1)
+
+    def _step_name_typed(self) -> None:
+        text = self.step_name.text()
+        gui_logger.text_input('STEP_NAME', text)
+        new_name = common_utils.resolve_step_rename(text)
+        if new_name is None or self.curr_step < 0:
+            # Blank keeps the step's name; the field shows what it holds.
+            self._draw_pointer()
+            return
+        protocol, step_index = self.protocol, self.curr_step
+
+        def _rename() -> None:
+            label = self.session.rename_step(protocol, step_index, new_name)
+            gui_logger.protocol_action('RENAME_STEP', f'step={step_index} name={label!r}')
+
+        self._edit('RENAME_STEP', _rename)
+
+    def _delete_pressed(self) -> None:
+        protocol, step_index = self.protocol, self.curr_step
+        gui_logger.protocol_action('DELETE_STEP', f'curr_step={step_index}')
+        deleted: list[int] = []
+
+        def _delete() -> None:
+            self.session.delete_step(protocol, step_index)
+            deleted.append(max(step_index - 1, 0) if protocol.num_steps > 0 else -1)
+
+        def _after() -> None:
+            if deleted and protocol is self.protocol:
+                self.curr_step = deleted[0]
+                if deleted[0] >= 0:
+                    self.go_to_step(deleted[0])
+
+        self._edit('DELETE_STEP', _delete, _after)
+
+    def _change_pressed(self) -> None:
+        protocol, step_index = self.protocol, self.curr_step
+        gui_logger.protocol_action('MODIFY_STEP', f'curr_step={step_index}')
+        channel = self.session.shown_channel.channel
+        # A non-blank name field is a rename; blank keeps the step's label.
+        label = common_utils.resolve_step_rename(self.step_name.text())
+        self._edit(
+            'MODIFY_STEP',
+            lambda: self.session.update_step(protocol, step_index, channel=channel, label=label),
+        )
+
+    def _add_pressed(self) -> None:
+        protocol, current = self.protocol, self.curr_step
+        gui_logger.protocol_action('INSERT_STEP', f'after_current=True curr_step={current}')
+        use_zstacking = self.use_zstack.isChecked()
+        shown = self.session.shown_channel.channel
+        target: list[int] = []
+
+        def _add() -> None:
+            names = self.session.add_step(
+                protocol, after_step_index=current, use_zstacking=use_zstacking
+            )
+            # The added steps sit together after the current one. Of them, the
+            # one for the channel being viewed, so adding changes nothing on
+            # screen; of a stack's slices, the one nearest where Z stands.
+            first = current + 1
+            added = range(first, first + len(names))
+            of_shown = [index for index in added if protocol.step_row(index)['channel'] == shown]
+            if len(of_shown) > 1:
+                z = self.session.scope.motion.axis_positions['Z'].position_um
+                if z is not None:
+                    of_shown.sort(key=lambda index: abs(protocol.step_row(index)['Z'] - z))
+            target.append(of_shown[0] if of_shown else first)
+
+        def _after() -> None:
+            if target and protocol is self.protocol:
+                self.go_to_step(target[0])
+
+        self._edit('INSERT_STEP', _add, _after)
+
+    def _apply_tiling_pressed(self) -> None:
+        gui_logger.button('APPLY_TILING')
+        protocol, tiling = self.protocol, self.tiling.currentText()
+        self._edit('APPLY_TILING', lambda: self.session.apply_tiling(protocol, tiling))
+
+    def _apply_zstacking_pressed(self) -> None:
+        gui_logger.button('APPLY_ZSTACKING')
+        protocol = self.protocol
+        self._edit('APPLY_ZSTACKING', lambda: self.session.apply_zstacking(protocol))
+
+    # ---- drawing ----
+
+    def redraw(self) -> None:
+        """Draw the protocol as it is, the lock as the Session says, and the runs as the engine reports."""
+        if self._closed:
+            return
+        lock = self.session.controls_lock
+        for widget in self._editing_widgets:
+            widget.setEnabled(not lock.run_lockout)
+        # Save stays live while a run holds the scope: it writes a file only.
+        self.runs.redraw()
+        self.zstack.redraw()
+        self._draw_labware()
+        if self._in_flight:
+            return
+        protocol = self.protocol
+        if protocol.file_path is not None:
+            name = protocol.file_path.name
+        else:
+            name = self._kept_name or '(new protocol, not saved)'
+        if protocol.has_unsaved_changes:
+            name += '\n(unsaved changes)'
+        if self.file_name.text() != name:
+            self.file_name.setText(name)
+            gui_logger.display('PROTOCOL_FILE', name)
+        if not self.capture_root.hasFocus():
+            self.capture_root.setText(protocol.capture_root)
+        for box, seconds, unit in (
+            (self.period, protocol.period_s, 60),
+            (self.duration, protocol.duration_s, 3600),
+        ):
+            if not box.hasFocus():
+                # Six decimals, as the file holds them: one second is 0.000278 hours.
+                box.setText(str(round(0 if seconds is None else seconds / unit, 6)))
+        if self._steps_dirty:
+            self._steps_dirty = False
+            self.steps_model.show_steps(protocol.step_records)
+            # A run cannot change the panel's protocol, and the estimate
+            # would be asked again at every edge of it: it keeps its words.
+            if lock.run_named is None:
+                advisory = self.session.protocol_size_advisory(protocol)
+                self.advisory.setText('' if advisory is None else advisory.message)
+                self.advisory.setVisible(advisory is not None)
+        self._draw_pointer()
+
+    def _draw_labware(self) -> None:
+        plate = self.session.labware_id
+        if self.labware.currentText() != plate:
+            self.labware.setCurrentText(plate)
+
+    def _draw_pointer(self) -> None:
+        """Show the step the pointer names: its number, name, focus and row."""
+        protocol = self.protocol
+        num_steps = protocol.num_steps
+        self.step_total.setText(f'of {num_steps}')
+        if not self.step_number.hasFocus():
+            self.step_number.setText(str(self.curr_step + 1))
+        if num_steps <= 0 or not 0 <= self.curr_step < num_steps:
+            self.step_name.setText('')
+            self.step_name.setPlaceholderText('Step Name')
+            self.focus_z.setText('')
+            self.steps_view.clearSelection()
+            return
+        step = protocol.step_row(self.curr_step)
+        if not self.step_name.hasFocus():
+            if step['Auto_Named'] or step['Label'] == '':
+                # A step on its auto name shows it as the hint, the field
+                # blank, so typing replaces it; blank means keep.
+                self.step_name.setText('')
+                self.step_name.setPlaceholderText(
+                    common_utils.build_step_name(common_utils.step_components(step))
+                )
+            else:
+                self.step_name.setText(step['Label'])
+        self.focus_z.setText('' if step['Z'] is None else f'{float(step["Z"]):.0f} um')
+        selection = self.steps_view.selectionModel()
+        if self.curr_step not in {index.row() for index in selection.selectedRows()}:
+            # Scrolled to only when the pointer moves, so a person's scroll stays.
+            self.steps_view.selectRow(self.curr_step)
+            self.steps_view.scrollTo(self.steps_model.index(self.curr_step, 0))
+
+    def close_panel(self) -> None:
+        self._closed = True
+        self.runs.close_runs()
+        self.zstack.close_section()
+        self.session.remove_status_listener(self._status_edge)
+        self.session.remove_settings_listener(self._settings_written)

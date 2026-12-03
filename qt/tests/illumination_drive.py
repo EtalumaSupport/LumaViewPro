@@ -1,0 +1,243 @@
+# Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
+"""Drive the Image Settings panel over a simulated session, offscreen, and write what each gesture did as JSON.
+
+Run as its own process by ``test_illumination_panel.py``, from an
+installation ``qt.testing`` built, so the session's logs and settings are the
+installation's and the API is imported from it first:
+
+    python -m qt.tests.illumination_drive <installation root> <result json> [<panel png>]
+
+Each check presses or types into the panel as a person would (``QTest``),
+waits for the Session's answer to come back to the UI thread, and records
+the store, what the panel then shows and the outcomes the Session told.
+"""
+
+from __future__ import annotations
+
+import json
+import pathlib
+import sys
+import threading
+import time
+from collections.abc import Callable
+
+from qt.testing import Installation, enter
+
+ROOT = pathlib.Path(sys.argv[1])
+RESULT = pathlib.Path(sys.argv[2])
+SHOT = pathlib.Path(sys.argv[3]) if len(sys.argv) > 3 else None
+enter(Installation(ROOT))
+
+from PySide6.QtCore import Qt  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
+from PySide6.QtWidgets import QApplication  # noqa: E402
+
+APP = QApplication(['illumination_drive', '-platform', 'offscreen'])
+
+from _lumascope.modules.acquire_mode import AcquireMode  # noqa: E402
+from _lumascope.modules.caller import Caller, calling  # noqa: E402
+from _lumascope.modules.channel_record import Modality  # noqa: E402
+from _lumascope.modules.scope_session import ScopeSession  # noqa: E402
+from qt.dispatch import QtScheduler, install_ui_dispatcher  # noqa: E402
+from qt.panels import PanelContext  # noqa: E402
+from qt.panels.illumination import IlluminationPanel  # noqa: E402
+
+
+def pump_until(done: Callable[[], bool], timeout_s: float = 30.0) -> bool:
+    """Run the Qt loop until ``done()`` is true or ``timeout_s`` passes; whether it came true."""
+    end = time.monotonic() + timeout_s
+    while time.monotonic() < end:
+        APP.processEvents()
+        if done():
+            return True
+        time.sleep(0.01)
+    return False
+
+
+def settle(seconds: float = 0.3) -> None:
+    """Run the Qt loop for ``seconds``, so posted redraws land."""
+    pump_until(lambda: False, seconds)
+
+
+told: list[dict] = []
+
+
+def outcome_listener(notification) -> None:
+    told.append(
+        {
+            'kind': str(notification.kind),
+            'title': notification.title,
+            'message': notification.message,
+            'reason': str(getattr(notification, 'reason', '')),
+        }
+    )
+
+
+def bring_up() -> ScopeSession:
+    made: dict = {}
+
+    def compose() -> None:
+        with calling(Caller.GUI):
+            made['session'] = ScopeSession.create(
+                ScopeSession.load_user_settings(str(ROOT)),
+                source_path=str(ROOT),
+                simulate=True,
+                warn_pre_release=False,
+                outcome_listener=outcome_listener,
+                settings_file=ScopeSession.user_settings_file(str(ROOT)),
+            )
+
+    worker = threading.Thread(target=compose, name='bring-up')
+    worker.start()
+    assert pump_until(lambda: not worker.is_alive(), 120), 'bring-up did not finish'
+    session = made['session']
+    started = session.start_application_session(disable_homing=True)
+    assert pump_until(started.done, 120), 'the startup motion did not finish'
+    started.result()
+    return session
+
+
+def type_into(row, text: str) -> None:
+    box = row._box
+    box.setFocus()
+    box.selectAll()
+    QTest.keyClicks(box, text)
+    QTest.keyClick(box, Qt.Key.Key_Return)
+    box.clearFocus()
+
+
+def main() -> None:
+    install_ui_dispatcher()
+    session = bring_up()
+    scheduler = QtScheduler()
+    panel = IlluminationPanel(PanelContext(session=session, live_view=None, scheduler=scheduler))
+    panel.resize(460, 1100)
+    panel.show()
+    settle()
+    results: dict = {}
+    rows = {field: row for field, (_spec, row) in panel._rows.items()}
+
+    def stored(field: str, channel: str | None = None):
+        return getattr(session.channel_settings(channel or session.shown_channel.channel), field)
+
+    shown = session.shown_channel.channel
+    results['first_shown'] = shown
+    results['first_gain_box'] = rows['gain_db']._box.text()
+    results['first_gain_stored'] = stored('gain_db')
+    results['channel_buttons'] = [button.text() for button in panel._channel_buttons.buttons()]
+
+    # A typed gain is stored and shown.
+    type_into(rows['gain_db'], '3.5')
+    results['typed_gain_stored'] = pump_until(lambda: stored('gain_db') == 3.5)
+    settle()
+    results['typed_gain_box'] = rows['gain_db']._box.text()
+
+    # A gain past the camera's maximum is stored at it, told, and shown.
+    before = len(told)
+    type_into(rows['gain_db'], '1000')
+    pump_until(lambda: stored('gain_db') != 3.5)
+    settle(0.5)
+    results['clamped_gain_stored'] = stored('gain_db')
+    results['clamped_gain_box'] = rows['gain_db']._box.text()
+    results['clamped_gain_told'] = told[before:]
+
+    # A negative exposure is refused, told, and the box shows the stored exposure again.
+    exposure_before = stored('exposure_ms')
+    before = len(told)
+    type_into(rows['exposure_ms'], '-1')
+    pump_until(lambda: len(told) > before, 10)
+    settle(0.5)
+    results['refused_exposure_stored'] = stored('exposure_ms')
+    results['refused_exposure_unchanged'] = stored('exposure_ms') == exposure_before
+    results['refused_exposure_box'] = rows['exposure_ms']._box.text()
+    results['refused_exposure_told'] = told[before:]
+
+    # The illumination slider stores what it is moved to, as a drag does.
+    illumination = rows['illumination_ma']
+    slider = illumination._slider
+    illumination_before = stored('illumination_ma')
+    position = slider.maximum() // 2
+    slider.setValue(position)
+    target = illumination._value_at(position)
+    results['dragged_illumination_before'] = illumination_before
+    results['dragged_illumination_target'] = target
+    results['dragged_illumination_stored'] = pump_until(lambda: stored('illumination_ma') == target)
+    settle()
+    results['dragged_illumination_box'] = illumination._box.text()
+
+    # The LED button lights the shown channel, and its words follow.
+    lit_before = session.shown_channel.lit
+    QTest.mouseClick(panel._led, Qt.MouseButton.LeftButton)
+    results['led_toggled'] = pump_until(lambda: session.shown_channel.lit != lit_before)
+    settle()
+    results['led_button'] = {'checked': panel._led.isChecked(), 'text': panel._led.text()}
+    if not session.shown_channel.lit:
+        QTest.mouseClick(panel._led, Qt.MouseButton.LeftButton)
+        pump_until(lambda: session.shown_channel.lit)
+    settle(1.5)
+    histogram = panel._histogram
+    results['histogram_drawn'] = histogram._heights is not None
+
+    # Auto gain on greys gain and exposure; off frees them. A checkbox is
+    # pressed with click(): the box stretches across the panel, and its hit
+    # area is the indicator and its words.
+    results['auto_gain_offered'] = panel._auto_gain.isVisibleTo(panel)
+    results['camera_supports_auto_gain'] = session.scope.capabilities.camera_supports_auto_gain
+    panel._auto_gain.click()
+    results['auto_gain_on_stored'] = pump_until(lambda: stored('auto_gain') is True)
+    settle()
+    results['auto_gain_on_rows_enabled'] = [
+        rows['gain_db'].isEnabled(),
+        rows['exposure_ms'].isEnabled(),
+    ]
+    panel._auto_gain.click()
+    results['auto_gain_off_stored'] = pump_until(lambda: stored('auto_gain') is False)
+    settle()
+    results['auto_gain_off_rows_enabled'] = [
+        rows['gain_db'].isEnabled(),
+        rows['exposure_ms'].isEnabled(),
+    ]
+
+    # Pressing a fluorescence channel's button shows it; the panel follows.
+    records = session.scope.channel_identity.channels
+    fluorescence = next(record for record in records if record.modality == Modality.FLUORESCENCE)
+    index = [record.key_name for record in records].index(fluorescence.key_name)
+    QTest.mouseClick(panel._channel_buttons.button(index), Qt.MouseButton.LeftButton)
+    results['shown_moved'] = pump_until(
+        lambda: session.shown_channel.channel == fluorescence.key_name
+    )
+    settle()
+    results['heading_after_move'] = panel._heading.text()
+    results['checked_button_after_move'] = panel._channel_buttons.checkedButton().text()
+    results['false_color_visible'] = panel._false_color.isVisibleTo(panel)
+    results['illumination_box_after_move'] = illumination._box.text()
+    results['illumination_stored_after_move'] = stored('illumination_ma')
+
+    # False colour and Acquire are stored for the shown channel.
+    false_before = bool(stored('false_color'))
+    panel._false_color.click()
+    results['false_color_toggled'] = pump_until(lambda: bool(stored('false_color')) != false_before)
+    video = panel._acquire.button(2)
+    video.click()
+    results['acquire_video_stored'] = pump_until(lambda: stored('acquire') == AcquireMode.VIDEO)
+
+    # A write from outside the panel (as a REST client's) is drawn.
+    with calling(Caller.GUI):
+        session.set_channel_settings(fluorescence.key_name, gain_db=7.0)
+    settle(0.5)
+    results['outside_write_box'] = rows['gain_db']._box.text()
+
+    if SHOT is not None:
+        settle(1.0)
+        panel.grab().save(str(SHOT))
+
+    results['told'] = told
+    panel.close_panel()
+    scheduler_closed = getattr(scheduler, 'close', None)
+    if scheduler_closed is not None:
+        scheduler_closed()
+    session.shutdown()
+    RESULT.write_text(json.dumps(results, indent=2, default=str), encoding='utf-8')
+
+
+main()

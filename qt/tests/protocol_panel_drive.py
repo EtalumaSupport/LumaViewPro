@@ -1,0 +1,217 @@
+# Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
+"""Work the Protocol panel on a simulated session, offscreen, and print what happened as JSON.
+
+Run in a process of its own, from an installation folder (``qt.testing``),
+by ``test_protocol_panel.py``: the API must be imported from that folder, so
+the process's logs and saved files go there. Arguments: the installation's
+root, then the screenshots' folder.
+
+The live view is a recorder standing in for the GL view, which the
+offscreen platform cannot draw: a run's captured frames are what the panel
+hands it, and those are recorded.
+"""
+
+from __future__ import annotations
+
+import json
+import pathlib
+import sys
+import time
+
+from qt.testing import Installation, enter, isolated_session
+
+INSTALLATION = Installation(pathlib.Path(sys.argv[1]))
+SHOTS = pathlib.Path(sys.argv[2])
+
+
+class RecordingLiveView:
+    """What the panel hands the live view, recorded."""
+
+    def __init__(self) -> None:
+        self.held: list[dict] = []
+
+    def show_held(self, image, significant_bits, *, seconds, channel) -> None:
+        self.held.append(
+            {
+                'shape': list(image.shape),
+                'dtype': str(image.dtype),
+                'bits': significant_bits,
+                'channel': channel,
+            }
+        )
+
+
+def main() -> None:
+    from PySide6.QtWidgets import QApplication
+
+    app = QApplication(['protocol_panel_drive', '-platform', 'offscreen'])
+    enter(INSTALLATION)
+    from qt.dispatch import QtScheduler, install_ui_dispatcher
+
+    def pump_until(done, timeout_s: float) -> bool:
+        ends = time.monotonic() + timeout_s
+        while time.monotonic() < ends:
+            app.processEvents()
+            if done():
+                return True
+            time.sleep(0.02)
+        return False
+
+    def type_into(box, text: str) -> None:
+        box.setText(text)
+        box.editingFinished.emit()
+
+    report: dict = {'outcomes': []}
+    with isolated_session(INSTALLATION) as session:
+        install_ui_dispatcher()
+        from _lumascope.modules.acquire_mode import AcquireMode
+        from _lumascope.modules.caller import Caller, calling
+
+        from qt.panels import PanelContext
+        from qt.panels.protocol import ProtocolPanel
+
+        session.add_outcome_listener(
+            lambda n: report['outcomes'].append({'title': n.title, 'message': n.message})
+        )
+        live_view = RecordingLiveView()
+        scheduler = QtScheduler()
+        panel = ProtocolPanel(
+            PanelContext(session=session, live_view=live_view, scheduler=scheduler)
+        )
+        panel.resize(760, 1250)
+        panel.show()
+
+        def settled() -> bool:
+            return panel._in_flight == 0
+
+        # The start: the remembered protocol (the template's, empty) is opened.
+        panel.started()
+        report['started_settled'] = pump_until(settled, 30)
+        report['file_after_start'] = panel.file_name.text()
+        report['steps_after_start'] = panel.protocol.num_steps
+
+        # Add with no channel acquiring: the Session refuses it, and the panel reports it.
+        before = len(report['outcomes'])
+        panel.add_button.click()
+        pump_until(lambda: settled() and len(report['outcomes']) > before, 20)
+        report['add_refused'] = report['outcomes'][before:]
+
+        # BF acquires; Add twice puts two steps at the stage's position.
+        with calling(Caller.GUI):
+            session.set_channel_settings('BF', acquire=AcquireMode.IMAGE)
+        for _ in range(2):
+            panel.add_button.click()
+            pump_until(settled, 30)
+            # The go-to the Add ends with moves the stage; an Add while it moves is refused.
+            pump_until(lambda: False, 3.0)
+        report['steps_after_add'] = panel.protocol.num_steps
+        report['pointer_after_add'] = panel.curr_step
+        report['table_rows'] = panel.steps_model.rowCount()
+
+        # Prev goes to step 1; the pointer follows once the go-to returned.
+        panel.prev_button.click()
+        pump_until(settled, 30)
+        report['pointer_after_prev'] = panel.curr_step
+        report['step_number_box'] = panel.step_number.text()
+
+        # A rename, then the schedule: a short period and a refused duration.
+        type_into(panel.step_name, 'first_well')
+        pump_until(settled, 10)
+        report['label_after_rename'] = panel.protocol.step_row(0)['Label']
+        type_into(panel.period, '0.05')
+        pump_until(settled, 10)
+        report['period_s'] = panel.protocol.period_s
+        before = len(report['outcomes'])
+        type_into(panel.duration, 'soon')
+        pump_until(lambda: settled() and len(report['outcomes']) > before, 10)
+        report['duration_refused'] = report['outcomes'][before:]
+        report['duration_box_after_refusal'] = panel.duration.text()
+        # A few scans: 0.002 h is 7.2 s, at the 3 s period.
+        type_into(panel.duration, '0.002')
+        pump_until(settled, 10)
+        report['duration_s'] = panel.protocol.duration_s
+
+        # Save As a file in the live folder; the protocol then has no unsaved changes.
+        saved = INSTALLATION.live_folder / 'qt_protocol.tsv'
+        panel.save(str(saved))
+        pump_until(settled, 20)
+        report['saved_exists'] = saved.exists()
+        report['file_after_save'] = panel.file_name.text()
+        report['remembered_after_save'] = session.setting('protocol.filepath')
+
+        # Run One Scan: the button follows the run, frames are held, the outcome is shown.
+        panel.runs.press('scan')
+        report['scan_went_live'] = pump_until(
+            lambda: 'Abort' in panel.runs._buttons['scan'].text(), 30
+        )
+        report['scan_text_while_live'] = panel.runs._buttons['scan'].text()
+        report['editing_locked_while_live'] = not panel.add_button.isEnabled()
+        report['protocol_button_while_scan'] = panel.runs._buttons['protocol'].isEnabled()
+        panel.grab().save(str(SHOTS / 'protocol_panel_running.png'))
+        report['scan_ended'] = pump_until(lambda: bool(panel.runs._outcome.text()), 120)
+        report['scan_outcome'] = panel.runs._outcome.text()
+        pump_until(lambda: panel.runs._buttons['scan'].text() == 'Run One Scan', 60)
+        report['scan_text_after'] = panel.runs._buttons['scan'].text()
+        report['held_frames'] = live_view.held
+        report['scan_files'] = sorted(
+            str(p.relative_to(INSTALLATION.live_folder))
+            for p in INSTALLATION.live_folder.rglob('*.tif*')
+        )
+
+        # The z-stack settings, then Apply Z-Stacking: each step becomes a stack of 3.
+        type_into(panel.zstack.step_size, '10')
+        pump_until(settled, 10)
+        type_into(panel.zstack.range, '20')
+        pump_until(lambda: panel.zstack.slices.text() == '3', 10)
+        report['zstack_slices'] = panel.zstack.slices.text()
+        before = len(report['outcomes'])
+        type_into(panel.zstack.step_size, '-5')
+        pump_until(lambda: len(report['outcomes']) > before, 10)
+        pump_until(lambda: False, 0.3)
+        report['zstack_negative_refused'] = report['outcomes'][before:]
+        report['zstack_step_box_after_refusal'] = panel.zstack.step_size.text()
+        panel.apply_zstack_button.click()
+        pump_until(settled, 20)
+        report['steps_after_zstacking'] = panel.protocol.num_steps
+        report['unsaved_after_zstacking'] = panel.file_name.text()
+
+        # Run Full Protocol, then its Stop.
+        panel.runs.press('protocol')
+        report['protocol_went_live'] = pump_until(
+            lambda: 'remaining' in panel.runs._buttons['protocol'].text(), 30
+        )
+        report['protocol_text_while_live'] = panel.runs._buttons['protocol'].text()
+        pump_until(lambda: 'Next scan' in panel.runs._buttons['protocol'].text(), 60)
+        report['protocol_text_between_scans'] = panel.runs._buttons['protocol'].text()
+        panel.grab().save(str(SHOTS / 'protocol_panel_full_run.png'))
+        panel.runs.press('protocol')
+        report['protocol_text_after_stop_press'] = panel.runs._buttons['protocol'].text()
+        report['protocol_stopped'] = pump_until(
+            lambda: panel.runs._buttons['protocol'].text() == 'Run Full Protocol', 120
+        )
+        report['protocol_outcome'] = panel.runs._outcome.text()
+
+        # Load the saved file back: two steps, its name, no unsaved changes.
+        panel.load(str(saved), navigate=True)
+        pump_until(settled, 30)
+        pump_until(settled, 30)
+        report['steps_after_load'] = panel.protocol.num_steps
+        report['file_after_load'] = panel.file_name.text()
+        # The load went to its first step; New while the stage moves is refused.
+        pump_until(lambda: False, 3.0)
+
+        # New on the 96-well plate with BF acquiring: a step per well.
+        panel.new_button.click()
+        pump_until(settled, 60)
+        report['steps_after_new'] = panel.protocol.num_steps
+        report['file_after_new'] = panel.file_name.text()
+        report['table_rows_after_new'] = panel.steps_model.rowCount()
+        pump_until(lambda: False, 0.5)
+        panel.grab().save(str(SHOTS / 'protocol_panel.png'))
+        panel.close_panel()
+        scheduler.shutdown()
+    print('PROTOCOL_PANEL_REPORT ' + json.dumps(report, default=str))
+
+
+if __name__ == '__main__':
+    main()

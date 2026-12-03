@@ -1,0 +1,202 @@
+{
+  "GIL wake-up late p50 (ms)": {
+    "qt": [
+      1.014
+    ],
+    "qtnoframes": [
+      1.009
+    ]
+  },
+  "GIL wake-up late p95 (ms)": {
+    "qt": [
+      4.408
+    ],
+    "qtnoframes": [
+      1.031
+    ]
+  },
+  "GIL wake-up late p99 (ms)": {
+    "qt": [
+      6.279
+    ],
+    "qtnoframes": [
+      1.18
+    ]
+  },
+  "GIL wake-up late max (ms)": {
+    "qt": [
+      8.723
+    ],
+    "qtnoframes": [
+      10.112
+    ]
+  },
+  "GIL wake-ups late > 2 ms (count in window)": {
+    "qt": [
+      2132
+    ],
+    "qtnoframes": [
+      10
+    ]
+  },
+  "GIL wake-ups late > 5 ms (count in window)": {
+    "qt": [
+      610
+    ],
+    "qtnoframes": [
+      2
+    ]
+  },
+  "Camera fps (probe)": {
+    "qt": [
+      40.0
+    ],
+    "qtnoframes": [
+      40.0
+    ]
+  },
+  "Displayed fps (new-frame swaps)": {
+    "qt": [
+      40.02
+    ],
+    "qtnoframes": [
+      0.0
+    ]
+  },
+  "Frame-to-screen p50 (ms)": {
+    "qt": [
+      14.162
+    ],
+    "qtnoframes": [
+      null
+    ]
+  },
+  "Frame-to-screen p95 (ms)": {
+    "qt": [
+      17.366
+    ],
+    "qtnoframes": [
+      null
+    ]
+  },
+  "Frame-to-screen p99 (ms)": {
+    "qt": [
+      18.929
+    ],
+    "qtnoframes": [
+      null
+    ]
+  },
+  "Frame-to-screen max (ms)": {
+    "qt": [
+      26.083
+    ],
+    "qtnoframes": [
+      null
+    ]
+  },
+  "Shown-frame interval p95 (ms)": {
+    "qt": [
+      33.801
+    ],
+    "qtnoframes": [
+      null
+    ]
+  },
+  "Input post-to-handler p50 (ms)": {
+    "qt": [
+      0.113
+    ],
+    "qtnoframes": [
+      0.104
+    ]
+  },
+  "Input post-to-handler p95 (ms)": {
+    "qt": [
+      1.773
+    ],
+    "qtnoframes": [
+      0.395
+    ]
+  },
+  "Input post-to-handler p99 (ms)": {
+    "qt": [
+      5.458
+    ],
+    "qtnoframes": [
+      3.323
+    ]
+  },
+  "Input post-to-handler max (ms)": {
+    "qt": [
+      11.85
+    ],
+    "qtnoframes": [
+      7.63
+    ]
+  },
+  "CPU mean (% of one core)": {
+    "qt": [
+      33.318
+    ],
+    "qtnoframes": [
+      10.957
+    ]
+  },
+  "RSS median (MB)": {
+    "qt": [
+      593.8
+    ],
+    "qtnoframes": [
+      601.3
+    ]
+  },
+  "Start: session created (s)": {
+    "qt": [
+      4.466
+    ],
+    "qtnoframes": [
+      4.433
+    ]
+  },
+  "Start: first frame heard (s)": {
+    "qt": [
+      4.779
+    ],
+    "qtnoframes": [
+      4.726
+    ]
+  },
+  "Start: first frame drawn (s)": {
+    "qt": [
+      4.784
+    ],
+    "qtnoframes": [
+      4.732
+    ]
+  },
+  "Start: start finished (s)": {
+    "qt": [
+      10.693
+    ],
+    "qtnoframes": [
+      10.581
+    ]
+  },
+  "Load average 1 min, median in window": {
+    "qt": [
+      5.514
+    ],
+    "qtnoframes": [
+      5.762
+    ]
+  },
+  "The GUI's own display fps (median)": {
+    "qt": [
+      40.0
+    ],
+    "qtnoframes": [
+      0.0
+    ]
+  }
+}

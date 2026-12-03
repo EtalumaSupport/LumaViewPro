@@ -1,0 +1,266 @@
+# Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
+"""Press the Capture panel's buttons on a simulated session, offscreen, and print what happened as JSON.
+
+Run in a process of its own, from an installation folder (``qt.testing``),
+by ``test_capture_panel.py``: the API must be imported from that folder, so
+the process's logs and saved files go there. Arguments: the installation's
+root, the screenshot's path, and optionally ``native``.
+
+Offscreen (the default), the live view is a recorder standing in for the GL
+view, which the offscreen platform cannot draw: the panel's held frames and
+its Fit are what it hands the live view, and those are recorded. With
+``native`` the real GL live view is shown in a window with the panel, its
+calls recorded as well, and the held still and the held composite are
+grabbed from its framebuffer beside the screenshot (``<stem>_still.png``,
+``<stem>_composite.png``).
+"""
+
+from __future__ import annotations
+
+import json
+import pathlib
+import sys
+import time
+
+from qt.testing import Installation, enter, isolated_session
+
+INSTALLATION = Installation(pathlib.Path(sys.argv[1]))
+SCREENSHOT = pathlib.Path(sys.argv[2])
+NATIVE = sys.argv[3:] == ['native']
+
+
+def held_record(image, significant_bits, seconds, channel) -> dict:
+    return {
+        'shape': list(image.shape),
+        'dtype': str(image.dtype),
+        'bits': significant_bits,
+        'seconds': seconds,
+        'channel': channel,
+        'max': int(image.max()),
+    }
+
+
+class RecordingLiveView:
+    """What the panel hands the live view, recorded."""
+
+    def __init__(self) -> None:
+        self.held: list[dict] = []
+        self.fits = 0
+
+    def show_held(self, image, significant_bits, *, seconds, channel) -> None:
+        self.held.append(held_record(image, significant_bits, seconds, channel))
+
+    def fit(self) -> None:
+        self.fits += 1
+
+
+def recording_gl_live_view(session):
+    """The real live view, its held frames and Fits recorded as the recorder's are."""
+    from qt.live_view import LiveView
+
+    class RecordingGLLiveView(LiveView):
+        def __init__(self) -> None:
+            super().__init__(session)
+            self.held: list[dict] = []
+            self.fits = 0
+
+        def show_held(self, image, significant_bits, *, seconds, channel) -> None:
+            self.held.append(held_record(image, significant_bits, seconds, channel))
+            super().show_held(image, significant_bits, seconds=seconds, channel=channel)
+
+        def fit(self) -> None:
+            self.fits += 1
+            super().fit()
+
+    return RecordingGLLiveView()
+
+
+def main() -> None:
+    from PySide6.QtWidgets import QApplication
+
+    enter(INSTALLATION)
+    if NATIVE:
+        from qt.live_view import request_gl_format
+
+        request_gl_format()
+        app = QApplication(['capture_panel_drive'])
+    else:
+        app = QApplication(['capture_panel_drive', '-platform', 'offscreen'])
+    from qt.dispatch import QtScheduler, install_ui_dispatcher
+
+    def pump_until(done, timeout_s: float) -> bool:
+        ends = time.monotonic() + timeout_s
+        while time.monotonic() < ends:
+            app.processEvents()
+            if done():
+                return True
+            time.sleep(0.02)
+        return False
+
+    report: dict = {'outcomes': []}
+    # The startup motion is waited for here, so the main thread becomes the
+    # UI thread only once the scope is up.
+    with isolated_session(INSTALLATION) as session:
+        install_ui_dispatcher()
+        from _lumascope.modules.caller import Caller, calling
+
+        from qt.panels import PanelContext
+        from qt.panels.capture import CapturePanel
+
+        session.add_outcome_listener(
+            lambda n: report['outcomes'].append(
+                {'title': n.title, 'message': n.message, 'solicited': n.solicited, 'shown': n.shown}
+            )
+        )
+        with calling(Caller.GUI):
+            session.light_shown_channel(True)
+        scheduler = QtScheduler()
+        if NATIVE:
+            from PySide6.QtWidgets import QVBoxLayout, QWidget
+
+            live_view = recording_gl_live_view(session)
+            panel = CapturePanel(
+                PanelContext(session=session, live_view=live_view, scheduler=scheduler)
+            )
+            window = QWidget()
+            layout = QVBoxLayout(window)
+            layout.addWidget(live_view, 1)
+            layout.addWidget(panel)
+            window.resize(900, 800)
+            window.show()
+            live_view.start()
+        else:
+            live_view = RecordingLiveView()
+            panel = CapturePanel(
+                PanelContext(session=session, live_view=live_view, scheduler=scheduler)
+            )
+            panel.resize(900, 140)
+            panel.show()
+        pump_until(lambda: False, 1.0)
+
+        def grab_live(suffix: str) -> None:
+            if NATIVE:
+                pump_until(lambda: False, 0.3)
+                live_view.grabFramebuffer().save(
+                    str(SCREENSHOT.with_name(f'{SCREENSHOT.stem}_{suffix}.png'))
+                )
+
+        live = INSTALLATION.live_folder
+
+        def saved(pattern: str) -> list[str]:
+            return sorted(str(p.relative_to(live)) for p in live.rglob(pattern))
+
+        # A still: its file is written and it is held on the live view.
+        panel._capture.click()
+        report['still_held'] = pump_until(lambda: len(live_view.held) >= 1, 30)
+        grab_live('still')
+        report['still_files'] = saved('*.tif*')
+        # The frame is held as soon as it is grabbed; the save's folder is
+        # recorded once its files are written, a moment later.
+        pump_until(lambda: session.last_save_folder is not None, 10)
+        report['last_save_folder'] = str(session.last_save_folder)
+
+        # Fit goes to the live view.
+        panel._fit.click()
+        report['fits'] = live_view.fits
+
+        # A recording: Record, the button turns to its Stop, then Stop ends it.
+        panel._record.click()
+        report['recording_started'] = pump_until(lambda: session.manual_recording.is_recording, 20)
+        pump_until(lambda: False, 2.0)
+        report['record_text_while_recording'] = panel._record.text()
+        report['record_checked_while_recording'] = panel._record.isChecked()
+        report['stop_lit_while_recording'] = panel._stop.isEnabled()
+        panel._record.click()
+        report['recording_ended'] = pump_until(lambda: not session.manual_recording.is_busy, 60)
+        pump_until(lambda: False, 0.5)
+        report['record_text_after'] = panel._record.text()
+        report['recording_files'] = saved('*.mp4')
+
+        # A one-shot autofocus on the shown channel: Focusing..., then Autofocus again.
+        panel._autofocus.click()
+        report['autofocus_live'] = pump_until(lambda: panel._autofocus.text() != 'Autofocus', 20)
+        report['autofocus_text_while_live'] = panel._autofocus.text()
+        report['autofocus_ended'] = pump_until(
+            lambda: panel._autofocus_run is not None and panel._autofocus_run.done(), 180
+        )
+        pump_until(lambda: False, 0.5)
+        report['autofocus_text_after'] = panel._autofocus.text()
+        report['autofocus_outcome'] = (
+            repr(panel._autofocus_run.result()) if report['autofocus_ended'] else None
+        )
+
+        # A composite with the template's channels, none set to acquire: the engine refuses it.
+        refused_before = len(report['outcomes'])
+        panel._composite.click()
+        pump_until(
+            lambda: len(report['outcomes']) > refused_before and not panel._composite_pending, 30
+        )
+        report['composite_refusal'] = report['outcomes'][refused_before:]
+        report['composite_run_after_refusal'] = panel._composite_run is not None
+
+        # With two channels set to acquire: the run, its frames held briefly, its merge held.
+        from _lumascope.modules.acquire_mode import AcquireMode
+
+        with calling(Caller.GUI):
+            for channel in ('BF', 'Ex488'):
+                session.set_channel_settings(channel, acquire=AcquireMode.IMAGE)
+        held_before = len(live_view.held)
+        panel._composite.click()
+        report['composite_live'] = pump_until(lambda: panel._composite.text() != 'Composite', 30)
+        report['composite_text_while_live'] = panel._composite.text()
+        report['composite_settled'] = pump_until(
+            lambda: panel._composite_run is not None and panel._composite_run.done(), 240
+        )
+        # The merge is held once the done-callback has read it.
+        pump_until(lambda: any(h['channel'] is None for h in live_view.held[held_before:]), 10)
+        grab_live('composite')
+        pump_until(lambda: False, 1.5)
+        report['composite_text_after'] = panel._composite.text()
+        report['composite_outcome'] = (
+            repr(panel._composite_run.result()) if report['composite_settled'] else None
+        )
+        report['composite_held'] = live_view.held[held_before:]
+        report['composite_files'] = saved('Composites/**/*.tif*')
+
+        # A refused folder: the API refuses, the panel reports it and shows the stored folder.
+        refused_before = len(report['outcomes'])
+        from qt.actions import submit
+
+        submit(
+            session,
+            lambda: session.set_live_folder('\0bad'),
+            label='FOLDER_CHOOSE',
+            redraw=panel.redraw,
+        )
+        pump_until(lambda: len(report['outcomes']) > refused_before, 10)
+        report['folder_shown'] = panel._folder.text()
+
+        report['held'] = live_view.held
+        report['buttons'] = {
+            name: {
+                'text': button.text(),
+                'enabled': button.isEnabled(),
+                'visible': button.isVisible(),
+            }
+            for name, button in (
+                ('capture', panel._capture),
+                ('composite', panel._composite),
+                ('record', panel._record),
+                ('autofocus', panel._autofocus),
+                ('stop', panel._stop),
+                ('choose_folder', panel._choose_folder),
+            )
+        }
+        panel.grab().save(str(SCREENSHOT))
+        panel.close_panel()
+        scheduler.shutdown()
+        if NATIVE:
+            live_view.stop()
+            window.close()
+            pump_until(lambda: False, 0.3)
+    print('CAPTURE_PANEL_REPORT ' + json.dumps(report, default=str))
+
+
+if __name__ == '__main__':
+    main()

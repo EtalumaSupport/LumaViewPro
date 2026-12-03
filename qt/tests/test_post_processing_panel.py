@@ -1,0 +1,103 @@
+# Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
+"""The Post-processing and Object Analysis panels build from a simulated capture's files, through the API.
+
+The drive (``post_processing_drive.py``) runs in a process of its own, in an
+installation of its own, since it brings a session up from that folder: a
+five-slice brightfield z-stack is saved, then each panel's buttons are
+pressed on the offscreen platform. What lands on disk is the API's; what the
+panel shows is its answer. The window check runs both panels in the real
+window on the native platform.
+"""
+
+import json
+import os
+import subprocess
+import sys
+
+import pytest
+
+from qt.testing import make_installation
+
+pytestmark = pytest.mark.slow
+
+
+def _drive(installation) -> dict:
+    environment = dict(os.environ)
+    environment.pop('PYTHONPATH', None)
+    done = subprocess.run(
+        [
+            sys.executable,
+            str(installation.root / 'qt' / 'tests' / 'post_processing_drive.py'),
+            str(installation.root),
+            str(installation.root / 'panel.png'),
+        ],
+        cwd=installation.root,
+        env=environment,
+        capture_output=True,
+        text=True,
+        timeout=400,
+    )
+    assert done.returncode == 0, done.stderr[-4000:]
+    return json.loads(done.stdout.strip().splitlines()[-1])
+
+
+def test_the_panels_build_count_and_report_on_a_saved_z_stack():
+    """Z-Project, Quick Enhance, a Quick Enhance switch, a refused folder, a method round trip and a count.
+
+    - Z-Project on the stack's folder makes the one maximum projection and
+      shows the build's own words for it.
+    - Quick Enhance of one slice writes the enhanced file and its recipe
+      beside it, and holds the enhanced image in the live view.
+    - A switch click writes its setting, and the switch shows the store.
+    - A folder that is not there is the API's refusal: the panel shows no
+      answer and nothing left running.
+    - A method saved at 35 % and loaded back is the method the panel holds,
+      and the count of the folder by it writes one results row per slice.
+    """
+    installation = make_installation(prefix='lvp_qt_pp_test_')
+    try:
+        shown = _drive(installation)
+        assert len(shown['slices']) == 5
+        assert shown['projected'] and shown['projection_said']
+        assert shown['projections'] == ['ZProject/ZStack_BF_0000_zproj_max.tiff']
+        assert shown['enhanced'] and shown['enhance_said']
+        assert shown['enhanced_files'] == [
+            'ZStack_BF_Z0_0000_enhanced.recipe.json',
+            'ZStack_BF_Z0_0000_enhanced.tiff',
+        ]
+        assert [shape[:2] for shape, _bits, _s in shown['held']] == [[1900, 1900]]
+        before, after, switch_shows = shown['denoise']
+        assert after is (not before) and switch_shows is after
+        assert shown['refused_cleared'] and shown['refused_said'] == ''
+        assert shown['method_loaded_threshold']
+        assert shown['counted'] and shown['results_rows'] == 5
+        assert shown['last_save_folder'] == shown['run_dir']
+        log = (installation.log_dir / 'lumaviewpro.log').read_text(errors='replace')
+        assert '(path_not_found)' in log
+        errors = [
+            line
+            for line in installation.errors_log().splitlines()
+            if '[ERROR]' in line or '[CRITICAL]' in line
+        ]
+        assert errors == []
+    finally:
+        installation.remove()
+
+
+def test_both_panels_open_in_the_window_and_it_closes_cleanly():
+    """Registered, both panels are built over the live session and brought to the front without a raise."""
+    installation = make_installation(prefix='lvp_qt_pp_win_')
+    try:
+        for title in ('Post-processing', 'Object Analysis'):
+            done = installation.run_host(
+                '--simulate', '--no-engineering', '--quit-after=4', f'--show-panel={title}'
+            )
+            assert done.returncode == 0, done.stderr[-4000:]
+        errors = [
+            line
+            for line in installation.errors_log().splitlines()
+            if '[ERROR]' in line or '[CRITICAL]' in line
+        ]
+        assert errors == []
+    finally:
+        installation.remove()

@@ -1,0 +1,255 @@
+# Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
+"""Press the Motion panel's controls on a simulated session, offscreen, and print what happened as JSON.
+
+Run in a process of its own, from an installation folder (``qt.testing``),
+by ``test_motion_panel.py``: the API must be imported from that folder, so
+the process's logs go there. Arguments: the installation's root, then the
+screenshot's path.
+
+Every control is worked as a person works it -- a click, a typed box
+committed, a click on the plate map -- and what is recorded is what the
+panel then shows and where the API says the stage is. The panel uses no
+live view or scheduler; the context carries None for both.
+"""
+
+from __future__ import annotations
+
+import json
+import pathlib
+import sys
+import time
+
+from qt.testing import Installation, enter, isolated_session
+
+INSTALLATION = Installation(pathlib.Path(sys.argv[1]))
+SCREENSHOT = sys.argv[2]
+
+
+def main() -> None:
+    from PySide6.QtWidgets import QApplication, QPushButton
+
+    app = QApplication(['motion_panel_drive', '-platform', 'offscreen'])
+    enter(INSTALLATION)
+    from qt.dispatch import install_ui_dispatcher
+
+    def pump_until(done, timeout_s: float) -> bool:
+        ends = time.monotonic() + timeout_s
+        while time.monotonic() < ends:
+            app.processEvents()
+            if done():
+                return True
+            time.sleep(0.02)
+        return False
+
+    def settle(seconds: float = 0.4) -> None:
+        pump_until(lambda: False, seconds)
+
+    report: dict = {'outcomes': []}
+    with isolated_session(INSTALLATION) as session:
+        install_ui_dispatcher()
+        from qt.panels import PanelContext
+        from qt.panels.motion import MotionPanel
+
+        session.add_outcome_listener(
+            lambda n: report['outcomes'].append(
+                {'title': n.title, 'message': n.message, 'solicited': n.solicited}
+            )
+        )
+        scope = session.scope
+        motion = scope.motion
+        report['model'] = str(scope.channel_identity.model)
+        report['has_turret'] = scope.capabilities.has_turret
+
+        def at(axis: str) -> float | None:
+            return motion.axis_positions[axis].position_um
+
+        def idle() -> bool:
+            return not motion.is_any_axis_moving()
+
+        panel = MotionPanel(PanelContext(session=session, live_view=None, scheduler=None))
+        panel.resize(520, 1250)
+        panel.show()
+        panel.started()
+        settle(0.5)
+        report['shown_at_start'] = {
+            'x': panel._x_box.text(),
+            'y': panel._y_box.text(),
+            'z': panel._z_box.text(),
+            'objective': panel._objective_label.text(),
+            'steps': panel._steps_label.text(),
+            'turret_buttons': [b.text() for b in panel._turret_buttons.values()],
+        }
+
+        if scope.capabilities.has_turret:
+            # Slot 2 pressed: the turret turns there; its unassigned slot owes
+            # the objective question, which the panel opens; its OK assigns
+            # the proposed objective to slot 2.
+            panel._turret_buttons[2].click()
+            report['turret_moved'] = pump_until(lambda: motion.turret_status.slot == 2, 30)
+            report['question_opened'] = pump_until(lambda: panel._question_box is not None, 10)
+            if report['question_opened']:
+                box = panel._question_box
+                report['question_proposed'] = box._choices.currentData()
+                box.accept()
+                pump_until(lambda: scope.runtime_state.turret_config().get(2) is not None, 10)
+            settle()
+            report['after_turret'] = {
+                'objective': panel._objective_label.text(),
+                'checked': [slot for slot, b in panel._turret_buttons.items() if b.isChecked()],
+                'texts': [b.text() for b in panel._turret_buttons.values()],
+                'assigned': scope.runtime_state.turret_config(),
+            }
+
+        # A fine jog right: X grows by the fine XY step.
+        x_before = at('X')
+        step = motion.jog_step_um('X', False)
+        panel._xy_jog_buttons[('X', 1, False)].click()
+        pump_until(lambda: at('X') != x_before and idle(), 20)
+        settle()
+        report['jog_x'] = {
+            'before': x_before,
+            'after': at('X'),
+            'step': step,
+            'box': panel._x_box.text(),
+        }
+
+        # A coarse Z up: Z grows by the coarse Z step.
+        z_before = at('Z')
+        z_step = motion.jog_step_um('Z', True)
+        panel._z_jog_buttons[(1, True)].click()
+        pump_until(lambda: at('Z') != z_before and idle(), 20)
+        settle()
+        report['jog_z'] = {
+            'before': z_before,
+            'after': at('Z'),
+            'step': z_step,
+            'box': panel._z_box.text(),
+        }
+
+        def type_into(box, text: str) -> None:
+            box.setFocus()
+            box.setText(text)
+            box.setModified(True)
+            box.editingFinished.emit()
+
+        # A typed Z: Z goes there, and the box shows it once it is left.
+        type_into(panel._z_box, '1234.5')
+        pump_until(lambda: at('Z') is not None and abs(at('Z') - 1234.5) < 1 and idle(), 20)
+        panel._z_box.clearFocus()
+        settle()
+        report['typed_z'] = {
+            'after': at('Z'),
+            'box': panel._z_box.text(),
+            'slider': panel._z_slider.value(),
+        }
+
+        # A typed Z past the travel: the API refuses, the panel reports it and
+        # shows where Z is.
+        outcomes_before = len(report['outcomes'])
+        type_into(panel._z_box, '999999')
+        pump_until(lambda: len(report['outcomes']) > outcomes_before, 10)
+        panel._z_box.clearFocus()
+        settle()
+        report['refused_z'] = {
+            'outcomes': report['outcomes'][outcomes_before:],
+            'after': at('Z'),
+            'box': panel._z_box.text(),
+        }
+
+        # Set Z, a jog away, Go to Set Z: back where it was set.
+        z_set = at('Z')
+
+        def button(text: str):
+            return next(b for b in panel.findChildren(QPushButton) if b.text() == text)
+
+        set_z, go_z = button('Set Z'), button('Go to Set Z')
+        set_z.click()
+        settle(0.5)
+        panel._z_jog_buttons[(1, True)].click()
+        pump_until(lambda: at('Z') != z_set and idle(), 20)
+        z_away = at('Z')
+        go_z.click()
+        pump_until(lambda: at('Z') is not None and abs(at('Z') - z_set) < 0.5 and idle(), 20)
+        report['bookmark_z'] = {'set': z_set, 'away': z_away, 'back': at('Z')}
+
+        # A click on the plate map at well C4's centre: the stage goes there,
+        # and the panel names the well.
+        labware = scope.labware(session.labware_id)
+        well_x, well_y = labware.well_position(3, 2)
+        panel._stage_map.plate_clicked.emit(well_x, well_y)
+        to_plate = scope.runtime_state.plate_transform()
+
+        def at_plate():
+            x, y = at('X'), at('Y')
+            return None if x is None or y is None else to_plate(x, y)
+
+        def arrived() -> bool:
+            plate = at_plate()
+            return (
+                plate is not None
+                and abs(plate.x_mm - well_x) < 0.05
+                and abs(plate.y_mm - well_y) < 0.05
+                and idle()
+            )
+
+        report['map_click_arrived'] = pump_until(arrived, 30)
+        settle()
+        plate = at_plate()
+        report['map_click'] = {
+            'asked': [well_x, well_y],
+            'at': None if plate is None else [plate.x_mm, plate.y_mm],
+            'well_label': labware.get_well_label(well_x, well_y),
+            'state_line': panel._xy_state.text(),
+            'boxes': [panel._x_box.text(), panel._y_box.text()],
+        }
+
+        # A typed X: the stage goes to that plate X.
+        type_into(panel._x_box, '30')
+        pump_until(
+            lambda: at_plate() is not None and abs(at_plate().x_mm - 30) < 0.05 and idle(), 30
+        )
+        panel._x_box.clearFocus()
+        settle()
+        report['typed_x'] = {'at': at_plate().x_mm, 'box': panel._x_box.text()}
+
+        def button_in(group, text: str):
+            return next(b for b in group.findChildren(QPushButton) if b.text() == text)
+
+        # Home Z: Z ends homed and known; the home's settling is read without a report.
+        outcomes_before = len(report['outcomes'])
+        button_in(panel._z_group, 'Home').click()
+        pump_until(lambda: at('Z') is not None and at('Z') < 1 and idle(), 60)
+        settle(1.0)
+        report['home_z'] = {'after': at('Z'), 'outcomes': report['outcomes'][outcomes_before:]}
+
+        # Home Stage: every axis homes; the session's controls lock holds
+        # the run surface while it does, and the panel greys its stage
+        # controls until it ends.
+        outcomes_before = len(report['outcomes'])
+        button_in(panel._xy_group, 'Home').click()
+        greyed = pump_until(lambda: not panel._xy_group.isEnabled(), 10)
+        lock_named = session.controls_lock.named
+        z_greyed = not panel._z_group.isEnabled()
+        freed = pump_until(lambda: panel._xy_group.isEnabled() and idle(), 90)
+        settle(1.0)
+        report['home_stage'] = {
+            'greyed_while_homing': greyed,
+            'z_greyed_too': z_greyed,
+            'lock_named': lock_named,
+            'freed_after': freed,
+            'outcomes': report['outcomes'][outcomes_before:],
+            'positions_known': [at(a) is not None for a in ('X', 'Y', 'Z')],
+        }
+
+        # Back over a well for the screenshot.
+        panel._stage_map.plate_clicked.emit(*labware.well_position(5, 3))
+        pump_until(lambda: False, 0.1)
+        pump_until(idle, 30)
+        settle()
+        panel.grab().save(SCREENSHOT)
+        panel.close_panel()
+    print('MOTION_PANEL_REPORT ' + json.dumps(report, default=str))
+
+
+if __name__ == '__main__':
+    main()

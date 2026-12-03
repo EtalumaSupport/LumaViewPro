@@ -1,0 +1,271 @@
+# Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
+"""The Object Analysis panel: count the cells in a folder's images by a method.
+
+The Kivy window's Object Analysis popup, in part: the method a count keeps
+(load it from a file, save it to one, set its fluorescent mode and its
+threshold), the channel to count, and the count of a folder, which writes
+``results.csv`` and the method beside it. The count runs on the
+post-processing lane through ``BuildWork``, as the builds do.
+
+The method is the panel's form: a ``CellCountMethod`` replaced whole at each
+change, which refuses what a count cannot use, and handed to
+``count_cells`` and ``save_cell_count_method`` as it stands.
+
+Not here, for want of an API member: the preview of one image with its
+kept regions outlined, and the typed pixels-per-um override (both read
+through module functions below the API in the Kivy window); the filters
+are shown, as the method holds them, but set only by loading a method.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import pathlib
+
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QComboBox,
+    QFileDialog,
+    QFormLayout,
+    QGroupBox,
+    QHBoxLayout,
+    QLabel,
+    QScrollArea,
+    QSlider,
+    QVBoxLayout,
+    QWidget,
+)
+
+from _lumascope.modules import gui_logger
+from _lumascope.modules.cell_count_method import CellCountMethod, FilterBounds
+from _lumascope.modules.ui_queue import schedule_ui_latest
+
+from qt.actions import submit
+from qt.panels import Dock, Panel, PanelContext
+from qt.panels.post_processing_work import BuildWork, FolderField, button, dialog_start
+
+# The channel choice that counts every channel: no channel asked.
+ALL_CHANNELS = 'All channels'
+
+_AREA_UNIT = '\u03bcm\u00b2'
+_PERIMETER_UNIT = '\u03bcm'
+
+# Each filter the method holds, as its row reads, with its unit.
+_FILTERS: tuple[tuple[str, str, str], ...] = (
+    ('area_um2', 'Area', _AREA_UNIT),
+    ('perimeter_um', 'Perimeter', _PERIMETER_UNIT),
+    ('sphericity', 'Sphericity', ''),
+    ('intensity_min_pct', 'Min intensity', '%'),
+    ('intensity_mean_pct', 'Mean intensity', '%'),
+    ('intensity_max_pct', 'Max intensity', '%'),
+)
+
+
+def _bounds_text(bounds: FilterBounds, unit: str) -> str:
+    """A filter's bounds as a person reads them; None is no bound."""
+    low, high = bounds.min, bounds.max
+    if low is None and high is None:
+        text = 'any'
+    elif low is None:
+        text = f'\u2264 {high:g}'
+    elif high is None:
+        text = f'\u2265 {low:g}'
+    else:
+        text = f'{low:g} to {high:g}'
+    return f'{text} {unit}'.strip()
+
+
+class CellCountPanel(Panel):
+    title = 'Object Analysis'
+    dock = Dock.RIGHT
+    order = 61
+
+    def __init__(self, context: PanelContext) -> None:
+        super().__init__(context)
+        post = self.session.post_processing
+        self._method: CellCountMethod = post.default_cell_count_method
+
+        method_box = QGroupBox('Method')
+        method_form = QFormLayout(method_box)
+        files_row = QHBoxLayout()
+        files_row.addWidget(
+            button('Load method...', 'Load a saved cell-count method', self._load_method)
+        )
+        files_row.addWidget(
+            button('Save method as...', 'Save this method to a file', self._save_method)
+        )
+        method_form.addRow(files_row)
+        self._fluorescent = QCheckBox('Fluorescent mode')
+        self._fluorescent.setToolTip(
+            'Bright cells on a dark field; off counts dark cells on a bright field'
+        )
+        self._fluorescent.clicked.connect(self._fluorescent_set)
+        method_form.addRow(self._fluorescent)
+        self._threshold = QSlider(Qt.Orientation.Horizontal)
+        self._threshold.setRange(0, 100)
+        self._threshold.setToolTip('The brightness that separates a cell from the field')
+        # Untracked: a drag changes the value once, on release; the words follow the drag.
+        self._threshold.setTracking(False)
+        self._threshold.sliderMoved.connect(
+            lambda value: self._threshold_words.setText(f'{value} %')
+        )
+        self._threshold.valueChanged.connect(self._threshold_set)
+        self._threshold_words = QLabel()
+        threshold_row = QHBoxLayout()
+        threshold_row.addWidget(self._threshold, 1)
+        threshold_row.addWidget(self._threshold_words)
+        method_form.addRow('Threshold', threshold_row)
+        self._scale = QLabel()
+        self._scale.setToolTip("Pixels per um the count measures at; blank, each image's own scale")
+        method_form.addRow('Pixels/\u03bcm', self._scale)
+        self._filter_words: dict[str, QLabel] = {}
+        for name, words, _unit in _FILTERS:
+            self._filter_words[name] = QLabel()
+            method_form.addRow(words, self._filter_words[name])
+
+        self._channel = QComboBox()
+        self._channel.addItem(ALL_CHANNELS, None)
+        for channel in self.session.channel_colors:
+            self._channel.addItem(channel, channel)
+        self._channel.activated.connect(
+            lambda index: gui_logger.select('CELL_COUNT_CHANNEL', self._channel.currentText())
+        )
+        self.folder = FolderField(
+            self.session,
+            title='Folder to count',
+            log_name='CELL_COUNT_FOLDER',
+            tip='Choose the folder whose images are counted',
+        )
+        count_box = QGroupBox('Count')
+        count_form = QFormLayout(count_box)
+        count_form.addRow('Channel', self._channel)
+        count_form.addRow(
+            button(
+                'Count folder', 'Count the cells in every image of the folder', self.count_folder
+            )
+        )
+        preview = QLabel(
+            'Preview of one image: not in this window yet (the API offers no read of an image to count).'
+        )
+        preview.setWordWrap(True)
+        preview.setEnabled(False)
+        count_form.addRow(preview)
+        self.work = BuildWork(self.session)
+
+        self._controls = QWidget()
+        controls = QVBoxLayout(self._controls)
+        controls.setContentsMargins(0, 0, 0, 0)
+        controls.addWidget(method_box)
+        controls.addWidget(self.folder)
+        controls.addWidget(count_box)
+        body = QWidget()
+        layout = QVBoxLayout(body)
+        layout.addWidget(self._controls)
+        layout.addWidget(self.work)
+        layout.addStretch(1)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setWidget(body)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.addWidget(scroll)
+
+        self.session.add_status_listener(self._status_edge)
+        self.redraw()
+
+    @property
+    def method(self) -> CellCountMethod:
+        """The method the panel counts by."""
+        return self._method
+
+    # -- what a person does ------------------------------------------------
+
+    def _fluorescent_set(self, checked: bool) -> None:
+        gui_logger.toggle('CELL_COUNT_FLUORESCENT_MODE', checked)
+        self._method = dataclasses.replace(self._method, fluorescent_mode=checked)
+        self.redraw()
+
+    def _threshold_set(self, value: int) -> None:
+        # The redraw showing the method's own threshold is no change.
+        if value == round(self._method.threshold_pct):
+            return
+        gui_logger.slider('CELL_COUNT_THRESHOLD', value)
+        self._method = dataclasses.replace(self._method, threshold_pct=value)
+        self.redraw()
+
+    def _load_method(self) -> None:
+        gui_logger.button('FILE_CHOOSE_OPEN', 'context=load_cell_count_method')
+        chosen, _filter = QFileDialog.getOpenFileName(
+            self, 'Load a cell-count method', dialog_start(self.session), 'Method (*.json)'
+        )
+        if not chosen:
+            gui_logger.select('FILE_CHOOSE', 'context=load_cell_count_method canceled')
+            return
+        gui_logger.select('FILE_CHOOSE', f'context=load_cell_count_method path={chosen}')
+        self.load_method(pathlib.Path(chosen))
+
+    def load_method(self, path: pathlib.Path) -> None:
+        """Take the method saved at ``path``; a file the API refuses leaves the method as it was."""
+        loaded: dict[str, CellCountMethod] = {}
+
+        def call() -> None:
+            loaded['method'] = self.session.post_processing.load_cell_count_method(path)
+
+        def ended() -> None:
+            if 'method' in loaded:
+                self._method = loaded['method']
+            self.redraw()
+
+        submit(self.session, call, label='LOAD_CELL_COUNT_METHOD', redraw=ended)
+
+    def _save_method(self) -> None:
+        gui_logger.button('FILE_SAVE_OPEN', 'context=saveas_cell_count_method')
+        chosen, _filter = QFileDialog.getSaveFileName(
+            self, 'Save the cell-count method', dialog_start(self.session), 'Method (*.json)'
+        )
+        if not chosen:
+            gui_logger.select('FILE_SAVE', 'context=saveas_cell_count_method canceled')
+            return
+        gui_logger.select('FILE_SAVE', f'context=saveas_cell_count_method path={chosen}')
+        method = self._method
+        submit(
+            self.session,
+            lambda: self.session.post_processing.save_cell_count_method(method, chosen),
+            label='SAVE_CELL_COUNT_METHOD',
+        )
+
+    def count_folder(self) -> None:
+        """Count the folder's images by the method, in the chosen channel."""
+        method = self._method
+        channel = self._channel.currentData()
+        post = self.session.post_processing
+        self.work.run(
+            'APPLY_CELL_COUNT_TO_FOLDER',
+            'Cell count',
+            self.folder.folder(),
+            lambda path, progress: post.count_cells(
+                path, method=method, channel=channel, on_progress=progress
+            ),
+            detail=f'channel={channel}',
+        )
+
+    # -- what the panel shows ---------------------------------------------
+
+    def _status_edge(self) -> None:
+        schedule_ui_latest((self, 'status'), lambda dt: self.redraw())
+
+    def redraw(self) -> None:
+        self._controls.setEnabled(not self.session.controls_lock.controls_locked)
+        method = self._method
+        self._fluorescent.setChecked(method.fluorescent_mode)
+        self._threshold.setValue(round(method.threshold_pct))
+        self._threshold_words.setText(f'{method.threshold_pct:g} %')
+        self._scale.setText('' if method.pixels_per_um is None else f'{method.pixels_per_um:g}')
+        for name, _words, unit in _FILTERS:
+            self._filter_words[name].setText(_bounds_text(getattr(method.filters, name), unit))
+        self.work.redraw()
+
+    def close_panel(self) -> None:
+        self.session.remove_status_listener(self._status_edge)

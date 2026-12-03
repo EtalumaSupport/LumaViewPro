@@ -1,0 +1,165 @@
+# The Qt window (experimental)
+
+A PySide6 window over the same Session the Kivy window, REST and the scripts
+use. It displays; the API decides. Nothing under `qt/` imports Kivy or
+`ui/`.
+
+```
+.venv-qt/bin/python lumaviewpro_qt.py --simulate --no-engineering
+```
+
+Flags: `--simulate`, `--no-engineering`, `--disable-homing`,
+`--sim-scene=still|drift`, `--sim-camera=absent|hcg`,
+`--sim-slide=cells|ronchi[:N]|images:<folder>`; for unattended checks
+`--light` (light the shown channel once started), `--quit-after=S`,
+`--screenshot=PATH` (also writes `<PATH stem>_live.png`, the GL view alone),
+`--show-panel=TITLE`, `--stats=PATH` (the live view's figures as JSON).
+
+## Files
+
+| File | What it is |
+|---|---|
+| `lumaviewpro_qt.py` (repo root) | The launch: path, logging, settings, instance lock, then `QtHost` |
+| `host.py` | Bring-up on its own thread, the startup motion, the startup questions, the close |
+| `dispatch.py` | The process's UI dispatcher (`install_ui_dispatcher`), `QtScheduler`, the loop's one exception handler, the UI-thread hold reporter |
+| `actions.py` | `submit`: how a widget sends a request to the API |
+| `notifications.py` | The outcome listener: shown notifications as message boxes, remedies as offers |
+| `live_view.py` | The live image (QOpenGLWidget), its figures (`stats()`) |
+| `main_window.py` | The window: bring-up view, live view, docks, status line |
+| `panels/__init__.py` | The panel contract (`Panel`, `PanelContext`, `Dock`) |
+| `panels/registry.py` | The one list of panels |
+| `testing.py` | Isolated installations, a window or a session in one, safe in parallel |
+
+## The panel contract
+
+1. Your panel is a subclass of `qt.panels.Panel` in its own module,
+   `qt/panels/<name>.py`. Set `title` (the tab's words), `dock`
+   (`Dock.RIGHT`, the tool tabs, or `Dock.BOTTOM`) and optionally `order`
+   (lower first; default 100).
+2. Register it with ONE line in `qt/panels/registry.py`, directly above the
+   marker comment, in the form `'qt.panels.<module>:<Class>',`. Edit by
+   inserting before `    # -- add one line per panel above this marker --`
+   and re-read the file afterwards: other agents add lines too.
+3. The constructor takes `context: PanelContext` and calls
+   `super().__init__(context)` first. `self.session` is the `ScopeSession`
+   (its members; hardware is `self.session.scope.<api>`);
+   `context.live_view` is the live image (`show_held`, `set_crosshairs`,
+   `stats()`); `context.scheduler` is a `QtScheduler`
+   (`schedule_interval(callback, seconds)` returns a handle for
+   `unschedule`; the callback takes no arguments and runs on the UI thread).
+4. The panel is built on the UI thread after bring-up and before the startup
+   motion. `started()` is called once the startup motion has ended (the
+   scope is homed and free). `close_panel()` is called at the window's
+   close, before the session shuts down: remove every listener and schedule
+   you added there.
+5. Reading: on the UI thread, straight from the API, at each redraw. Keep no
+   copy of any state the API holds.
+6. Requests: `qt.actions.submit(session, call, label='UPPER_CASE', redraw=self.redraw)`.
+   The call runs off the UI thread as the GUI; the executor reports a raise
+   (refusal, fault) as a message box by itself; `redraw` then runs on the UI
+   thread whatever happened. Pass `lane=session.scope.camera_lane()` style
+   lanes only if every member in the call dispatches to that lane; the
+   default (the session's worker pool) is always right. Never catch an
+   API exception, never check a range or pre-check a refusal in the panel.
+7. Events from the API (`session.add_status_listener`,
+   `add_settings_listener`, `add_shown_channel_listener`,
+   `scope.<api>.add_*_listener`) arrive on whatever thread changed the
+   state. Post the redraw to the UI thread:
+   `ui_queue.schedule_ui_latest((self, 'what'), lambda dt: self.redraw())`
+   for a state, `ui_queue.schedule_ui(lambda dt: ...)` for an event. A
+   status listener is also called once, at once, when added.
+8. Log every widget action once, in its handler, through
+   `_lumascope.modules.gui_logger` (`button`, `toggle`, `slider`, `select`,
+   `text_input`) before calling `submit`.
+9. Grey controls from `session.controls_lock` on each status edge
+   (`run_lockout` for the run surface, `controls_locked` for everything).
+10. A raise inside your panel's construction ends the app at startup (the
+    crash hook logs it); after the start, a raise in a slot or tick is
+    reported as a message box and the window stays up.
+
+If the API lacks something your panel needs, do not add it and do not
+decide it in the panel: leave a labelled stub and report the gap.
+
+### Example
+
+```python
+# qt/panels/led.py
+from PySide6.QtWidgets import QPushButton, QVBoxLayout
+
+from _lumascope.modules import gui_logger
+from _lumascope.modules.ui_queue import schedule_ui_latest
+from qt.actions import submit
+from qt.panels import Dock, Panel, PanelContext
+
+
+class LedPanel(Panel):
+    title = 'Light'
+    dock = Dock.RIGHT
+    order = 20
+
+    def __init__(self, context: PanelContext) -> None:
+        super().__init__(context)
+        self._button = QPushButton(checkable=True)
+        self._button.clicked.connect(self._pressed)
+        QVBoxLayout(self).addWidget(self._button)
+        self.session.add_shown_channel_listener(self._moved)
+        self.session.add_status_listener(self._edge)
+        self.redraw()
+
+    def _moved(self, channel: str, lit: bool) -> None:
+        schedule_ui_latest((self, 'shown'), lambda dt: self.redraw())
+
+    def _edge(self) -> None:
+        schedule_ui_latest((self, 'shown'), lambda dt: self.redraw())
+
+    def _pressed(self, checked: bool) -> None:
+        gui_logger.toggle('SHOWN_CHANNEL_LIGHT', checked)
+        submit(self.session, lambda: self.session.light_shown_channel(checked),
+               label='SHOWN_CHANNEL_LIGHT', redraw=self.redraw)
+
+    def redraw(self) -> None:
+        shown = self.session.shown_channel
+        self._button.setChecked(shown.lit)
+        self._button.setText(f'{shown.channel}: {"on" if shown.lit else "off"}')
+        self._button.setEnabled(not self.session.controls_lock.controls_locked)
+
+    def close_panel(self) -> None:
+        self.session.remove_shown_channel_listener(self._moved)
+        self.session.remove_status_listener(self._edge)
+```
+
+Registry line: `'qt.panels.led:LedPanel',`
+
+## Checking your panel on the simulator
+
+```python
+from qt.testing import make_installation
+i = make_installation(prefix='lvp_qt_mypanel_')
+done = i.run_host('--simulate', '--no-engineering', '--light', '--quit-after=6',
+                  '--show-panel=Light', '--screenshot=qt/_shots/mypanel.png')
+print(done.returncode, i.errors_log())   # then Read the PNG; i.remove() when done
+```
+
+Each installation is a temp folder with its own settings, live folder, logs
+(`i.log_dir`) and instance-lock port, so several run at once. For a check of
+API calls with no window, `qt.testing.isolated_session(i)` brings a simulated
+session up in-process; import `qt.testing` before anything imports
+`_lumascope`. The offscreen Qt platform has no OpenGL: the window itself
+needs the native platform (a logged-in Mac session).
+
+Tests: `.venv-qt/bin/python -m pytest qt/tests` (about 30 s; two windows open briefly).
+
+## The whole window, worked as a person would
+
+`qt/tests/full_window_drive.py` starts the real host on a simulated LS850
+and works every panel through its widgets (LED, channels, jogs, a still, a
+recording, an autofocus, a z-stack, a z-projection and a count of it, two
+protocol steps and one scan, Advanced Settings, the crosshair), saves
+`qt/_shots/full_<tab>.png` for each tab, keeps the live image up for
+`idle_s` more seconds, and writes a JSON report (steps, outcomes reported,
+live figures). From an installation's root, with no PYTHONPATH:
+
+```
+R=$(.venv-qt/bin/python -c "from qt.testing import make_installation; print(make_installation().root)")
+cd $R && env -u PYTHONPATH <worktree>/.venv-qt/bin/python -m qt.tests.full_window_drive <worktree>/qt/_shots report.json 150
+```

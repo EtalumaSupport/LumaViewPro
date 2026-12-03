@@ -1,0 +1,302 @@
+{
+  "GIL wake-up late p50 (ms)": {
+    "qt": [
+      1.011,
+      1.011,
+      1.01
+    ],
+    "qtnoframes": [
+      1.008,
+      1.007,
+      1.007
+    ]
+  },
+  "GIL wake-up late p95 (ms)": {
+    "qt": [
+      5.627,
+      6.617,
+      5.941
+    ],
+    "qtnoframes": [
+      1.042,
+      1.02,
+      1.036
+    ]
+  },
+  "GIL wake-up late p99 (ms)": {
+    "qt": [
+      7.28,
+      7.969,
+      7.613
+    ],
+    "qtnoframes": [
+      1.16,
+      1.09,
+      1.118
+    ]
+  },
+  "GIL wake-up late max (ms)": {
+    "qt": [
+      9.369,
+      9.018,
+      8.678
+    ],
+    "qtnoframes": [
+      9.444,
+      11.664,
+      15.497
+    ]
+  },
+  "GIL wake-ups late > 2 ms (count in window)": {
+    "qt": [
+      2397,
+      2391,
+      2392
+    ],
+    "qtnoframes": [
+      1,
+      5,
+      2
+    ]
+  },
+  "GIL wake-ups late > 5 ms (count in window)": {
+    "qt": [
+      1220,
+      1928,
+      1420
+    ],
+    "qtnoframes": [
+      1,
+      2,
+      1
+    ]
+  },
+  "Camera fps (probe)": {
+    "qt": [
+      40.02,
+      40.02,
+      40.0
+    ],
+    "qtnoframes": [
+      40.0,
+      40.0,
+      40.0
+    ]
+  },
+  "Displayed fps (new-frame swaps)": {
+    "qt": [
+      40.0,
+      40.0,
+      40.0
+    ],
+    "qtnoframes": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "Frame-to-screen p50 (ms)": {
+    "qt": [
+      15.373,
+      17.321,
+      15.982
+    ],
+    "qtnoframes": [
+      null,
+      null,
+      null
+    ]
+  },
+  "Frame-to-screen p95 (ms)": {
+    "qt": [
+      22.247,
+      19.038,
+      18.681
+    ],
+    "qtnoframes": [
+      null,
+      null,
+      null
+    ]
+  },
+  "Frame-to-screen p99 (ms)": {
+    "qt": [
+      32.066,
+      28.095,
+      19.389
+    ],
+    "qtnoframes": [
+      null,
+      null,
+      null
+    ]
+  },
+  "Frame-to-screen max (ms)": {
+    "qt": [
+      37.499,
+      32.918,
+      36.877
+    ],
+    "qtnoframes": [
+      null,
+      null,
+      null
+    ]
+  },
+  "Shown-frame interval p95 (ms)": {
+    "qt": [
+      35.244,
+      33.594,
+      33.335
+    ],
+    "qtnoframes": [
+      null,
+      null,
+      null
+    ]
+  },
+  "Input post-to-handler p50 (ms)": {
+    "qt": [
+      0.118,
+      0.113,
+      0.111
+    ],
+    "qtnoframes": [
+      0.085,
+      0.082,
+      0.091
+    ]
+  },
+  "Input post-to-handler p95 (ms)": {
+    "qt": [
+      2.805,
+      2.837,
+      1.813
+    ],
+    "qtnoframes": [
+      0.442,
+      0.336,
+      0.407
+    ]
+  },
+  "Input post-to-handler p99 (ms)": {
+    "qt": [
+      9.141,
+      7.372,
+      6.765
+    ],
+    "qtnoframes": [
+      4.238,
+      3.695,
+      2.536
+    ]
+  },
+  "Input post-to-handler max (ms)": {
+    "qt": [
+      19.198,
+      13.87,
+      16.693
+    ],
+    "qtnoframes": [
+      11.11,
+      6.324,
+      9.912
+    ]
+  },
+  "CPU mean (% of one core)": {
+    "qt": [
+      42.118,
+      46.868,
+      42.702
+    ],
+    "qtnoframes": [
+      12.598,
+      11.905,
+      11.187
+    ]
+  },
+  "RSS median (MB)": {
+    "qt": [
+      577.8,
+      579.5,
+      577.9
+    ],
+    "qtnoframes": [
+      642.3,
+      584.5,
+      584.4
+    ]
+  },
+  "Start: session created (s)": {
+    "qt": [
+      4.393,
+      4.419,
+      4.404
+    ],
+    "qtnoframes": [
+      4.392,
+      4.357,
+      4.349
+    ]
+  },
+  "Start: first frame heard (s)": {
+    "qt": [
+      4.705,
+      4.732,
+      4.729
+    ],
+    "qtnoframes": [
+      4.709,
+      4.659,
+      4.661
+    ]
+  },
+  "Start: first frame drawn (s)": {
+    "qt": [
+      4.709,
+      4.736,
+      4.734
+    ],
+    "qtnoframes": [
+      4.714,
+      4.664,
+      4.666
+    ]
+  },
+  "Start: start finished (s)": {
+    "qt": [
+      10.604,
+      10.61,
+      10.607
+    ],
+    "qtnoframes": [
+      10.556,
+      10.582,
+      10.55
+    ]
+  },
+  "Load average 1 min, median in window": {
+    "qt": [
+      3.576,
+      2.273,
+      1.37
+    ],
+    "qtnoframes": [
+      1.54,
+      1.57,
+      0.966
+    ]
+  },
+  "The GUI's own display fps (median)": {
+    "qt": [
+      40.0,
+      40.0,
+      40.0
+    ],
+    "qtnoframes": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  }
+}

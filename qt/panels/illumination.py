@@ -1,0 +1,645 @@
+# Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
+"""The Image Settings panel: the shown channel, its light, its camera settings and its protocol settings.
+
+A button per channel the unit has (``scope.channel_identity``), in the
+release's order, each beside a swatch of the channel's colour. Pressing one
+asks the Session to show that channel (``show_channel``); the buttons and every control
+below them draw the Session's shown channel, so a refused show, a run's step
+or a REST client's show moves them back or on.
+
+Under the buttons, the shown channel's controls, as the Kivy drawer has them:
+
+- Light: the LED switch (``light_shown_channel``) and its current.
+- Camera: Auto Gain/Exp, gain, exposure, the sum (luminescence), false
+  colour, and the histogram of the newest frame.
+- Protocol: autofocus, what the channel acquires, a video step's length and
+  the composite brightness threshold.
+- Focus: save the channel's focus, go to it.
+
+Every value goes to ``ScopeSession.set_channel_settings``: the Session
+judges it, clamps it to the hardware and tells (``ValueClampedNotice``), or
+refuses it and tells; the window's outcome listener shows either. The panel
+draws what the Session stored, read again at each redraw, and redraws on
+every settings write, every move or lighting of the shown channel, every LED
+change and every status edge.
+
+Which controls a channel offers (the sum on luminescence alone, no Auto
+Gain/Exp there, no false colour or threshold on transmitted light) is the
+Kivy window's presentation, ported as it stands there
+(``ui/image_settings.py`` ``show_drawers``); the API offers no read of it.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import functools
+from collections.abc import Callable
+from typing import TYPE_CHECKING
+
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QColor, QIcon, QPixmap
+from PySide6.QtWidgets import (
+    QButtonGroup,
+    QCheckBox,
+    QGroupBox,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QRadioButton,
+    QScrollArea,
+    QGridLayout,
+    QVBoxLayout,
+    QWidget,
+)
+
+from _lumascope.modules import channel_record, gui_logger, image_mode
+from _lumascope.modules.acquire_mode import AcquireMode
+from _lumascope.modules.finite_number import SUM_COUNT_RANGE
+from _lumascope.modules.settings_paths import COMPOSITE_THRESHOLD_RANGE
+from _lumascope.modules.ui_queue import schedule_ui_latest
+from qt.actions import submit
+from qt.panels import Dock, Panel, PanelContext
+from qt.panels.illumination_histogram import Histogram
+from qt.panels.illumination_rows import Gesture, ValueRow, signals_blocked
+
+if TYPE_CHECKING:
+    from _lumascope.modules.channel_record import ChannelRecord
+    from _lumascope.modules.protocol import ChannelSettings
+    from _lumascope.modules.scope_session import ScopeSession
+    from _lumascope.modules.sequential_io_executor import SequentialIOExecutor
+
+# How often the shown channel's histogram is drawn, as the Kivy window draws it.
+HISTOGRAM_INTERVAL_S = 0.5
+
+# The slider ends shown while the API has none to give (no camera, its range
+# unread, no LED board): the Kivy window's placeholders. A display hint only;
+# the controls they sit on are disabled or hidden then.
+_PLACEHOLDER_ILLUMINATION_MA = (0.0, 500.0)
+_PLACEHOLDER_GAIN_DB = (0.0, 48.0)
+_PLACEHOLDER_EXPOSURE_MS = (0.01, 1000.0)
+# How many channel buttons share a row.
+_CHANNELS_PER_ROW = 4
+# A video step's slider: the Kivy window's span.
+_VIDEO_DURATION_SLIDER_S = (1.0, 60.0)
+
+
+@dataclasses.dataclass(frozen=True)
+class _Shown:
+    """What one redraw reads from the API, once, for every control."""
+
+    channel: str
+    lit: bool
+    record: ChannelRecord | None
+    settings: ChannelSettings
+    camera_connected: bool
+    auto_gain_applied: bool
+    camera_has_auto_gain: bool
+    led_board: bool
+    has_focus: bool
+    run_lockout: bool
+    colour: tuple[float, float, float]
+
+
+def _read_shown(session: ScopeSession) -> _Shown:
+    shown = session.shown_channel
+    scope = session.scope
+    settings = session.channel_settings(shown.channel)
+    capabilities = scope.capabilities
+    return _Shown(
+        channel=shown.channel,
+        lit=shown.lit,
+        record=scope.channel_identity.find(shown.channel),
+        settings=settings,
+        camera_connected=scope.camera_connected,
+        auto_gain_applied=scope.camera.applied_auto_gain_for(bool(settings.auto_gain)).applied,
+        camera_has_auto_gain=capabilities.camera_supports_auto_gain,
+        led_board=capabilities.led_addresses is not None,
+        has_focus=capabilities.has_focus,
+        run_lockout=session.controls_lock.run_lockout,
+        colour=session.channel_colors[shown.channel],
+    )
+
+
+def _modality(shown: _Shown) -> channel_record.Modality | None:
+    return None if shown.record is None else shown.record.modality
+
+
+@dataclasses.dataclass(frozen=True)
+class _RowSpec:
+    """One number of the shown channel: its row, its write and its record names.
+
+    Attributes:
+        field: The ``set_channel_settings`` field and ``ChannelSettings``
+            attribute.
+        label: The row's words.
+        drag_record: The ``gui_logger`` name stem of a slider gesture,
+            ``<stem>_<channel>``.
+        typed_record: The name stem of a typed entry.
+        lane: Which of the session's lanes the write runs on: ``'camera'``
+            for what the shown channel's camera takes, ``'io'`` for its LED,
+            None for a value only stored.
+        camera: The row is disabled with no camera connected, or while the
+            channel's auto-gain runs.
+        offered: Whether the shown channel shows the row.
+        span: The slider's ends for the shown channel.
+        row: The row's widget's construction arguments.
+    """
+
+    field: str
+    label: str
+    drag_record: str
+    typed_record: str
+    lane: str | None
+    camera: bool
+    offered: Callable[[_Shown], bool]
+    span: Callable[[ScopeSession, _Shown], tuple[float, float]]
+    row: dict
+
+
+def _illumination_span(session: ScopeSession, shown: _Shown) -> tuple[float, float]:
+    maximum = session.channel_slider_maxima(shown.channel).slider_max_illumination_ma
+    return (0.0, float(maximum)) if maximum is not None else _PLACEHOLDER_ILLUMINATION_MA
+
+
+def _gain_span(session: ScopeSession, shown: _Shown) -> tuple[float, float]:
+    limits = session.scope.camera.known_setting_limits
+    maximum = session.channel_slider_maxima(shown.channel).slider_max_gain_db
+    low = limits.gain_min_db if limits is not None and limits.gain_min_db is not None else 0.0
+    return (low, maximum) if maximum is not None else _PLACEHOLDER_GAIN_DB
+
+
+def _exposure_span(session: ScopeSession, shown: _Shown) -> tuple[float, float]:
+    limits = session.scope.camera.known_setting_limits
+    maximum = session.channel_slider_maxima(shown.channel).slider_max_exposure_ms
+    low = limits.exposure_min_ms if limits is not None and limits.exposure_min_ms else None
+    if maximum is None or low is None:
+        return _PLACEHOLDER_EXPOSURE_MS
+    return (low, maximum)
+
+
+def _lit_by_an_led(shown: _Shown) -> bool:
+    return shown.led_board and shown.record is not None and bool(shown.record.led_addresses)
+
+
+def _coloured(shown: _Shown) -> bool:
+    return _modality(shown) not in (None, channel_record.Modality.TRANSMITTED)
+
+
+# The shown channel's numbers, in the order the panel shows them.
+_LIGHT_ROWS = (
+    _RowSpec(
+        'illumination_ma',
+        'LED (mA)',
+        'ILLUMINATION',
+        'ILL',
+        'io',
+        False,
+        _lit_by_an_led,
+        _illumination_span,
+        {'step': 1.0, 'decimals': 0, 'live': True},
+    ),
+)
+_CAMERA_ROWS = (
+    _RowSpec(
+        'gain_db',
+        'Gain (dB)',
+        'GAIN',
+        'GAIN',
+        'camera',
+        True,
+        lambda shown: True,
+        _gain_span,
+        {'step': 0.1, 'decimals': 1, 'live': True},
+    ),
+    _RowSpec(
+        'exposure_ms',
+        'Exp (ms)',
+        'EXPOSURE',
+        'EXP',
+        'camera',
+        True,
+        lambda shown: True,
+        _exposure_span,
+        {'step': 0.01, 'decimals': 2, 'logarithmic': True, 'live': True},
+    ),
+    _RowSpec(
+        'frames_summed',
+        'Sum',
+        'SUM',
+        'SUM',
+        None,
+        False,
+        lambda shown: _modality(shown) == channel_record.Modality.LUMINESCENCE,
+        lambda session, shown: (float(SUM_COUNT_RANGE[0]), float(SUM_COUNT_RANGE[1])),
+        {'step': 1.0, 'decimals': 0, 'integer': True},
+    ),
+)
+_PROTOCOL_ROWS = (
+    _RowSpec(
+        'video_duration_s',
+        'Video (s)',
+        'VIDEO_DURATION',
+        'VIDEO_DURATION',
+        None,
+        False,
+        lambda shown: True,
+        lambda session, shown: _VIDEO_DURATION_SLIDER_S,
+        {'step': 1.0, 'decimals': 0},
+    ),
+    _RowSpec(
+        'composite_brightness_threshold_pct',
+        'CBT (%)',
+        'COMPOSITE_THRESHOLD',
+        'COMPOSITE_THRESHOLD',
+        None,
+        False,
+        lambda shown: (
+            _coloured(shown) and shown.settings.composite_brightness_threshold_pct is not None
+        ),
+        lambda session, shown: (
+            float(COMPOSITE_THRESHOLD_RANGE[0]),
+            float(COMPOSITE_THRESHOLD_RANGE[1]),
+        ),
+        {'step': 1.0, 'decimals': 1},
+    ),
+)
+
+# What a channel's acquire choice is called, in the order the choices are shown.
+_ACQUIRE_CHOICES: tuple[tuple[AcquireMode | None, str], ...] = (
+    (None, 'None'),
+    (AcquireMode.IMAGE, 'Image'),
+    (AcquireMode.VIDEO, 'Video'),
+)
+
+
+def _button_title(record: ChannelRecord) -> str:
+    """A channel button's words: the channel's label, as files record it ('488 nm', 'Brightfield')."""
+    return record.label
+
+
+def _swatch(colour: tuple[float, float, float]) -> QIcon:
+    pixmap = QPixmap(12, 12)
+    pixmap.fill(QColor.fromRgbF(*colour))
+    return QIcon(pixmap)
+
+
+class IlluminationPanel(Panel):
+    """The shown channel's light, camera and protocol settings, and the buttons that choose it."""
+
+    title = 'Image Settings'
+    dock = Dock.RIGHT
+    order = 10
+
+    def __init__(self, context: PanelContext) -> None:
+        super().__init__(context)
+        session = self.session
+        # The channels the buttons show, in button order: the unit's, as its
+        # identity names them when the panel is built.
+        self._channel_keys: list[str] = []
+        self._channel_buttons = QButtonGroup(self)
+        self._channel_buttons.setExclusive(True)
+        self._channel_buttons.idClicked.connect(self._channel_clicked)
+        self._channel_grid = QWidget()
+
+        self._heading = QLabel()
+        self._heading.setStyleSheet('font-weight: bold;')
+
+        # Light.
+        self._led = QPushButton('LED off')
+        self._led.setCheckable(True)
+        self._led.clicked.connect(self._led_pressed)
+        self._led.setToolTip("Turn on the shown channel's LED")
+        self._rows: dict[str, tuple[_RowSpec, ValueRow]] = {}
+        light = QGroupBox('Illumination')
+        light_layout = QVBoxLayout(light)
+        light_layout.addWidget(self._led)
+        for spec in _LIGHT_ROWS:
+            light_layout.addWidget(self._make_row(spec))
+        self._light_box = light
+
+        # Camera.
+        camera = QGroupBox('Camera')
+        camera_layout = QVBoxLayout(camera)
+        self._auto_gain = QCheckBox('Auto Gain/Exp')
+        self._auto_gain.setToolTip(
+            'Turn on autogain/exposure for this channel\n'
+            'illumination should be between 10-30 for transmitted channels\n'
+            'and 50-400 for fluorescence channels'
+        )
+        self._auto_gain.clicked.connect(self._auto_gain_pressed)
+        camera_layout.addWidget(self._auto_gain)
+        for spec in _CAMERA_ROWS:
+            camera_layout.addWidget(self._make_row(spec))
+        self._sum_hint = QLabel(
+            '8-bit mode saves at 8-bit -- the added range from summing/binning is not kept. '
+            'Switch to a full-depth mode to preserve it.'
+        )
+        self._sum_hint.setWordWrap(True)
+        self._sum_hint.setStyleSheet('color: #e0a040;')
+        camera_layout.addWidget(self._sum_hint)
+        self._false_color = QCheckBox('False Color')
+        self._false_color.clicked.connect(self._false_color_pressed)
+        camera_layout.addWidget(self._false_color)
+        self._histogram = Histogram(session)
+        camera_layout.addWidget(self._histogram)
+        self._log_histogram = QCheckBox('Log histogram')
+        self._log_histogram.clicked.connect(self._log_histogram_pressed)
+        camera_layout.addWidget(self._log_histogram)
+
+        # Protocol.
+        protocol = QGroupBox('Protocol Settings')
+        protocol_layout = QVBoxLayout(protocol)
+        self._autofocus = QCheckBox('Auto Focus')
+        self._autofocus.setToolTip(
+            'Enable image contrast-based autofocus in Protocol for this channel '
+            'and manual Composite acquisition'
+        )
+        self._autofocus.clicked.connect(self._autofocus_pressed)
+        protocol_layout.addWidget(self._autofocus)
+        acquire_row = QHBoxLayout()
+        acquire_row.addWidget(QLabel('Acquire'))
+        self._acquire = QButtonGroup(self)
+        for index, (_mode, words) in enumerate(_ACQUIRE_CHOICES):
+            button = QRadioButton(words)
+            self._acquire.addButton(button, index)
+            acquire_row.addWidget(button)
+        self._acquire.idClicked.connect(self._acquire_pressed)
+        protocol_layout.addLayout(acquire_row)
+        for spec in _PROTOCOL_ROWS:
+            protocol_layout.addWidget(self._make_row(spec))
+
+        # Focus.
+        focus = QGroupBox('Focus')
+        focus_layout = QHBoxLayout(focus)
+        self._save_focus = QPushButton('Save Focus')
+        self._save_focus.setToolTip(
+            'Save the current focus for this channel; no protocol step changes'
+        )
+        self._save_focus.clicked.connect(self._save_focus_pressed)
+        self._go_to_focus = QPushButton('Go to Focus')
+        self._go_to_focus.setToolTip('Go to the previously saved focus')
+        self._go_to_focus.clicked.connect(self._go_to_focus_pressed)
+        focus_layout.addWidget(self._save_focus)
+        focus_layout.addWidget(self._go_to_focus)
+        self._focus_box = focus
+
+        body = QWidget()
+        body_layout = QVBoxLayout(body)
+        body_layout.addWidget(self._heading)
+        for group in (light, camera, protocol, focus):
+            body_layout.addWidget(group)
+        body_layout.addStretch(1)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setWidget(body)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(4, 4, 4, 4)
+        layout.addWidget(self._channel_grid)
+        layout.addWidget(scroll, 1)
+
+        self._draw_channel_buttons()
+        session.add_shown_channel_listener(self._shown_channel_moved)
+        session.add_settings_listener(self._settings_changed)
+        session.scope.illumination.add_led_listener(self._led_changed)
+        session.add_status_listener(self._status_edge)
+        self._histogram_tick = context.scheduler.schedule_interval(
+            self._draw_histogram, HISTOGRAM_INTERVAL_S
+        )
+        self.redraw()
+
+    def _make_row(self, spec: _RowSpec) -> ValueRow:
+        row = ValueRow(spec.label, **spec.row)
+        row.committed.connect(functools.partial(self._row_committed, spec))
+        row.typed_unread.connect(functools.partial(self._row_typed_unread, spec))
+        row.released.connect(self.redraw)
+        self._rows[spec.field] = (spec, row)
+        return row
+
+    # -- the API's events, on whatever thread changed the state --------------
+
+    def _shown_channel_moved(self, channel: str, lit: bool) -> None:
+        schedule_ui_latest((self, 'shown'), lambda dt: self.redraw())
+
+    def _settings_changed(self, paths: tuple[str, ...]) -> None:
+        schedule_ui_latest((self, 'shown'), lambda dt: self.redraw())
+
+    def _led_changed(self, address, channel, state, illumination_ma) -> None:
+        schedule_ui_latest((self, 'shown'), lambda dt: self.redraw())
+
+    def _status_edge(self) -> None:
+        schedule_ui_latest((self, 'shown'), lambda dt: self.redraw())
+
+    # -- drawing --------------------------------------------------------------
+
+    def _draw_channel_buttons(self) -> None:
+        """One button per channel the unit has, titled by its label beside its colour, four to a row."""
+        colours = self.session.channel_colors
+        grid = QGridLayout(self._channel_grid)
+        grid.setContentsMargins(0, 0, 0, 0)
+        grid.setSpacing(2)
+        for index, record in enumerate(self.session.scope.channel_identity.channels):
+            button = QPushButton(_swatch(colours[record.key_name]), _button_title(record))
+            button.setCheckable(True)
+            button.setToolTip(record.key_name)
+            self._channel_buttons.addButton(button, index)
+            grid.addWidget(button, index // _CHANNELS_PER_ROW, index % _CHANNELS_PER_ROW)
+            self._channel_keys.append(record.key_name)
+
+    def redraw(self) -> None:
+        """Draw every control from the API's state now."""
+        session = self.session
+        shown = _read_shown(session)
+        settings = shown.settings
+        locked = shown.run_lockout
+
+        if shown.channel in self._channel_keys:
+            self._channel_buttons.button(self._channel_keys.index(shown.channel)).setChecked(True)
+        for button in self._channel_buttons.buttons():
+            button.setEnabled(not locked)
+        title = shown.record.label if shown.record is not None else shown.channel
+        if _modality(shown) == channel_record.Modality.FLUORESCENCE:
+            title = f'{title} Excitation'
+        self._heading.setText(title)
+
+        # Light.
+        self._light_box.setVisible(_lit_by_an_led(shown))
+        with signals_blocked(self._led):
+            self._led.setChecked(shown.lit)
+        self._led.setText('LED on' if shown.lit else 'LED off')
+        self._led.setEnabled(not locked)
+
+        # Camera.
+        self._auto_gain.setVisible(
+            shown.camera_has_auto_gain and _modality(shown) != channel_record.Modality.LUMINESCENCE
+        )
+        with signals_blocked(self._auto_gain):
+            self._auto_gain.setChecked(shown.auto_gain_applied)
+        self._auto_gain.setEnabled(not locked and shown.camera_connected)
+        for spec, row in self._rows.values():
+            offered = spec.offered(shown)
+            row.setVisible(offered)
+            if not offered:
+                continue
+            row.set_range(*spec.span(session, shown))
+            row.show_value(getattr(settings, spec.field))
+            if spec.camera:
+                row.setEnabled(
+                    not locked and shown.camera_connected and not shown.auto_gain_applied
+                )
+            else:
+                row.setEnabled(not locked)
+        self._sum_hint.setVisible(
+            self._rows['frames_summed'][1].isVisibleTo(self)
+            and image_mode.depth_truncation_warning_active(
+                settings.frames_summed, session.scope.camera.image_mode
+            )
+        )
+        self._false_color.setVisible(_coloured(shown))
+        with signals_blocked(self._false_color):
+            self._false_color.setChecked(bool(settings.false_color))
+        self._false_color.setEnabled(not locked)
+
+        # Protocol.
+        self._autofocus.setVisible(shown.has_focus)
+        with signals_blocked(self._autofocus):
+            self._autofocus.setChecked(bool(settings.autofocus))
+        self._autofocus.setEnabled(not locked)
+        acquired = [mode for mode, _words in _ACQUIRE_CHOICES]
+        if settings.acquire in acquired:
+            self._acquire.button(acquired.index(settings.acquire)).setChecked(True)
+        for button in self._acquire.buttons():
+            button.setEnabled(not locked)
+
+        # Focus.
+        self._focus_box.setVisible(shown.has_focus)
+        self._save_focus.setEnabled(not locked)
+        self._go_to_focus.setEnabled(not locked)
+
+    def _draw_histogram(self) -> None:
+        shown = self.session.shown_channel.channel
+        self._histogram.refresh(self.session.channel_colors[shown])
+
+    # -- the person's gestures -------------------------------------------------
+
+    def _lane(self, name: str | None) -> SequentialIOExecutor | None:
+        if name == 'camera':
+            return self.session.camera_executor
+        if name == 'io':
+            return self.session.io_executor
+        return None
+
+    def _write(self, channel: str, label: str, lane: str | None = None, **fields: object) -> None:
+        """Ask the Session to store ``fields`` for ``channel``; the panel redraws from its answer."""
+        session = self.session
+        submit(
+            session,
+            lambda: session.set_channel_settings(channel, **fields),
+            label=label,
+            redraw=self.redraw,
+            lane=self._lane(lane),
+        )
+
+    def _channel_clicked(self, index: int) -> None:
+        channel = self._channel_keys[index]
+        gui_logger.select('SHOW_CHANNEL', channel)
+        session = self.session
+        submit(
+            session,
+            lambda: session.show_channel(channel),
+            label=f'SHOW_CHANNEL_{channel}',
+            redraw=self.redraw,
+        )
+
+    def _led_pressed(self, checked: bool) -> None:
+        channel = self.session.shown_channel.channel
+        gui_logger.toggle(f'LED_{channel}', checked)
+        session = self.session
+        submit(
+            session,
+            lambda: session.light_shown_channel(checked),
+            label=f'LED_{channel}',
+            redraw=self.redraw,
+        )
+
+    def _row_committed(self, spec: _RowSpec, value: float, gesture: str) -> None:
+        channel = self.session.shown_channel.channel
+        integer = spec.row.get('integer', False)
+        written = int(value) if integer else value
+        if gesture == Gesture.TEXT:
+            record = f'{spec.typed_record}_{channel}'
+            gui_logger.text_input(record, self._rows[spec.field][1].typed_text)
+        else:
+            record = f'{spec.drag_record}_{channel}'
+            gui_logger.slider(record, written)
+        self._write(channel, record, spec.lane, **{spec.field: written})
+
+    def _row_typed_unread(self, spec: _RowSpec, text: str) -> None:
+        """A box left holding no number: nothing is asked, and the box shows the stored value again."""
+        channel = self.session.shown_channel.channel
+        record = f'{spec.typed_record}_{channel}'
+        gui_logger.text_input(record, text)
+        self.redraw()
+        gui_logger.text_input(
+            f'{record}_APPLIED', getattr(self.session.channel_settings(channel), spec.field)
+        )
+
+    def _auto_gain_pressed(self, checked: bool) -> None:
+        channel = self.session.shown_channel.channel
+        gui_logger.toggle(f'AUTO_GAIN_{channel}', checked)
+        self._write(channel, f'AUTO_GAIN_{channel}', 'camera', auto_gain=checked)
+
+    def _false_color_pressed(self, checked: bool) -> None:
+        channel = self.session.shown_channel.channel
+        gui_logger.toggle(f'FALSE_COLOR_{channel}', checked)
+        self._write(channel, f'FALSE_COLOR_{channel}', false_color=checked)
+
+    def _log_histogram_pressed(self, checked: bool) -> None:
+        channel = self.session.shown_channel.channel
+        gui_logger.toggle(f'LOG_HISTOGRAM_{channel}', checked)
+        self._histogram.logarithmic = checked
+        self._draw_histogram()
+
+    def _autofocus_pressed(self, checked: bool) -> None:
+        channel = self.session.shown_channel.channel
+        gui_logger.toggle(f'AUTOFOCUS_ENABLED_{channel}', checked)
+        self._write(channel, f'AUTOFOCUS_ENABLED_{channel}', autofocus=checked)
+
+    def _acquire_pressed(self, index: int) -> None:
+        channel = self.session.shown_channel.channel
+        mode = _ACQUIRE_CHOICES[index][0]
+        gui_logger.select(f'ACQUIRE_{channel}', 'none' if mode is None else mode)
+        self._write(channel, f'ACQUIRE_{channel}', acquire=mode)
+
+    def _save_focus_pressed(self) -> None:
+        channel = self.session.shown_channel.channel
+        gui_logger.button(f'SAVE_FOCUS_{channel}')
+        session = self.session
+        submit(
+            session,
+            lambda: session.save_focus(channel),
+            label=f'SAVE_FOCUS_{channel}',
+            redraw=self.redraw,
+        )
+
+    def _go_to_focus_pressed(self) -> None:
+        channel = self.session.shown_channel.channel
+        gui_logger.button(f'GOTO_FOCUS_{channel}')
+        session = self.session
+        submit(
+            session,
+            lambda: session.start_go_to_channel_focus(channel),
+            label=f'GOTO_FOCUS_{channel}',
+            lane=session.motion_executor,
+        )
+
+    # -- close ----------------------------------------------------------------
+
+    def close_panel(self) -> None:
+        session = self.session
+        session.remove_shown_channel_listener(self._shown_channel_moved)
+        session.remove_settings_listener(self._settings_changed)
+        session.scope.illumination.remove_led_listener(self._led_changed)
+        session.remove_status_listener(self._status_edge)
+        self.context.scheduler.unschedule(self._histogram_tick)

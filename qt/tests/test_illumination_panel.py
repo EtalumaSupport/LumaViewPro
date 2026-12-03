@@ -1,0 +1,120 @@
+# Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
+"""The Image Settings panel sends each gesture to the Session and draws what the Session stored and told.
+
+The panel is driven offscreen in a process of its own
+(``qt/tests/illumination_drive.py``), over a simulated session in an
+installation ``qt.testing`` built, so its settings and logs are that
+installation's and nothing here imports the API.
+"""
+
+import json
+import os
+import subprocess
+import sys
+
+import pytest
+
+from qt.testing import make_installation
+
+pytestmark = pytest.mark.slow
+
+
+@pytest.fixture(scope='module')
+def driven():
+    """What each gesture did, and the errors log's error lines, from one driven panel."""
+    installation = make_installation(prefix='lvp_qt_illumination_test_')
+    result = installation.root / 'result.json'
+    environment = dict(os.environ)
+    environment.pop('PYTHONPATH', None)
+    try:
+        done = subprocess.run(
+            [
+                sys.executable,
+                '-m',
+                'qt.tests.illumination_drive',
+                str(installation.root),
+                str(result),
+            ],
+            cwd=installation.root,
+            env=environment,
+            capture_output=True,
+            text=True,
+            timeout=300,
+        )
+        assert done.returncode == 0, done.stderr[-4000:]
+        errors = [
+            line
+            for line in installation.errors_log().splitlines()
+            if '[ERROR]' in line or '[CRITICAL]' in line
+        ]
+        yield json.loads(result.read_text(encoding='utf-8')), errors
+    finally:
+        installation.remove()
+
+
+def test_a_typed_gain_is_stored_and_shown(driven):
+    results, _errors = driven
+    assert results['first_gain_box'] == f'{results["first_gain_stored"]:g}'
+    assert results['typed_gain_stored'] is True
+    assert results['typed_gain_box'] == '3.5'
+
+
+def test_a_gain_past_the_camera_is_set_at_its_limit_told_and_shown(driven):
+    results, _errors = driven
+    clamped = results['clamped_gain_stored']
+    assert clamped < 1000
+    assert results['clamped_gain_box'] == f'{clamped:g}'
+    assert [each['reason'] for each in results['clamped_gain_told']] == ['value_clamped']
+
+
+def test_a_refused_exposure_is_told_and_the_box_shows_the_stored_one_again(driven):
+    results, _errors = driven
+    assert results['refused_exposure_unchanged'] is True
+    assert results['refused_exposure_box'] == f'{results["refused_exposure_stored"]:g}'
+    assert [each['reason'] for each in results['refused_exposure_told']] == ['out_of_range']
+
+
+def test_the_illumination_slider_stores_where_it_was_moved(driven):
+    results, _errors = driven
+    assert results['dragged_illumination_target'] != results['dragged_illumination_before']
+    assert results['dragged_illumination_stored'] is True
+    assert results['dragged_illumination_box'] == f'{results["dragged_illumination_target"]:g}'
+
+
+def test_the_led_button_lights_the_shown_channel_and_the_histogram_draws(driven):
+    results, _errors = driven
+    assert results['led_toggled'] is True
+    assert results['led_button'] == {'checked': True, 'text': 'LED on'}
+    assert results['histogram_drawn'] is True
+
+
+def test_auto_gain_greys_gain_and_exposure_while_it_runs(driven):
+    results, _errors = driven
+    assert results['auto_gain_offered'] is results['camera_supports_auto_gain'] is True
+    assert results['auto_gain_on_stored'] is True
+    assert results['auto_gain_on_rows_enabled'] == [False, False]
+    assert results['auto_gain_off_stored'] is True
+    assert results['auto_gain_off_rows_enabled'] == [True, True]
+
+
+def test_a_channel_button_shows_its_channel_and_the_panel_follows(driven):
+    results, _errors = driven
+    assert results['shown_moved'] is True
+    assert results['heading_after_move'].endswith(' Excitation')
+    assert results['heading_after_move'].startswith(results['checked_button_after_move'])
+    assert results['false_color_visible'] is True
+    assert (
+        results['illumination_box_after_move'] == f'{results["illumination_stored_after_move"]:g}'
+    )
+
+
+def test_false_colour_acquire_and_an_outside_write(driven):
+    results, _errors = driven
+    assert results['false_color_toggled'] is True
+    assert results['acquire_video_stored'] is True
+    assert results['outside_write_box'] == '7'
+
+
+def test_nothing_is_logged_as_an_error(driven):
+    _results, errors = driven
+    assert errors == []

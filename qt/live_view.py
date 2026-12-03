@@ -1,0 +1,755 @@
+# Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
+"""The live camera image: a QOpenGLWidget that draws the newest delivered frame.
+
+Where the frame comes from: ``scope.imaging.add_frame_listener``, not the
+session's ``ScopeDisplayThread``. The display thread is a pull loop built
+for the Kivy widget: it polls ``imaging.buffered_image`` (5 ms between
+empty polls), converts each 12-bit frame to 8 bits on the CPU with a LUT,
+copies it to bytes, and posts the bytes to the UI thread, all in Python,
+holding the interpreter for each step. The frame listener is a push: the
+camera's delivery thread calls it once per stored frame with the shared,
+read-only ``Frame`` record. Here the listener only keeps the record and asks
+Qt for a repaint, a few microseconds of Python on the camera's thread
+against its 24 ms budget; nothing polls, and no frame is converted or
+copied in Python. The paint uploads the frame's own pixels to a texture
+(8-bit as R8, 12- or 16-bit in a uint16 container as R16) and the fragment
+shader does what the Kivy path does on the CPU or in its shader: the scale
+from the frame's significant bits to full white, the black and white
+points, the channel's false colour, the crosshair. The interpreter is held
+for the listener and the paint's handful of calls; the texture upload goes
+through ctypes, which lets go of it (see ``_upload``), and Qt's own drawing
+and the compositor run in C++ without it.
+
+The repaint request is a queued signal, not a post to LVP's UI queue: what
+crosses threads is "draw the newest frame", which the widget's ``update()``
+coalesces by itself, and the frame record is read at the paint, so a paint
+never shows an older frame than the newest stored. Events and states that
+must run in order with other posts still go through ``ui_queue``.
+
+What the Kivy display does that this one does not yet: the bullseye focus
+map, live histogram equalisation, the engineering statistics overlay, the
+frame-validity dot, a reduced preview for slow GPUs
+(``preview_host_downscale``), and showing a run's saved frame on its own
+(a panel hands one to ``show_held``). There are no user flips or rotations
+in the Kivy display to port: its only flip is the texture's row order, which
+the quad's texture coordinates take here.
+"""
+
+from __future__ import annotations
+
+import collections
+import ctypes
+import dataclasses
+import logging
+import threading
+import time
+from typing import TYPE_CHECKING
+
+import numpy as np
+from PySide6.QtCore import QPointF, Qt, Signal, Slot
+from PySide6.QtGui import QMouseEvent, QOpenGLContext, QSurfaceFormat, QWheelEvent
+from PySide6.QtOpenGL import (
+    QOpenGLBuffer,
+    QOpenGLShader,
+    QOpenGLShaderProgram,
+    QOpenGLTexture,
+    QOpenGLVertexArrayObject,
+)
+from PySide6.QtOpenGLWidgets import QOpenGLWidget
+
+from _lumascope.modules import channel_record, gui_logger
+from _lumascope.modules.ui_queue import schedule_ui_latest
+
+if TYPE_CHECKING:
+    from _lumascope.drivers.camera import Frame
+    from _lumascope.modules.scope_session import ScopeSession
+
+logger = logging.getLogger('LVP.qt.live_view')
+
+# GL enums the paint passes by number, to QOpenGLFunctions and to the ctypes upload.
+_GL_COLOR_BUFFER_BIT = 0x00004000
+_GL_TRIANGLE_STRIP = 0x0005
+_GL_FLOAT = 0x1406
+_GL_VENDOR = 0x1F00
+_GL_RENDERER = 0x1F01
+_GL_VERSION = 0x1F02
+_GL_TEXTURE_2D = 0x0DE1
+_GL_RED = 0x1903
+_GL_RGB = 0x1907
+_GL_UNSIGNED_BYTE = 0x1401
+_GL_UNSIGNED_SHORT = 0x1403
+_GL_UNPACK_ALIGNMENT = 0x0CF5
+_GL_UNPACK_ALIGNMENT_DEFAULT = 4
+
+
+def _gl_function(context: QOpenGLContext, name: str, *argtypes) -> ctypes._CFuncPtr:
+    """The context's ``name`` as a ctypes function, whose calls run with the interpreter lock let go."""
+    address = context.getProcAddress(name.encode())
+    if not address:
+        raise RuntimeError(f"the live view's OpenGL context has no {name}")
+    return ctypes.CFUNCTYPE(None, *argtypes)(address)
+
+
+# The zoom range the Kivy viewer allows, and its wheel steps.
+ZOOM_MIN = 1.0
+ZOOM_MAX = 100.0
+ZOOM_IN_STEP = 1.1
+ZOOM_OUT_STEP = 0.8
+
+# How many paints the latency figures are taken over, and how many drawn
+# frames the interval percentiles the session's metrics log are.
+_LATENCY_WINDOW = 120
+_INTERVAL_WINDOW = 600
+
+_VERTEX_SHADER = """
+#version 330 core
+in vec2 position;
+out vec2 uv;
+uniform vec2 extent;
+uniform vec2 offset;
+void main() {
+    // The quad is the image, corners at -1..1, row 0 at the top: the
+    // frame's first row is the texture's first row, so v runs top-down.
+    uv = vec2((position.x + 1.0) * 0.5, (1.0 - position.y) * 0.5);
+    gl_Position = vec4(position * extent + offset, 0.0, 1.0);
+}
+"""
+
+_FRAGMENT_SHADER = """
+#version 330 core
+in vec2 uv;
+out vec4 fragment;
+uniform sampler2D image;
+uniform int layout_kind;      // 0 mono, 1 rgb
+uniform float to_full_scale;  // container full scale over the frame's own
+uniform float black;
+uniform float white;
+uniform vec3 colour;          // the channel's shown colour; gray is (1, 1, 1)
+uniform bool crosshair;
+uniform vec2 line_uv;         // one widget pixel, in texture coordinates
+void main() {
+    vec4 texel = texture(image, uv);
+    vec3 rgb;
+    if (layout_kind == 0) {
+        float v = clamp((texel.r * to_full_scale - black) / (white - black), 0.0, 1.0);
+        rgb = v * colour;
+    } else {
+        rgb = texel.rgb;
+    }
+    if (crosshair && (abs(uv.x - 0.5) < line_uv.x || abs(uv.y - 0.5) < line_uv.y)) {
+        rgb = mix(rgb, vec3(1.0), 0.6);
+    }
+    fragment = vec4(rgb, 1.0);
+}
+"""
+
+
+def request_gl_format() -> None:
+    """Ask for an OpenGL 3.3 core context with no multisampling; before the QApplication is built.
+
+    No multisampling, as the Kivy host: the live image is a photograph with
+    no aliased edges, and MSAA only adds GPU cost. A swap interval of 1 so
+    a paint waits for the display's refresh rather than tearing.
+    """
+    fmt = QSurfaceFormat()
+    fmt.setVersion(3, 3)
+    fmt.setProfile(QSurfaceFormat.OpenGLContextProfile.CoreProfile)
+    fmt.setSamples(0)
+    fmt.setSwapInterval(1)
+    QSurfaceFormat.setDefaultFormat(fmt)
+
+
+@dataclasses.dataclass(frozen=True)
+class LiveViewStats:
+    """The live view's own figures, as of the call.
+
+    Attributes:
+        display_fps: New frames drawn in the last second.
+        frames_drawn: New frames drawn since the view started.
+        frames_heard: Frames the listener was handed since the view started.
+        heard_to_paint_ms: The listener's hand-over to the start of the paint
+            that drew the frame: (median, 95th percentile, maximum) over the
+            last paints, or None before any.
+        arrival_to_swap_ms: The frame's arrival at the driver
+            (``Frame.arrived_ns``) to the swap of the paint that drew it,
+            on the scope's steady clock: (median, 95th percentile, maximum),
+            or None before any.
+        paint_ms: The paint's own Python and GL calls, upload included:
+            (median, 95th percentile, maximum), or None.
+    """
+
+    display_fps: float
+    frames_drawn: int
+    frames_heard: int
+    heard_to_paint_ms: tuple[float, float, float] | None
+    arrival_to_swap_ms: tuple[float, float, float] | None
+    paint_ms: tuple[float, float, float] | None
+
+
+def _spread(values: collections.deque) -> tuple[float, float, float] | None:
+    if not values:
+        return None
+    ordered = sorted(values)
+    return (
+        ordered[len(ordered) // 2],
+        ordered[min(len(ordered) - 1, int(len(ordered) * 0.95))],
+        ordered[-1],
+    )
+
+
+@dataclasses.dataclass(frozen=True)
+class _Held:
+    """A frame shown in place of the live view until ``until`` (monotonic s)."""
+
+    image: np.ndarray
+    significant_bits: int
+    channel: str | None
+    until: float
+
+
+class LiveView(QOpenGLWidget):
+    """The live image, zoomable and pannable, in the shown channel's colour.
+
+    ``start()`` subscribes to the camera's frames and ``stop()`` ends it;
+    both on the UI thread. ``stats()`` is the benchmark's read.
+    """
+
+    # Emitted from the camera's thread; queued onto the UI thread's update().
+    _repaint = Signal()
+    # The sensor pixel under the cursor, or (-1, -1) off the image.
+    cursorPixelChanged = Signal(int, int)
+
+    def __init__(self, session: ScopeSession, parent=None) -> None:
+        super().__init__(parent)
+        self._session = session
+        self._scope = session.scope
+        self.setMinimumSize(320, 240)
+        self.setMouseTracking(True)
+        self._repaint.connect(self.update, Qt.ConnectionType.QueuedConnection)
+        self.frameSwapped.connect(self._swapped)
+
+        # Written by the camera's thread, read by the paint: one reference
+        # each, so a read sees a whole record.
+        self._latest: Frame | None = None
+        self._latest_heard_ns = 0
+        self._repaint_asked = False
+        self._frames_heard = 0
+        self._listening = False
+
+        # The UI thread's own state.
+        self._held: _Held | None = None
+        self._uploaded_key: object = None
+        self._texture: QOpenGLTexture | None = None
+        self._texture_shape: tuple = ()
+        self._layout_kind = 0
+        self._to_full_scale = 1.0
+        self._image_wh = (0, 0)
+        self._colour = channel_record.GRAY
+        self._black = 0.0
+        self._white = 1.0
+        self._crosshair = False
+        self._zoom = 1.0
+        self._pan = QPointF(0.0, 0.0)  # in NDC units
+        self._drag_from: QPointF | None = None
+        self._cursor_fraction: tuple[float, float] | None = None
+        self._program: QOpenGLShaderProgram | None = None
+        self._vao: QOpenGLVertexArrayObject | None = None
+        self._vbo: QOpenGLBuffer | None = None
+        self._tex_sub_image: ctypes._CFuncPtr | None = None
+        self._generate_mipmap: ctypes._CFuncPtr | None = None
+        self.gl_description: str = ''
+
+        # Figures: draws in the last second, and the latency windows.
+        self._draw_times: collections.deque = collections.deque()
+        self._frames_drawn = 0
+        self._heard_to_paint = collections.deque(maxlen=_LATENCY_WINDOW)
+        self._arrival_to_swap = collections.deque(maxlen=_LATENCY_WINDOW)
+        self._paint_ms = collections.deque(maxlen=_LATENCY_WINDOW)
+        self._draw_intervals = collections.deque(maxlen=_INTERVAL_WINDOW)
+        self._painted_arrival_ns: int | None = None
+        self._figures_lock = threading.Lock()
+
+    # ---- the camera's side ----
+
+    def _on_frame(self, frame: Frame) -> None:
+        """The frame listener, on the camera's delivery thread: keep the record, ask for one repaint."""
+        self._latest = frame
+        self._latest_heard_ns = time.perf_counter_ns()
+        self._frames_heard += 1
+        if not self._repaint_asked:
+            self._repaint_asked = True
+            self._repaint.emit()
+
+    # ---- lifecycle, on the UI thread ----
+
+    def start(self) -> None:
+        """Subscribe to the camera's frames and follow the shown channel's colour."""
+        self._session.add_shown_channel_listener(self._shown_channel_moved)
+        self._session.add_settings_listener(self._settings_changed)
+        self._follow_colour()
+        self.follow_camera()
+
+    def follow_camera(self) -> None:
+        """Listen to the camera while it is connected; called at start and by the window's readout tick.
+
+        A camera that is absent at bring-up, or that went away, is listened
+        to again once the scope says it is connected.
+        """
+        connected = self._scope.camera_connected
+        if connected and not self._listening:
+            self._scope.imaging.add_frame_listener(self._on_frame, name='qt live view')
+            self._listening = True
+            gui_logger.display('LIVE_VIEW', 'live')
+        elif not connected and self._listening:
+            self._scope.imaging.remove_frame_listener(self._on_frame)
+            self._listening = False
+            gui_logger.display('LIVE_VIEW', 'camera disconnected')
+
+    @property
+    def listening(self) -> bool:
+        """Whether the view is subscribed to the camera's frames."""
+        return self._listening
+
+    def stop(self) -> None:
+        """Unsubscribe from the camera and the session; before the session's shutdown."""
+        self._session.remove_shown_channel_listener(self._shown_channel_moved)
+        self._session.remove_settings_listener(self._settings_changed)
+        if self._listening:
+            self._scope.imaging.remove_frame_listener(self._on_frame)
+            self._listening = False
+
+    def release_gl(self) -> None:
+        """Free the texture and buffers while the view's context still exists, made current to free them.
+
+        Called by the host before it deletes the window, and as the context
+        is about to go when a reparenting gives the widget a new one, whose
+        ``initializeGL`` then builds them again and the next paint uploads
+        the frame afresh. A texture still held when the interpreter ends is
+        freed with no context, which the driver cannot do.
+        """
+        logger.info(
+            f'[LVP Qt    ] live view GL released (texture held: {self._texture is not None})'
+        )
+        self.makeCurrent()
+        self._uploaded_key = None
+        self._texture_shape = ()
+        if self._texture is not None:
+            self._texture.destroy()
+            self._texture = None
+        if self._vbo is not None:
+            self._vbo.destroy()
+            self._vbo = None
+        if self._vao is not None:
+            self._vao.destroy()
+            self._vao = None
+        self._program = None
+        self.doneCurrent()
+
+    # ---- what is drawn ----
+
+    def show_held(
+        self, image: np.ndarray, significant_bits: int, *, seconds: float, channel: str | None
+    ) -> None:
+        """Show ``image`` in place of the live view for ``seconds``: a run's saved frame, a derived image.
+
+        Args:
+            image: Mono (H, W) uint8 or uint16, or (H, W, 3) uint8 in RGB order, as LVP
+                holds every colour image in memory.
+            significant_bits: The depth of each pixel's value.
+            seconds: How long it stays before live frames are drawn again.
+            channel: The channel a mono frame was taken for, drawn in that
+                channel's colour; None for a live-coloured or a colour image.
+        """
+        self._held = _Held(
+            np.ascontiguousarray(image), significant_bits, channel, time.monotonic() + seconds
+        )
+        self.update()
+
+    def set_crosshairs(self, shown: bool) -> None:
+        self._crosshair = shown
+        gui_logger.toggle('LIVE_VIEW_CROSSHAIRS', shown)
+        self.update()
+
+    def fit(self) -> None:
+        """Show the whole image, centred."""
+        self._zoom = 1.0
+        self._pan = QPointF(0.0, 0.0)
+        gui_logger.display('VIEW_ZOOM', 'fit')
+        self.update()
+
+    @property
+    def zoom(self) -> float:
+        return self._zoom
+
+    @property
+    def image_size(self) -> tuple[int, int]:
+        """The (width, height) of the frame drawn last, in sensor pixels; (0, 0) before one."""
+        return self._image_wh
+
+    @property
+    def cursor_fraction(self) -> tuple[float, float] | None:
+        """The cursor as fractions of the shown frame, row 0 at the top; None off the image."""
+        return self._cursor_fraction
+
+    def stats(self) -> LiveViewStats:
+        """The view's figures now; from any thread."""
+        with self._figures_lock:
+            since = time.monotonic() - 1.0
+            return LiveViewStats(
+                display_fps=float(sum(1 for t in list(self._draw_times) if t >= since)),
+                frames_drawn=self._frames_drawn,
+                frames_heard=self._frames_heard,
+                heard_to_paint_ms=_spread(self._heard_to_paint),
+                arrival_to_swap_ms=_spread(self._arrival_to_swap),
+                paint_ms=_spread(self._paint_ms),
+            )
+
+    def last_frame_description(self) -> dict | None:
+        """The newest delivered frame's shape, type, depth and brightest and mean value; None before one.
+
+        Reads the whole frame: for a check or a benchmark's record, never per frame.
+        """
+        frame = self._latest
+        if frame is None:
+            return None
+        image = frame.image
+        return {
+            'shape': list(image.shape),
+            'dtype': image.dtype.str,
+            'significant_bits': frame.significant_bits,
+            'max': int(image.max()),
+            'mean': float(image.mean()),
+            'seq': frame.seq,
+        }
+
+    def display_fps(self) -> float:
+        """New frames drawn in the last second (``DisplayRates``, for the session's metrics)."""
+        return self.stats().display_fps
+
+    def frame_interval_percentiles_ms(self) -> dict[str, float]:
+        """The intervals between drawn frames, ``p50``, ``p95``, ``p99``, ``max`` and ``n`` (``DisplayRates``)."""
+        with self._figures_lock:
+            intervals = sorted(self._draw_intervals)
+        if not intervals:
+            return {}
+
+        def at(share: float) -> float:
+            return intervals[min(len(intervals) - 1, int(len(intervals) * share))]
+
+        return {
+            'p50': at(0.50),
+            'p95': at(0.95),
+            'p99': at(0.99),
+            'max': intervals[-1],
+            'n': float(len(intervals)),
+        }
+
+    # ---- colour ----
+
+    def _shown_channel_moved(self, channel: str, lit: bool) -> None:
+        schedule_ui_latest((self, 'colour'), lambda dt: self._follow_colour())
+
+    def _settings_changed(self, paths: tuple[str, ...]) -> None:
+        schedule_ui_latest((self, 'colour'), lambda dt: self._follow_colour())
+
+    def _follow_colour(self) -> None:
+        """Draw live frames in the shown channel's colour: its display colour with false colour on, gray without."""
+        channel = self._session.shown_channel.channel
+        self._colour = self._colour_of(channel)
+        gui_logger.display('VIEW_FALSE_COLOR', channel_record.format_display_color(self._colour))
+        self.update()
+
+    def _colour_of(self, channel: str) -> tuple[float, float, float]:
+        false_colour = self._session.channel_settings(channel).false_color
+        return channel_record.shown_color(channel, false_colour, self._session.channel_colors)
+
+    # ---- GL ----
+
+    def initializeGL(self) -> None:
+        context = QOpenGLContext.currentContext()
+        context.aboutToBeDestroyed.connect(self.release_gl)
+        gl = context.functions()
+        fmt = context.format()
+        self.gl_description = (
+            f'OpenGL {fmt.majorVersion()}.{fmt.minorVersion()} '
+            f'{gl.glGetString(_GL_VERSION)} | {gl.glGetString(_GL_VENDOR)} | '
+            f'{gl.glGetString(_GL_RENDERER)}'
+        )
+        logger.info(f'[LVP Qt    ] live view context: {self.gl_description}')
+        self._tex_sub_image = _gl_function(
+            context,
+            'glTexSubImage2D',
+            ctypes.c_uint,
+            ctypes.c_int,
+            ctypes.c_int,
+            ctypes.c_int,
+            ctypes.c_int,
+            ctypes.c_int,
+            ctypes.c_uint,
+            ctypes.c_uint,
+            ctypes.c_void_p,
+        )
+        self._generate_mipmap = _gl_function(context, 'glGenerateMipmap', ctypes.c_uint)
+
+        program = QOpenGLShaderProgram(self)
+        if not program.addShaderFromSourceCode(QOpenGLShader.ShaderTypeBit.Vertex, _VERTEX_SHADER):
+            raise RuntimeError(f'live view vertex shader: {program.log()}')
+        if not program.addShaderFromSourceCode(
+            QOpenGLShader.ShaderTypeBit.Fragment, _FRAGMENT_SHADER
+        ):
+            raise RuntimeError(f'live view fragment shader: {program.log()}')
+        if not program.link():
+            raise RuntimeError(f'live view shader link: {program.log()}')
+        self._program = program
+
+        self._vao = QOpenGLVertexArrayObject(self)
+        self._vao.create()
+        self._vao.bind()
+        corners = np.array([-1, -1, 1, -1, -1, 1, 1, 1], dtype=np.float32)
+        self._vbo = QOpenGLBuffer(QOpenGLBuffer.Type.VertexBuffer)
+        self._vbo.create()
+        self._vbo.bind()
+        self._vbo.allocate(corners.tobytes(), corners.nbytes)
+        program.bind()
+        location = program.attributeLocation('position')
+        program.enableAttributeArray(location)
+        program.setAttributeBuffer(location, _GL_FLOAT, 0, 2, 0)
+        program.release()
+        self._vbo.release()
+        self._vao.release()
+
+    def _texture_for(self, image: np.ndarray) -> QOpenGLTexture:
+        """The texture ``image`` is uploaded into: kept while its shape and type stay, else made anew."""
+        shape = (image.shape, image.dtype.str)
+        if self._texture is not None and self._texture_shape == shape:
+            return self._texture
+        if self._texture is not None:
+            self._texture.destroy()
+        height, width = image.shape[:2]
+        texture = QOpenGLTexture(QOpenGLTexture.Target.Target2D)
+        if image.ndim == 3:
+            texture.setFormat(QOpenGLTexture.TextureFormat.RGB8_UNorm)
+        elif image.dtype == np.uint16:
+            texture.setFormat(QOpenGLTexture.TextureFormat.R16_UNorm)
+        else:
+            texture.setFormat(QOpenGLTexture.TextureFormat.R8_UNorm)
+        texture.setSize(width, height)
+        # A frame larger than the view is minified through mipmaps, as the
+        # Kivy texture is, so it does not alias; colour images (a bullseye
+        # map) keep exact pixels.
+        if image.ndim == 3:
+            texture.setMipLevels(1)
+            texture.setMinMagFilters(QOpenGLTexture.Filter.Nearest, QOpenGLTexture.Filter.Nearest)
+        else:
+            texture.setMipLevels(texture.maximumMipLevels())
+            texture.setMinMagFilters(
+                QOpenGLTexture.Filter.LinearMipMapLinear, QOpenGLTexture.Filter.Linear
+            )
+        texture.setWrapMode(QOpenGLTexture.WrapMode.ClampToEdge)
+        texture.allocateStorage()
+        self._texture = texture
+        self._texture_shape = shape
+        return texture
+
+    def _upload(self, image: np.ndarray, significant_bits: int) -> None:
+        """Copy ``image`` into the texture and rebuild its mipmaps, with the interpreter free for both calls.
+
+        The two GL calls go through ctypes, not ``QOpenGLTexture.setData``:
+        PySide6 keeps the interpreter lock for the whole of a wrapped C++
+        call, and the copy of a full frame into the driver is milliseconds
+        (``qt/bench/upload_gil.py`` measures each path), during which every
+        other Python thread, the camera's among them, would wait. A ctypes
+        foreign call lets go of the lock for its length. ``image`` is held by
+        this frame's reference until the call returns, and the driver has
+        copied the pixels by then.
+        """
+        texture = self._texture_for(image)
+        height, width = image.shape[:2]
+        if image.ndim == 3:
+            pixel_format, pixel_type = _GL_RGB, _GL_UNSIGNED_BYTE
+            self._to_full_scale = 1.0
+        elif image.dtype == np.uint16:
+            pixel_format, pixel_type = _GL_RED, _GL_UNSIGNED_SHORT
+            self._to_full_scale = 65535.0 / float((1 << significant_bits) - 1)
+        else:
+            pixel_format, pixel_type = _GL_RED, _GL_UNSIGNED_BYTE
+            self._to_full_scale = 255.0 / float((1 << significant_bits) - 1)
+        gl = QOpenGLContext.currentContext().functions()
+        texture.bind()
+        gl.glPixelStorei(_GL_UNPACK_ALIGNMENT, 1)
+        self._tex_sub_image(
+            _GL_TEXTURE_2D, 0, 0, 0, width, height, pixel_format, pixel_type, image.ctypes.data
+        )
+        gl.glPixelStorei(_GL_UNPACK_ALIGNMENT, _GL_UNPACK_ALIGNMENT_DEFAULT)
+        if texture.mipLevels() > 1:
+            self._generate_mipmap(_GL_TEXTURE_2D)
+        texture.release()
+        self._image_wh = (width, height)
+
+    def _extent(self) -> tuple[float, float]:
+        """The image's half-size in NDC at this zoom: contain-fit in the widget."""
+        width, height = self._image_wh
+        if width == 0 or height == 0 or self.width() == 0 or self.height() == 0:
+            return 1.0, 1.0
+        view_aspect = self.width() / self.height()
+        image_aspect = width / height
+        if image_aspect > view_aspect:
+            return self._zoom, self._zoom * view_aspect / image_aspect
+        return self._zoom * image_aspect / view_aspect, self._zoom
+
+    def paintGL(self) -> None:
+        begun = time.perf_counter_ns()
+        self._repaint_asked = False
+        frame = self._latest
+        heard_ns = self._latest_heard_ns
+
+        held = self._held
+        if held is not None and time.monotonic() >= held.until:
+            self._held = held = None
+        drew_live = False
+        if held is not None:
+            key = ('held', id(held))
+            if key != self._uploaded_key:
+                self._upload(held.image, held.significant_bits)
+                self._uploaded_key = key
+                self._layout_kind = 1 if held.image.ndim == 3 else 0
+            colour = self._colour_of(held.channel) if held.channel is not None else self._colour
+        elif frame is not None:
+            key = ('live', frame.seq)
+            if key != self._uploaded_key:
+                image = frame.image
+                if not image.flags.c_contiguous:
+                    image = np.ascontiguousarray(image)
+                self._upload(image, frame.significant_bits)
+                self._uploaded_key = key
+                self._layout_kind = 1 if image.ndim == 3 else 0
+                drew_live = True
+            colour = self._colour
+        else:
+            colour = self._colour
+
+        gl = QOpenGLContext.currentContext().functions()
+        gl.glClearColor(0.0, 0.0, 0.0, 1.0)
+        gl.glClear(_GL_COLOR_BUFFER_BIT)
+        if self._texture is not None and self._program is not None:
+            extent_x, extent_y = self._extent()
+            program = self._program
+            program.bind()
+            self._texture.bind(0)
+            program.setUniformValue1i(program.uniformLocation('image'), 0)
+            program.setUniformValue1i(program.uniformLocation('layout_kind'), self._layout_kind)
+            program.setUniformValue1f(program.uniformLocation('to_full_scale'), self._to_full_scale)
+            program.setUniformValue1f(program.uniformLocation('black'), self._black)
+            program.setUniformValue1f(program.uniformLocation('white'), self._white)
+            program.setUniformValue(program.uniformLocation('colour'), *colour)
+            program.setUniformValue1i(program.uniformLocation('crosshair'), int(self._crosshair))
+            ratio = self.devicePixelRatioF()
+            program.setUniformValue(
+                program.uniformLocation('line_uv'),
+                1.0 / max(1.0, extent_x * self.width() * ratio),
+                1.0 / max(1.0, extent_y * self.height() * ratio),
+            )
+            program.setUniformValue(program.uniformLocation('extent'), extent_x, extent_y)
+            program.setUniformValue(program.uniformLocation('offset'), self._pan.x(), self._pan.y())
+            self._vao.bind()
+            gl.glDrawArrays(_GL_TRIANGLE_STRIP, 0, 4)
+            self._vao.release()
+            self._texture.release()
+            program.release()
+
+        ended = time.perf_counter_ns()
+        with self._figures_lock:
+            self._paint_ms.append((ended - begun) / 1e6)
+            if drew_live:
+                self._frames_drawn += 1
+                now = time.monotonic()
+                if self._draw_times:
+                    self._draw_intervals.append((now - self._draw_times[-1]) * 1000.0)
+                self._draw_times.append(now)
+                while self._draw_times and self._draw_times[0] < now - 1.0:
+                    self._draw_times.popleft()
+                self._heard_to_paint.append((begun - heard_ns) / 1e6)
+                self._painted_arrival_ns = frame.arrived_ns
+            else:
+                self._painted_arrival_ns = None
+
+    @Slot()
+    def _swapped(self) -> None:
+        """A paint reached the screen: the arrival-to-swap figure of the live frame it drew."""
+        arrived = self._painted_arrival_ns
+        if arrived is None:
+            return
+        self._painted_arrival_ns = None
+        swapped = self._scope.host_steady_ns()
+        with self._figures_lock:
+            self._arrival_to_swap.append((swapped - arrived) / 1e6)
+
+    def resizeGL(self, w: int, h: int) -> None:
+        gui_logger.display('LIVE_VIEW_SIZE', f'{w}x{h}')
+
+    # ---- zoom, pan and the cursor ----
+
+    def _to_ndc(self, point: QPointF) -> QPointF:
+        return QPointF(
+            2.0 * point.x() / max(1, self.width()) - 1.0,
+            1.0 - 2.0 * point.y() / max(1, self.height()),
+        )
+
+    def wheelEvent(self, event: QWheelEvent) -> None:
+        steps = event.angleDelta().y()
+        if steps == 0:
+            return
+        factor = ZOOM_IN_STEP if steps > 0 else ZOOM_OUT_STEP
+        zoom = min(ZOOM_MAX, max(ZOOM_MIN, self._zoom * factor))
+        if zoom == self._zoom:
+            return
+        # Zoom about the cursor: the image point under it stays under it.
+        cursor = self._to_ndc(event.position())
+        scale = zoom / self._zoom
+        self._pan = QPointF(
+            cursor.x() - (cursor.x() - self._pan.x()) * scale,
+            cursor.y() - (cursor.y() - self._pan.y()) * scale,
+        )
+        if zoom == ZOOM_MIN:
+            self._pan = QPointF(0.0, 0.0)
+        self._zoom = zoom
+        gui_logger.display('VIEW_ZOOM', f'{zoom:.2f}')
+        self.update()
+
+    def mousePressEvent(self, event: QMouseEvent) -> None:
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._drag_from = self._to_ndc(event.position())
+
+    def mouseReleaseEvent(self, event: QMouseEvent) -> None:
+        if self._drag_from is not None:
+            gui_logger.display('VIEW_PAN', f'{self._pan.x():.3f},{self._pan.y():.3f}')
+        self._drag_from = None
+
+    def mouseDoubleClickEvent(self, event: QMouseEvent) -> None:
+        self.fit()
+
+    def mouseMoveEvent(self, event: QMouseEvent) -> None:
+        here = self._to_ndc(event.position())
+        if self._drag_from is not None and self._zoom > ZOOM_MIN:
+            self._pan = QPointF(
+                self._pan.x() + here.x() - self._drag_from.x(),
+                self._pan.y() + here.y() - self._drag_from.y(),
+            )
+            self._drag_from = here
+            self.update()
+        extent_x, extent_y = self._extent()
+        fx = (here.x() - self._pan.x() + extent_x) / (2.0 * extent_x)
+        fy = 1.0 - (here.y() - self._pan.y() + extent_y) / (2.0 * extent_y)
+        width, height = self._image_wh
+        if 0.0 <= fx <= 1.0 and 0.0 <= fy <= 1.0 and width > 0:
+            self._cursor_fraction = (fx, fy)
+            self.cursorPixelChanged.emit(
+                min(int(fx * width), width - 1), min(int(fy * height), height - 1)
+            )
+        else:
+            self._cursor_fraction = None
+            self.cursorPixelChanged.emit(-1, -1)
+
+    def leaveEvent(self, event) -> None:
+        self._cursor_fraction = None
+        self.cursorPixelChanged.emit(-1, -1)

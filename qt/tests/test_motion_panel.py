@@ -1,0 +1,114 @@
+# Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
+"""The Motion panel drives the simulated stage as a person does, and shows where the API says it is.
+
+Each case runs ``motion_panel_drive.py`` in a process of its own, from an
+installation of its own (``qt.testing``), offscreen: the drive presses the
+panel's controls and reports what the API then says and what the panel
+shows. One scope without a turret (LS850) and one with (LS850T), because
+the objective section is built differently for each and a jog needs a known
+objective, which the turret scope only has once a slot is assigned.
+"""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+
+import pytest
+
+from qt.testing import REPO, make_installation
+
+_SHOTS = REPO / 'qt' / '_shots'
+
+
+def _drive(microscope: str) -> tuple[dict, str]:
+    installation = make_installation(microscope=microscope, prefix='lvp_qt_motion_test_')
+    try:
+        shot = _SHOTS / f'motion_panel_{microscope.lower()}.png'
+        done = subprocess.run(
+            [
+                sys.executable,
+                '-m',
+                'qt.tests.motion_panel_drive',
+                str(installation.root),
+                str(shot),
+            ],
+            cwd=installation.root,
+            capture_output=True,
+            text=True,
+            timeout=400,
+        )
+        line = next(
+            (row for row in done.stdout.splitlines() if row.startswith('MOTION_PANEL_REPORT ')),
+            None,
+        )
+        assert done.returncode == 0 and line is not None, done.stdout[-3000:] + done.stderr[-3000:]
+        return json.loads(line.removeprefix('MOTION_PANEL_REPORT ')), installation.errors_log()
+    finally:
+        installation.remove()
+
+
+def _common(report: dict, errors: str) -> None:
+    # A fine X jog and a coarse Z jog move by the active objective's steps.
+    jog = report['jog_x']
+    assert jog['after'] - jog['before'] == pytest.approx(jog['step'], abs=0.5)
+    jog = report['jog_z']
+    assert jog['after'] - jog['before'] == pytest.approx(jog['step'], abs=0.5)
+    # A typed Z goes there; the box and the slider show it.
+    typed = report['typed_z']
+    assert typed['after'] == pytest.approx(1234.5, abs=0.5)
+    assert typed['box'] == '1234.50' and typed['slider'] == 1234
+    # A Z past the travel is the API's refusal, reported once, as asked for;
+    # Z stays and the box shows where it is.
+    refused = report['refused_z']
+    assert [o['title'] for o in refused['outcomes']] == ['Position Out of Range']
+    assert refused['outcomes'][0]['solicited'] is True
+    assert refused['after'] == pytest.approx(1234.5, abs=0.5) and refused['box'] == '1234.50'
+    # Set Z, away, Go to Set Z: back.
+    bookmark = report['bookmark_z']
+    assert bookmark['away'] != pytest.approx(bookmark['set'], abs=1)
+    assert bookmark['back'] == pytest.approx(bookmark['set'], abs=0.5)
+    # A click on the map at C4 moves the stage to C4, and the panel names it.
+    assert report['map_click_arrived'] is True
+    assert report['map_click']['well_label'] == 'C4'
+    assert 'well C4' in report['map_click']['state_line']
+    assert report['map_click']['boxes'] == ['41.38', '29.24']
+    assert report['typed_x']['at'] == pytest.approx(30, abs=0.05)
+    assert report['typed_x']['box'] == '30.00'
+    # The homes end with nothing reported; the whole-scope home greys the
+    # stage and Z controls while the lock holds, and frees them after.
+    assert report['home_z']['after'] == pytest.approx(0, abs=1)
+    assert report['home_z']['outcomes'] == []
+    stage = report['home_stage']
+    assert stage['greyed_while_homing'] and stage['z_greyed_too'] and stage['lock_named']
+    assert stage['freed_after'] and stage['outcomes'] == []
+    assert stage['positions_known'] == [True, True, True]
+    assert '[ERROR]' not in errors and 'Traceback' not in errors
+
+
+def test_on_a_scope_without_a_turret_every_stage_control_moves_the_stage_and_shows_it():
+    report, errors = _drive('LS850')
+    assert report['has_turret'] is False
+    start = report['shown_at_start']
+    assert start['turret_buttons'] == [] and start['objective'] == '20x Oly'
+    assert start['steps'].startswith('Jog steps (fine / coarse): XY ')
+    _common(report, errors)
+
+
+def test_on_a_turret_scope_a_slot_press_turns_it_and_asks_for_its_objective():
+    report, errors = _drive('LS850T')
+    assert report['has_turret'] is True
+    start = report['shown_at_start']
+    assert start['turret_buttons'] == ['< 1 >', '< 2 >', '< 3 >', '< 4 >']
+    # Not known: the API's own words, which say so.
+    assert 'unknown' in start['objective'] and start['steps'] == 'Jog steps: no objective'
+    # Slot 2 pressed: the turret turns there, its unassigned slot owes the
+    # question, and the answer assigns the proposed objective to slot 2.
+    assert report['turret_moved'] and report['question_opened']
+    after = report['after_turret']
+    assert after['checked'] == [2]
+    assert after['assigned']['2'] == report['question_proposed']
+    assert after['texts'][1] == report['question_proposed']
+    assert after['objective'] == f'{report["question_proposed"]} (position 2)'
+    _common(report, errors)

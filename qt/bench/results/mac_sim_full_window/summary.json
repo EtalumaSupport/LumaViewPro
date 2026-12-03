@@ -1,0 +1,127 @@
+{
+  "GIL wake-up late p50 (ms)": {
+    "qt": [
+      1.013
+    ]
+  },
+  "GIL wake-up late p95 (ms)": {
+    "qt": [
+      6.481
+    ]
+  },
+  "GIL wake-up late p99 (ms)": {
+    "qt": [
+      8.026
+    ]
+  },
+  "GIL wake-up late max (ms)": {
+    "qt": [
+      9.808
+    ]
+  },
+  "GIL wake-ups late > 2 ms (count in window)": {
+    "qt": [
+      2401
+    ]
+  },
+  "GIL wake-ups late > 5 ms (count in window)": {
+    "qt": [
+      1846
+    ]
+  },
+  "Camera fps (probe)": {
+    "qt": [
+      40.02
+    ]
+  },
+  "Displayed fps (new-frame swaps)": {
+    "qt": [
+      40.0
+    ]
+  },
+  "Frame-to-screen p50 (ms)": {
+    "qt": [
+      17.14
+    ]
+  },
+  "Frame-to-screen p95 (ms)": {
+    "qt": [
+      26.61
+    ]
+  },
+  "Frame-to-screen p99 (ms)": {
+    "qt": [
+      33.08
+    ]
+  },
+  "Frame-to-screen max (ms)": {
+    "qt": [
+      36.536
+    ]
+  },
+  "Shown-frame interval p95 (ms)": {
+    "qt": [
+      35.526
+    ]
+  },
+  "Input post-to-handler p50 (ms)": {
+    "qt": [
+      0.137
+    ]
+  },
+  "Input post-to-handler p95 (ms)": {
+    "qt": [
+      5.018
+    ]
+  },
+  "Input post-to-handler p99 (ms)": {
+    "qt": [
+      16.234
+    ]
+  },
+  "Input post-to-handler max (ms)": {
+    "qt": [
+      19.969
+    ]
+  },
+  "CPU mean (% of one core)": {
+    "qt": [
+      48.392
+    ]
+  },
+  "RSS median (MB)": {
+    "qt": [
+      593.3
+    ]
+  },
+  "Start: session created (s)": {
+    "qt": [
+      4.384
+    ]
+  },
+  "Start: first frame heard (s)": {
+    "qt": [
+      4.702
+    ]
+  },
+  "Start: first frame drawn (s)": {
+    "qt": [
+      4.707
+    ]
+  },
+  "Start: start finished (s)": {
+    "qt": [
+      10.602
+    ]
+  },
+  "Load average 1 min, median in window": {
+    "qt": [
+      2.514
+    ]
+  },
+  "The GUI's own display fps (median)": {
+    "qt": [
+      40.0
+    ]
+  }
+}

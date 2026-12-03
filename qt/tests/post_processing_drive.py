@@ -1,0 +1,179 @@
+# Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
+"""Drive the Post-processing panel over a simulated z-stack, in an installation of its own; print what it showed.
+
+Run as ``python qt/tests/post_processing_drive.py <installation root> <screenshot.png>``
+from the installation's folder (``test_post_processing_panel.py`` does). It
+brings a simulated session up in this process, saves a five-slice z-stack on
+brightfield, builds the panel on the offscreen platform, and presses its
+buttons as a person would: Z-Project on the stack's folder, then Quick
+Enhance of one slice through ``enhance``; then the Object Analysis panel's
+threshold, a method saved and loaded back, and a count of the folder. Each build runs through the panel's
+own path (the post-processing lane, the executor's reporting, the redraw).
+It prints one JSON line of what the panel showed and what landed on disk.
+"""
+
+from __future__ import annotations
+
+import json
+import pathlib
+import sys
+import time
+
+ROOT = pathlib.Path(sys.argv[1])
+SHOT = pathlib.Path(sys.argv[2])
+sys.path.insert(0, str(ROOT))
+
+from qt.testing import Installation, isolated_session  # noqa: E402
+
+from PySide6.QtWidgets import QApplication, QCheckBox, QPushButton  # noqa: E402
+
+
+class _HeldImages:
+    """Stands in for the live view, which needs OpenGL: records each image the panel holds."""
+
+    def __init__(self) -> None:
+        self.held: list[tuple[tuple[int, ...], int, float]] = []
+
+    def show_held(self, image, significant_bits, *, seconds, channel) -> None:
+        self.held.append((tuple(image.shape), significant_bits, seconds))
+
+
+def _wait_for(app: QApplication, done, timeout_s: float) -> bool:
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        app.processEvents()
+        if done():
+            return True
+        time.sleep(0.02)
+    return False
+
+
+def _press(panel, text: str) -> None:
+    button = next(b for b in panel.findChildren(QPushButton) if b.text() == text)
+    button.click()
+
+
+def main() -> None:
+    app = QApplication(['post_processing_drive', '-platform', 'offscreen'])
+    installation = Installation(ROOT)
+    with isolated_session(installation) as session:
+        from qt.dispatch import QtScheduler, install_ui_dispatcher
+        from qt.panels import PanelContext
+        from qt.panels.post_processing import PostProcessingPanel
+        from qt.panels.post_processing_cell_count import CellCountPanel
+
+        question = session.objective_question
+        if question is not None:
+            session.confirm_objective(question.proposed, slot=question.turret_slot)
+        session.update_settings('zstack.range', 20.0)
+        session.update_settings('zstack.step_size', 5.0)
+        session.update_settings('zstack.position', 'center')
+        session.set_channel_settings('BF', illumination_ma=5)
+        stacking = session.protocol_runner().start_zstack('BF', sequence_name='qt_pp_stack')
+        stacking.result(timeout=120)
+        stacking.files.result(timeout=60)
+        run_dir = stacking.progress().run_dir
+        slices = sorted(run_dir.glob('*.tiff'))
+        # Installed once the stack is saved: the waits above are a script's, not the window's.
+        install_ui_dispatcher()
+
+        live_view = _HeldImages()
+        scheduler = QtScheduler()
+        context = PanelContext(session=session, live_view=live_view, scheduler=scheduler)
+        panel = PostProcessingPanel(context)
+        panel.resize(460, 900)
+        panel.show()
+
+        panel.folder.set_folder(run_dir)
+        _press(panel, 'Z-Project')
+        projected = _wait_for(app, lambda: bool(panel.work.said()), 120)
+        projection_said = panel.work.said()
+        projections = sorted(str(p.relative_to(run_dir)) for p in run_dir.rglob('*zproj*'))
+
+        panel.enhance(slices[0])
+        enhanced = _wait_for(app, lambda: bool(panel.work.said()), 120)
+        enhance_said = panel.work.said()
+        _wait_for(app, lambda: False, 0.3)
+        panel.grab().save(str(SHOT))
+        enhanced_files = sorted(p.name for p in run_dir.rglob('*_enhanced*'))
+
+        # A Quick Enhance switch is a setting: the click writes it, the redraw shows the store.
+        denoise = next(b for b in panel.findChildren(QCheckBox) if b.text() == 'Denoise')
+        denoise_before = session.setting('quick_enhance.denoise_enabled')
+        denoise.click()
+        _wait_for(
+            app, lambda: session.setting('quick_enhance.denoise_enabled') != denoise_before, 30
+        )
+        _wait_for(app, lambda: False, 0.3)
+        denoise_after = session.setting('quick_enhance.denoise_enabled')
+        denoise_shown = denoise.isChecked()
+
+        # A folder that is not there: the API refuses, the executor reports it,
+        # and the panel shows no answer and nothing running.
+        panel.folder.set_folder(ROOT / 'no_such_folder')
+        _press(panel, 'Z-Project')
+        refused_cleared = _wait_for(app, lambda: panel.work._detail is None, 30)
+        refused_said = panel.work.said()
+        panel.close_panel()
+
+        # Object Analysis: a threshold set on the slider, the method saved
+        # and loaded back, then the stack's folder counted by it.
+        counting = CellCountPanel(context)
+        counting.resize(460, 900)
+        counting.show()
+        counting._threshold.setValue(35)
+        method_file = ROOT / 'method_35.json'
+        from qt.actions import submit
+
+        saved = []
+        submit(
+            session,
+            lambda: session.post_processing.save_cell_count_method(counting.method, method_file),
+            label='SAVE_CELL_COUNT_METHOD',
+            redraw=lambda: saved.append(True),
+        )
+        _wait_for(app, lambda: bool(saved), 30)
+        counting._threshold.setValue(10)
+        counting.load_method(method_file)
+        loaded = _wait_for(app, lambda: counting.method.threshold_pct == 35, 30)
+        counting.folder.set_folder(run_dir)
+        _press(counting, 'Count folder')
+        counted = _wait_for(app, lambda: bool(counting.work.said()), 120)
+        count_said = counting.work.said()
+        _wait_for(app, lambda: False, 0.3)
+        counting.grab().save(str(SHOT.with_name(SHOT.stem + '_cell_count.png')))
+        results = run_dir / 'results.csv'
+        counting.close_panel()
+        scheduler.shutdown()
+        print(
+            json.dumps(
+                {
+                    'run_dir': str(run_dir),
+                    'slices': [p.name for p in slices],
+                    'projected': projected,
+                    'projection_said': projection_said,
+                    'projections': projections,
+                    'enhanced': enhanced,
+                    'enhance_said': enhance_said,
+                    'enhanced_files': enhanced_files,
+                    'held': live_view.held,
+                    'denoise': [denoise_before, denoise_after, denoise_shown],
+                    'refused_cleared': refused_cleared,
+                    'refused_said': refused_said,
+                    'method_loaded_threshold': loaded,
+                    'counted': counted,
+                    'count_said': count_said,
+                    'results_rows': len(results.read_text().splitlines()) - 1
+                    if results.exists()
+                    else None,
+                    'last_save_folder': str(session.last_save_folder),
+                }
+            )
+        )
+    from _lumascope.modules.scope_session import ScopeSession
+
+    ScopeSession.set_ui_dispatcher(None)
+
+
+if __name__ == '__main__':
+    main()

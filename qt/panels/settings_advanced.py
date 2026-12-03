@@ -1,0 +1,437 @@
+# Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
+"""The Advanced Settings dialog: the scope model, motion, the camera's low-noise modes, the rate and length caps, the protocol options.
+
+The Kivy popup's rows (``ui/advanced_settings.py``), in its General /
+Camera / Protocol sections, in a non-modal dialog opened from the settings
+panel or the Settings menu. A row the attached hardware lacks is hidden,
+read from the scope's capabilities: the low-noise modes where the camera
+answered it has none, acceleration and the stage rows with no XY stage,
+stimulation with no firmware stimulation.
+
+Each row shows what is stored, read again at each redraw, and a change
+goes to its writer: ``update_settings`` for a plain setting, the camera's
+members for the low-noise modes, the session's for the model and the
+acceleration limit. Slider travel is the store's range, for display; the
+store or the member judges what is written and the redraw shows what it
+kept.
+"""
+
+from __future__ import annotations
+
+import typing
+
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QRegularExpressionValidator
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QComboBox,
+    QDialog,
+    QDialogButtonBox,
+    QFormLayout,
+    QGroupBox,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QSlider,
+    QVBoxLayout,
+    QWidget,
+)
+
+from _lumascope.modules import gui_logger
+from _lumascope.modules.settings_paths import (
+    ACCELERATION_PCT_MAX,
+    ACCELERATION_PCT_MIN,
+    CAPTURE_SHOWN_S_RANGE,
+    LIVE_VIEW_FPS_LIMIT,
+    VIDEO_MAX_FPS_LIMIT,
+)
+from _lumascope.modules.ui_queue import schedule_ui_latest
+
+from qt.actions import submit
+from qt.panels.settings_controls import (
+    GENERAL_ROWS,
+    PROTOCOL_ROWS,
+    STAGE_ROWS,
+    STIMULATION_ROW,
+    VIDEO_TIMESTAMP_ROW,
+    SettingRows,
+    show_row,
+)
+
+if typing.TYPE_CHECKING:
+    from _lumascope.modules.scope_session import ScopeSession
+
+_DIGITS = r'\d{0,6}'
+
+
+class _CapSlider(QWidget):
+    """A rate cap: a slider from 1 to ``limit``, whose position one past ``limit`` is no cap, stored as 0."""
+
+    def __init__(self, limit: int) -> None:
+        super().__init__()
+        self.limit = limit
+        row = QHBoxLayout(self)
+        row.setContentsMargins(0, 0, 0, 0)
+        self.slider = QSlider(Qt.Orientation.Horizontal)
+        self.slider.setRange(1, limit + 1)
+        self.value_label = QLabel()
+        self.value_label.setMinimumWidth(32)
+        self.slider.valueChanged.connect(lambda v: self.value_label.setText(self._words(v)))
+        row.addWidget(self.slider, 1)
+        row.addWidget(self.value_label)
+
+    def _words(self, position: int) -> str:
+        return 'Max' if position > self.limit else str(position)
+
+    def released_cap(self) -> int:
+        position = self.slider.value()
+        return 0 if position > self.limit else position
+
+    def show_cap(self, stored: int) -> None:
+        self.slider.blockSignals(True)
+        self.slider.setValue(self.limit + 1 if stored == 0 else int(stored))
+        self.slider.blockSignals(False)
+        self.value_label.setText(self._words(self.slider.value()))
+
+
+class AdvancedSettingsDialog(QDialog):
+    """The dialog; ``redraw`` shows every row's stored value and the hardware's gates."""
+
+    def __init__(self, session: ScopeSession, parent: QWidget | None) -> None:
+        super().__init__(parent)
+        self.session = session
+        self.setWindowTitle('Advanced Settings')
+        self.setModal(False)
+        self.setMinimumWidth(460)
+        self._rows = SettingRows(session, self.redraw)
+        self._models: list[str] = []
+        self._hearing = False
+
+        layout = QVBoxLayout(self)
+        self._body = QWidget()
+        body = QVBoxLayout(self._body)
+        body.setContentsMargins(0, 0, 0, 0)
+        body.addWidget(self._build_general())
+        body.addWidget(self._build_camera())
+        body.addWidget(self._build_protocol())
+        layout.addWidget(self._body)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        buttons.rejected.connect(self.close)
+        layout.addWidget(buttons)
+
+    # ---- building ----
+
+    def _labelled(self, form: QFormLayout, text: str, tip: str, field: QWidget) -> None:
+        label = QLabel(text)
+        label.setToolTip(tip)
+        field.setToolTip(tip)
+        form.addRow(label, field)
+
+    def _build_general(self) -> QGroupBox:
+        box = QGroupBox('General')
+        form = QFormLayout(box)
+        self._model = QComboBox()
+        self._model.activated.connect(self._model_picked)
+        self._labelled(
+            form,
+            'Lumascope model',
+            'The model of a microscope that does not report its own;\nit takes effect at its next start',
+            self._model,
+        )
+        accel = QWidget()
+        accel_row = QHBoxLayout(accel)
+        accel_row.setContentsMargins(0, 0, 0, 0)
+        self._accel_slider = QSlider(Qt.Orientation.Horizontal)
+        self._accel_slider.setRange(ACCELERATION_PCT_MIN, ACCELERATION_PCT_MAX)
+        self._accel_slider.sliderReleased.connect(self._accel_released)
+        self._accel_text = QLineEdit()
+        self._accel_text.setValidator(QRegularExpressionValidator(_DIGITS))
+        self._accel_text.setMaximumWidth(48)
+        self._accel_text.setAlignment(Qt.AlignmentFlag.AlignRight)
+        self._accel_text.editingFinished.connect(self._accel_typed)
+        self._accel_slider.valueChanged.connect(lambda v: self._accel_text.setText(str(v)))
+        accel_row.addWidget(self._accel_slider, 1)
+        accel_row.addWidget(self._accel_text)
+        self._labelled(
+            form, 'Acceleration max (%)', 'Maximum acceleration percentage for the X-Y stage', accel
+        )
+        self._accel_row = accel
+        for row in GENERAL_ROWS:
+            self._labelled(form, row.text, row.tip, self._rows.widget(row))
+        self._labelled(
+            form, STIMULATION_ROW.text, STIMULATION_ROW.tip, self._rows.widget(STIMULATION_ROW)
+        )
+        self._rest = QLabel()
+        self._rest.setToolTip('Set by rest_api in the settings file, with LumaViewPro closed')
+        form.addRow(self._rest)
+        return box
+
+    def _build_camera(self) -> QGroupBox:
+        box = QGroupBox('Camera')
+        form = QFormLayout(box)
+        self._hcg = QCheckBox()
+        self._hcg.clicked.connect(self._hcg_clicked)
+        self._labelled(
+            form,
+            'High conversion gain',
+            'Sensor low-noise mode: lower read noise for dim or fluorescence\nimaging, at the cost of dynamic range',
+            self._hcg,
+        )
+        self._lnr = QCheckBox()
+        self._lnr.clicked.connect(self._lnr_clicked)
+        self._labelled(
+            form,
+            'Line noise reduction',
+            'Camera filter that smooths horizontal stripes in the sensor readout',
+            self._lnr,
+        )
+        self._recording_fps = _CapSlider(VIDEO_MAX_FPS_LIMIT)
+        self._recording_fps.slider.sliderReleased.connect(
+            lambda: self._cap_released(self._recording_fps, 'video.max_fps', 'RECORDING_MAX_FPS')
+        )
+        self._labelled(
+            form,
+            'Recording max FPS',
+            'Most frames per second a recording keeps: manual recordings and\n'
+            'protocol video steps. Max keeps every frame the camera delivers.',
+            self._recording_fps,
+        )
+        self._video_limit = QLineEdit()
+        self._video_limit.setValidator(QRegularExpressionValidator(_DIGITS))
+        self._video_limit.setMaximumWidth(64)
+        self._video_limit.setAlignment(Qt.AlignmentFlag.AlignRight)
+        self._video_limit.editingFinished.connect(self._video_limit_typed)
+        self._labelled(
+            form,
+            'Video time limit (s)',
+            'Longest video, in seconds: a manual recording stops itself at this limit',
+            self._video_limit,
+        )
+        self._display_fps = _CapSlider(LIVE_VIEW_FPS_LIMIT)
+        self._display_fps.slider.sliderReleased.connect(
+            lambda: self._cap_released(self._display_fps, 'live_view_fps', 'DISPLAY_MAX_FPS')
+        )
+        self._labelled(
+            form,
+            'Display max FPS',
+            'Most frames per second the live view draws. Recordings and captures\nare not affected.',
+            self._display_fps,
+        )
+        shown = QWidget()
+        shown_row = QHBoxLayout(shown)
+        shown_row.setContentsMargins(0, 0, 0, 0)
+        self._capture_shown = QSlider(Qt.Orientation.Horizontal)
+        self._capture_shown.setRange(*CAPTURE_SHOWN_S_RANGE)
+        self._capture_shown_value = QLabel()
+        self._capture_shown_value.setMinimumWidth(32)
+        self._capture_shown.valueChanged.connect(
+            lambda v: self._capture_shown_value.setText(str(v))
+        )
+        self._capture_shown.sliderReleased.connect(self._capture_shown_released)
+        shown_row.addWidget(self._capture_shown, 1)
+        shown_row.addWidget(self._capture_shown_value)
+        self._labelled(
+            form,
+            'Capture shown (s)',
+            'Seconds a captured still or composite stays on screen before live view comes back',
+            shown,
+        )
+        self._labelled(
+            form,
+            VIDEO_TIMESTAMP_ROW.text,
+            VIDEO_TIMESTAMP_ROW.tip,
+            self._rows.widget(VIDEO_TIMESTAMP_ROW),
+        )
+        return box
+
+    def _build_protocol(self) -> QGroupBox:
+        box = QGroupBox('Protocol')
+        form = QFormLayout(box)
+        for row in PROTOCOL_ROWS + STAGE_ROWS:
+            self._labelled(form, row.text, row.tip, self._rows.widget(row))
+        return box
+
+    # ---- open and close ----
+
+    def showEvent(self, event) -> None:
+        if not self._hearing:
+            self._hearing = True
+            self.session.add_settings_listener(self._settings_changed)
+            self.session.add_status_listener(self._status_edge)
+        gui_logger.dialog('Advanced Settings', '')
+        self.redraw()
+        super().showEvent(event)
+
+    def closeEvent(self, event) -> None:
+        self._stop_hearing()
+        gui_logger.dialog_closed('Advanced Settings')
+        super().closeEvent(event)
+
+    def close_dialog(self) -> None:
+        """Close for good, at the window's close: stop hearing the session."""
+        self._stop_hearing()
+        self.close()
+
+    def _stop_hearing(self) -> None:
+        if self._hearing:
+            self._hearing = False
+            self.session.remove_settings_listener(self._settings_changed)
+            self.session.remove_status_listener(self._status_edge)
+
+    def _settings_changed(self, paths: tuple[str, ...]) -> None:
+        schedule_ui_latest((self, 'redraw'), lambda dt: self.redraw())
+
+    def _status_edge(self) -> None:
+        schedule_ui_latest((self, 'redraw'), lambda dt: self.redraw())
+
+    # ---- what a person does ----
+
+    def _model_picked(self, index: int) -> None:
+        model = self._models[index]
+        gui_logger.select('SCOPE', model)
+        session = self.session
+        submit(session, lambda: session.select_model(model), label='SCOPE', redraw=self.redraw)
+
+    def _accel_released(self) -> None:
+        value = self._accel_slider.value()
+        gui_logger.slider('ACCELERATION', value)
+        self._set_acceleration(value)
+
+    def _accel_typed(self) -> None:
+        # Left without an edit (focus passing through): nothing was asked.
+        if not self._accel_text.isModified():
+            return
+        typed = self._accel_text.text()
+        gui_logger.text_input('ACCELERATION', typed)
+        self._accel_text.setModified(False)
+        if not typed.isdigit():
+            self.redraw()
+            gui_logger.text_input('ACCELERATION_APPLIED', self._accel_text.text())
+            return
+        self._set_acceleration(int(typed))
+
+    def _set_acceleration(self, limit_pct: int) -> None:
+        session = self.session
+        submit(
+            session,
+            lambda: session.set_acceleration_limit_pct(limit_pct),
+            label='ACCELERATION_LIMIT',
+            redraw=self.redraw,
+            lane=session.motion_executor,
+        )
+
+    def _hcg_clicked(self, checked: bool) -> None:
+        gui_logger.select('HIGH_CONVERSION_GAIN', checked)
+        camera = self.session.scope.camera
+        submit(
+            self.session,
+            lambda: camera.set_high_conversion_gain(checked),
+            label='HIGH_CONVERSION_GAIN',
+            redraw=self.redraw,
+            lane=self.session.camera_executor,
+        )
+
+    def _lnr_clicked(self, checked: bool) -> None:
+        gui_logger.select('LINE_NOISE_REDUCTION', checked)
+        camera = self.session.scope.camera
+        submit(
+            self.session,
+            lambda: camera.set_line_noise_reduction(checked),
+            label='LINE_NOISE_REDUCTION',
+            redraw=self.redraw,
+            lane=self.session.camera_executor,
+        )
+
+    def _cap_released(self, cap: _CapSlider, path: str, record: str) -> None:
+        value = cap.released_cap()
+        gui_logger.slider(record, value)
+        self._write(path, value, record)
+
+    def _video_limit_typed(self) -> None:
+        # Left without an edit (focus passing through): nothing was asked.
+        if not self._video_limit.isModified():
+            return
+        typed = self._video_limit.text()
+        gui_logger.text_input('VIDEO_MAX_DURATION_S', typed)
+        self._video_limit.setModified(False)
+        if not typed.isdigit():
+            self.redraw()
+            gui_logger.text_input('VIDEO_MAX_DURATION_S_APPLIED', self._video_limit.text())
+            return
+        self._write('video.max_duration_s', int(typed), 'VIDEO_MAX_DURATION_S')
+
+    def _capture_shown_released(self) -> None:
+        value = self._capture_shown.value()
+        gui_logger.slider('CAPTURE_SHOWN_S', value)
+        self._write('capture_shown_s', value, 'CAPTURE_SHOWN_S')
+
+    def _write(self, path: str, value: object, record: str) -> None:
+        session = self.session
+        submit(
+            session, lambda: session.update_settings(path, value), label=record, redraw=self.redraw
+        )
+
+    # ---- drawing ----
+
+    def redraw(self) -> None:
+        if not self.isVisible():
+            return
+        session = self.session
+        scope = session.scope
+        caps = scope.capabilities
+        self._body.setEnabled(not session.controls_lock.run_lockout)
+
+        identity = scope.channel_identity
+        models = [model.id for model in scope.all_scope_models]
+        shown_model = identity.model if identity.model_named_by_board else session.selected_model
+        if shown_model not in models:
+            models.append(shown_model)
+        if models != self._models:
+            self._models = models
+            self._model.clear()
+            self._model.addItems(models)
+        self._model.setCurrentIndex(models.index(shown_model))
+        self._model.setEnabled(not identity.model_named_by_board)
+        if identity.model_named_by_board:
+            self._model.setToolTip('This microscope reports its own model')
+
+        show_row(self._accel_row, caps.has_xy_stage)
+        self._accel_slider.blockSignals(True)
+        self._accel_slider.setValue(session.acceleration_limit_pct)
+        self._accel_slider.blockSignals(False)
+        if not self._accel_text.isModified():
+            self._accel_text.setText(str(session.acceleration_limit_pct))
+
+        stim = caps.has_firmware_stim
+        show_row(self._rows.widget(STIMULATION_ROW), stim)
+        # The Qt window starts no REST server, whatever the settings say.
+        rest_enabled = session.setting('rest_api.enabled')
+        self._rest.setText(
+            'REST server: ' + ('Not served by the Qt window' if rest_enabled else 'Off')
+        )
+
+        # Offered unless the camera answered it lacks the mode: an unknown
+        # (its probe failed at bring-up) is offered, and the member asks the
+        # camera live.
+        hcg = caps.camera_supports_high_conversion_gain is not False
+        lnr = caps.camera_supports_line_noise_reduction is not False
+        camera = scope.camera
+        for box, offered, held in (
+            (self._hcg, hcg, camera.high_conversion_gain),
+            (self._lnr, lnr, camera.line_noise_reduction),
+        ):
+            show_row(box, offered)
+            box.setChecked(bool(offered and held))
+
+        self._recording_fps.show_cap(session.setting('video.max_fps'))
+        self._display_fps.show_cap(session.setting('live_view_fps'))
+        self._capture_shown.blockSignals(True)
+        self._capture_shown.setValue(int(session.setting('capture_shown_s')))
+        self._capture_shown.blockSignals(False)
+        self._capture_shown_value.setText(str(session.setting('capture_shown_s')))
+        if not self._video_limit.isModified():
+            self._video_limit.setText(str(session.setting('video.max_duration_s')))
+
+        for row in STAGE_ROWS:
+            show_row(self._rows.widget(row), caps.has_xy_stage)
+        self._rows.show()
