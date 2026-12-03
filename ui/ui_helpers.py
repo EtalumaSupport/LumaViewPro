@@ -859,35 +859,6 @@ def _home_settled(done, axis: str) -> None:
     run_reported(done.result, lambda: move_home_cb(axis), f'HOME_{axis}')
 
 
-# ============================================================================
-# Status Line Helpers
-# ============================================================================
-
-# A status-line readout is padded to the width of its largest value, so it
-# holds still as its value changes: the status line is drawn in Roboto, whose
-# digits, figure space and minus sign are all one width (a hyphen is not).
-# The window title is not used for readouts; the operating system draws it in
-# its own font, whose digits differ in width on macOS.
-FIGURE_SPACE = '\N{FIGURE SPACE}'
-MINUS = '\N{MINUS SIGN}'
-
-
-def fixed_number(value: float, *, whole_digits: int, decimals: int, signed: bool = False) -> str:
-    """A status-line readout padded to the width of its largest value.
-
-    For the readouts that open the left-aligned line (the frame rates, the
-    cursor's pixel and plate position), so the work after them holds still
-    as their values change. ``whole_digits`` and ``decimals`` are the largest value's; ``signed``
-    keeps a slot for a minus sign. A value larger than its width is shown
-    whole, never cut.
-    """
-    width = whole_digits + (1 + decimals if decimals else 0) + (1 if signed else 0)
-    digits = f'{abs(value):.{decimals}f}'
-    sign = MINUS if signed and value < 0 and float(digits) != 0 else ''
-    text = sign + digits
-    return FIGURE_SPACE * max(0, width - len(text)) + text
-
-
 def move_home_cb(axis):
     _handle_ui_update_for_axis(axis=axis)
 

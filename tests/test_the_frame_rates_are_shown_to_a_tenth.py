@@ -11,19 +11,21 @@ import ast
 
 from tests.ast_seams import find_def
 from ui.shader import frame_rate_title
-from ui.ui_helpers import FIGURE_SPACE as FS
 
 
-def test_the_rates_are_shown_to_a_tenth_for_the_camera_and_the_display():
-    # Each rate is padded to the width of 99.9 so the work after it holds still.
-    assert frame_rate_title(4.26, 4.31) == f'Camera: {FS}4.3 fps | Display: {FS}4.3 fps'
+def test_the_rates_are_shown_to_a_tenth_for_the_camera_and_the_display_unpadded():
+    assert frame_rate_title(4.26, 9.94) == 'Camera: 4.3 fps | Display: 9.9 fps'
     assert frame_rate_title(29.7, 30.0) == 'Camera: 29.7 fps | Display: 30.0 fps'
 
 
-def test_the_cameras_data_rate_is_said_in_the_cameras_part_when_given():
+def test_the_cameras_data_rate_is_said_in_the_cameras_part_when_given_unpadded():
     assert (
         frame_rate_title(29.7, 30.0, megabytes_per_s=123.4)
         == 'Camera: 29.7 fps, 123.4 MB/s | Display: 30.0 fps'
+    )
+    assert (
+        frame_rate_title(29.7, 30.0, megabytes_per_s=8.06)
+        == 'Camera: 29.7 fps, 8.1 MB/s | Display: 30.0 fps'
     )
 
 

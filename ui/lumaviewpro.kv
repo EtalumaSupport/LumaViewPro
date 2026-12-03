@@ -240,9 +240,9 @@
 
     # The status line: the live readouts, along the bottom below the live
     # view and the panels, so it covers no image. Roboto, the default font, draws
-    # every digit and the figure space at one width, so a readout padded to
-    # its largest value holds still as its value changes. Left-aligned, so a
-    # change in the length of what follows moves nothing before it.
+    # every digit at one width, so a readout's changing digits move nothing.
+    # Left-aligned, so a change in the length of what follows moves nothing
+    # before it.
     Label:
         id: status_line_id
         text: viewer_id.status_text

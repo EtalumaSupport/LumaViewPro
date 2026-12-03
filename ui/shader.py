@@ -14,7 +14,7 @@ from _lumascope.modules import gui_logger, live_work
 from _lumascope.modules.coord_transformations import PlateLocation
 from _lumascope.modules.exceptions import Refusal
 from _lumascope.modules.channel_record import GRAY, Color, format_display_color
-from ui.ui_helpers import fixed_number, schedule_ui_interval, work_item_text
+from ui.ui_helpers import schedule_ui_interval, work_item_text
 
 logger = logging.getLogger('LVP.ui.shader')
 
@@ -68,20 +68,22 @@ uniform vec4       color;
 """
 
 
+# The readouts are on the status line, never the window title: the operating
+# system draws the title in its own font, whose digits differ in width on
+# macOS, so a changing number slides the title sideways. The status line's
+# Roboto draws every digit at one width, so a number needs no padding.
 def frame_rate_title(
     camera_fps: float, display_fps: float, *, megabytes_per_s: float | None = None
 ) -> str:
     """The status line's frame-rate part, which opens the line.
 
-    Each rate to a tenth, at the width of 99.9, so the work after it holds
-    still as the rates change; ``megabytes_per_s``, the camera's data rate
-    (engineering mode), is said in the camera's part when given.
+    Each rate to a tenth, unpadded; ``megabytes_per_s``, the camera's data
+    rate (engineering mode), is said in the camera's part when given.
     """
-    camera = f'{fixed_number(camera_fps, whole_digits=2, decimals=1)} fps'
+    camera = f'{camera_fps:.1f} fps'
     if megabytes_per_s is not None:
-        camera += f', {fixed_number(megabytes_per_s, whole_digits=3, decimals=1)} MB/s'
-    display = fixed_number(display_fps, whole_digits=2, decimals=1)
-    return f'Camera: {camera} | Display: {display} fps'
+        camera += f', {megabytes_per_s:.1f} MB/s'
+    return f'Camera: {camera} | Display: {display_fps:.1f} fps'
 
 
 def work_title(work: tuple[live_work.WorkItem, ...], *, hold: tuple[str, float] | None) -> str:
@@ -114,21 +116,19 @@ def cursor_title(pixel: tuple[int, int] | None, plate: PlateLocation | Refusal |
     ``pixel`` is the sensor pixel under the cursor, None off the image;
     ``plate`` the API's answer for its plate position, in mm
     (``RuntimeState.frame_point_plate``): the refusal that says why it is
-    not known, or None off the image, shows the pixel alone.
+    not known, or None off the image, shows the pixel alone. Unpadded; the
+    plate position to a hundredth of a mm, with no sign on a value that
+    rounds to zero.
     """
     if pixel is None:
         return ''
     px, py = pixel
-    text = (
-        f' | Pixel: ({fixed_number(px, whole_digits=4, decimals=0)}, '
-        f'{fixed_number(py, whole_digits=4, decimals=0)})'
-    )
+    text = f' | Pixel: ({px:.0f}, {py:.0f})'
     if isinstance(plate, PlateLocation):
-        sx, sy = plate.x_mm, plate.y_mm
-        text += (
-            f' | Plate: ({fixed_number(sx, whole_digits=3, decimals=2, signed=True)}, '
-            f'{fixed_number(sy, whole_digits=3, decimals=2, signed=True)}) mm'
-        )
+        # Rounded first, and +0.0 turns the -0.0 a small negative rounds to
+        # into 0.0, so the readout never says "-0.00".
+        sx, sy = (round(v, 2) + 0.0 for v in (plate.x_mm, plate.y_mm))
+        text += f' | Plate: ({sx:.2f}, {sy:.2f}) mm'
     return text
 
 
