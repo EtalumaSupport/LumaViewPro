@@ -61,6 +61,9 @@ _JSON_PARSERS = {
     ('src/_lumascope/drivers/sim_wire/backend.py', 'MotorBoardSpec.motorconfig'): (
         "the simulated board's own config"
     ),
+    ('src/_lumascope/drivers/sim_wire/backend.py', 'El0940BuildSpec.image'): (
+        "a 5.0 firmware build's manifest, for the simulated board that runs it"
+    ),
     ('src/_lumascope/drivers/sim_wire/mp/channel.py', 'parse_state'): (
         "the simulated board's state"
     ),
