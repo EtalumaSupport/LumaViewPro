@@ -23,6 +23,7 @@ from _lumascope.modules.exceptions import (
     MoveFaultError,
     RunFailedError,
 )
+from tests.af_drives import FOCUS_TARGET_BF_MA
 from tests.test_composite_run_e2e import headless_settings, open_composite_session
 
 RESULT_TIMEOUT_S = 60.0
@@ -34,6 +35,7 @@ def af_session(tmp_path):
     # A protocol built from these focuses each step from the same Z.
     settings['BF']['autofocus'] = True
     settings['BF']['focus'] = 3000.0
+    settings['BF']['illumination_ma'] = FOCUS_TARGET_BF_MA
     with open_composite_session(settings) as (session, runner):
         # Clear of the travel limit the home leaves Z at, over a scene with a
         # focus there, so the sweep reaches its frames.

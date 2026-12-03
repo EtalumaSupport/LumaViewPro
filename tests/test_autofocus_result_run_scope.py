@@ -187,9 +187,12 @@ def _session_over_a_focus_target(tmp_path, *, in_focus=True):
     lies inside the sweep's window, off its start; without, a white field,
     every frame scoring zero, so the sweep has no usable score and chooses
     none."""
+    from tests.af_drives import FOCUS_TARGET_BF_MA
     from tests.test_composite_run_e2e import headless_settings, open_composite_session
 
-    with open_composite_session(headless_settings(tmp_path)) as (session, runner):
+    settings = headless_settings(tmp_path)
+    settings['BF']['illumination_ma'] = FOCUS_TARGET_BF_MA
+    with open_composite_session(settings) as (session, runner):
         motion = session.scope.motion
         limits = motion.axis_limits('Z')
         # Mid-travel, so the sweep's window fits inside Z's travel.

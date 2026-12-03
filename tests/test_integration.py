@@ -33,7 +33,7 @@ from tests.protocol_drives import a_claim_its_scope_asks
 from _lumascope.modules.run_outcome import EndingLatch
 from _lumascope.modules.image_mode import ImageCaptureConfig
 from _lumascope.modules.lumascope_api.illumination import LedState
-from tests.af_drives import park_z
+from tests.af_drives import FOCUS_TARGET_BF_MA, park_z
 from tests.scope_fakes import build_scope, channel_reading, home_sim_scope, swap_lanes
 from _lumascope.modules.lumascope_api._lumascope import scope_lane_closed
 from _lumascope.modules.sequential_io_executor import SequentialIOExecutor
@@ -586,7 +586,7 @@ class TestIntegrationAutofocus:
                 objective_id='10x Oly',
                 center_um=scope.motion.get_current_position('Z'),
                 led_color='BF',
-                led_illumination=5.0,
+                led_illumination=FOCUS_TARGET_BF_MA,
                 camera_gain=1.0,
                 camera_exposure=2.0,
                 run_ending=EndingLatch(),

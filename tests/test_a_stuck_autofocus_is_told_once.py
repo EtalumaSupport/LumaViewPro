@@ -27,6 +27,7 @@ from _lumascope.modules.exceptions import (
     ProtocolRunRefusedError,
     RunCleanupFailedError,
 )
+from tests.af_drives import FOCUS_TARGET_BF_MA
 from tests.test_composite_run_e2e import headless_settings, open_composite_session
 
 RESULT_TIMEOUT_S = 30.0
@@ -37,7 +38,9 @@ def af_session(tmp_path, monkeypatch):
     # The bound is the house's 30 s wedge threshold; a test cannot wait it
     # out, so it is shortened at the one name cleanup reads.
     monkeypatch.setattr(protocol_cleanup, '_AF_UNWIND_WAIT_S', 0.5)
-    with open_composite_session(headless_settings(tmp_path)) as (session, runner):
+    settings = headless_settings(tmp_path)
+    settings['BF']['illumination_ma'] = FOCUS_TARGET_BF_MA
+    with open_composite_session(settings) as (session, runner):
         # Clear of the travel limit the home leaves Z at, so the sweep's
         # window fits and it reaches its first capture.
         session.scope.motion.move_z(3000.0)

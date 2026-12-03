@@ -40,6 +40,7 @@ from _lumascope.modules.objectives_loader import ObjectiveLoader
 from _lumascope.modules.protocol import StepEditRefusedError
 from _lumascope.modules.protocol_time_estimator import ProtocolTimeEstimator
 from _lumascope.modules.scope_session import ScopeSession
+from tests.af_drives import FOCUS_TARGET_BF_MA
 from tests.protocol_fixtures import protocol_from_file
 from tests.scope_fakes import home_sim_scope
 from tests.settings_fixtures import complete_settings
@@ -106,7 +107,7 @@ def focusing_session():
     session.scope._camera_driver.set_test_pattern(True, 'focus_target')
     session.scope.imaging.enable_streaming()
     session.scope._camera_driver.set_focal_z(FOCAL_Z_UM)
-    session.set_channel_settings('BF', acquire='image')
+    session.set_channel_settings('BF', acquire='image', illumination_ma=FOCUS_TARGET_BF_MA)
     session.set_channel_settings('BF', focus_z_um=LAYER_FOCUS_UM)
     session.set_channel_settings('BF', autofocus=True)
     session.update_settings('zstack.step_size', STEP_UM)

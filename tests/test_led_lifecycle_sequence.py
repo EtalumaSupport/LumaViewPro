@@ -578,7 +578,7 @@ def af_run_runner_on(scope, executors):
 
 def _standalone_autofocus_on_lit_bf(scope, runner, tmp_path, *, ends):
     """The Autofocus button's run on BF, with BF already lit at the step's current."""
-    from tests.af_drives import AF_OBJECTIVE, PARKED_Z_UM
+    from tests.af_drives import AF_OBJECTIVE, FOCUS_TARGET_BF_MA, PARKED_Z_UM
 
     return _recorded_run(
         scope,
@@ -594,6 +594,7 @@ def _standalone_autofocus_on_lit_bf(scope, runner, tmp_path, *, ends):
                         'Objective': AF_OBJECTIVE,
                         'Z': PARKED_Z_UM,
                         # af_runner_on's light: the focus target unsaturated.
+                        'Illumination': FOCUS_TARGET_BF_MA,
                         'Exposure': 2.0,
                         'Gain': 1.0,
                     },
@@ -602,7 +603,7 @@ def _standalone_autofocus_on_lit_bf(scope, runner, tmp_path, *, ends):
         ],
         run_mode=SequencedCaptureRunMode.SINGLE_AUTOFOCUS,
         saves=False,
-        prelit=('BF', CHANNEL_ILLUMINATION['BF']),
+        prelit=('BF', FOCUS_TARGET_BF_MA),
         ends=ends,
     )
 
@@ -649,7 +650,7 @@ def _lit_as_each_autofocus_scan_step_starts(scope, runner, tmp_path, specs, **kw
     after the previous step's boundary has been applied, so what is lit then
     is what that boundary left lit through the move.
     """
-    from tests.af_drives import AF_OBJECTIVE, PARKED_Z_UM
+    from tests.af_drives import AF_OBJECTIVE, FOCUS_TARGET_BF_MA, PARKED_Z_UM
 
     lit_at = {}
 
@@ -658,7 +659,14 @@ def _lit_as_each_autofocus_scan_step_starts(scope, runner, tmp_path, specs, **kw
             r.channel for r in scope.illumination.led_states if r.state is LedState.LIT
         }
 
-    af_fields = {'Objective': AF_OBJECTIVE, 'Z': PARKED_Z_UM, 'Exposure': 2.0, 'Gain': 1.0}
+    # af_runner_on's light: the focus target unsaturated.
+    af_fields = {
+        'Objective': AF_OBJECTIVE,
+        'Z': PARKED_Z_UM,
+        'Illumination': FOCUS_TARGET_BF_MA,
+        'Exposure': 2.0,
+        'Gain': 1.0,
+    }
     _recorded_run(
         scope,
         runner,
