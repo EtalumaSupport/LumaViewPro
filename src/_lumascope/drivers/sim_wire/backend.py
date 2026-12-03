@@ -231,6 +231,7 @@ class MotorBoardSpec:
         config = self.motorconfig()
         ini_dir = _register_table_dir(self.dialect)
         files = {name: (ini_dir / name).read_bytes() for name in config['IniFiles'].values()}
+        files['main.mpy'] = (_PACKAGE / 'firmware' / f'motor-{self.dialect}.mpy').read_bytes()
         files['motorconfig.json'] = json.dumps(config).encode()
         files['sim_board.json'] = json.dumps(
             {
@@ -245,7 +246,6 @@ class MotorBoardSpec:
         ).encode()
         return BoardImage(
             runtime=str(runtime_path(self.dialect)),
-            firmware_mpy=str(_PACKAGE / 'firmware' / f'motor-{self.dialect}.mpy'),
             files=files,
             module_path=_module_path(self.timing),
             fault_targets=AXES,
@@ -277,8 +277,8 @@ class LedBoardSpec:
     def image(self) -> BoardImage:
         return BoardImage(
             runtime=str(runtime_path(LED_DIALECT)),
-            firmware_mpy=str(_PACKAGE / 'firmware' / f'led-{LED_DIALECT}.mpy'),
             files={
+                'main.mpy': (_PACKAGE / 'firmware' / f'led-{LED_DIALECT}.mpy').read_bytes(),
                 'sim_board.json': json.dumps(
                     {
                         'model': 'dac80508',
@@ -286,7 +286,7 @@ class LedBoardSpec:
                         'enable_pins': LED_ENABLE_PINS,
                         'oracle': self.oracle,
                     }
-                ).encode()
+                ).encode(),
             },
             module_path=_module_path(self.timing),
             # The firmware detects no fault in its DAC, so there is none to

@@ -113,13 +113,13 @@ _LAUNCH = (
 
 @dataclass(frozen=True)
 class BoardImage:
-    """Everything one board process needs: the runtime, the firmware, the
-    files the firmware reads at boot, and the module path that shadows the
+    """Everything one board process needs: the runtime, the board's files by
+    name (the firmware, whose `main` the board runs at its start, and what
+    the firmware reads at boot), and the module path that shadows the
     runtime's hardware modules; and the hardware faults a test can switch on,
     as the parts that can fail and the faults each can have."""
 
     runtime: str
-    firmware_mpy: str
     files: dict[str, bytes]
     module_path: tuple[str, ...]
     fault_targets: tuple[str, ...]
@@ -157,7 +157,6 @@ class _Process:
         for name, data in image.files.items():
             with open(os.path.join(workdir, name), 'wb') as f:
                 f.write(data)
-        shutil.copyfile(image.firmware_mpy, os.path.join(workdir, 'main.mpy'))
         faults_r, self.faults_w = os.pipe()
         env = dict(
             os.environ,

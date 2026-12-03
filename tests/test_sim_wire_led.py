@@ -128,7 +128,10 @@ class TestSpec:
 
     def test_the_image_runs_the_shipped_led_firmware_on_its_runtime(self):
         image = LED.image()
-        assert image.firmware_mpy.endswith('led-field.mpy')
+        assert (
+            image.files['main.mpy']
+            == (sim_backend._PACKAGE / 'firmware' / 'led-field.mpy').read_bytes()
+        )
         assert image.runtime == MOTOR.image().runtime
 
 
