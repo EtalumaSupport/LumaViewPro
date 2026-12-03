@@ -82,6 +82,9 @@ When you turn it off on the shown channel, the gain and exposure stay
 where the camera left them, replacing the values set before.
 The camera keeps the gain between [0]{.default setting="protocol.autogain.min_gain_db"} and [20 dB]{.default setting="protocol.autogain.max_gain_db"} and the exposure at or below
 [50 ms]{.default setting="ag_ae_max_exposure_ms.transmitted"} on a transmitted channel, [200 ms]{.default setting="ag_ae_max_exposure_ms.fluorescence"} on a fluorescence channel.
+On a fluorescence channel it raises the gain before it lengthens the
+exposure, to keep the LED on as briefly as possible; on a transmitted
+channel it keeps the gain low and lengthens the exposure first.
 With Auto Gain/Exp on, set the LED to 10 to 30 mA on a transmitted channel
 and 50 to 400 mA on a fluorescence channel.
 
