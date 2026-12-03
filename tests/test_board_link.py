@@ -1,0 +1,188 @@
+# Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
+"""The host's half of the 5.0 boards' language (`drivers/board_link.py`).
+
+The grammar is pinned on its two functions. The exchange is pinned against
+the firmware tree's own image, running in the simulator's MicroPython 1.19.1
+and 1.29.0 behind an emulated port: what the link reads is what the firmware
+wrote.
+"""
+
+import re
+
+import pytest
+
+from _lumascope.drivers import board_link
+from _lumascope.drivers.board_link import BoardLink, Reply, ReplyLine, build_request, read_line
+from _lumascope.drivers.exceptions import (
+    BoardNoReplyError,
+    BoardPortFailedError,
+    BoardReplyUnreadableError,
+    BoardReportedError,
+)
+from _lumascope.drivers.sim_wire.backend import El0940BuildSpec
+from _lumascope.drivers.sim_wire.port import EmulatedBoard
+from tests.wire_boards import WatchedPort
+
+# How long a reply may take before a test fails: a bound on a failure, never a
+# wait a pass depends on.
+_PATIENCE_S = 10.0
+
+_HEAP_VALUES = re.compile(r'free=\d+ alloc=\d+')
+
+
+def test_a_request_is_its_start_character_verb_arguments_and_id_on_one_line():
+    assert build_request('ON', ('5', '999.5'), 'k3') == b'>ON 5 999.5#k3\n'
+    assert build_request('POS', (), '7') == b'>POS#7\n'
+
+
+def test_a_request_the_grammar_does_not_allow_is_refused_where_it_is_built():
+    longest = 'A' * (board_link.LINE_LIMIT - len('>#k3\n'))
+    assert len(build_request(longest, (), 'k3')) == board_link.LINE_LIMIT
+    refused = {
+        'a verb in lower case': ('on', ('5',), 'k3'),
+        'no verb': ('', (), 'k3'),
+        'a verb with a space': ('ON 5', (), 'k3'),
+        'an empty argument': ('ON', ('5', ''), 'k3'),
+        'an argument with a space': ('ON', ('5 9',), 'k3'),
+        "an argument with the id's mark": ('ON', ('5#',), 'k3'),
+        'an argument with the start character': ('ON', ('>5',), 'k3'),
+        'an argument that is not ASCII': ('ON', ('5\xb5',), 'k3'),
+        'an argument with a line feed': ('ON', ('5\n',), 'k3'),
+        'no id': ('ON', ('5',), ''),
+        'an id of three': ('ON', ('5',), 'k3a'),
+        'an id in upper case': ('ON', ('5',), 'K3'),
+        'a line one byte over the limit': (longest + 'A', (), 'k3'),
+    }
+    built = {}
+    for name, (verb, arguments, request_id) in refused.items():
+        try:
+            built[name] = build_request(verb, arguments, request_id)
+        except ValueError:
+            pass
+    assert built == {}
+
+
+def test_a_line_is_read_as_one_of_the_four_kinds_or_as_none():
+    read = {
+        b'OK free=182304 alloc=9120 #k3': ReplyLine('OK', 'free=182304 alloc=9120', 'k3'),
+        b'OK #k3': ReplyLine('OK', '', 'k3'),
+        b'OK free=182304 alloc=9120': ReplyLine('OK', 'free=182304 alloc=9120', None),
+        b'OK': ReplyLine('OK', '', None),
+        b'ERR HW_ERROR ZeroDivisionError #a': ReplyLine('ERR', 'HW_ERROR ZeroDivisionError', 'a'),
+        b'ERR BAD_PARAM': ReplyLine('ERR', 'BAD_PARAM', None),
+        b'+ HEAP INFO REPL': ReplyLine('+', 'HEAP INFO REPL', None),
+        b'! BOOT board=led fw=5.0.0': ReplyLine('!', 'BOOT board=led fw=5.0.0', None),
+        # The first piece of a reply the bridge split, read as a line.
+        b'R': None,
+        b'OKAY #k3': None,
+        b'>>> ': None,
+        b'': None,
+        b'OK \xff #k3': None,
+    }
+    assert {line: read_line(line) for line in read} == read
+
+
+# parametrize-justified: each runtime is its own binary, running its own build
+@pytest.fixture(params=[('led-field', '1.19.1'), ('motor', '1.29.0')], ids=['mp1.19.1', 'mp1.29.0'])
+def wired(request):
+    """A board running one build of the tree, a port open to it, and the
+    link on that port: (link, board, port, the runtime's version)."""
+    build, micropython = request.param
+    board = EmulatedBoard(El0940BuildSpec(build).image())
+    port = WatchedPort(board, port='simwire:el0940', baudrate=115200, write_timeout=1)
+    yield BoardLink(port, f'[{build}]'), board, port, micropython
+    port.close()
+
+
+@pytest.mark.firmware_tier
+def test_a_reply_is_read_to_its_status_line(wired):
+    link, _board, _port, micropython = wired
+    reply = link.ask('INFO', timeout_s=_PATIENCE_S)
+    assert reply.data == ('HEAP INFO REPL',)
+    assert re.fullmatch(
+        r'board=(led|motor) fw=5\.0\.0 build=[0-9a-f]{8} proto=1 '
+        rf'mp={re.escape(micropython)} uid=e661410353494d01 reset=power',
+        reply.values,
+    ), reply.values
+
+
+@pytest.mark.firmware_tier
+def test_a_refused_request_raises_with_the_boards_code_and_the_next_is_answered(wired):
+    link, _board, _port, _ = wired
+    with pytest.raises(BoardReportedError) as refused:
+        link.ask('ON', '5', '999.5', timeout_s=_PATIENCE_S)
+    assert refused.value.code == 'UNKNOWN_CMD'
+    assert _HEAP_VALUES.fullmatch(link.ask('HEAP', timeout_s=_PATIENCE_S).values)
+
+
+@pytest.mark.firmware_tier
+def test_a_reply_that_comes_after_its_request_was_given_up_on_is_dropped(wired):
+    """The whole late reply, its data line and its status line, is in the
+    port when the next request is read: the next request's reply is its own."""
+    link, board, _port, _ = wired
+    board.delay_next_reply(0.5)
+    with pytest.raises(BoardNoReplyError):
+        link.ask('INFO', timeout_s=0.1)
+    assert link.ask('HEAP', timeout_s=_PATIENCE_S) == Reply(_HeapValues(), ())
+
+
+class _HeapValues:
+    """Equal to the values of a HEAP reply, whatever its two numbers."""
+
+    def __eq__(self, other):
+        return isinstance(other, str) and _HEAP_VALUES.fullmatch(other) is not None
+
+    def __repr__(self):
+        return f'<{_HEAP_VALUES.pattern}>'
+
+
+@pytest.mark.firmware_tier
+def test_a_reply_delivered_in_two_pieces_is_read_as_one_line(wired):
+    link, board, _port, _ = wired
+    board.split_next_reply(0.2)
+    assert link.ask('HEAP', timeout_s=_PATIENCE_S) == Reply(_HeapValues(), ())
+
+
+@pytest.mark.firmware_tier
+def test_a_line_nobody_asked_for_is_skipped(wired):
+    link, _board, port, _ = wired
+    # a stand-in by design: the tree writes no '!' line until its events are
+    # ruled, so the port is handed one as the board delivers its output.
+    port._deliver(b'! BOOT board=led fw=5.0.0\n')
+    assert link.ask('HEAP', timeout_s=_PATIENCE_S) == Reply(_HeapValues(), ())
+
+
+@pytest.mark.firmware_tier
+def test_a_request_over_the_limit_is_refused_before_any_write(wired):
+    link, _board, port, _ = wired
+    with pytest.raises(ValueError, match='at most 64 bytes'):
+        link.ask('INFO', 'A' * 60, timeout_s=_PATIENCE_S)
+    assert not port.wrote.is_set()
+
+
+@pytest.mark.firmware_tier
+def test_a_request_cut_short_does_nothing_and_the_next_gets_its_own_reply(wired):
+    """What the bridge leaves of a line it cut: a piece with no ending, which
+    the board still holds when the next request's start character arrives."""
+    link, _board, port, _ = wired
+    port.write(b'>HEAP 99')
+    reply = link.ask('INFO', timeout_s=_PATIENCE_S)
+    assert reply.data == ('HEAP INFO REPL',)
+    assert reply.values.startswith('board=')
+
+
+@pytest.mark.firmware_tier
+def test_a_whole_line_of_none_of_the_four_kinds_is_unreadable(wired):
+    link, board, _port, _ = wired
+    board.garble_next_reply()
+    with pytest.raises(BoardReplyUnreadableError):
+        link.ask('HEAP', timeout_s=_PATIENCE_S)
+    assert link.ask('HEAP', timeout_s=_PATIENCE_S) == Reply(_HeapValues(), ())
+
+
+@pytest.mark.firmware_tier
+def test_a_board_that_goes_away_is_a_failed_port(wired):
+    link, board, _port, _ = wired
+    board.unplug()
+    with pytest.raises(BoardPortFailedError):
+        link.ask('HEAP', timeout_s=_PATIENCE_S)

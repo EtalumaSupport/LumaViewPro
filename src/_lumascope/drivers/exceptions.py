@@ -113,6 +113,12 @@ class BoardReportedError(Fault, HardwareError):
 
     The firmware's own error, a refused status, or a handshake it did not
     complete: the board heard the command and said no.
+
+    Attributes:
+        code: The board's own error code where its firmware states one
+            (``UNKNOWN_CMD``, ``BAD_PARAM``, ``RANGE``, ``SAFETY``, ``BUSY``,
+            ``TIMEOUT``, ``HW_ERROR`` or ``NOT_PRESENT``); None from a
+            firmware that states none.
     """
 
     causes: ClassVar[dict[str, RefusalCause | None]] = {'board_reported_error': None}
@@ -123,6 +129,10 @@ class BoardReportedError(Fault, HardwareError):
         'A controller board in the microscope could not do what it was asked. Try '
         'again; if it happens again, restart LumaViewPro.'
     )
+
+    def __init__(self, words: str, *, code: str | None = None):
+        super().__init__(words)
+        self.code = code
 
 
 class MotionNotCompletedError(Fault, HardwareError):

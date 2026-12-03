@@ -15134,6 +15134,10 @@ A controller board answered that it could not do what it was asked.
 The firmware's own error, a refused status, or a handshake it did not
 complete: the board heard the command and said no.
 
+**Attributes**
+
+- `code`: The board's own error code where its firmware states one (`UNKNOWN_CMD`, `BAD_PARAM`, `RANGE`, `SAFETY`, `BUSY`, `TIMEOUT`, `HW_ERROR` or `NOT_PRESENT`); None from a firmware that states none.
+
 Reason `board_reported_error`: no cause, REST 500.
 
 <a id="BringUpError"></a>
