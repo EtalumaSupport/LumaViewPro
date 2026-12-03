@@ -267,8 +267,12 @@ def test_a_start_that_ends_after_its_client_has_closed_is_its_own_end_and_no_fau
 
     The guide's way to test a client: the job's loop closes with the
     ``with``, and the move is stopped by the session's shutdown after it.
+    The motor board runs at its own speed, so the move is still under way
+    when the shutdown comes: on the fast tier a loaded host reached the top
+    first, and the move ended arrived, with nothing to stop.
     """
     home_sim_scope(session.scope)
+    session.scope._motion_driver.set_timing_mode('realistic')
     top = session.scope.motion.axis_limits('Z').max_um
     with TestClient(build_app(session)) as client:
         started = client.post(
