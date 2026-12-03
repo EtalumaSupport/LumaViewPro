@@ -15,7 +15,6 @@ import datetime
 
 import pandas as pd
 
-from _lumascope.modules.notification_center import Severity
 from _lumascope.modules.protocol import Protocol
 from _lumascope.modules.sequenced_capture_runner import (
     SequencedCaptureRunMode,
@@ -78,14 +77,9 @@ def _scan_count(protocol: Protocol, max_scans=None) -> int:
     )
 
 
-def _notices(centre_posts):
-    return [n for n in centre_posts if n.severity == Severity.NOTICE]
-
-
-def test_period_zero_runs_one_scan(centre_posts):
+def test_period_zero_runs_one_scan():
     protocol = _protocol(period=datetime.timedelta(0), duration=datetime.timedelta(hours=1))
     assert _scan_count(protocol) == 1
-    assert len(_notices(centre_posts)) == 1, 'the user is told once that the run is a single scan'
 
 
 def test_a_run_capped_at_no_scans_takes_none_even_at_period_zero():
@@ -104,27 +98,24 @@ def test_period_zero_reloaded_from_tsv_runs_one_scan(tmp_path):
     assert _scan_count(reloaded) == 1
 
 
-def test_duration_zero_runs_one_scan(centre_posts):
+def test_duration_zero_runs_one_scan():
     protocol = _protocol(period=datetime.timedelta(minutes=10), duration=datetime.timedelta(0))
     assert _scan_count(protocol) == 1
-    assert len(_notices(centre_posts)) == 1
 
 
-def test_duration_shorter_than_one_period_runs_one_scan(centre_posts):
+def test_duration_shorter_than_one_period_runs_one_scan():
     protocol = _protocol(
         period=datetime.timedelta(hours=1), duration=datetime.timedelta(minutes=30)
     )
     assert _scan_count(protocol) == 1
-    assert len(_notices(centre_posts)) == 1
 
 
-def test_ordinary_protocol_count_is_unchanged_and_silent(centre_posts):
+def test_ordinary_protocol_count_is_unchanged():
     protocol = _protocol(
         period=datetime.timedelta(minutes=20), duration=datetime.timedelta(hours=2)
     )
     assert _scan_count(protocol) == 6
     assert _scan_count(protocol, max_scans=2) == 2
-    assert _notices(centre_posts) == [], 'a multi-scan run gets no single-scan notice'
 
 
 def test_exact_timedelta_arithmetic_is_kept():

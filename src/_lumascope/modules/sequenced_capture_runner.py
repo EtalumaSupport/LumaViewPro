@@ -383,6 +383,9 @@ class RunPlan:
     # by ``start()`` after the run has taken the scope, so a run refused at
     # any gate never says it clamped.
     clamped: list[tuple[str, str, float, float]]
+    # Why a full protocol scans once, told by ``start()`` beside ``clamped``
+    # and for the same reason: a run refused at a later gate never says it.
+    single_scan: SingleScanNotice | None
     run_mode: SequencedCaptureRunMode
     started_by: Caller
     sequence_name: str
@@ -732,25 +735,29 @@ class SequencedCaptureRunner:
             # than two periods runs its first scan only: the run loop
             # captures scan 1 at t=0, and a second scan needs a second
             # period inside the duration. The count is the protocol's own,
-            # divided exactly, and it alone decides the notice, so the
-            # notice and the count cannot disagree. A full protocol always
-            # has both: a loaded file and New each give one.
+            # divided exactly. A full protocol always has both: a loaded
+            # file and New each give one.
             n_scans = protocol.num_scans
-            if n_scans == 1:
-                from _lumascope.modules.notification_center import notifications
-
-                notifications.report_outcome(
-                    SingleScanNotice(period_s=protocol.period_s, duration_s=protocol.duration_s),
-                    solicited=False,
-                    category='Protocol',
-                )
-
             if max_scans is not None:
                 n_scans = min(n_scans, max_scans)
         else:
             n_scans = max_scans
 
         return n_scans
+
+    @staticmethod
+    def _single_scan_notice(
+        protocol: Protocol, run_mode: SequencedCaptureRunMode
+    ) -> SingleScanNotice | None:
+        """The notice a full protocol of one scan is told, from the count ``_calculate_num_scans`` reads.
+
+        The protocol's own count, before any ``max_scans`` caps it: a cap is
+        the caller's choice, not the schedule's, and says nothing about why
+        the protocol scans once.
+        """
+        if run_mode is not SequencedCaptureRunMode.FULL_PROTOCOL or protocol.num_scans != 1:
+            return None
+        return SingleScanNotice(period_s=protocol.period_s, duration_s=protocol.duration_s)
 
     def progress_snapshot(self) -> tuple[int, int]:
         """Atomic (n_scans, scan_count) for cross-thread readers.
@@ -1811,6 +1818,7 @@ class SequencedCaptureRunner:
             borrowed_claim=borrowed_claim,
             protocol=execution_protocol,
             clamped=clamped,
+            single_scan=self._single_scan_notice(execution_protocol, run_mode),
             run_mode=run_mode,
             # Read here, on the starter's own thread, where its host stamped it.
             started_by=current_caller(),
@@ -2140,6 +2148,12 @@ class SequencedCaptureRunner:
             notifications.report_outcome(
                 ValueClampedNotice(plan.clamped), solicited=True, category='Protocol'
             )
+        if plan.single_scan is not None:
+            # Here, before the run scope opens: an unattended run's scope
+            # holds back what nobody asked for, and this answers the start.
+            from _lumascope.modules.notification_center import notifications
+
+            notifications.report_outcome(plan.single_scan, solicited=True, category='Protocol')
 
         # How a Stop accepted during the setup below ended the run; None
         # while no Stop has been seen, and for every dispatched run.

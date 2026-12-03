@@ -6,7 +6,8 @@ The clause: `ScanStarted.period_s`, `ScanEnded.period_s` and
 scan. A single scan reported the protocol's schedule, a period it never
 keeps, so a client branching on `period_s` read every single scan as a
 timelapse. A full protocol whose duration is at least one period and under
-two is one scan as well, and is told so (`SingleScanNotice`).
+two is one scan as well, and is told so (`SingleScanNotice`), shown, once
+the run has started; a run refused at its start is told nothing of it.
 
 Driven end to end on the simulated scope, the progress read from the run's
 own operation while its scan runs.
@@ -16,9 +17,12 @@ import datetime
 import threading
 
 import pandas as pd
+import pytest
 
+from _lumascope.modules.exceptions import ProtocolRunRefusedError
 from _lumascope.modules.protocol import Protocol
 from _lumascope.modules.run_events import RunEvents
+from tests.disk_fakes import free_space_is
 from tests.protocol_fixtures import protocol_of
 from tests.test_a_late_write_records_its_frame import _step
 from tests.test_composite_run_e2e import headless_settings, open_composite_session
@@ -72,7 +76,8 @@ def _periods_seen(tmp_path, start_name, duration):
 
 
 def _single_scans_told(centre_posts):
-    return [post.message for post in centre_posts if post.title == 'Single Scan']
+    """The single-scan notices a person was shown, by their words."""
+    return [post.message for post in centre_posts if post.title == 'Single Scan' and post.shown]
 
 
 def test_a_single_scan_carries_no_period(tmp_path, centre_posts):
@@ -90,6 +95,20 @@ def test_a_protocol_of_one_scan_carries_no_period_and_is_told_why(tmp_path, cent
         'This run performs a single scan because the duration (0:00:01.500000) '
         'is shorter than two capture periods (0:00:01 each).'
     ]
+
+
+def test_a_protocol_of_one_scan_refused_at_its_start_is_not_told_it_scans_once(
+    tmp_path, monkeypatch, centre_posts
+):
+    # The disk gate is the start's last, after the scan count is known.
+    with open_composite_session(headless_settings(tmp_path)) as (_session, runner):
+        free_space_is(monkeypatch, 0)
+        with pytest.raises(ProtocolRunRefusedError) as refusal:
+            runner.start_protocol(
+                protocol=_protocol(_PERIOD * 1.5), parent_dir=str(tmp_path / 'runs')
+            )
+    assert refusal.value.reason == 'disk_space_insufficient'
+    assert [post.title for post in centre_posts if post.title == 'Single Scan'] == []
 
 
 def test_a_protocol_of_two_scans_carries_its_period(tmp_path, centre_posts):
