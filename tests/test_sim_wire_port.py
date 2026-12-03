@@ -191,6 +191,27 @@ def test_the_power_on_boot_ends_at_the_firmwares_first_wait_for_input_however_it
     assert not not_ended
 
 
+def test_a_simulated_board_answers_its_reset_cause_and_an_id_that_is_not_zeros():
+    # A firmware reports both at its start; a board has an eight-byte id and,
+    # started by its power, the power-on cause.
+    port = _open()
+    try:
+        port.write(b'\x03')
+        _wait_for(lambda: _at_repl(port), what='the REPL after Ctrl-C', limit=2.0)
+        _drain(port)
+        port.write(
+            b'import machine; print(len(machine.unique_id()), any(machine.unique_id()), '
+            b'machine.reset_cause() == machine.PWRON_RESET)\n'
+        )
+        got = bytearray()
+        _wait_for(
+            lambda: got.extend(port.read(4096)) or b'8 True True' in got,
+            what='the id and the cause',
+        )
+    finally:
+        port.close()
+
+
 # parametrize-justified: each dialect boots its own firmware emulator
 @pytest.mark.parametrize('dialect', sim_backend.DIALECTS)
 def test_ctrl_c_interrupts_the_running_firmware_into_the_repl(dialect):

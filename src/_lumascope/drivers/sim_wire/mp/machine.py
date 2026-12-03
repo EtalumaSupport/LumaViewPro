@@ -250,4 +250,18 @@ def freq(f: int | None = None) -> int:
 
 
 def unique_id() -> bytes:
-    return b'\x00' * 8
+    # Eight bytes, as the flash chip's id is on the board, and not all zeros:
+    # a board that answers zeros has no id to report.
+    return b'\xe6\x61\x41\x03SIM\x01'
+
+
+# The reset causes as the rp2 port numbers them.
+PWRON_RESET = 1
+WDT_RESET = 3
+
+
+def reset_cause() -> int:
+    # Every start the simulator makes is a power-on, or a soft reset after
+    # one, which leaves the cause as it was. A watchdog reset is not modelled:
+    # `reset()` ends the process.
+    return PWRON_RESET
