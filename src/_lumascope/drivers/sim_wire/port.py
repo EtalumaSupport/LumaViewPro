@@ -57,8 +57,9 @@ Tests reach the simulated hardware through the board:
   to it, and `state` returns the latest. The frames never reach the driver.
 - `unplug` / `replug` pull and restore the host cable; `reboot` restarts
   the firmware, which drops the connection as USB re-enumerates.
-- `drop_next_reply`, `delay_next_reply` and `garble_next_reply` spoil the
-  first line the board sends after the port's next write.
+- `drop_next_reply`, `delay_next_reply`, `split_next_reply` and
+  `garble_next_reply` spoil the first line the board sends after the port's
+  next write.
 """
 
 import os
@@ -510,6 +511,13 @@ class EmulatedBoard:
                 data = reply + data
                 self._holding = True
                 threading.Timer(seconds, self._release).start()
+            elif kind == 'split':
+                first = reply[: len(reply) // 2]
+                if self._port is not None:
+                    self._port._deliver(first)
+                data = reply[len(first) :] + data
+                self._holding = True
+                threading.Timer(seconds, self._release).start()
         if self._holding:
             self._held += data
             return
@@ -629,6 +637,19 @@ class EmulatedBoard:
         if seconds <= 0:
             raise ValueError(f'a reply is delayed by a positive time, not {seconds!r}')
         self._arm_reply('delay', seconds)
+
+    def split_next_reply(self, seconds: float) -> None:
+        """Deliver the next reply's first line in two pieces, the second, with
+        everything after it, ``seconds`` after the first: what the hub's UART
+        bridge has been seen to do to a reply.
+
+        Raises:
+            ValueError: ``seconds`` is not a positive time, or a reply fault
+                is already armed.
+        """
+        if seconds <= 0:
+            raise ValueError(f'the pieces of a reply are a positive time apart, not {seconds!r}')
+        self._arm_reply('split', seconds)
 
     def disarm_reply(self) -> None:
         """Take back an armed reply fault. One already taking a reply takes
