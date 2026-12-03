@@ -32,6 +32,9 @@
 #   MemoryError; its patch is upstream's fix (35f3f0a87d, carried by 1.28).
 # - 1.19 predates the compilers on current machines, so its warnings are not
 #   errors.
+# - 1.19's unix port has no sys.stdin.buffer or sys.stdout.buffer, which the
+#   board's 1.19 has and a firmware that reads and writes bytes uses; its
+#   patch adds them in the shape the later unix port has.
 # - Floats are single precision, as on the board: the RP2040 port builds
 #   MicroPython that way and the unix port defaults to double, so the same
 #   firmware arithmetic gives different results (47.92 prints as

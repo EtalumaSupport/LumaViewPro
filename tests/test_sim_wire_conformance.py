@@ -280,3 +280,25 @@ def test_the_runtime_computes_in_single_precision_as_the_board_does(dialect):
         check=True,
     ).stdout.split()
     assert out == ['True', '47.92']
+
+
+_BYTES_THROUGH_STDIO = (
+    'import sys\n'
+    'got = [sys.stdin.buffer.read(1) for _ in range(4)]\n'
+    'sys.stdout.buffer.write(repr((got, sys.stdin.buffer.readline())).encode())\n'
+)
+
+
+# parametrize-justified: each pinned runtime is its own binary and its own process
+@pytest.mark.parametrize('dialect', sim_backend.RUNTIME_TAGS)
+def test_the_runtime_reads_and_writes_its_console_as_bytes_as_the_board_does(dialect):
+    # A firmware that reads sys.stdin.buffer gets each byte as it was sent. Read
+    # as text, a byte that is not ASCII takes the bytes after it with it, so
+    # the request that follows it is lost.
+    out = subprocess.run(
+        [str(sim_backend.runtime_path(dialect)), '-c', _BYTES_THROUGH_STDIO],
+        input=b'A\xffB\nINFO\n',
+        capture_output=True,
+        check=True,
+    ).stdout
+    assert out == repr(([b'A', b'\xff', b'B', b'\n'], b'INFO\n')).encode()
