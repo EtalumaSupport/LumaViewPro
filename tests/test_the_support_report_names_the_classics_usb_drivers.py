@@ -3,8 +3,9 @@
 
 A Classic on a wrong or missing driver does not come up, and the report is
 what support reads. It writes ``diagnostics.read_camera_usb_bindings``, the
-camera connect's own read, as text and as JSON, and says when the host binds
-no driver at all.
+camera connect's own read, as text and as JSON, each identity in its state
+(an identity with no device plugged in is said so, never "on LumaViewPro's
+driver"), and says when the host binds no driver at all.
 
 The simulated FX2 is the bus, its binding the simulation's fault door.
 """
@@ -44,16 +45,14 @@ def test_a_classic_on_libusbk_is_written_not_ours_naming_its_driver(fx2_session,
     written = (tmp_path / 'camera_usb_bindings' / 'camera_usb_bindings.txt').read_text()
     assert f'Lumascope Classic ({FX2_FIRMWARE}): NOT usable' in written
     assert f'{FX2_FIRMWARE}\\SIMULATED (present): libusbK from simulated' in written
-    assert (
-        f"Lumascope Classic (Bootloader) ({FX2_BOOTLOADER}): on LumaViewPro's driver, started"
-        in written
-    )
+    # The firmware was uploaded at bring-up, so the bootloader is off the bus.
+    assert f'Lumascope Classic (Bootloader) ({FX2_BOOTLOADER}): no device plugged in' in written
     recorded = json.loads(
         (tmp_path / 'camera_usb_bindings' / 'camera_usb_bindings.json').read_text()
     )
-    assert [(i['hardware_id'], i['usable']) for i in recorded] == [
-        (FX2_BOOTLOADER, True),
-        (FX2_FIRMWARE, False),
+    assert [(i['hardware_id'], i['state']) for i in recorded] == [
+        (FX2_BOOTLOADER, 'no_device'),
+        (FX2_FIRMWARE, 'not_usable'),
     ]
 
 

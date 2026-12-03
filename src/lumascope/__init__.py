@@ -44,6 +44,9 @@ from _lumascope.drivers.simulated_camera import (
 from _lumascope.drivers.simulated_specimen import (
     Slide,
 )
+from _lumascope.drivers.usb_driver_binding import (
+    UsbIdentityState,
+)
 from _lumascope.lib.installed_packages import (
     PackagesNotAsPinnedError,
 )
@@ -900,6 +903,7 @@ __all__ = [
     'UsbCensusDevice',
     'UsbDeviceBinding',
     'UsbIdentityBindings',
+    'UsbIdentityState',
     'ValueClampedNotice',
     'Video',
     'VideoConfig',

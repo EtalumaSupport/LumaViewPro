@@ -53,6 +53,8 @@ from _lumascope.drivers.usb_driver_binding import (
     OUR_INF,
     DeviceBinding,
     StorePackage,
+    UsbIdentityState,
+    identity_state,
     read_package,
     store_inf_folder,
     store_packages,
@@ -261,9 +263,12 @@ def _present_devices_on(machine: Machine, ours: StorePackage) -> bool:
     The bind is read from what Windows bound, not from ``pnputil``'s exit
     code, which does not say which devices it moved; a device bound to
     ``ours`` that Windows did not start (a problem code) drives nothing, so
-    it is not bound either.
+    it is not bound either. With no device of either identity present,
+    nothing was bound, and the install is not complete: LumaViewPro's
+    Repair reads the same and fails, so the log and its answer agree.
     """
     complete = True
+    states = []
     for identity in IDENTITIES:
         try:
             bindings = machine.device_bindings(identity)
@@ -271,6 +276,7 @@ def _present_devices_on(machine: Machine, ours: StorePackage) -> bool:
             log.error(f'the devices of {identity} could not be read, so the bind is unknown: {e}')
             complete = False
             continue
+        states.append(identity_state(bindings))
         for binding in bindings:
             if not binding.present:
                 continue
@@ -280,6 +286,9 @@ def _present_devices_on(machine: Machine, ours: StorePackage) -> bool:
             elif not binding.started:
                 log.error(f'bound to {ours.inf} and not started by Windows: {binding.describe()}')
                 complete = False
+    if states and all(state is UsbIdentityState.NO_DEVICE for state in states):
+        log.error('no Lumascope Classic is present, so no device was bound')
+        complete = False
     return complete
 
 

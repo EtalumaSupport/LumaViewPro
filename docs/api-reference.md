@@ -266,6 +266,7 @@ NaN stays a NaN, and a key keeps its type.
 - [`TimestampSource`](#TimestampSource)
 - [`Trendline`](#Trendline)
 - [`UIMountPoint`](#UIMountPoint)
+- [`UsbIdentityState`](#UsbIdentityState)
 - [`VideoPhase`](#VideoPhase)
 - [`WorkKind`](#WorkKind)
 - [`ZProjectMethod`](#ZProjectMethod)
@@ -843,13 +844,13 @@ The remedy's own answer: `recover_file_writer` answers how many of the run's ima
 
 - `HardwareCommandRefusedError`: `'exclusive_activity_running'`, the file writer's recovery while a run, a diagnostic or a home holds the scope: the writer is recovered only while the scope is held by nothing, so no live run's captures are given up on.
 - `FileWriterNotStuckError`: the file writer's recovery when no write has stopped making progress; the writer will finish on its own, and recovering would lose images for nothing.
-- `CameraDriverRepairRefusedError`: the repair's `'repair_needs_windows'`, `'repair_needs_installed_build'`, `'repair_needs_driver_package'` (the installation is missing the Classic driver's files), `'no_classic_bindings'`, `'driver_already_ours'` (a camera is up, or every present device is on LumaViewPro's driver), `'repair_declined'` when the administrator's approval was not given, or `'driver_not_accepted'` when Windows did not take the package (declined at its question, or refused).
-- `CameraDriverRepairFailedError`: The repair's step could not start, could not write its log, did not finish, ended unsuccessfully, or left a present device off LumaViewPro's driver; the words name its log folder.
+- `CameraDriverRepairRefusedError`: the repair's `'repair_needs_windows'`, `'repair_needs_installed_build'`, `'repair_needs_driver_package'` (the installation is missing the Classic driver's files), `'no_classic_bindings'`, `'driver_already_ours'` (a camera is up, or every present device is on LumaViewPro's driver), `'no_classic_plugged_in'` (no device of either identity is plugged in), `'repair_declined'` when the administrator's approval was not given, or `'driver_not_accepted'` when Windows did not take the package (declined at its question, or refused).
+- `CameraDriverRepairFailedError`: The repair's step could not start, could not write its log, did not finish, ended unsuccessfully, left a present device off LumaViewPro's driver, or left no device of either identity on USB; the words name its log folder.
 - `CameraUsbLookupFailedError`: The bindings could not be read.
 
 **Outcomes by REST status**
 
-- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `exclusive_activity_running`; [`FileWriterNotStuckError`](#FileWriterNotStuckError): `file_writer_not_stuck`; [`CameraDriverRepairRefusedError`](#CameraDriverRepairRefusedError): `repair_declined`, `driver_not_accepted`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
+- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `exclusive_activity_running`; [`FileWriterNotStuckError`](#FileWriterNotStuckError): `file_writer_not_stuck`; [`CameraDriverRepairRefusedError`](#CameraDriverRepairRefusedError): `no_classic_plugged_in`, `repair_declined`, `driver_not_accepted`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
 - 422: [`CameraDriverRepairRefusedError`](#CameraDriverRepairRefusedError): `repair_needs_windows`, `repair_needs_installed_build`, `repair_needs_driver_package`, `no_classic_bindings`, `driver_already_ours`
 - 500: [`CameraDriverRepairFailedError`](#CameraDriverRepairFailedError): `camera_driver_repair_failed`; [`CameraUsbLookupFailedError`](#CameraUsbLookupFailedError): `camera_usb_lookup_failed`
 - 503: [`SessionClosingError`](#SessionClosingError): `session_closing`
@@ -13509,7 +13510,7 @@ A USB identity of a Lumascope Classic and each of its devices' drivers.
 - <a id="UsbIdentityBindings.devices"></a>`devices`: `tuple[UsbDeviceBinding, ...]` -- Every device of it, present or seen before.
 - <a id="UsbIdentityBindings.hardware_id"></a>`hardware_id`: `str` -- `USB\VID_04B4&PID_8613` (the bootloader) or `USB\VID_04B4&PID_EA17` (the running firmware).
 - <a id="UsbIdentityBindings.name"></a>`name`: `str` -- Its name in Device Manager.
-- <a id="UsbIdentityBindings.usable"></a>`usable`: `bool` -- False when a present device is on no driver, on a package not LumaViewPro's, or on LumaViewPro's and not started by Windows (a problem code), which the camera's connect refuses whatever else could drive it; a device seen before does not count, since it is matched afresh when plugged.
+- <a id="UsbIdentityBindings.state"></a>`state`: `UsbIdentityState` -- `NO_DEVICE` when no device of it is plugged in (a device seen before does not count, since it is matched afresh when plugged); `OURS_STARTED` when every device plugged in is on LumaViewPro's driver, started by Windows; `NOT_USABLE` when one is on no driver, on a package not LumaViewPro's, or on LumaViewPro's and not started by Windows (a problem code), which the camera's connect refuses whatever else could drive it.
 
 <a id="Video"></a>
 ## `lumascope.Video`
@@ -14632,6 +14633,25 @@ contract for that mount.
 
 - `left_sidebar.accordion` (`LEFT_SIDEBAR_ACCORDION`)
 
+<a id="UsbIdentityState"></a>
+### `lumascope.UsbIdentityState`
+
+Held in: [`UsbIdentityBindings.state`](#UsbIdentityBindings.state).
+
+What a USB identity of a Lumascope Classic has on the bus now.
+
+`NO_DEVICE`: no device of the identity is plugged in; a device seen
+before, on any package, is listed under it and does not count, since it
+is matched afresh when it is plugged in. `OURS_STARTED`: every device
+plugged in is on LumaViewPro's package, started by Windows.
+`NOT_USABLE`: a device plugged in is on no driver, on a package not
+LumaViewPro's, or on ours and not started (a problem code), which the
+camera's connect refuses; each device says which.
+
+- `no_device`
+- `ours_started`
+- `not_usable`
+
 <a id="VideoPhase"></a>
 ### `lumascope.VideoPhase`
 
@@ -15171,13 +15191,14 @@ question whether to install Etaluma's driver, and a binding that needs it.
 
 **Attributes**
 
-- `reason`: `'repair_needs_windows'` -- the computer is not Windows, which alone binds a USB device to a driver. `'repair_needs_installed_build'` -- LumaViewPro is running from source or from a build in `dist`, not from an installation. `'repair_needs_driver_package'` -- the installation is missing the driver step's executable or the Classic driver package. `'no_classic_bindings'` -- the scope reads no Classic USB device, such as a simulated one without an FX2. `'repair_declined'` -- the administrator's prompt was not approved. `'driver_not_accepted'` -- Windows did not take the package: installing it was declined at its question, or Windows refused it. `'driver_already_ours'` -- a camera is up, or every present device is on LumaViewPro's driver, started by Windows.
+- `reason`: `'repair_needs_windows'` -- the computer is not Windows, which alone binds a USB device to a driver. `'repair_needs_installed_build'` -- LumaViewPro is running from source or from a build in `dist`, not from an installation. `'repair_needs_driver_package'` -- the installation is missing the driver step's executable or the Classic driver package. `'no_classic_bindings'` -- the scope reads no Classic USB device, such as a simulated one without an FX2. `'repair_declined'` -- the administrator's prompt was not approved. `'driver_not_accepted'` -- Windows did not take the package: installing it was declined at its question, or Windows refused it. `'driver_already_ours'` -- a camera is up, or every present device is on LumaViewPro's driver, started by Windows. `'no_classic_plugged_in'` -- no device of either Classic USB identity is plugged in.
 
 | Reason | Cause | REST status |
 |---|---|---|
 | `driver_already_ours` | request | 422 |
 | `driver_not_accepted` | state | 409 |
 | `no_classic_bindings` | request | 422 |
+| `no_classic_plugged_in` | state | 409 |
 | `repair_declined` | state | 409 |
 | `repair_needs_driver_package` | request | 422 |
 | `repair_needs_installed_build` | request | 422 |

@@ -4,8 +4,9 @@
 ``DiagnosticsAPI.read_camera_usb_bindings`` answers both USB identities, the
 bootloader (8613) and the running firmware (EA17), from the same read the
 camera's connect checks, so REST, the SDK and the support report see what
-the connect saw, also when the camera did not come up. A present device on
-no driver, or on a package not LumaViewPro's, is unusable.
+the connect saw, also when the camera did not come up. Each identity is in
+one state: no device plugged in, on LumaViewPro's driver and started, or not
+usable (a present device on no driver, or on a package not LumaViewPro's).
 
 The simulated FX2 answers on a simulated LS620, its binding the simulation's
 fault door; the Windows read is stood in where SetupAPI is absent.
@@ -15,7 +16,11 @@ import pytest
 
 from _lumascope.drivers import fx2driver
 from _lumascope.drivers.usb_driver_binding import FX2_BOOTLOADER, FX2_FIRMWARE, DeviceBinding
-from _lumascope.modules.lumascope_api.diagnostics import UsbDeviceBinding, UsbIdentityBindings
+from _lumascope.modules.lumascope_api.diagnostics import (
+    UsbDeviceBinding,
+    UsbIdentityBindings,
+    UsbIdentityState,
+)
 from _lumascope.modules.scope_session import ScopeSession
 from tests.settings_fixtures import complete_settings
 
@@ -32,14 +37,15 @@ def fx2_session():
 def test_a_simulated_classic_reports_its_running_firmware_on_winusb(fx2_session):
     bootloader, firmware = fx2_session.scope.diagnostics.read_camera_usb_bindings()
 
-    # Uploaded at bring-up, so only the running firmware is on the bus.
+    # Uploaded at bring-up, so only the running firmware is on the bus: the
+    # bootloader has no device, which is not the same as one on our driver.
     assert bootloader == UsbIdentityBindings(
         hardware_id=FX2_BOOTLOADER,
         name='Lumascope Classic (Bootloader)',
-        usable=True,
+        state=UsbIdentityState.NO_DEVICE,
         devices=(),
     )
-    assert (firmware.hardware_id, firmware.usable) == (FX2_FIRMWARE, True)
+    assert (firmware.hardware_id, firmware.state) == (FX2_FIRMWARE, UsbIdentityState.OURS_STARTED)
     assert [(d.present, d.service, d.ours) for d in firmware.devices] == [(True, 'WinUSB', True)]
 
 
@@ -48,7 +54,7 @@ def test_a_running_firmware_rebound_to_libusbk_reads_unusable(fx2_session):
 
     _, firmware = fx2_session.scope.diagnostics.read_camera_usb_bindings()
 
-    assert firmware.usable is False
+    assert firmware.state is UsbIdentityState.NOT_USABLE
     assert [d.service for d in firmware.devices] == ['libusbK']
 
 

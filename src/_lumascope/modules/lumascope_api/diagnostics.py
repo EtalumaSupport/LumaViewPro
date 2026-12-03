@@ -20,6 +20,7 @@ import numpy as np
 
 from _lumascope.lib.real_numbers import is_finite_number
 from _lumascope.drivers.camera import CameraNodeHasNoValue, CameraNodeValue
+from _lumascope.drivers.usb_driver_binding import UsbIdentityState
 from _lumascope.lvp_logger import log_dir, logger
 from _lumascope.modules.finite_number import refuse_outside, refuse_unless_wait_s
 from _lumascope.modules.api_surface import Admission, ProgressCallback, api, api_fields
@@ -169,7 +170,7 @@ class UsbDeviceBinding(UsbBoundDriver):
     location: str | None
 
 
-@api_fields('hardware_id', 'name', 'usable', 'devices')
+@api_fields('hardware_id', 'name', 'state', 'devices')
 @dataclass(frozen=True)
 class UsbIdentityBindings:
     """A USB identity of a Lumascope Classic and each of its devices' drivers.
@@ -178,17 +179,19 @@ class UsbIdentityBindings:
         hardware_id: ``USB\\VID_04B4&PID_8613`` (the bootloader) or
             ``USB\\VID_04B4&PID_EA17`` (the running firmware).
         name: Its name in Device Manager.
-        usable: False when a present device is on no driver, on a package
-            not LumaViewPro's, or on LumaViewPro's and not started by Windows
-            (a problem code), which the camera's connect refuses whatever
-            else could drive it; a device seen before does not count, since
-            it is matched afresh when plugged.
+        state: ``NO_DEVICE`` when no device of it is plugged in (a device
+            seen before does not count, since it is matched afresh when
+            plugged); ``OURS_STARTED`` when every device plugged in is on
+            LumaViewPro's driver, started by Windows; ``NOT_USABLE`` when one
+            is on no driver, on a package not LumaViewPro's, or on
+            LumaViewPro's and not started by Windows (a problem code), which
+            the camera's connect refuses whatever else could drive it.
         devices: Every device of it, present or seen before.
     """
 
     hardware_id: str
     name: str
-    usable: bool
+    state: UsbIdentityState
     devices: tuple[UsbDeviceBinding, ...]
 
 
@@ -639,7 +642,7 @@ class DiagnosticsAPI:
             DEVICE_NAMES,
             FX2_BOOTLOADER,
             FX2_FIRMWARE,
-            unusable,
+            identity_state,
         )
 
         answer = []
@@ -651,7 +654,7 @@ class DiagnosticsAPI:
                 UsbIdentityBindings(
                     hardware_id=identity,
                     name=DEVICE_NAMES[identity],
-                    usable=not unusable(devices),
+                    state=identity_state(devices),
                     # Built field by field, so a field the driver's record
                     # gains or loses fails here rather than going unpublished.
                     devices=tuple(UsbDeviceBinding(**dataclasses.asdict(d)) for d in devices),

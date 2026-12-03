@@ -17,6 +17,7 @@ without elevation:
 
 from __future__ import annotations
 
+import enum
 import os
 import re
 from collections.abc import Callable, Mapping
@@ -319,6 +320,32 @@ def unusable(bindings: list[DeviceBinding]) -> list[DeviceBinding]:
     device is not: it is matched afresh when it is plugged in.
     """
     return [b for b in bindings if b.present and not (b.ours and b.started)]
+
+
+class UsbIdentityState(enum.StrEnum):
+    """What a USB identity of a Lumascope Classic has on the bus now.
+
+    ``NO_DEVICE``: no device of the identity is plugged in; a device seen
+    before, on any package, is listed under it and does not count, since it
+    is matched afresh when it is plugged in. ``OURS_STARTED``: every device
+    plugged in is on LumaViewPro's package, started by Windows.
+    ``NOT_USABLE``: a device plugged in is on no driver, on a package not
+    LumaViewPro's, or on ours and not started (a problem code), which the
+    camera's connect refuses; each device says which.
+    """
+
+    NO_DEVICE = 'no_device'
+    OURS_STARTED = 'ours_started'
+    NOT_USABLE = 'not_usable'
+
+
+def identity_state(bindings: list[DeviceBinding]) -> UsbIdentityState:
+    """The state of one identity's devices: ``unusable``'s refusal first, then whether any is plugged in."""
+    if unusable(bindings):
+        return UsbIdentityState.NOT_USABLE
+    if not any(b.present for b in bindings):
+        return UsbIdentityState.NO_DEVICE
+    return UsbIdentityState.OURS_STARTED
 
 
 def refuse_unusable(bindings: dict[str, list[DeviceBinding]]) -> None:

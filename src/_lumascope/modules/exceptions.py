@@ -1541,13 +1541,14 @@ class CameraDriverRepairRefusedError(Refusal, Exception):
             package: installing it was declined at its question, or Windows
             refused it. ``'driver_already_ours'`` -- a camera is up, or
             every present device is on LumaViewPro's driver, started by
-            Windows.
+            Windows. ``'no_classic_plugged_in'`` -- no device of either
+            Classic USB identity is plugged in.
     """
 
     title = 'Camera Driver Not Repaired'
-    # Declined and not accepted are the ones a person can answer by asking
-    # again; the others are answered the same until the host, the build or
-    # the binding changes.
+    # Declined, not accepted and not plugged in are the ones a person can
+    # answer by acting and asking again; the others are answered the same
+    # until the host, the build or the binding changes.
     causes: ClassVar[dict[str, RefusalCause]] = {
         'repair_needs_windows': RefusalCause.REQUEST,
         'repair_needs_installed_build': RefusalCause.REQUEST,
@@ -1556,6 +1557,7 @@ class CameraDriverRepairRefusedError(Refusal, Exception):
         'repair_declined': RefusalCause.STATE,
         'driver_not_accepted': RefusalCause.STATE,
         'driver_already_ours': RefusalCause.REQUEST,
+        'no_classic_plugged_in': RefusalCause.STATE,
     }
     _WORDS: ClassVar[dict[str, str]] = {
         'repair_needs_windows': (
@@ -1586,6 +1588,10 @@ class CameraDriverRepairRefusedError(Refusal, Exception):
         'driver_already_ours': (
             "The camera is up, or its USB devices are already on LumaViewPro's driver, started "
             'by Windows; there is nothing to repair.'
+        ),
+        'no_classic_plugged_in': (
+            'No Lumascope Classic is plugged in to this computer, so there is no driver to '
+            'repair. Plug the scope in, turn it on, and try again.'
         ),
     }
 

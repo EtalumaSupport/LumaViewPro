@@ -2497,6 +2497,7 @@ class ScopeSession:
         Its answer and its refusals are stated on ``apply_remedy``.
         """
         from _lumascope.modules import fx2_driver_step
+        from _lumascope.modules.lumascope_api.diagnostics import UsbIdentityState
         from _lumascope.modules.notification_center import notifications
         from _lumascope.modules.path_utils import launch_root
 
@@ -2510,8 +2511,15 @@ class ScopeSession:
         bindings = self.scope.diagnostics.read_camera_usb_bindings()
         if bindings is None:
             raise CameraDriverRepairRefusedError('no_classic_bindings')
-        if self.scope.camera_connected or all(identity.usable for identity in bindings):
+        states = {identity.state for identity in bindings}
+        if self.scope.camera_connected:
             raise CameraDriverRepairRefusedError('driver_already_ours')
+        if UsbIdentityState.NOT_USABLE not in states:
+            raise CameraDriverRepairRefusedError(
+                'driver_already_ours'
+                if UsbIdentityState.OURS_STARTED in states
+                else 'no_classic_plugged_in'
+            )
         step = launch_root() / fx2_driver_step.DRIVER_STEP_EXE
         exit_code = fx2_driver_step.run_as_administrator(
             step, 'install', fx2_driver_step.REPAIR_WAIT_S
@@ -2531,11 +2539,16 @@ class ScopeSession:
                 f'the driver step ended with exit code {exit_code}', logs
             )
         after = self.scope.diagnostics.read_camera_usb_bindings()
-        if not all(identity.usable for identity in after):
+        after_states = {identity.state for identity in after}
+        if UsbIdentityState.NOT_USABLE in after_states:
             raise CameraDriverRepairFailedError(
                 "the driver step finished and a device is still not on LumaViewPro's driver, "
                 'started by Windows',
                 logs,
+            )
+        if after_states == {UsbIdentityState.NO_DEVICE}:
+            raise CameraDriverRepairFailedError(
+                'the driver step finished and the scope is no longer on USB', logs
             )
         notifications.report_outcome(
             CameraDriverRepairedNotice(), solicited=True, category='Camera'
@@ -2578,14 +2591,16 @@ class ScopeSession:
                 ``'repair_needs_driver_package'`` (the installation is missing
                 the Classic driver's files), ``'no_classic_bindings'``,
                 ``'driver_already_ours'`` (a camera is up, or every present
-                device is on LumaViewPro's driver), ``'repair_declined'`` when the
-                administrator's approval was not given, or
+                device is on LumaViewPro's driver), ``'no_classic_plugged_in'``
+                (no device of either identity is plugged in), ``'repair_declined'``
+                when the administrator's approval was not given, or
                 ``'driver_not_accepted'`` when Windows did not take the
                 package (declined at its question, or refused).
             CameraDriverRepairFailedError: The repair's step could not start,
                 could not write its log, did not finish, ended unsuccessfully,
-                or left a present device off LumaViewPro's driver;
-                the words name its log folder.
+                left a present device off LumaViewPro's driver, or left no
+                device of either identity on USB; the words name its log
+                folder.
             CameraUsbLookupFailedError: The bindings could not be read.
         """
         remedies: dict[RemedyName, Callable[[], int | tuple[UsbIdentityBindings, ...]]] = {

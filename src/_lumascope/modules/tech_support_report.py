@@ -46,6 +46,7 @@ from _lumascope.drivers.usb_census import CensusDevice, read_device_list
 from _lumascope.drivers.usb_driver_binding import (
     BoundDriver,
     DeviceBinding,
+    UsbIdentityState,
     setupapi_log_excerpt,
     signing_facts,
     store_inf_folder,
@@ -173,6 +174,15 @@ def _without_api_keys(data: bytes) -> bytes:
 # The one part of an installation's data folder a report leaves out: the
 # GUI's pictures, which every installation of a release holds byte for byte.
 DATA_FOLDER_NOT_COPIED = ('icons',)
+
+# What the report says of each state of a Classic USB identity, above its devices.
+_IDENTITY_STATE_WORDS = {
+    UsbIdentityState.NO_DEVICE: 'no device plugged in',
+    UsbIdentityState.OURS_STARTED: "on LumaViewPro's driver, started",
+    UsbIdentityState.NOT_USABLE: (
+        "NOT usable: not on LumaViewPro's driver, or not started (each device says)"
+    ),
+}
 
 
 def _data_folder_not_copied(
@@ -2507,12 +2517,9 @@ class TechSupportReport:
             if bindings is None:
                 lines.append('Not read: this host binds no driver to a USB device.')
         for identity in bindings or ():
-            usable = (
-                "on LumaViewPro's driver, started"
-                if identity.usable
-                else "NOT usable: not on LumaViewPro's driver, or not started (each device says)"
+            lines.append(
+                f'{identity.name} ({identity.hardware_id}): {_IDENTITY_STATE_WORDS[identity.state]}'
             )
-            lines.append(f'{identity.name} ({identity.hardware_id}): {usable}')
             for device in identity.devices:
                 described = DeviceBinding(**dataclasses.asdict(device)).describe()
                 lines.append(f'  {described}')

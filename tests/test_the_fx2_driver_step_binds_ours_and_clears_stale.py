@@ -222,6 +222,7 @@ def test_a_package_that_cannot_enter_the_store_removes_nothing(tmp_path):
 def test_another_vendors_bootloader_package_goes_whole_and_the_log_names_its_ids(tmp_path, caplog):
     machine = _machine(tmp_path)
     acme = machine.publish(OTHER_VENDOR_BOOTLOADER)
+    machine.plug(FX2_BOOTLOADER, inf=acme)
 
     with caplog.at_level('INFO', logger='LVP.fx2_driver_step'):
         installed = fx2_driver_step.install(machine, _package_dir(tmp_path))
@@ -253,11 +254,13 @@ def test_past_devices_and_our_older_package_are_removed(tmp_path):
     )
     machine.plug(FX2_BOOTLOADER, present=False, inf=older)
     machine.plug(FX2_FIRMWARE, present=False, inf=older)
+    machine.plug(FX2_FIRMWARE)
 
     installed = fx2_driver_step.install(machine, _package_dir(tmp_path))
 
     assert installed is fx2_driver_step.Installed.BOUND
-    assert machine.devices == []
+    assert _bound(machine, FX2_BOOTLOADER) == []
+    assert _bound(machine, FX2_FIRMWARE) == [(True, 'Etaluma')]
     assert [p.driver_ver for p in machine.store_packages(FX2_FIRMWARE)] == [_shipped_driver_ver()]
 
 
@@ -289,6 +292,19 @@ def test_our_package_bound_and_not_started_by_windows_makes_the_install_incomple
         'not started by Windows' in r.getMessage() and 'problem code 31' in r.getMessage()
         for r in caplog.records
     )
+
+
+def test_no_classic_present_makes_the_install_incomplete(tmp_path, caplog):
+    # Nothing was bound, so the step does not say it bound the scope; its
+    # log says why, as Repair's failure points the person to it.
+    machine = _machine(tmp_path)
+    machine.plug(FX2_FIRMWARE, present=False, inf=machine.publish(LUMAVIEW_LIBUSBK))
+
+    with caplog.at_level('ERROR', logger='LVP.fx2_driver_step'):
+        installed = fx2_driver_step.install(machine, _package_dir(tmp_path))
+
+    assert installed is fx2_driver_step.Installed.INCOMPLETE
+    assert any('no Lumascope Classic is present' in r.getMessage() for r in caplog.records)
 
 
 def test_uninstall_removes_ours_and_restores_nothing(tmp_path):
@@ -401,8 +417,10 @@ def test_a_log_the_step_cannot_write_exits_with_its_own_code(tmp_path, monkeypat
 
 
 def test_repair_takes_over_a_pc_that_never_had_a_classic(tmp_path):
-    # The person runs Repair with the scope on the bus for the first time.
+    # The person runs Repair with the scope on the bus for the first time,
+    # on no driver.
     machine = _machine(tmp_path)
+    machine.plug(FX2_FIRMWARE)
 
     installed = fx2_driver_step.install(machine, _package_dir(tmp_path))
 
