@@ -278,7 +278,7 @@ class TestGetCurrentPlatePosition:
         scope.motion = MotionAPI.__new__(MotionAPI)
         scope.motion._scope = scope
         # Not disconnected: the lanes are open.
-        scope._io_executor.pending_shutdown = False
+        scope._lane_for.return_value.pending_shutdown = False
         with pytest.raises(HardwareCommandRefusedError) as refused:
             config_helpers.get_current_plate_position(scope, '96 well microplate')
         assert refused.value.reason == 'not_connected'

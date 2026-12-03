@@ -24,10 +24,10 @@ as arguments (a lane's task), through the project's code, the layers a
 decorator wraps around a function included. A call's target is read from
 what the simulated session's live objects hold, else from annotations, a
 local's assignment, a closure's cell or an import inside the function. A
-lane's receiver (``self._scope._camera_executor``, written out or through a
-local assigned it once) is evaluated on the live owner, so the IO and CAMERA
-lanes, which ask the claim, are told from the post-processing and file
-lanes, which do not.
+lane's receiver (``self._scope._lane_for(Board.CAMERA)``, written out or
+through a local assigned it once) is evaluated on the live owner, so the
+scope's lanes, which ask the claim, are told from the post-processing and
+file lanes, which do not.
 
 Its limit: a member that enters a door only through a call the walk
 cannot resolve is not caught by (1), and is not judged by (2).
@@ -53,6 +53,7 @@ from _lumascope.modules import api_surface, wire_encoding
 from _lumascope.modules.api_surface import Admission, admitted_by_of
 from _lumascope.modules.post_processing_api import PostProcessingAPI
 from _lumascope.modules.lumascope_api.camera import CameraAPI
+from _lumascope.modules.scope_parts import Board
 from _lumascope.modules.scope_session import ScopeSession
 from _lumascope.modules.sequential_io_executor import SequentialIOExecutor
 from _lumascope.rest import problems
@@ -239,10 +240,27 @@ class _Walk:
 
         The receiver is a chain of attributes from ``self``, or a local
         assigned one once, read on every live instance of the function's
-        class.
+        class; or such a chain's ``_lane_for(Board.X)``, the scope's lane for
+        a board, read for the board it names, or for every board when the
+        board is a variable.
         """
         names: list[str] = []
         receiver = scope.assigned_once(func.value) if isinstance(func, ast.Attribute) else None
+        boards: tuple[Board, ...] | None = None
+        if (
+            isinstance(receiver, ast.Call)
+            and isinstance(receiver.func, ast.Attribute)
+            and receiver.func.attr == '_lane_for'
+        ):
+            named = receiver.args[0] if receiver.args else None
+            boards = (
+                (Board[named.attr],)
+                if isinstance(named, ast.Attribute)
+                and isinstance(named.value, ast.Name)
+                and named.value.id == 'Board'
+                else tuple(Board)
+            )
+            receiver = receiver.func.value
         while isinstance(receiver, ast.Attribute):
             names.insert(0, receiver.attr)
             receiver = receiver.value
@@ -254,7 +272,9 @@ class _Walk:
             if isinstance(obj, owner):
                 for name in names:
                     obj = getattr(obj, name, None)
-                if isinstance(obj, SequentialIOExecutor):
+                if boards is not None and obj is not None:
+                    lanes += [obj._lane_for(board) for board in boards]
+                elif isinstance(obj, SequentialIOExecutor):
                     lanes.append(obj)
         if not lanes:
             return None

@@ -121,7 +121,7 @@ from _lumascope.modules.motor_defaults import read_motor_defaults
 from _lumascope.modules.path_utils import get_source_root, read_installation_file, resolve_data_file
 from _lumascope.modules.scope_capabilities import ScopeCapabilities
 from _lumascope.modules.activity_claim import ActivityClaim
-from _lumascope.modules.sequential_io_executor import SequentialIOExecutor
+from _lumascope.modules.sequential_io_executor import IOTask, SequentialIOExecutor
 from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any
 
@@ -2240,6 +2240,57 @@ class Lumascope:
         and not part of the L2 API surface.
         """
         return self._camera_executor
+
+    def _lane_for(self, board: Board) -> SequentialIOExecutor:
+        """The lane every command for ``board`` runs on, whichever sub-API sends it."""
+        return {
+            Board.MOTOR: self._io_executor,
+            Board.LED: self._io_executor,
+            Board.CAMERA: self._camera_executor,
+        }[board]
+
+    def _call_on_board(
+        self,
+        board: Board,
+        impl: Callable[..., Any],
+        name: str,
+        args: tuple = (),
+        kwargs: Mapping[str, Any] | None = None,
+        *,
+        timeout_s: float,
+        slow_task_threshold_sec: float | None = None,
+        falsifies_recording: bool = False,
+    ) -> Any:
+        """Run one command for ``board`` on its lane, for an external caller, and wait for it.
+
+        Serialized against every other command on that lane. A lane that
+        will not accept work tells the caller so, because the alternative is
+        `put` returning None and the command disappearing with nothing
+        raised and nothing logged.
+
+        The lane's ``call`` decides a refusal and raises it to the caller:
+        the lane is closed, or a run, a diagnostic or a home holds the scope
+        and this call is not made under its taking, or
+        ``falsifies_recording`` is set and a recording holds the scope.
+
+        slow_task_threshold_sec declares how long this command may take
+        before the elapsed-time WARNING means anything. Left None the task
+        inherits IOTask's default, which describes a SINGLE motion -- a
+        command that physically performs several will trip it every time it
+        succeeds. Distinct from timeout_s, which is the hung bound: this one
+        is "unusually slow, look at it", that one is "definitively stuck".
+        """
+        return self._lane_for(board).call(
+            IOTask(
+                action=impl,
+                args=args,
+                kwargs=dict(kwargs or {}),
+                slow_task_threshold_sec=slow_task_threshold_sec,
+                falsifies_recording=falsifies_recording,
+            ),
+            name,
+            timeout_s,
+        )
 
     def set_camera_override_key(self, key: object) -> None:
         """Take the key the camera lane's claim returned to the session.

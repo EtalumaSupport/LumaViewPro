@@ -32,7 +32,7 @@ from _lumascope.modules.exceptions import (
     HardwareCommandRefusedError,
     MissingPart,
 )
-from _lumascope.modules.scope_parts import Part
+from _lumascope.modules.scope_parts import Board, Part
 from _lumascope.modules.axes import Axis
 from _lumascope.drivers import host_clock
 from _lumascope.modules import wall_time
@@ -429,7 +429,7 @@ class DiagnosticsAPI:
     """
 
     # Wait bounds past the command's own serial timeout: queue time behind
-    # the IO lane's other work, which is a liveness margin, not a budget.
+    # the board's lane's other work, which is a liveness margin, not a budget.
     _BOARD_QUEUE_MARGIN_S = 30.0
     # A grab stop or start has been measured near 11 s on a Pylon body; a
     # cycle is one of each, so this bounds one cycle with room to spare.
@@ -1349,7 +1349,7 @@ class DiagnosticsAPI:
         """
         if timeout_s is not None:
             refuse_unless_wait_s(timeout_s, 'timeout_s')
-        board = self._diagnostic_board(target, command, 'send_diagnostic_command')
+        role, board = self._diagnostic_board(target, command, 'send_diagnostic_command')
 
         logger.debug(
             f'[SCOPE API ] send_diagnostic_command(target={target}, command={command!r}, '
@@ -1361,7 +1361,8 @@ class DiagnosticsAPI:
         if timeout_s is not None:
             # driver exchange_command keeps bare `timeout` (pyserial-shaped)
             kwargs['timeout'] = timeout_s
-        return self._scope.motion._dispatch_motion(
+        return self._scope._call_on_board(
+            role,
             board.exchange_command,
             'send_diagnostic_command',
             args=(command,),
@@ -1411,7 +1412,7 @@ class DiagnosticsAPI:
                 command was sent.
         """
         refuse_unless_wait_s(timeout_s, 'timeout_s')
-        board = self._diagnostic_board(target, command, 'send_diagnostic_command_multiline')
+        role, board = self._diagnostic_board(target, command, 'send_diagnostic_command_multiline')
 
         if end_markers is None:
             end_markers = ['PASS', 'FAIL', 'COMPLETE', 'DONE', 'ERROR']
@@ -1420,7 +1421,8 @@ class DiagnosticsAPI:
             f'[SCOPE API ] send_diagnostic_command_multiline(target={target}, '
             f'command={command!r}, timeout_s={timeout_s}, end_markers={end_markers})'
         )
-        return self._scope.motion._dispatch_motion(
+        return self._scope._call_on_board(
+            role,
             board.exchange_multiline,
             'send_diagnostic_command_multiline',
             args=(command,),
@@ -1535,7 +1537,8 @@ class DiagnosticsAPI:
         """
         self._scope.motion.refuse_absent('set_motor_fan_duty')
         refuse_outside(duty_pct, 'duty_pct', FAN_DUTY_PCT_RANGE)
-        self._scope.motion._dispatch_motion(
+        self._scope._call_on_board(
+            Board.MOTOR,
             self._set_motor_fan_duty_impl,
             'set_motor_fan_duty',
             args=(self._scope._motion_driver, duty_pct),
@@ -1596,7 +1599,8 @@ class DiagnosticsAPI:
         """
         self._refuse_no_led_engineering_mode('enter_led_engineering_mode')
         refuse_unless_wait_s(timeout_s, 'timeout_s')
-        self._scope.motion._dispatch_motion(
+        self._scope._call_on_board(
+            Board.LED,
             self._enter_led_engineering_mode_impl,
             'enter_led_engineering_mode',
             args=(self._scope._led_driver, timeout_s),
@@ -1624,7 +1628,8 @@ class DiagnosticsAPI:
                 needs a power cycle.
         """
         self._refuse_no_led_engineering_mode('exit_led_engineering_mode')
-        self._scope.motion._dispatch_motion(
+        self._scope._call_on_board(
+            Board.LED,
             self._exit_led_engineering_mode_impl,
             'exit_led_engineering_mode',
             args=(self._scope._led_driver,),
@@ -1698,7 +1703,7 @@ class DiagnosticsAPI:
     def read_led_currents_ma(self) -> dict[int, float | None]:
         """Read the measured current of every LED channel, in mA.
 
-        One pass over the board's channels on the IO lane. The v2 firmware
+        One pass over the board's channels on the LED board's lane. The v2 firmware
         answers these reads only in engineering mode; the caller enters it.
 
         Returns:
@@ -1715,7 +1720,8 @@ class DiagnosticsAPI:
                 current in it.
         """
         self._scope.illumination.refuse_controller_not_connected('read_led_currents_ma')
-        return self._scope.motion._dispatch_motion(
+        return self._scope._call_on_board(
+            Board.LED,
             self._read_led_currents_impl,
             'read_led_currents_ma',
             args=(self._scope._led_driver,),
@@ -1733,7 +1739,7 @@ class DiagnosticsAPI:
         The v2 firmware's selftest ramps each channel up to 500 mA and
         switches it off, a channel the API had lit included, and ends with
         every channel's output disabled, which no later light enables. So
-        after it, in one IO-lane task, the board's outputs are enabled and
+        after it, in the same task on the LED board's lane, the board's outputs are enabled and
         its all-off is written through the LED owner: the board and the
         API's record agree that every LED is dark, and a frame taken under
         the ramp does not count. Both are written even when the selftest
@@ -1766,7 +1772,8 @@ class DiagnosticsAPI:
         board = self._led_text_board('run_led_selftest')
         if self.led_info.command_set != LedCommandSet.V2:
             raise _lacking(Part.LED_SELFTEST, 'run_led_selftest')
-        return self._scope.motion._dispatch_motion(
+        return self._scope._call_on_board(
+            Board.LED,
             self._run_led_selftest_impl,
             'run_led_selftest',
             args=(board, timeout_s),
@@ -1841,8 +1848,11 @@ class DiagnosticsAPI:
             return f'dltl{round(value / 1_000_000)}M'
         return 'dltlunknown'
 
-    def _diagnostic_board(self, target: str, command: str, member: str):
-        """The driver board a diagnostic command for ``target`` goes to, once it may be sent.
+    def _diagnostic_board(self, target: str, command: str, member: str) -> tuple[Board, object]:
+        """The board a diagnostic command for ``target`` goes to, and its driver, once it may be sent.
+
+        The board names the lane the command runs on, the one every other
+        command for that board takes.
 
         The board's presence is the question every command for it asks, in
         the same words: a board lost mid-session stays lost until
@@ -1859,11 +1869,11 @@ class DiagnosticsAPI:
         target = target.lower() if isinstance(target, str) else target
         if target == 'led':
             _refuse_led_verb(command)
-            return self._led_text_board(member)
+            return Board.LED, self._led_text_board(member)
         if target in ('motor', 'motion'):
             _refuse_motor_verb(command)
             self._scope.motion.refuse_absent(member)
-            return self._text_board(self._scope._motion_driver, member)
+            return Board.MOTOR, self._text_board(self._scope._motion_driver, member)
         raise ValueError(f"{member}: unknown target {target!r} (expected 'led' or 'motor')")
 
     def _led_text_board(self, member: str):

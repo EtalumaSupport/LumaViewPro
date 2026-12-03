@@ -63,7 +63,7 @@ from _lumascope.modules.exceptions import (
     MoveWaitExpiredError,
     PositionOutOfRangeError,
 )
-from _lumascope.modules.scope_parts import Part
+from _lumascope.modules.scope_parts import Board, Part
 from _lumascope.modules.notification_center import notifications
 from _lumascope.modules.activity_claim import (
     Taking,
@@ -914,7 +914,7 @@ class MotionAPI:
 
     def _controller_refusal(self, member: str) -> HardwareCommandRefusedError | None:
         """The refusal ``refuse_controller_not_connected`` raises, or None when it raises none."""
-        if self._scope._io_executor.pending_shutdown:
+        if self._scope._lane_for(Board.MOTOR).pending_shutdown:
             return HardwareCommandRefusedError('scope_disconnected', member)
         if self._scope.motion_expected and not self._scope.motor_connected:
             return self._controller_not_connected(member)
@@ -3122,40 +3122,23 @@ class MotionAPI:
         slow_task_threshold_sec=None,
         falsifies_recording=False,
     ):
-        """Run one motion command for an external caller, on the right thread.
+        """Run one motion command for an external caller on the motor board's lane, and wait for it.
 
-        The body runs on the scope's io lane, serialized against every other
-        command, and this blocks until it has. A move's body starts it and
-        returns; the motion monitor writes what the move sends later (a Z
-        move's target after its backlash leg) under the stop's lock. A lane
-        that will not accept work tells the caller so, because the
-        alternative is `put`
-        returning None and the command disappearing with nothing raised and
-        nothing logged.
-
-        The lane's ``call`` decides a refusal and raises it to the caller:
-        the lane is closed, or a run, a diagnostic or a home holds the scope and this
-        call is not made under its taking, or ``falsifies_recording`` is set
-        and a recording holds the scope.
-
-        slow_task_threshold_sec declares how long this command may take
-        before the elapsed-time WARNING means anything. Left None the task
-        inherits IOTask's default, which describes a SINGLE motion -- a
-        command that physically performs several will trip it every time it
-        succeeds. Distinct from timeout_s, which is the hung bound: this one
-        is "unusually slow, look at it", that one is "definitively stuck".
+        The scope's ``_call_on_board`` for the motor board: its refusals,
+        its bounds and its slow-task budget are that member's. A move's
+        body starts it and returns; the motion monitor writes what the move
+        sends later (a Z move's target after its backlash leg) under the
+        stop's lock.
         """
-        kwargs = kwargs or {}
-        return self._scope._io_executor.call(
-            IOTask(
-                action=impl,
-                args=args,
-                kwargs=kwargs,
-                slow_task_threshold_sec=slow_task_threshold_sec,
-                falsifies_recording=falsifies_recording,
-            ),
+        return self._scope._call_on_board(
+            Board.MOTOR,
+            impl,
             name,
-            timeout_s,
+            args,
+            kwargs,
+            timeout_s=timeout_s,
+            slow_task_threshold_sec=slow_task_threshold_sec,
+            falsifies_recording=falsifies_recording,
         )
 
     @api(stop='Operation.stop', admitted_by=(Admission.LANE_CALL,))
@@ -4140,7 +4123,7 @@ class MotionAPI:
         waiter.set_running_or_notify_cancel()
         try:
             with acting(taking):
-                self._scope._io_executor.submit(
+                self._scope._lane_for(Board.MOTOR).submit(
                     IOTask(action=body, falsifies_recording=self._home_moves_turret(impl)),
                     'home',
                     waiter=waiter,
@@ -4339,7 +4322,7 @@ class MotionAPI:
         waiter: concurrent.futures.Future[None] = concurrent.futures.Future()
         # Marked running before the lane holds it, so only the lane settles it.
         waiter.set_running_or_notify_cancel()
-        self._scope._io_executor.submit(
+        self._scope._lane_for(Board.MOTOR).submit(
             IOTask(action=body, falsifies_recording=True), 'move_turret', waiter=waiter
         )
         return Operation.following(

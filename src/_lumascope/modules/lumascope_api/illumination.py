@@ -35,7 +35,7 @@ from _lumascope.modules.exceptions import (
     MissingPart,
     ValueClampedNotice,
 )
-from _lumascope.modules.scope_parts import Part
+from _lumascope.modules.scope_parts import Board, Part
 from _lumascope.modules.channel_record import IdentitySource, refuse_unknown_channel
 from _lumascope.modules.sequential_io_executor import IOTask
 from _lumascope.modules.api_surface import Admission, api, api_fields
@@ -1134,7 +1134,7 @@ class IlluminationAPI:
         store as it runs (``_refused_if_it_lights_under_a_recording``).
         """
         kwargs = kwargs or {}
-        return self._scope._io_executor.call(
+        return self._scope._lane_for(Board.LED).call(
             IOTask(
                 action=self._asked_again_after_a_fault(impl),
                 args=args,

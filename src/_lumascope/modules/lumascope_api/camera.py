@@ -52,7 +52,7 @@ from _lumascope.modules.exceptions import (
     SettingRefusedError,
     ValueClampedNotice,
 )
-from _lumascope.modules.scope_parts import Part
+from _lumascope.modules.scope_parts import Board, Part
 from _lumascope.modules.activity_claim import ActivityHolder, current_taking, guarded_write
 from _lumascope.modules.live_work import WorkKind
 from _lumascope.modules.frame_validity import FrameValidity, FrameValiditySource
@@ -1904,7 +1904,7 @@ class CameraAPI:
             kwargs=kwargs,
             falsifies_recording=falsifies_recording,
         )
-        return self._scope._camera_executor.call(task, name, timeout_s)
+        return self._scope._lane_for(Board.CAMERA).call(task, name, timeout_s)
 
     def _read_on_lane(self, impl, name, args=(), *, satisfied_when_absent=_REFUSED_WHEN_ABSENT):
         """Run one camera read on the camera lane, admitted whatever holds the scope.
@@ -1931,7 +1931,7 @@ class CameraAPI:
         task = IOTask(
             action=self._asking_for_the_camera(impl, name, satisfied_when_absent), args=args
         )
-        return self._scope._camera_executor.call_overriding(
+        return self._scope._lane_for(Board.CAMERA).call_overriding(
             task, name, self._CAMERA_RESTORE_TIMEOUT_S, self._scope._camera_override_key
         )
 
@@ -1956,7 +1956,7 @@ class CameraAPI:
         task = IOTask(
             action=self._asking_for_the_camera(impl, name, _REFUSED_WHEN_ABSENT), args=args
         )
-        executor = self._scope._camera_executor
+        executor = self._scope._lane_for(Board.CAMERA)
         executor.submit(task, name, waiter=waiter)
         return executor.bounded(waiter, name, bound_s)
 
@@ -2032,7 +2032,7 @@ class CameraAPI:
         (``RuntimeState.optics_status``). A consult seam, not part of the L2
         API surface.
         """
-        if self._scope._camera_executor.pending_shutdown:
+        if self._scope._lane_for(Board.CAMERA).pending_shutdown:
             return HardwareCommandRefusedError('scope_disconnected', member)
         if not self._scope.camera_connected:
             return _camera_not_connected(member)
