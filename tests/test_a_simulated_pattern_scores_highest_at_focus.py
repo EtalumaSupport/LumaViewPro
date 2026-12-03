@@ -18,6 +18,8 @@ than the drift changes a score.
 
 from __future__ import annotations
 
+import itertools
+
 import cv2
 import numpy as np
 import pytest
@@ -32,7 +34,7 @@ from tests.settings_fixtures import complete_settings
 
 _FOCAL_Z_UM = 5000.0
 # Off focus by these depths of field: beyond the defocus model's flat top,
-# within a fifth of a depth of field at binning 1, where a frame is drawn
+# within a seventh of a depth of field at binning 1, where a frame is drawn
 # with no defocus blur.
 _OFF_FOCUS_DOF = (-2.0, -1.0, -0.5, 0.5, 1.0, 2.0)
 
@@ -84,6 +86,83 @@ def test_the_cells_in_brightfield_score_highest_at_the_focal_z_by_a_margin(objec
         dz: s for dz, s in off_focus.items() if s > at_focus * (1 - 0.02 * min(abs(dz), 1))
     }
     assert not too_close, (objective, at_focus, off_focus)
+
+
+# Each objective's BF exposure at 1 mA: its cells' frame unclipped at focus.
+_CURVE_EXPOSURE_MS = {'4x Oly': 0.8, '10x Oly': 4.0, '20x Oly': 20.0}
+# The farthest a Find focus sweep reaches from a focus: the 4 mm floor to a
+# 14 mm safe maximum.
+_FARTHEST_UM = 10000.0
+# What the half-window score must stand above every score a window or more
+# off, as a share of the peak: three times the bench's empty-field scatter
+# of about 1 %.
+_HALF_WINDOW_MARGIN = 0.03
+# The most a frame one coarse step off may score, as a share of the peak:
+# the widest bench median, the 4x's, is 0.96.
+_ONE_STEP_AT_MOST = 0.95
+
+
+def test_the_cells_curve_keeps_falling_so_a_half_window_beats_every_far_frame():
+    """The cells' score in BF, as a share of the peak, falls at every distance from focus out to 10 mm, and half an autofocus window off it stands 3 % of the peak above every frame a window or more off.
+
+    A Find focus sweep steps by the objective's autofocus window, so the
+    focus lies within half a window of its nearest target; the sweep takes
+    its highest score for that target only when no frame farther off scores
+    as high. One coarse step off, the score falls visibly, as every bench
+    sweep's does. Before: the cells' score sat on its floor from a few
+    depths of field out, and the 10x's rose again millimetres away.
+    """
+    wrong = []
+    for objective, exposure_ms in _CURVE_EXPOSURE_MS.items():
+        peak, scores, step, window = _cells_curve(objective, exposure_ms)
+        share = {d: s / peak for d, s in scores.items()}
+        named = sorted(share)
+        rises = [(a, b) for a, b in itertools.pairwise(named) if share[b] > share[a]]
+        if rises:
+            wrong.append(f'{objective}: rises between {rises}: {share}')
+        margin = share[window / 2] - max(s for d, s in share.items() if d >= window)
+        if margin < _HALF_WINDOW_MARGIN:
+            wrong.append(f'{objective}: half-window margin {margin:.3f}: {share}')
+        if share[step] > _ONE_STEP_AT_MOST:
+            wrong.append(f'{objective}: one coarse step off scores {share[step]:.3f}')
+    assert not wrong, '\n'.join(wrong)
+
+
+def _cells_curve(
+    objective: str, exposure_ms: float
+) -> tuple[float, dict[float, float], float, float]:
+    """The cells' focus score in BF at focus and at distances above it; and the objective's coarse step and autofocus half-window.
+
+    The distances: one and two coarse steps, half a window, one and two
+    windows, and 1, 3 and 10 mm.
+    """
+    focal_z_um = 2000.0
+    session = ScopeSession.create(complete_settings(), simulate=True)
+    try:
+        scope = session.scope
+        entry = scope.objective(objective)
+        step, window = entry.autofocus_step_max_um, entry.autofocus_half_range_um
+        distances = sorted(
+            {step, 2 * step, window / 2, window, 2 * window, 1000.0, 3000.0, _FARTHEST_UM}
+        )
+        scope.imaging.enable_streaming()
+        home_sim_scope(scope)
+        camera = scope._camera_driver
+        camera.set_test_pattern(enabled=True, pattern='specimen')
+        session.select_objective(objective)
+        scope.illumination.led_on('BF', 1.0)
+        scope.camera.set_exposure_ms(exposure_ms)
+        camera.set_focal_z(focal_z_um)
+
+        def score_at(d_um: float) -> float:
+            park_z(scope, focal_z_um + d_um)
+            image = scope.imaging.capture_still(accept_dark=True).image
+            assert image.max() < np.iinfo(image.dtype).max, f'{objective} clipped at {d_um} um'
+            return autofocus_functions.autofocus_score(image=image)
+
+        return score_at(0.0), {d: score_at(d) for d in distances}, step, window
+    finally:
+        session.shutdown()
 
 
 def test_a_binned_focus_target_is_the_unbinned_one_summed():

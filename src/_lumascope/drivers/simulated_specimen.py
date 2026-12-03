@@ -189,12 +189,17 @@ _SQUARES_KEPT = 65536
 # membrane, the cytoplasm, the nucleus and a punctum. Each part's gray as it
 # gives off light under a dark field, and the share of a bright field's
 # light it passes, the medium passing all of it so a clear part of the
-# slide is the bright field itself. The shares are stated, not measured:
-# dark enough that an autofocus on the cells in brightfield finds a curve
-# well above the drift's change of score, until a bench still of a cell
-# slide in brightfield measures them.
+# slide is the bright field itself. The shares are stated, not measured, and
+# set by the focus score's floor: Vollath F4 scores a featureless frame at
+# its mean squared times its width, so a frame blurred past all its detail
+# never scores below that share of the in-focus peak. Bench brightfield
+# sweeps fall to between a half and three quarters of their peak inside an
+# autofocus window; at these shares the floor is 0.2 of the peak at 4x,
+# 0.35 at 10x and 0.4 at 20x, so the simulated curve keeps falling
+# where a bench one does. Fainter cells put the 10x floor at 0.7, and every
+# score past a few depths of field sat on it.
 _EMITTED_GRAY = np.array([0, 150, 85, 175, 215], dtype=np.uint8)
-_PASSED = np.array([1.0, 0.6, 0.85, 0.7, 0.5], dtype=np.float32)
+_PASSED = np.array([1.0, 0.2, 0.7, 0.4, 0.0], dtype=np.float32)
 _MEMBRANE, _CYTOPLASM, _NUCLEUS, _PUNCTUM = 1, 2, 3, 4
 
 # cv2 draws at sub-pixel positions in fixed point with this many fraction

@@ -448,10 +448,18 @@ class SimulatedCamera(Camera):
     # at, as an operator focusing by eye would.
     _NOMINAL_FOCAL_Z_UM = 5000.0
 
-    # Blur, in pixels of sigma at binning 1, per depth of field off focus.
-    # Within a fraction of a depth of field the sample stays sharp, and
-    # beyond it the blur grows in proportion, steeper for a high-NA lens.
-    _BLUR_PX_PER_DOF = 1.5
+    # Blur, as a sigma in pixels at binning 1: _BLUR_PX_AT_ONE_DOF one depth
+    # of field off focus, growing as the defocus in depths of field to the
+    # power _BLUR_GROWTH, so steeper for a high-NA lens. Two ends bound it.
+    # Near focus the blur is nearly half a pixel at half a depth of field:
+    # the frame is 8-bit with no sensor noise, so a smaller blur changes no
+    # pixel, and a curve flat across the final pass's points left autofocus
+    # tens of um off. Far off, it grows slowly: blur growing in proportion
+    # had every score past a few depths of field on the score's floor, so a
+    # frame a few mm off outscored one half an autofocus window off, and a
+    # sweep stepping by that window took a far frame for the nearest focus.
+    _BLUR_PX_AT_ONE_DOF = 0.6
+    _BLUR_GROWTH = 0.35
 
     # The depth of field a camera built with no scope around it renders
     # with: there is no objective to ask, and its focus still has to fall
@@ -1820,7 +1828,7 @@ class SimulatedCamera(Camera):
         dof = exposure.depth_of_field_um
         defocus = abs(exposure.z_um - registers.focal_z_um)
         # A binned pixel is larger, so the same blur spans fewer of them.
-        return self._BLUR_PX_PER_DOF * defocus / dof / registers.binning
+        return self._BLUR_PX_AT_ONE_DOF * (defocus / dof) ** self._BLUR_GROWTH / registers.binning
 
     def _defocus(
         self,
