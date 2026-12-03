@@ -130,7 +130,7 @@ class _RegistryEntry:
 
 @dataclass(frozen=True)
 class DeclinedDriver:
-    """A driver this installation could not load, so the registry never tried it.
+    """A driver this installation could not load: declined at import, or at its try.
 
     Attributes:
         name: Its registry name, the one it would have registered under.
@@ -144,6 +144,32 @@ class DeclinedDriver:
 
     def __str__(self) -> str:
         return f'{self.name}: {self.reason}'
+
+
+class DriverDeclinedError(Fault, RuntimeError):
+    """A driver found, when tried, that this installation cannot run it.
+
+    Raised by the driver's constructor when what it runs on is decided at
+    its first use, not at import (the FX2's bundled USB library, loaded at
+    the first reach for a Classic). The auto path records it as it records
+    a driver declined at import, and neither counts the driver as tried nor
+    its refusal as the last error, so a fallback reads the same whenever the
+    decline was found.
+
+    Attributes:
+        declined: The driver, why it did not load, and the words for a person.
+    """
+
+    causes: ClassVar[dict[str, RefusalCause | None]] = {'driver_declined': None}
+    title = 'Driver Not Loaded'
+    person_words = (
+        'A driver for a part of the microscope did not load on this computer. '
+        'Reinstall LumaViewPro, then restart it.'
+    )
+
+    def __init__(self, declined: DeclinedDriver):
+        super().__init__(f'{declined.name} driver declined: {declined.reason}')
+        self.declined = declined
 
 
 @dataclass(frozen=True)
@@ -165,8 +191,8 @@ class DriverFallback:
         tried: The driver classes that were tried, by name.
         detail: The last error's type and message when a driver raised;
             empty otherwise.
-        declined: Each driver that did not load on this installation and
-            so was never tried.
+        declined: Each driver that did not load on this installation, at
+            import or when it was tried.
     """
 
     cause: str
@@ -385,6 +411,7 @@ class DriverRegistry:
         found_false_names: list[str] = []
         not_connected_names: list[str] = []
         not_responsive_names: list[str] = []
+        declined_here: list[str] = []
         for entry in real_candidates:
             # Per candidate: an instance left from an earlier one would be
             # released twice below, or released when found=False said not to.
@@ -420,6 +447,12 @@ class DriverRegistry:
                 # field log it could not be inferred at all.
                 logger.info(f'[registry] {self._kind}: using {entry.cls.__name__}')
                 return instance, None
+            except DriverDeclinedError as e:
+                # Decided at the try, as a decline at import would have been:
+                # recorded with its words, never ranked as a driver that failed.
+                self._declined[e.declined.name] = e.declined
+                declined_here.append(entry.cls.__name__)
+                logger.debug(f'[registry] {self._kind}: {entry.cls.__name__} declined ({e})')
             except Exception as e:
                 # Set when the constructor returned and a liveness check
                 # raised: the candidate holds a port and threads to release.
@@ -445,7 +478,9 @@ class DriverRegistry:
         # registry is told apart from "every driver said found=False", which
         # once read as "no real drivers registered" and cost a day chasing
         # why the FX2 was not in the picture.
-        tried = tuple(e.cls.__name__ for e in real_candidates)
+        tried = tuple(
+            e.cls.__name__ for e in real_candidates if e.cls.__name__ not in declined_here
+        )
         detail = '' if last_error is None else f'{type(last_error).__name__}: {last_error}'
         declined = tuple(self._declined.values())
         if not_responsive_names:

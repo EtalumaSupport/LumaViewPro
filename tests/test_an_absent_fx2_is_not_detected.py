@@ -24,6 +24,8 @@ def bus(monkeypatch):
     """A USB bus the real connection code enumerates; empty unless told."""
     transport = MagicMock(name='transport')
     transport.find.return_value = None
+    # A host that binds no driver to a device (macOS, Linux): the library is the lister.
+    transport.bindings.return_value = None
     fx2driver._FX2Connection._reset_for_test()
     monkeypatch.setattr(fx2driver, '_platform_transport', lambda: transport)
     yield transport

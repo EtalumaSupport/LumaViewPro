@@ -25,7 +25,8 @@ import pytest
 from _lumascope.drivers import fx2driver
 from _lumascope.drivers.camera import ImageHandlerBase
 from _lumascope.drivers.exceptions import CameraNoAnswerError, CameraStreamStartFailedError
-from tests.camera_fakes import fx2_stream
+from _lumascope.drivers.usb_driver_binding import DeviceBinding
+from tests.camera_fakes import bundled_libusb_in_use, fx2_stream
 
 DRIVER = Path(__file__).resolve().parent.parent / 'src/_lumascope/drivers' / 'fx2driver.py'
 
@@ -165,8 +166,30 @@ def _connection_on_libusb(monkeypatch, events, transport=fx2driver._LibusbTransp
     the stream stops is ``second``. Windows' transport reads its driver
     bindings through SetupAPI, absent off Windows; here it binds none.
     """
-    # a stand-in by design: SetupAPI, absent off Windows; no device to refuse.
-    monkeypatch.setattr('_lumascope.drivers.windows_usb.device_bindings', lambda identity: [])
+    bundled_libusb_in_use(monkeypatch)
+    # a stand-in by design: SetupAPI, absent off Windows; each identity's
+    # device plugged in on LumaViewPro's driver, so none is refused.
+    monkeypatch.setattr(
+        '_lumascope.drivers.windows_usb.device_bindings',
+        lambda identity: [
+            DeviceBinding(
+                instance_id=f'{identity}\\5&1&0&1',
+                present=True,
+                service='WinUSB',
+                provider='Etaluma',
+                inf='oem7.inf',
+                version=None,
+                date=None,
+                problem_code=None,
+                problem_status=None,
+                location=None,
+                parent=None,
+                interface_guids=None,
+                ours=True,
+                unreadable=(),
+            )
+        ],
+    )
     found = iter([_PyusbDevice(events, 'first'), _PyusbDevice(events, 'second')])
     handle = _IsoHandle(events)
     monkeypatch.setattr(

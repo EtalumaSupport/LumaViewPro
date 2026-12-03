@@ -35,6 +35,7 @@ from _lumascope.drivers.exceptions import (
     MotionNotCompletedError,
 )
 from _lumascope.drivers.registry import (
+    DriverDeclinedError,
     DriverNotLiveError,
 )
 from _lumascope.drivers.simulated_camera import (
@@ -643,6 +644,7 @@ __all__ = [
     'DisconnectFailure',
     'DisconnectStep',
     'DrawingGpu',
+    'DriverDeclinedError',
     'DriverNotLiveError',
     'DuplicateCaptureFilenamesNotice',
     'EnhanceResult',

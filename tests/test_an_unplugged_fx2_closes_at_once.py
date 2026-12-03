@@ -35,6 +35,9 @@ import json, logging, sys, threading, time
 import usb1
 from usb1 import libusb1
 from _lumascope.drivers import fx2driver
+# The bundled libusb is bound, as at a Classic's first reach, before the
+# fake below takes libusb's functions.
+fx2driver._gate()
 
 mode = sys.argv[1]
 records = []

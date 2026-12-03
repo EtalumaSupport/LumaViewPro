@@ -144,14 +144,23 @@ class _LibraryDevice(SimpleNamespace):
     """A pyusb device: the descriptor fields the census reads."""
 
 
-def _bundled_libusb_in_use(monkeypatch):
+def _gate(monkeypatch, *, library_path=None, refusal=None):
     # a stand-in by design: the bundled libusb, which the tests' stub pyusb
-    # does not load, so the gate decided at import reads it not in use.
+    # does not load, so a gate decided here would read it not in use.
     monkeypatch.setattr(
         fx2driver,
         '_FX2_GATE',
-        fx2driver._FX2_GATE._replace(library_path='/bundled/libusb-1.0.dylib'),
+        fx2driver._Fx2Gate(
+            library_path=library_path,
+            library_refusal=refusal,
+            refusal_words=None if refusal is None else fx2driver._LIBRARY_NOT_LOADED,
+            library_version=None,
+        ),
     )
+
+
+def _bundled_libusb_in_use(monkeypatch):
+    _gate(monkeypatch, library_path='/bundled/libusb-1.0.dylib')
 
 
 def _library(monkeypatch, devices):
@@ -162,7 +171,7 @@ def _library(monkeypatch, devices):
         'usb',
         SimpleNamespace(
             core=SimpleNamespace(
-                find=lambda find_all, custom_match: filter(custom_match, devices),
+                find=lambda find_all, custom_match, backend: filter(custom_match, devices),
                 NoBackendError=ValueError,
             )
         ),
@@ -184,7 +193,7 @@ def test_off_windows_each_census_vendors_device_the_library_sees_is_listed(monke
 
 
 def test_off_windows_a_library_that_cannot_list_the_bus_gives_a_census_saying_so(monkeypatch):
-    def no_backend(find_all, custom_match):
+    def no_backend(find_all, custom_match, backend):
         raise ValueError('No backend available')
 
     _bundled_libusb_in_use(monkeypatch)
@@ -203,16 +212,8 @@ def test_off_windows_a_library_that_cannot_list_the_bus_gives_a_census_saying_so
 
 
 def test_off_windows_a_usb_library_not_in_use_gives_a_census_saying_why(monkeypatch):
-    # a stand-in by design: a host whose bundled libusb was refused at import.
-    monkeypatch.setattr(
-        fx2driver,
-        '_FX2_GATE',
-        fx2driver._FX2_GATE._replace(
-            library_path=None,
-            library_refusal='libusb-package is not installed',
-            refusal_words=fx2driver._LIBRARY_NOT_LOADED,
-        ),
-    )
+    # a stand-in by design: a host whose bundled libusb was refused.
+    _gate(monkeypatch, refusal='libusb-package is not installed')
 
     census = fx2driver.usb_library_census([0x2676])
 

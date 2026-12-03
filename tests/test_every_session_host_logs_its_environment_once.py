@@ -99,7 +99,7 @@ print(json.dumps({
         'led': registry.led_registry.registered_names(),
         'camera': registry.camera_registry.registered_names(),
     },
-    'fx2_gate_open': None if fx2 is None else fx2._FX2_GATE.available,
+    'fx2_gate_decided': None if fx2 is None else fx2._FX2_GATE is not None,
 }))
 """
 
@@ -112,7 +112,8 @@ def _is_driver_line(message):
 
 def test_the_banner_states_what_the_driver_imports_found_and_the_import_writes_none(tmp_path):
     # The drivers decide their availability as they import, where nothing has
-    # started logging; the banner is where a support bundle gets it. Launched
+    # started logging, or, for the FX2's library, at the first reach for a
+    # Classic; the banner is where a support bundle gets it. Launched
     # from a folder of links into the checkout, so the log it starts is that
     # folder's, never the checkout's.
     for item in ('src', 'tests', 'version.txt'):
@@ -137,9 +138,10 @@ def test_the_banner_states_what_the_driver_imports_found_and_the_import_writes_n
         assert len(line) == 1, f'the banner states the {kind} registry {len(line)} times'
         missing = [name for name in names if f'{name!r} -> ' not in line[0]]
         assert not missing, f'the {kind} line leaves out {missing}: {line[0]}'
-    if heard['fx2_gate_open'] is False:
-        declined = [m for _level, m in banner if "declined 'fx2' (" in m]
-        assert len(declined) == 2, f'the camera and LED registries each decline the FX2: {banner}'
+    # The FX2's library is loaded at the first reach for a Classic, so a
+    # simulated scope's session loads none, and the banner says so.
+    assert heard['fx2_gate_decided'] is False, 'a simulated session decided the FX2 gate'
+    assert 'fx2' in heard['registered']['camera'] and 'fx2' in heard['registered']['led']
     fx2_lines = [m for _level, m in banner if m.startswith(('[FX2 Driver]', '[SCOPE API ] FX2'))]
     assert fx2_lines, 'the banner does not state the FX2 gate'
     if 'ids' not in heard['registered']['camera']:

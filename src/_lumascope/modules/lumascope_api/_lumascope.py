@@ -24,8 +24,10 @@ import _lumascope.modules.image_mode as image_mode
 # instantiates FX2Camera + FX2LEDController via 'auto' fallthrough when
 # Pylon/IDS aren't found. Wrapped in try/except so dev machines without
 # pyusb / libusb1 don't crash LVP at startup (matches the IDS pattern below).
-# What the import found is a (level, line) list for the environment banner
-# (driver_availability_lines): decided here, where nothing has started logging.
+# An import failure is a (level, line) list for the environment banner
+# (driver_availability_lines), decided here, where nothing has started
+# logging; the FX2 gate is read when the banner is written, since it is
+# decided at the first reach for a Classic, never at this import.
 try:
     import _lumascope.drivers.fx2driver as _fx2driver
 except ImportError as _fx2_exc:
@@ -34,8 +36,9 @@ except ImportError as _fx2_exc:
     _FX2_IMPORT_LINES = [
         (logging.WARNING, f'[SCOPE API ] FX2 (Classic) drivers unavailable: {_fx2_exc}')
     ]
+    _fx2driver = None
 else:
-    _FX2_IMPORT_LINES = _fx2driver.fx2_gate_lines()
+    _FX2_IMPORT_LINES = []
 from _lumascope.drivers import camera_profiles, host_clock
 from _lumascope.drivers.camera import Camera, Frame
 from _lumascope.drivers.exceptions import (
@@ -200,12 +203,13 @@ IDSCamera = _register_ids_camera(sys.platform, _IDS_IMPORT_LINES)
 def driver_availability_lines() -> list[tuple[int, str]]:
     """What the driver imports found, as ``(level, line)`` pairs for the environment banner.
 
-    The FX2 gate (or the FX2 import's failure), the IDS registration's
+    The FX2 gate as it stands when the banner is written (or the FX2
+    import's failure), the IDS registration's
     outcome, and each registry's registered and declined drivers (at DEBUG).
     A failure is a WARNING.
     """
     return [
-        *_FX2_IMPORT_LINES,
+        *(_FX2_IMPORT_LINES if _fx2driver is None else _fx2driver.fx2_gate_lines()),
         *_IDS_IMPORT_LINES,
         *(
             (logging.DEBUG, registry.availability_line())

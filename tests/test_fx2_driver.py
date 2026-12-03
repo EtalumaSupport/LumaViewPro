@@ -101,16 +101,11 @@ def fake_fx2_conn(monkeypatch):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.skipif(
-    not fx2driver._FX2_GATE.available,
-    reason='the bundled libusb is not in use -- drivers intentionally not registered (issue #635)',
-)
 class TestRegistryWiring:
-    """Verify FX2 is registered in both camera and LED registries.
+    """FX2 is registered in both camera and LED registries, on every host.
 
-    Skipped on systems where the bundled libusb is not in use: per #635
-    the FX2 drivers refuse to register on installs where they cannot work,
-    so the registration assertion is meaningless there.
+    Its library is loaded at the first reach for a Classic, not at import,
+    so whether it can run is the try's to find (``TestAGateThatRefusesDeclinesAtTheTry``).
     """
 
     def test_fx2_in_camera_registry(self):
@@ -128,39 +123,54 @@ class TestRegistryWiring:
         assert cls is fx2driver.FX2LEDController
 
 
-class TestRegistryGatedOnPrereqs:
-    """Issue #635 regression: FX2 drivers must NOT register when the bundled
-    libusb is not in use. Otherwise the registry attempts instantiation, raises
-    NoBackendError, and dumps a confusing traceback on every no-LVC install."""
+def _decline_at_the_try(monkeypatch, gate):
+    """What a registry holding one FX2-backed driver records when 'auto' tries it under ``gate``.
+
+    Returns:
+        The registry's fallback, or None when the driver came up.
+    """
+    monkeypatch.setattr(fx2driver, '_FX2_GATE', gate)
+    registry = DriverRegistry('camera')
+
+    # a stand-in by design: the subject is the registry's record of the
+    # gate's answer; the FX2's own connect asks the same ``_library``.
+    @registry.register('fx2', priority=80)
+    class AsksTheLibrary:
+        def __init__(self):
+            fx2driver._library()
+            self.found = True
+
+    try:
+        registry.create('auto')
+    except _NoLiveDriverError as no_live:
+        return no_live.fallback
+    return None
+
+
+class TestAGateThatRefusesDeclinesAtTheTry:
+    """A bundled libusb that cannot be used declines the FX2 drivers when they
+    are tried: recorded as a decline with its reason and words, never ranked
+    as a driver that failed, so a camera not found says which driver did not
+    load, as it did when the decline was found at import."""
 
     def test_an_unavailable_fx2_is_declined_with_its_reason(self, monkeypatch):
-        # Not registered, so the registry never tries it; declined, so a
-        # camera that is not found says which driver did not load and why.
-        monkeypatch.setattr(
-            fx2driver,
-            '_FX2_GATE',
-            fx2driver._FX2_GATE._replace(
+        fallback = _decline_at_the_try(
+            monkeypatch,
+            fx2driver._Fx2Gate(
                 library_path=None,
                 library_refusal='libusb-package is not installed',
                 refusal_words=fx2driver._LIBRARY_NOT_LOADED,
+                library_version=None,
             ),
         )
-        registry = DriverRegistry('camera')
-
-        class Dummy:
-            pass
-
-        assert fx2driver._register_if_fx2_available(registry, 'fx2', priority=80)(Dummy) is Dummy
-        assert registry.registered_names() == []
-        with pytest.raises(_NoLiveDriverError) as caught:
-            registry.create('auto')
-        assert caught.value.fallback.declined == (
+        assert fallback.declined == (
             DeclinedDriver(
                 'fx2',
                 'bundled libusb not in use: libusb-package is not installed',
                 fx2driver._LIBRARY_NOT_LOADED,
             ),
         )
+        assert (fallback.tried, fallback.detail, fallback.cause) == ((), '', 'no_driver')
 
 
 # ---------------------------------------------------------------------------
@@ -1089,18 +1099,6 @@ class TestFx2DriverLibusbBackendProbe:
         """(level, message) for each line the banner states for the gate."""
         return [(logging.getLevelName(level), line) for level, line in fx2driver._gate_lines(gate)]
 
-    @staticmethod
-    def _registered(monkeypatch, gate):
-        """Whether the driver registers under ``gate``, and what a registry declining it was told."""
-        monkeypatch.setattr(fx2driver, '_FX2_GATE', gate)
-        registry = DriverRegistry('camera')
-
-        class Dummy:
-            pass
-
-        fx2driver._register_if_fx2_available(registry, 'fx2', priority=80)(Dummy)
-        return registry.registered_names()
-
     @pytest.mark.parametrize(
         ('case', 'kwargs', 'reason', 'words'),
         [
@@ -1160,7 +1158,10 @@ class TestFx2DriverLibusbBackendProbe:
             lvl == 'INFO' and 'bundled libusb not in use' in msg and reason in msg
             for lvl, msg in records
         ), f'{case}: the refusal must be stated with its reason; got {records}'
-        assert self._registered(monkeypatch, gate) == [], f'{case}: no driver may register'
+        fallback = _decline_at_the_try(monkeypatch, gate)
+        assert fallback is not None and [d.name for d in fallback.declined] == ['fx2'], (
+            f'{case}: the FX2 must decline when tried'
+        )
 
     def test_a_computer_libusb_package_has_no_library_for_is_told_it_cannot_run_a_classic(self):
         # Where pip installs no libusb-package, reinstalling cannot help.
@@ -1235,8 +1236,8 @@ class TestFx2DriverLibusbBackendProbe:
             'INFO',
             f'[FX2 Driver] libusb 1.0.30.12037 loaded from {self._BUNDLED}',
         ) in self._stated(gate)
-        assert self._registered(monkeypatch, gate) == ['fx2'], (
-            'FX2 drivers must register when prerequisites are met'
+        assert _decline_at_the_try(monkeypatch, gate) is None, (
+            'the FX2 must run when the bundled libusb is in use'
         )
 
 

@@ -3,10 +3,10 @@
 
 ``scripts/install_mac.sh`` tells the user whether an LS460/LS560/LS620/LS720
 will connect, from
-``fx2driver.fx2_readiness()`` and ``fx2_readiness_line()``. The gate is
-decided at import, so each case sets the module's gate record, with the
-terms it names, rather than the imports; ``_fx2_gate`` itself is pinned
-in ``test_fx2_driver.py``.
+``fx2driver.fx2_readiness()`` and ``fx2_readiness_line()``, which decide
+the gate when no library call has. Each case sets the module's decided
+gate, with the terms it names, rather than the imports; ``_fx2_gate``
+itself is pinned in ``test_fx2_driver.py``.
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ from _lumascope.drivers import fx2driver
 
 
 def _set_gate(monkeypatch, refusal: str | None = None) -> None:
-    """The gate as import would decide it: in use unless ``refusal`` says why not."""
+    """The gate as decided: in use unless ``refusal`` says why not."""
     monkeypatch.setattr(
         fx2driver,
         '_FX2_GATE',

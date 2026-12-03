@@ -33,6 +33,7 @@ from _lumascope.drivers.usb_driver_binding import (
 )
 from _lumascope.modules.exceptions import CameraNotAvailableError
 from _lumascope.modules.lumascope_api._lumascope import _camera_failure_cause
+from tests.camera_fakes import bundled_libusb_in_use
 
 
 class _AbsentCamera:
@@ -229,13 +230,14 @@ def test_a_running_scope_is_not_refused_for_an_unbound_bootloader_identity(monke
     monkeypatch.setattr(
         '_lumascope.drivers.windows_usb.device_bindings', lambda identity: seen[identity]
     )
+    bundled_libusb_in_use(monkeypatch)
     # a stand-in by design: the USB bus, holding the running firmware.
     monkeypatch.setattr(
         fx2driver,
         'usb',
         SimpleNamespace(
             core=SimpleNamespace(
-                find=lambda idVendor, idProduct: (
+                find=lambda idVendor, idProduct, backend: (
                     _RunningFirmware() if idProduct == fx2driver.PID_APP else None
                 ),
                 USBError=OSError,

@@ -332,6 +332,7 @@ NaN stays a NaN, and a key keeps its type.
 - [`ConfigurationDefectError`](#ConfigurationDefectError)
 - [`ControlSessionRefusedError`](#ControlSessionRefusedError)
 - [`DiagnosticRefusedError`](#DiagnosticRefusedError)
+- [`DriverDeclinedError`](#DriverDeclinedError)
 - [`DriverNotLiveError`](#DriverNotLiveError)
 - [`DuplicateCaptureFilenamesNotice`](#DuplicateCaptureFilenamesNotice)
 - [`ExposureAtMaximumNotice`](#ExposureAtMaximumNotice)
@@ -15879,6 +15880,26 @@ holder or stop it. Nothing was committed.
 - <a id="DiagnosticRefusedError.holder_trigger"></a>`holder_trigger`: `Caller | None` -- Who started the holding run (`'gui'`, `'rest'`, `'api'`) when the holder is a run; None otherwise.
 
 Reason `exclusive_activity_running`: cause state, REST 409.
+
+<a id="DriverDeclinedError"></a>
+### `lumascope.DriverDeclinedError`
+
+A fault; bases `Fault`, `RuntimeError`.
+
+A driver found, when tried, that this installation cannot run it.
+
+Raised by the driver's constructor when what it runs on is decided at
+its first use, not at import (the FX2's bundled USB library, loaded at
+the first reach for a Classic). The auto path records it as it records
+a driver declined at import, and neither counts the driver as tried nor
+its refusal as the last error, so a fallback reads the same whenever the
+decline was found.
+
+**Attributes**
+
+- `declined`: The driver, why it did not load, and the words for a person.
+
+Reason `driver_declined`: no cause, REST 500.
 
 <a id="DriverNotLiveError"></a>
 ### `lumascope.DriverNotLiveError`

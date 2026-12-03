@@ -53,15 +53,20 @@ Dependencies
   DLL (libusb 1.0.30 with libusb PR #1967, which the wheel lacks), elsewhere
   ``libusb-package``'s
 
-Import-time safety
-------------------
+The native library, loaded at the first reach
+---------------------------------------------
 
 pyusb and python-libusb1 are pinned on every host and imported here
 unconditionally; a run without them is refused before this module loads.
-What can still be missing is the native library: when the bundled copy
-is not in use the module still imports, logs why, and
-registers neither driver, so auto-detect never offers an FX2 that cannot
-run and non-FX2 scopes are unaffected.
+Importing them loads no native library. The bundled one is loaded at the
+first library call a process makes (``_gate``), never at import: on a
+Windows PC whose Smart App Control refuses an unsigned DLL, the refusal
+stops the process on Windows' own modal box, so a process that never
+reaches a Classic must never load it. On Windows a connect asks Windows'
+own device list first and says no FX2 is here without the library. When
+the bundled copy cannot be used, the drivers decline at the try
+(``DriverDeclinedError``) with why, so auto-detect never runs an FX2
+that cannot run and non-FX2 scopes are unaffected.
 
 The driver reads no application settings.
 
@@ -134,7 +139,12 @@ from _lumascope.drivers.usb_driver_binding import (
     DeviceBinding,
     refuse_unusable,
 )
-from _lumascope.drivers.registry import camera_registry, led_registry
+from _lumascope.drivers.registry import (
+    DeclinedDriver,
+    DriverDeclinedError,
+    camera_registry,
+    led_registry,
+)
 
 # Wire-level logging for the FX2 (LumaviewClassic LS560/620/720) USB
 # control-transfer + I2C path. Without this, every i2c_write to set LED
@@ -289,8 +299,9 @@ def _load_bundled_libusb(usb1_module):
 
     ``usb1_module`` is python-libusb1.
 
-    Returns ``(path, None, None)`` when both bindings run on the bundled
-    file, or ``(None, reason, person_words)`` when they cannot: the reason
+    Returns ``(path, backend, None, None)`` when both bindings run on the
+    bundled file, ``backend`` the pyusb backend bound to it, or
+    ``(None, None, reason, person_words)`` when they cannot: the reason
     for the log, the words for the person. Which libusb a host happens to have
     (Homebrew's, a distro's, a stray DLL) must never decide what the driver
     runs on, so there is no fallback: ``libusb_package.get_libusb1_backend``
@@ -301,21 +312,23 @@ def _load_bundled_libusb(usb1_module):
     first ``get_backend`` call, and python-libusb1 loads its library once
     (``loadLibrary`` returns False, it does not raise, when another is
     already loaded). This must run before anything else in the process
-    touches either binding; the checks below catch it if something did.
+    touches either binding (``_gate`` is asked before every library call);
+    the checks below catch it if something did.
     """
     path, reason, words = _library_for(sys.platform, platform.machine())
     if path is None:
-        return None, reason, words
+        return None, None, reason, words
     try:
         import usb.backend.libusb1
 
         backend = usb.backend.libusb1.get_backend(find_library=lambda _name: path)
     except Exception as ex:
-        return None, f'the bundled libusb at {path} did not load: {ex}', _LIBRARY_NOT_LOADED
+        return None, None, f'the bundled libusb at {path} did not load: {ex}', _LIBRARY_NOT_LOADED
     if backend is None:
-        return None, f'the bundled libusb at {path} did not load', _LIBRARY_NOT_LOADED
+        return None, None, f'the bundled libusb at {path} did not load', _LIBRARY_NOT_LOADED
     if backend.lib._name != path:
         return (
+            None,
             None,
             f'another libusb was loaded before the bundled one: {backend.lib._name}',
             _ANOTHER_LIBRARY_FIRST,
@@ -329,12 +342,18 @@ def _load_bundled_libusb(usb1_module):
     except OSError as ex:
         return (
             None,
+            None,
             f'the bundled libusb at {path} did not load for python-libusb1: {ex}',
             _LIBRARY_NOT_LOADED,
         )
     if not usb1_module.loadLibrary(usb1_handle):
-        return None, 'python-libusb1 had already loaded another libusb', _ANOTHER_LIBRARY_FIRST
-    return path, None, None
+        return (
+            None,
+            None,
+            'python-libusb1 had already loaded another libusb',
+            _ANOTHER_LIBRARY_FIRST,
+        )
+    return path, backend, None, None
 
 
 class _Fx2Gate(NamedTuple):
@@ -342,12 +361,10 @@ class _Fx2Gate(NamedTuple):
 
     FX2 (LumaviewClassic) drivers run pyusb and python-libusb1 on the
     bundled libusb-1.0 native library, on every platform. On a system where
-    that library is not in use, FX2 hardware fundamentally cannot be reached --
-    registering the drivers anyway causes the registry to attempt
-    instantiation on every auto-detect run, raise NoBackendError /
-    ImportError, and dump a confusing traceback on systems that simply
-    don't have LVC hardware. Skip-with-INFO-log is the right
-    classification: this driver class isn't applicable to this install.
+    that library is not in use, FX2 hardware fundamentally cannot be reached,
+    so the drivers decline at the try (``DriverDeclinedError``) rather than
+    raise NoBackendError mid-connect with a traceback on systems that simply
+    don't have LVC hardware: this driver class isn't applicable to this install.
 
     Attributes:
         library_path: The bundled libusb both bindings run on; None when it
@@ -356,22 +373,25 @@ class _Fx2Gate(NamedTuple):
         refusal_words: The same, as a person reads it; None when it is in use.
         library_version: The bundled libusb's version as libusb names itself
             (``1.0.30.12037-etaluma.1``); None where it is not in use.
+        backend: The pyusb backend bound to the bundled libusb, which every
+            pyusb search is handed; None where it is not in use.
     """
 
     library_path: str | None
     library_refusal: str | None
     refusal_words: str | None
     library_version: str | None
+    backend: Any = None
 
     @property
     def available(self) -> bool:
-        """The FX2 drivers register: the bundled libusb is in use."""
+        """The FX2 drivers can run: the bundled libusb is in use."""
         return self.library_path is not None
 
     @property
     def unavailable_reason(self) -> str | None:
         """Why not, in a few words, for the registry to carry beside the
-        drivers it declines: an LS460 / LS560 / LS620 / LS720 whose camera is
+        drivers that declined: an LS460 / LS560 / LS620 / LS720 whose camera is
         not found then says which driver did not load."""
         return None if self.available else f'bundled libusb not in use: {self.library_refusal}'
 
@@ -380,14 +400,16 @@ def _fx2_gate(usb1_module) -> _Fx2Gate:
     """Decide the gate: whether both bindings run on the bundled libusb.
 
     Binds the bundled libusb (``_load_bundled_libusb``, with its ordering
-    invariant), so it runs once, at import. ``usb1_module`` is python-libusb1.
+    invariant), so it runs once a process, from ``_gate``. ``usb1_module``
+    is python-libusb1.
     """
-    library_path, library_refusal, refusal_words = _load_bundled_libusb(usb1_module)
+    library_path, backend, library_refusal, refusal_words = _load_bundled_libusb(usb1_module)
     return _Fx2Gate(
         library_path=library_path,
         library_refusal=library_refusal,
         refusal_words=refusal_words,
         library_version=None if library_path is None else _version_text(usb1_module.getVersion()),
+        backend=backend,
     )
 
 
@@ -401,17 +423,17 @@ def _version_text(version) -> str:
 
 
 def _gate_lines(gate: _Fx2Gate) -> list[tuple[int, str]]:
-    """Why the FX2 drivers were kept out, or which libusb is loaded.
+    """Why the FX2 drivers decline, or which libusb is loaded.
 
     Returns:
-        ``(level, line)`` pairs, each at INFO, for the environment banner:
-        the gate is decided at import, where nothing has started logging, so
-        the banner states it.
+        ``(level, line)`` pairs, each at INFO: logged once when the gate is
+        decided, and stated by the environment banner when it was decided
+        before the banner.
     """
     if not gate.available:
         line = (
             f'[FX2 Driver] bundled libusb not in use: {gate.library_refusal} -- '
-            'FX2 (LumaviewClassic) drivers will not be registered.'
+            'FX2 (LumaviewClassic) drivers decline.'
         )
     else:
         line = (
@@ -421,19 +443,67 @@ def _gate_lines(gate: _Fx2Gate) -> list[tuple[int, str]]:
     return [(logging.INFO, line)]
 
 
-# Resolved at import so a host without a usable libusb is classified as
-# "FX2 not applicable to this install" here, instead of the first
-# usb.core.find() raising NoBackendError mid-connect on every startup.
-_FX2_GATE = _fx2_gate(usb1)
+# The gate, decided by ``_gate`` at this process's first library call; None
+# until then. Never decided at import: importing the package must load no
+# native library (see the module docstring).
+_FX2_GATE: _Fx2Gate | None = None
+_FX2_GATE_LOCK = threading.Lock()
+
+
+def _gate() -> _Fx2Gate:
+    """This process's gate, deciding it on the first call: the one load of the bundled libusb.
+
+    Asked before every pyusb or python-libusb1 call, so the bundled library
+    binds before anything else touches either binding, and once: two
+    threads reaching at once load it once. The decision is logged once.
+    """
+    global _FX2_GATE
+    gate = _FX2_GATE
+    if gate is not None:
+        return gate
+    with _FX2_GATE_LOCK:
+        if _FX2_GATE is None:
+            decided = _fx2_gate(usb1)
+            for level, line in _gate_lines(decided):
+                logger.log(level, line)
+            _FX2_GATE = decided
+        return _FX2_GATE
+
+
+def _library() -> _Fx2Gate:
+    """The decided gate, for a library call; a gate that refused declines the FX2 drivers.
+
+    Raises:
+        DriverDeclinedError: The bundled libusb is not in use, naming why.
+    """
+    gate = _gate()
+    if not gate.available:
+        raise DriverDeclinedError(
+            DeclinedDriver(REGISTRY_NAME, gate.unavailable_reason, gate.refusal_words)
+        )
+    return gate
 
 
 def fx2_gate_lines() -> list[tuple[int, str]]:
-    """This process's FX2 gate, as ``(level, line)`` pairs for the environment banner."""
-    return _gate_lines(_FX2_GATE)
+    """This process's FX2 gate, as ``(level, line)`` pairs for the environment banner.
+
+    The decided gate's line, or, before any library call, that the library
+    is loaded at the first reach for a Classic.
+    """
+    gate = _FX2_GATE
+    if gate is None:
+        return [
+            (
+                logging.INFO,
+                '[FX2 Driver] bundled libusb not loaded yet: it is loaded at the first '
+                'reach for a Lumascope Classic',
+            )
+        ]
+    return _gate_lines(gate)
 
 
 def fx2_readiness() -> dict[str, bool]:
-    """Each term of the availability gate, as this process found it at import.
+    """Each term of the availability gate, deciding it if no library call has yet.
 
     Keys name what an installer installs: ``libusb-package``, the native
     library both bindings run on (the bindings themselves are pinned, so a
@@ -441,38 +511,25 @@ def fx2_readiness() -> dict[str, bool]:
     these rather than probing on its own, so what it prints is what the
     driver will do.
     """
-    return {'libusb-package': _FX2_GATE.available}
+    return {'libusb-package': _gate().available}
 
 
 def fx2_readiness_line() -> str:
     """One line for an installer: ready or not, and each gate term's state."""
+    gate = _gate()
     terms = ', '.join(
         f'{name} {"present" if present else "missing"}' for name, present in fx2_readiness().items()
     )
-    verdict = 'ready' if _FX2_GATE.available else 'NOT ready'
+    verdict = 'ready' if gate.available else 'NOT ready'
     line = f'FX2 (LS460/LS560/LS620/LS720) support: {verdict} -- {terms}'
-    if not _FX2_GATE.available:
-        line += f' ({_FX2_GATE.library_refusal})'
+    if not gate.available:
+        line += f' ({gate.library_refusal})'
     return line
 
 
 # The FX2's name in the camera and LED registries: one board carrying both, so
 # a decline under this name is the same board's in each.
 REGISTRY_NAME = 'fx2'
-
-
-def _register_if_fx2_available(registry, name, **kwargs):
-    """Register the decorated class only if FX2 prerequisites are met.
-
-    Declined, with the reason, when the bundled libusb is not in use: the
-    registry never tries the FX2 on such an install, and a part it does not
-    find is told beside the driver that did not load.
-    """
-    if _FX2_GATE.available:
-        return registry.register(name, **kwargs)
-    return registry.decline(
-        name, _FX2_GATE.unavailable_reason, person_words=_FX2_GATE.refusal_words
-    )
 
 
 # ---------------------------------------------------------------------------
@@ -1295,8 +1352,12 @@ class _PyusbTransport:
         return None
 
     def find(self, pid: int) -> Any:
-        """The FX2 enumerated under ``pid``, or None."""
-        return usb.core.find(idVendor=VID, idProduct=pid)
+        """The FX2 enumerated under ``pid``, or None.
+
+        Raises:
+            DriverDeclinedError: The bundled libusb is not in use.
+        """
+        return usb.core.find(idVendor=VID, idProduct=pid, backend=_library().backend)
 
     def describe(self, dev: Any) -> str:
         """The found device's place on the host, for the log."""
@@ -1309,9 +1370,10 @@ class _PyusbTransport:
         absent here is one LumaViewPro's libusb cannot open, which tells a
         driver fault from a scope not plugged in.
         """
-        library = _library_name()
+        gate = _library()
+        library = _library_name(gate)
         try:
-            devices = _library_devices({VID})
+            devices = _library_devices(gate, {VID})
         except (*_usb_errors(), usb.core.NoBackendError) as e:
             return f'the Cypress (0x{VID:04X}) devices {library} sees are unreadable: {e}'
         seen = '; '.join(describe_usb_device(d) for d in devices) or 'none'
@@ -1410,6 +1472,8 @@ class _LibusbTransport(_PyusbTransport):
         device has left the bus.
         """
         self._release_idle()
+        # python-libusb1 is bound to the bundled libusb before its first call.
+        _library()
 
         # Explicit open: usb1's lazy auto-open on first use is deprecated
         # (warns at every stream start) and skips the library's shutdown
@@ -1703,12 +1767,12 @@ def host_bindings(identity: str) -> list[DeviceBinding] | None:
     return _platform_transport_class().bindings(identity)
 
 
-def _library_name() -> str:
+def _library_name(gate: _Fx2Gate) -> str:
     """The USB library this process reads the bus through, for the log."""
-    return f'libusb {_FX2_GATE.library_version or "(version unread)"} from {_FX2_GATE.library_path}'
+    return f'libusb {gate.library_version or "(version unread)"} from {gate.library_path}'
 
 
-def _library_devices(vendor_ids: set[int]) -> list[Any]:
+def _library_devices(gate: _Fx2Gate, vendor_ids: set[int]) -> list[Any]:
     """Every device of ``vendor_ids`` the USB library sees, in the order it lists them.
 
     The one enumeration of the bus through the bundled libusb, which this
@@ -1718,7 +1782,13 @@ def _library_devices(vendor_ids: set[int]) -> list[Any]:
         usb.core.USBError, usb.core.NoBackendError: The library could not
             list the bus.
     """
-    return list(usb.core.find(find_all=True, custom_match=lambda d: d.idVendor in vendor_ids))
+    return list(
+        usb.core.find(
+            find_all=True,
+            custom_match=lambda d: d.idVendor in vendor_ids,
+            backend=gate.backend,
+        )
+    )
 
 
 def usb_library_census(vendor_ids: Iterable[int]) -> UsbCensus:
@@ -1729,15 +1799,16 @@ def usb_library_census(vendor_ids: Iterable[int]) -> UsbCensus:
     bundled libusb not in use, or one that cannot list the bus, gives a
     census that says why.
     """
-    if not _FX2_GATE.available:
+    gate = _gate()
+    if not gate.available:
         return UsbCensus(
             source='the USB library',
             devices=(),
-            unreadable=f'the USB library is not in use: {_FX2_GATE.library_refusal}',
+            unreadable=f'the USB library is not in use: {gate.library_refusal}',
         )
-    library = _library_name()
+    library = _library_name(gate)
     try:
-        devices = _library_devices(set(vendor_ids))
+        devices = _library_devices(gate, set(vendor_ids))
     except (*_usb_errors(), usb.core.NoBackendError) as e:
         # Told in the census itself: the bus is not known, not empty.
         return UsbCensus(source=library, devices=(), unreadable=f'could not list the bus: {e}')
@@ -1872,6 +1943,7 @@ class _FX2Connection:
             CameraUsbLookupFailedError: The bindings could not be read.
             CameraFirmwareMissingError: The firmware file is not in the
                 installation.
+            DriverDeclinedError: The bundled libusb is not in use.
         """
         if cls._instance is not None:
             return cls._instance
@@ -1942,9 +2014,35 @@ class _FX2Connection:
         never the other's: the bootloader's identity is every EEPROM-less
         Cypress FX2's, so another vendor's board unbound there says nothing
         about a Lumascope already running its firmware.
+
+        Where the host lists its own devices (Windows), both identities are
+        read first, and with no device of either plugged in no FX2 is here:
+        said from that list, without loading the USB library, which a PC
+        with no Classic must never load (the module docstring).
         """
         transport = self._transport
-        self._check_bindings(FX2_FIRMWARE)
+        listed = {
+            identity: transport.bindings(identity) for identity in (FX2_FIRMWARE, FX2_BOOTLOADER)
+        }
+        if all(
+            devices is not None and not any(device.present for device in devices)
+            for devices in listed.values()
+        ):
+            seen = '; '.join(
+                f'{DEVICE_NAMES[identity]}: {device.describe()}'
+                for identity, devices in listed.items()
+                for device in devices
+            )
+            logger.info(
+                '[FX2 Conn  ] no FX2 found; Windows lists no device of either identity '
+                'plugged in (seen before: %s)',
+                seen or 'none',
+            )
+            raise _FX2AbsentError(
+                f'No Lumascope FX2 device found (Windows lists no device under PID '
+                f'0x{PID_APP:04X} or 0x{PID_BOOT:04X})'
+            )
+        self._check_bindings(FX2_FIRMWARE, listed[FX2_FIRMWARE])
         with _usb_call_failed('opening the running firmware'):
             dev = transport.find(PID_APP)
             if dev is not None:
@@ -1956,7 +2054,7 @@ class _FX2Connection:
                 )
                 return
 
-        self._check_bindings(FX2_BOOTLOADER)
+        self._check_bindings(FX2_BOOTLOADER, listed[FX2_BOOTLOADER])
         with _usb_call_failed('finding the bootloader'):
             dev = transport.find(PID_BOOT)
         if dev is None:
@@ -1985,7 +2083,7 @@ class _FX2Connection:
             if dev is not None:
                 logger.info('[FX2 Conn  ] device: %s', transport.describe(dev))
                 # The running firmware is a new device, bound on its own.
-                self._check_bindings(FX2_FIRMWARE)
+                self._check_bindings(FX2_FIRMWARE, transport.bindings(FX2_FIRMWARE))
                 with _usb_call_failed('opening the uploaded firmware'):
                     transport.open(dev)
                 logger.info(
@@ -2000,9 +2098,12 @@ class _FX2Connection:
             f'upload (waited {self.FIRMWARE_RE_ENUM_TIMEOUT:.0f}s)'
         )
 
-    def _check_bindings(self, identity: str) -> None:
+    def _check_bindings(self, identity: str, devices: list[DeviceBinding] | None) -> None:
         """Log which driver each device of ``identity`` is bound to; refuse
         one not on LumaViewPro's package.
+
+        ``devices`` is the transport's read of ``identity`` (``bindings``),
+        None where the host binds no driver to a device.
 
         Windows binds each identity on its own, and pyusb sees a device only
         through a driver libusb can drive, so a device on no driver or the
@@ -2011,9 +2112,7 @@ class _FX2Connection:
         Raises:
             CameraUsbDriverUnusableError: A present device is on no driver
                 or another package, naming each such device.
-            CameraUsbLookupFailedError: The bindings could not be read.
         """
-        devices = self._transport.bindings(identity)
         if devices is None:
             return
         for binding in devices:
@@ -2402,7 +2501,7 @@ class _UnplugWatch:
 # ---------------------------------------------------------------------------
 
 
-@_register_if_fx2_available(camera_registry, REGISTRY_NAME, priority=80)
+@camera_registry.register(REGISTRY_NAME, priority=80)
 class FX2Camera(Camera):
     """Camera driver for Lumascope Classic (MT9P031 via FX2 USB).
 
@@ -3241,7 +3340,7 @@ class FX2Camera(Camera):
 # ---------------------------------------------------------------------------
 
 
-@_register_if_fx2_available(led_registry, REGISTRY_NAME, priority=80)
+@led_registry.register(REGISTRY_NAME, priority=80)
 class FX2LEDController:
     """LED controller for Lumascope Classic via FX2 I2C at address 0x2A.
 

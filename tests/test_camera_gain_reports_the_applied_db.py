@@ -109,10 +109,6 @@ class TestIDS:
         assert self._cam(maximum=31.62).gain(20.0) == pytest.approx(20.0)
 
 
-@pytest.mark.skipif(
-    not fx2driver._FX2_GATE.available,
-    reason='FX2 prerequisites (pyusb / libusb1) not installed',
-)
 class TestFX2:
     @pytest.fixture
     def cam(self, fake_fx2_conn):

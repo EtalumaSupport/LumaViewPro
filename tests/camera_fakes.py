@@ -720,3 +720,24 @@ def stall_with_a_frame_buffered(
     finally:
         logger.removeHandler(watcher)
     return at_capture
+
+
+def bundled_libusb_in_use(monkeypatch) -> None:
+    """The FX2's gate decided with the bundled libusb in use, for a test that stands in for pyusb and usb1.
+
+    The tests' stub pyusb loads no library, so a gate decided in the test
+    process reads it refused; a test whose stand-in libraries play a host
+    where it loaded says so here, before its first library call.
+    """
+    from _lumascope.drivers import fx2driver
+
+    monkeypatch.setattr(
+        fx2driver,
+        '_FX2_GATE',
+        fx2driver._Fx2Gate(
+            library_path='/stand-in/libusb-1.0.dylib',
+            library_refusal=None,
+            refusal_words=None,
+            library_version=None,
+        ),
+    )
