@@ -7,7 +7,7 @@ directly, so the dispatcher is reached only by external callers -- an SDK
 script, a REST handler, a MATLAB client -- who are never on an executor
 worker and never on the protocol or autofocus thread.
 
-Every scope builds its own IO and CAMERA lanes, a bare ``Lumascope()`` in
+Every scope builds its own IO, MOTION and CAMERA lanes, a bare ``Lumascope()`` in
 a script included, so there is no branch that runs the body on the calling
 thread. Two branches, and this file pins them:
 
@@ -69,7 +69,7 @@ FAMILIES = [
         'motion',
         'start_move_z',
         {'z_um': 100.0},
-        'io',
+        'motion',
     ),
     # The camera-settings cluster: every public camera-state writer is a
     # dispatcher over its _impl, same three-branch contract. These were
@@ -147,7 +147,7 @@ _BODY_OF = {
 
 @pytest.fixture
 def executors(sim_scope):
-    """The scope's own two lanes, which it built and started.
+    """The scope's own three lanes, which it built and started.
 
     Real lanes rather than doubles: the refusal branch is driven through
     protocol_start(), the production state transition, so a
@@ -156,9 +156,13 @@ def executors(sim_scope):
 
     The lanes are the scope's, so a test's fence would outlive
     it into sim_scope's teardown, which stops the stream through the camera
-    lane; both are lifted again first.
+    lane; each is lifted again first.
     """
-    lanes = {'io': sim_scope.io_lane(), 'camera': sim_scope.camera_lane()}
+    lanes = {
+        'io': sim_scope.io_lane(),
+        'motion': sim_scope.motion_lane(),
+        'camera': sim_scope.camera_lane(),
+    }
     yield lanes
     for lane in lanes.values():
         lane.protocol_end()
@@ -181,7 +185,7 @@ def _install_probe(scope, family, member):
     return sub, threads
 
 
-def test_a_home_runs_on_the_io_lane(sim_scope):
+def test_a_home_runs_on_the_motion_lane(sim_scope):
     """The home, which the caller waits on, runs on the lane too."""
     threads: list[str] = []
 
@@ -191,7 +195,7 @@ def test_a_home_runs_on_the_io_lane(sim_scope):
     with patch.object(sim_scope.motion, '_zhome_impl', _home):
         sim_scope.motion.home('Z')
 
-    assert threads == [sim_scope.io_lane().executor_name]
+    assert threads == [sim_scope.motion_lane().executor_name]
 
 
 @pytest.mark.parametrize(('family', 'member', 'kwargs', 'slot'), FAMILIES, ids=FAMILY_IDS)
@@ -203,7 +207,7 @@ def test_a_shut_lane_refuses_at_once(family, member, kwargs, slot):
     # A scope of its own, not sim_scope: the lane stays shut, and
     # sim_scope's teardown stops the stream through it.
     scope = homed_sim_scope()
-    lane = scope.io_lane() if slot == 'io' else scope.camera_lane()
+    lane = {'io': scope.io_lane, 'motion': scope.motion_lane, 'camera': scope.camera_lane}[slot]()
     lane.shutdown()
     sub, threads = _install_probe(scope, family, member)
 

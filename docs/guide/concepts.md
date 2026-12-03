@@ -85,11 +85,13 @@ this is their detail.
 
 ### The lanes
 
-Each lane is one thread. The IO lane runs every LED and motion
-command and the CAMERA lane every camera command, each one at a time, in the
-order it arrived from every caller: your script, the window, a REST client. A
-command waits until the hardware has it, so calling the API from several
-threads is safe. The session adds a FILE lane for
+Each lane is one thread, one per board. The IO lane runs every LED command,
+the MOTION lane every motion command and the CAMERA lane every camera command,
+each one at a time, in the order it arrived from every caller: your script,
+the window, a REST client. A command waits until the hardware has it, so
+calling the API from several threads is safe. Commands for different boards
+do not wait on each other: an LED write answers at once while the turret
+turns. The session adds a FILE lane for
 saving images, a post-processing lane for builds, a worker pool, and the thread
 that runs protocols.
 

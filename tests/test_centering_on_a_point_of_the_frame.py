@@ -324,7 +324,7 @@ def test_a_right_click_hands_the_api_the_point_and_the_api_s_refusal_reaches_the
         # hands an outcome to is submit_reported's, which needs Kivy.
         submitted.append((label, axes, call))
 
-    monkeypatch.setattr(_app_ctx, 'ctx', SimpleNamespace(scope=scope, io_executor=None))
+    monkeypatch.setattr(_app_ctx, 'ctx', SimpleNamespace(scope=scope, motion_executor=None))
     monkeypatch.setattr(ui_helpers, 'xy_gestures_offered', lambda: True)
     monkeypatch.setattr(ui_helpers, 'submit_move', submit_move)
     display = SimpleNamespace(norm_image_size=(100.0, 100.0), center_x=50.0, center_y=50.0)

@@ -813,7 +813,7 @@ class MotionAPI:
         """The stage's hardware interlocks open now (``'lid_open'``, ``'stage_unpowered'``).
 
         Empty on a board with none. Asked of the driver directly, not
-        queued on the IO lane: the driver reads it under its own lock,
+        queued on the motion lane: the driver reads it under its own lock,
         one exchange serialized with any in flight, so the answer never
         waits for a move or a home to finish, as the motion monitor's own
         reads do not. It does wait for what holds that lock now: one
@@ -3150,7 +3150,7 @@ class MotionAPI:
         is None is left where it is, a move under way on it included, so a
         caller moving X alone leaves Y alone. The axes given are asked once
         whether they know their position and are started on one task of the
-        IO lane, so a capture asked meanwhile never takes the new X at the
+        motion lane, so a capture asked meanwhile never takes the new X at the
         old Y. Each is checked against the plate positions
         this stage can reach, and refused in mm, before either moves.
 
@@ -3402,7 +3402,7 @@ class MotionAPI:
     def _start_plate_moves(
         self, member: str, targets: Callable[[], tuple[tuple[str, float], ...]]
     ) -> Operation:
-        """Put the plate moves *targets* names on one IO-lane task; the operation of the moves.
+        """Put the plate moves *targets* names on one motion-lane task; the operation of the moves.
 
         *targets* is read on the lane, with the plate and offset the
         conversion uses.
@@ -3912,7 +3912,7 @@ class MotionAPI:
         absent X or Y, a moving X or Y, a position X or Y does not know,
         the motion gate's, then the objective's and the scale's. X and Y
         are asked once whether they are at rest and know their position,
-        and started on one task of the IO lane, where every move is
+        and started on one task of the motion lane, where every move is
         started, so no move begins between the question and the drive and
         a capture asked meanwhile never takes the new X at the old Y.
 
@@ -4086,7 +4086,7 @@ class MotionAPI:
         """Start the home ``home`` runs, without waiting for it; returns its ``Operation``.
 
         For a caller that must not block for the length of a home -- a
-        button. The home is asked, and refused or put on the io lane, before
+        button. The home is asked, and refused or put on the motion lane, before
         this returns, so a second home asked while this one is in flight is
         refused at once rather than queued behind it. The operation is done
         once the home has released the scope, with what ``home`` would have
@@ -4284,7 +4284,7 @@ class MotionAPI:
         """Start the turret change ``move_turret`` makes, without waiting for it; returns its ``Operation``.
 
         For a caller that must not block for the three moves of a turret
-        change -- a button. The change is refused, or put on the io lane,
+        change -- a button. The change is refused, or put on the motion lane,
         before this returns. The operation is done once the change has ended,
         with what ``move_turret`` would have returned or raised; its
         ``stop()`` is ``stop_motion`` until the change has ended, and nothing

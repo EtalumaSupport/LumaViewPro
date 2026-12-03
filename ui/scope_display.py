@@ -478,7 +478,7 @@ class ScopeDisplay(Image):
                     'SCOPE_CLICK_TO_CENTER',
                     axes=('X', 'Y'),
                     call=lambda: motion.start_center_on(x_fraction, y_fraction),
-                    lane=_app_ctx.ctx.io_executor,
+                    lane=_app_ctx.ctx.motion_executor,
                 )
 
     # The saved overlay copy is rendered below the GUI, where a headless

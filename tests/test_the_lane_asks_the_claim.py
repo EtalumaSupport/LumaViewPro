@@ -293,11 +293,11 @@ class TestNoLaneWorkerWaitsOnALane:
         from tests.scope_fakes import build_scope
 
         scope = build_scope(simulate=True, warn_pre_release=False)
-        bundle = create_default(scope.io_lane(), scope.camera_lane())
+        bundle = create_default(scope.io_lane(), scope.camera_lane(), scope.motion_lane())
         try:
             fut = bundle.worker_pool.put(
                 IOTask(
-                    action=bundle.io_executor.call,
+                    action=bundle.motion_executor.call,
                     args=(IOTask(action=lambda: 'ran'), 'move_z', 5.0),
                 ),
                 return_future=True,
@@ -530,8 +530,8 @@ class TestTheHoldersWorkRunsOnTheLane:
             held.release()
 
     def test_a_member_called_on_its_own_lanes_worker_runs_inline(self, tmp_path):
-        """A task already on the IO worker that moves the stage runs the move
-        there; waiting on the queue it is draining would deadlock."""
+        """A task already on the motion lane's worker that moves the stage runs
+        the move there; waiting on the queue it is draining would deadlock."""
         from _lumascope.modules.scope_session import ScopeSession
         from tests.scope_fakes import home_sim_scope
         from tests.settings_fixtures import complete_settings
@@ -548,7 +548,7 @@ class TestTheHoldersWorkRunsOnTheLane:
                 return real(*args, **kwargs)
 
             motion._move_z_impl = _move
-            fut = session.io_executor.put(
+            fut = session.motion_executor.put(
                 IOTask(
                     action=motion.move_z,
                     args=(1500.0,),
@@ -556,7 +556,7 @@ class TestTheHoldersWorkRunsOnTheLane:
                 return_future=True,
             )
             fut.result(timeout=30.0)
-            assert seen['thread'] == session.io_executor.executor_name
+            assert seen['thread'] == session.motion_executor.executor_name
             assert motion.read_actual_position('Z') == pytest.approx(1500.0)
         finally:
             session.shutdown()
@@ -617,7 +617,7 @@ class TestTheRunsOwnWorkRunsUnderItsClaim:
             assert files_written.wait(COMPLETION_TIMEOUT), 'the run never finished its files'
             outcome = run.result(timeout=COMPLETION_TIMEOUT)
             assert outcome.status == 'completed', outcome
-            assert greased == [session.io_executor.executor_name], greased
+            assert greased == [session.motion_executor.executor_name], greased
         finally:
             session.shutdown()
 

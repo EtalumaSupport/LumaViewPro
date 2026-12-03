@@ -32,7 +32,7 @@ def session():
 
 @pytest.mark.parametrize('axis', ['ALL', 'Z', 'T'])
 def test_the_home_the_lane_runs_carries_the_homes_declared_cost(session, monkeypatch, axis):
-    lane = session.scope._io_executor
+    lane = session.scope.motion_lane()
     budgets = []
     real_call = lane.call
 

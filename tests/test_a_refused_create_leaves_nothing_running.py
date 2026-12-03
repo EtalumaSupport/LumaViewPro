@@ -140,6 +140,7 @@ def test_a_create_that_raises_at_any_step_leaves_nothing_running(tmp_path, monke
 def test_a_bundle_start_that_raises_stops_the_starts_before_it(monkeypatch):
     io_lane = SequentialIOExecutor(name='IO', closed_answer=scope_lane_closed)
     camera_lane = SequentialIOExecutor(name='CAMERA', closed_answer=scope_lane_closed)
+    motion_lane = SequentialIOExecutor(name='MOTION', closed_answer=scope_lane_closed)
     starts = []
     start = SequentialIOExecutor.start
 
@@ -153,7 +154,7 @@ def test_a_bundle_start_that_raises_stops_the_starts_before_it(monkeypatch):
     before = set(threading.enumerate())
 
     with pytest.raises(_StepFaultError):
-        executor_registry.create_default(io_lane, camera_lane)
+        executor_registry.create_default(io_lane, camera_lane, motion_lane)
 
     started = [t for t in threading.enumerate() if t not in before]
     for thread in started:

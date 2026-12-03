@@ -23,11 +23,13 @@ from _lumascope.modules.sequential_io_executor import SequentialIOExecutor
 def test_the_bundle_starts_lists_and_stops_what_it_built_and_leaves_the_scopes_lanes_alone():
     io_lane = SequentialIOExecutor(name='IO', closed_answer=scope_lane_closed)
     camera_lane = SequentialIOExecutor(name='CAMERA', closed_answer=scope_lane_closed)
-    bundle = executor_registry.create_default(io_lane, camera_lane)
+    motion_lane = SequentialIOExecutor(name='MOTION', closed_answer=scope_lane_closed)
+    scopes_lanes = (io_lane, camera_lane, motion_lane)
+    bundle = executor_registry.create_default(*scopes_lanes)
     try:
         held = [getattr(bundle, f.name) for f in fields(bundle)]
         executors = [ex for ex in held if isinstance(ex, SequentialIOExecutor)]
-        built = [ex for ex in executors if ex is not io_lane and ex is not camera_lane]
+        built = [ex for ex in executors if all(ex is not lane for lane in scopes_lanes)]
         assert built, 'the bundle built no executor of its own'
 
         assert [ex.executor_name for ex in built if not ex.worker_alive] == [], 'built, not started'
@@ -36,7 +38,7 @@ def test_the_bundle_starts_lists_and_stops_what_it_built_and_leaves_the_scopes_l
         assert [ex.name for ex in executors if listed[id(ex)] != ex.name] == [], (
             'listed under another name'
         )
-        assert not io_lane.worker_alive and not camera_lane.worker_alive, (
+        assert not any(lane.worker_alive for lane in scopes_lanes), (
             "the bundle started the scope's lane"
         )
     finally:

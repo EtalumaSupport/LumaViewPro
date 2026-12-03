@@ -35,7 +35,7 @@ def test_a_click_past_the_travel_moves_the_stage_to_its_nearest_point(
     monkeypatch.setattr(
         _app_ctx,
         'ctx',
-        SimpleNamespace(scope=scope, session=sim_turreted_session, io_executor=None),
+        SimpleNamespace(scope=scope, session=sim_turreted_session, motion_executor=None),
     )
     monkeypatch.setattr(ui_helpers, 'submit_move', submit_move)
     monkeypatch.setattr('ui.stage.xy_gestures_offered', lambda: True)

@@ -1627,7 +1627,7 @@ refuses. A refusal names `go_to_step`.
 - `MoveFaultError`: `'driver_failed'`, the board did not take a command, and any move already started is stopped; or an axis did not arrive and is UNKNOWN, the motion monitor's `'stalled'`, `'board_lost'`, `'position_unread_after_move'`, `'status_unread'` or `'monitor_ended_mid_move'`, or `'faulted'`; see `MotionAPI.start_move_z`.
 - `MoveStoppedError`: `'stopped'`, a stop ended a move; `'lid_open_mid_move'`, the lid was opened while it moved; `'superseded'`, another move or a home took an axis first. The channel and the preview are the step's.
 - `MotorStopFailedError`: a move already started could not be stopped, as `start_go_to_step`.
-- `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread; call either form from a worker. Nothing was started.
+- `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread; call either form from a worker. Or `'blocking_on_worker'`, called on a lane's worker. Nothing was started.
 
 **Outcomes**
 
@@ -1659,16 +1659,21 @@ Route: `POST /api/v1/start_go_to_step`.
 
 Start going to step `step_index` of `protocol` (the window's click on a step).
 
-One task on the scope's IO lane: the axes are asked once whether
-they know their position; the turret turns to the step's objective
-and X, Y and Z are started towards the step together, on the
-protocol's own plate, at the targets a run computes for the step;
-the step's values go into its channel's live settings
+Every refusal is asked before anything moves. Then one task on the
+scope's motion lane: the axes are asked once whether they know their
+position; the turret turns to the step's objective and X, Y and Z
+are started towards the step together, on the protocol's own plate,
+at the targets a run computes for the step. Then one task on the LED
+board's lane: the step's values go into its channel's live settings
 as any channel write puts them, the channel acquiring as the step
 does, so the channel and the step agree; its saved focus is left as
 it is, where New starts the next protocol; and the step's LED preview is
 applied -- its channel at its current when `protocol_led_on` is
-set, every channel dark when not. It returns once that task has run,
+set, every channel dark when not. The LEDs are free while the turret
+turns: a light the person switches meanwhile is replaced by a first
+visit's preview and kept by a repeat visit to the shown channel. One
+go-to-step runs at a time; another asked meanwhile waits for this
+one. It returns once both tasks have run,
 before the stage arrives, with one `Operation` for the moves it
 started, X and Y as one request (`MotionAPI.start_move_xy`) and
 then Z: done once every one has ended, its `result()` returns None
@@ -1686,7 +1691,7 @@ they left it, and when
 another channel was shown meanwhile the step's channel is shown again,
 lit or dark as the shown channel was.
 
-Once that task has run, the step's channel's stored settings go on
+Once those tasks have run, the step's channel's stored settings go on
 the camera before this returns, so a still asked after
 it is taken at the step's settings. It waits on the camera lane, so
 it is refused on the UI thread: call it from a worker.
@@ -1709,7 +1714,7 @@ it is refused on the UI thread: call it from a worker.
 - `MoveStoppedError`: `'stopped'`, `'lid_open_mid_move'` or `'superseded'`, the turret's move to the step's slot was ended.
 - `CameraSettingRejected`: `'camera_read_failed'`, the camera's gain and exposure range could not be read after its last readout change, naming the step's gain and exposure, and nothing changes; or the camera did not take a setting of the step's channel, `'camera_rejected'`, it refused one or its driver raised from the write (chained), or `'camera_no_answer'`, it answered neither of two tries, so whether it took it is not known; the moves started are stopped, the channel and the preview the step's.
 - `MotorStopFailedError`: a move already started could not be stopped: the board did not take the STOP, or the move did not settle after it.
-- `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread. Nothing was started.
+- `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread; `'blocking_on_worker'`, called on a lane's worker. Nothing was started.
 
 Any other raise once the moves have started (the preview's LED
 command among them) stops them first, by one STOP that withholds no
@@ -7100,7 +7105,7 @@ Route: `POST /api/v1/scope/motion/start_home`.
 Start the home `home` runs, without waiting for it; returns its `Operation`.
 
 For a caller that must not block for the length of a home -- a
-button. The home is asked, and refused or put on the io lane, before
+button. The home is asked, and refused or put on the motion lane, before
 this returns, so a second home asked while this one is in flight is
 refused at once rather than queued behind it. The operation is done
 once the home has released the scope, with what `home` would have
@@ -7218,7 +7223,7 @@ offset. An axis that
 is None is left where it is, a move under way on it included, so a
 caller moving X alone leaves Y alone. The axes given are asked once
 whether they know their position and are started on one task of the
-IO lane, so a capture asked meanwhile never takes the new X at the
+motion lane, so a capture asked meanwhile never takes the new X at the
 old Y. Each is checked against the plate positions
 this stage can reach, and refused in mm, before either moves.
 
@@ -7469,7 +7474,7 @@ Route: `POST /api/v1/scope/motion/start_move_turret`.
 Start the turret change `move_turret` makes, without waiting for it; returns its `Operation`.
 
 For a caller that must not block for the three moves of a turret
-change -- a button. The change is refused, or put on the io lane,
+change -- a button. The change is refused, or put on the motion lane,
 before this returns. The operation is done once the change has ended,
 with what `move_turret` would have returned or raised; its
 `stop()` is `stop_motion` until the change has ended, and nothing
@@ -7925,7 +7930,7 @@ Route: `GET /api/v1/scope/motion/read_interlocks`.
 The stage's hardware interlocks open now (`'lid_open'`, `'stage_unpowered'`).
 
 Empty on a board with none. Asked of the driver directly, not
-queued on the IO lane: the driver reads it under its own lock,
+queued on the motion lane: the driver reads it under its own lock,
 one exchange serialized with any in flight, so the answer never
 waits for a move or a home to finish, as the motion monitor's own
 reads do not. It does wait for what holds that lock now: one
@@ -8040,7 +8045,7 @@ Its refusals come in this order: the arguments, the lane's, an
 absent X or Y, a moving X or Y, a position X or Y does not know,
 the motion gate's, then the objective's and the scale's. X and Y
 are asked once whether they are at rest and know their position,
-and started on one task of the IO lane, where every move is
+and started on one task of the motion lane, where every move is
 started, so no move begins between the question and the drive and
 a capture asked meanwhile never takes the new X at the old Y.
 

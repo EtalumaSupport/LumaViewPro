@@ -57,13 +57,13 @@ _WRITES = {
         'update_auto_gain_target_brightness',
     ),
 }
-_LANE_OF = {'_led_driver': 'io', '_motion_driver': 'io', '_camera_driver': 'camera'}
+_LANE_OF = {'_led_driver': 'io', '_motion_driver': 'motion', '_camera_driver': 'camera'}
 
 
 def _finishes_an_admitted_move(driver: str, name: str, thread: str) -> bool:
     """A Z move's final target after its backlash leg, which the motion monitor writes.
 
-    The move was admitted on the IO lane, which wrote its leg; the monitor
+    The move was admitted on the motion lane, which wrote its leg; the monitor
     writes the rest of it once the leg arrives, as the board runs a ramp it
     was already sent, so the start never holds the lane through the leg.
     It is the one instrument write made off a lane, and it is not run code.
@@ -144,6 +144,7 @@ def _steps():
 def test_every_instrument_write_of_a_run_executes_on_its_lane(sim_session, tmp_path, monkeypatch):
     lanes = {
         'io': sim_session.io_executor.executor_name,
+        'motion': sim_session.motion_executor.executor_name,
         'camera': sim_session.camera_executor.executor_name,
     }
     seen = _record_write_threads(sim_session.scope, monkeypatch)
@@ -166,8 +167,9 @@ def test_every_instrument_write_of_a_run_executes_on_its_lane(sim_session, tmp_p
 
 def test_the_safety_darken_does_not_wait_for_a_busy_io_lane(sim_session, monkeypatch):
     """An undecided LED end-state is darkened owner-blind at once, while the
-    IO lane is still busy -- a move holds the worker until it arrives, and
-    a darken queued behind it would leave the sample lit for as long.
+    IO lane is still busy -- an LED self-test holds the worker until it
+    ends, and a darken queued behind it would leave the sample lit for as
+    long.
 
     The cleanup acts under the taking that holds the session's claim, as a
     run's cleanup does: the safety off is the holder's alone."""

@@ -104,7 +104,7 @@ def _jog_from_the_gui(session, monkeypatch, axis):
         vc.VerticalControl._z_jog(SimpleNamespace(), +1, coarse=False)
     else:
         motion_settings.XYStageControl._xy_jog(SimpleNamespace(), axis, +1, coarse=False)
-    assert ctx.io_executor.call(IOTask(action=lambda: None), 'settle', 30.0) is None
+    assert ctx.motion_executor.call(IOTask(action=lambda: None), 'settle', 30.0) is None
 
 
 @pytest.mark.parametrize('axis', ['Z', 'X'])

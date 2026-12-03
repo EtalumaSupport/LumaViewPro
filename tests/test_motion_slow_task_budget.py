@@ -127,7 +127,7 @@ class TestABudgetRunInsideAnotherTask:
         try:
             home_sim_scope(session.scope)
             task = IOTask(action=lambda: session.scope.motion.move_turret(2))
-            session.io_executor.put(task, return_future=True).result(timeout=30.0)
+            session.motion_executor.put(task, return_future=True).result(timeout=30.0)
         finally:
             session.shutdown()
 

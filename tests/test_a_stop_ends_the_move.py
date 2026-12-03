@@ -322,7 +322,7 @@ def test_a_started_turret_change_stopped_before_the_lane_reached_it_drives_nothi
     motion = turret_session.scope.motion
     driver = motion._driver
     z0, t0 = driver.current_pos('Z'), driver.current_pos('T')
-    busy = _Busy(turret_session.scope._io_executor)
+    busy = _Busy(turret_session.scope.motion_lane())
 
     change = motion.start_move_turret(2)
     change.stop()
@@ -463,12 +463,12 @@ def _drained(executor):
 def test_a_door_call_queued_behind_the_lane_when_stop_is_pressed_drives_nothing(
     fast_session, monkeypatch
 ):
-    """A door call that waits behind a busy IO lane when STOP is pressed.
+    """A door call that waits behind a busy motion lane when STOP is pressed.
     Before, the move's body read the stop only as it started, after the
     STOP, and drove the whole way (30 mm on the realistic simulator),
     reporting that it arrived."""
     motion = fast_session.scope.motion
-    lane = fast_session.scope._io_executor
+    lane = fast_session.scope.motion_lane()
     busy = _Busy(lane)
     # a stand-in by design: the lane says nothing when a task joins its
     # queue, and the STOP must be pressed after the door call has queued.
@@ -496,11 +496,11 @@ def test_a_door_call_queued_behind_the_lane_when_stop_is_pressed_drives_nothing(
 
 
 def test_a_gesture_queued_on_the_lane_when_stop_is_pressed_drives_nothing(fast_session):
-    """The GUI's shape: a click puts a task on the IO lane, and the task
+    """The GUI's shape: a click puts a task on the motion lane, and the task
     calls the motion door only when the lane reaches it, after the STOP.
     The ask is the click, so the move is withheld."""
     motion = fast_session.scope.motion
-    lane = fast_session.scope._io_executor
+    lane = fast_session.scope.motion_lane()
     busy = _Busy(lane)
     x0 = motion.get_current_position('X')
     handles = []
@@ -516,7 +516,7 @@ def test_a_gesture_queued_on_the_lane_when_stop_is_pressed_drives_nothing(fast_s
 
 def test_a_request_queued_on_the_worker_pool_when_stop_is_pressed_drives_nothing(fast_session):
     """Step navigation and a run's start go to the GUI's worker pool, whose
-    task then asks the IO lane. The lane's task carries the pool task's ask,
+    task then asks the motion lane. The lane's task carries the pool task's ask,
     so a request made before the STOP drives nothing after it."""
     motion = fast_session.scope.motion
     pool = fast_session.executor_bundle.worker_pool

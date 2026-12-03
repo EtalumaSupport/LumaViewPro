@@ -1164,6 +1164,50 @@ def test_s12_transient_scan_failure_goes_dark_before_retry(scope, runner, tmp_pa
     assert sub.final_lit() == set(), sub.render()
 
 
+def test_the_scan_idle_darkening_is_waited_for_before_the_run_goes_on():
+    """The run waits for the scan-idle darkening, as for every LED transition.
+
+    The LEDs and the stage run on lanes of their own, so no queue orders the
+    off before the run's return move between scans: the run's wait does.
+    Most scans already end dark (the scan boundary darkens, waited for); a
+    scan that skipped its boundary decision is darkened only here, and an
+    unwaited off would let the stage start its return with the sample lit.
+    """
+    from types import SimpleNamespace
+
+    from _lumascope.modules.protocol_step_runner import ProtocolStepRunner
+
+    lane = SequentialIOExecutor(closed_answer=scope_lane_closed, name='TEST_IO')
+    lane.start()
+    lane.protocol_start()
+    applying, release, returned = threading.Event(), threading.Event(), threading.Event()
+
+    class _Lease:
+        # a stand-in by design: the subject is the step runner's wait, and
+        # the lease is the collaborator it waits on, held until released
+        def apply(self, transition, ctx):
+            applying.set()
+            release.wait(10.0)
+
+    runner = ProtocolStepRunner(SimpleNamespace(_io_executor=lane, _led_lease=_Lease()))
+
+    def go() -> None:
+        runner.apply_led_transition(LedTransition.SCAN_IDLE, LedTransitionCtx())
+        returned.set()
+
+    going = threading.Thread(target=go)
+    going.start()
+    try:
+        assert applying.wait(10.0), 'the darkening never reached the LED lane'
+        # The one witness of a wait is its not having ended: bounded.
+        assert not returned.wait(0.3), 'the run went on before the darkening landed'
+    finally:
+        release.set()
+        going.join(10.0)
+        lane.shutdown()
+    assert returned.is_set()
+
+
 # --- Multi-channel illumination: SUPPORTED on the API, deliberately not in the GUI ---
 #
 # The split is intentional. The GUI lights one channel at a time and that is

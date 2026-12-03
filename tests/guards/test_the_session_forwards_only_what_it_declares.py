@@ -25,11 +25,11 @@ from tests.ast_seams import MemberNames, parse_module
 _SESSION_MODULE = 'src/_lumascope/modules/scope_session.py'
 _SESSION_CLASS = 'ScopeSession'
 
-# The scope's two lanes, which the host's context, the executor bundle and
+# The scope's three lanes, which the host's context, the executor bundle and
 # the run engine also hold under their own names: decided together in their
 # own queue row (NEXT_PRIMARY, "The scope's lanes are held under second
 # names"), not one holder at a time here.
-_ALLOWED = MemberNames(_SESSION_MODULE, {'io_executor', 'camera_executor'})
+_ALLOWED = MemberNames(_SESSION_MODULE, {'io_executor', 'motion_executor', 'camera_executor'})
 
 
 def _is_marked(fn: ast.FunctionDef) -> bool:

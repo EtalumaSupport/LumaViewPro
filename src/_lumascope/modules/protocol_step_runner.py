@@ -30,7 +30,6 @@ from _lumascope.modules.exceptions import (
 )
 from _lumascope.modules.lumascope_api.camera import CameraAutoMode
 from _lumascope.modules.lumascope_api.illumination import (
-    FIRE_AND_FORGET_TRANSITIONS,
     LedEndPolicy,
     LedTransition,
     LedTransitionCtx,
@@ -317,7 +316,7 @@ class ProtocolStepRunner:
                 # issued from, so reading it here keeps this slice on the same
                 # ladder as its siblings.
                 placed_z = float(p._protocol.step_row(step_index=p._curr_step)['Z'])
-                self._move_z_through_io(placed_z)
+                self._move_z_on_the_motion_lane(placed_z)
                 p._focus_placed_step = p._curr_step
                 # Let the next poll's motion gate settle the stage before the
                 # capture. That poll also re-reads the step row, so the frame
@@ -515,13 +514,10 @@ class ProtocolStepRunner:
     ) -> None:
         """Move to plate coordinates, converting to stage coordinates.
 
-        Each axis move is submitted through ``io_executor.protocol_put``
-        and the protocol thread waits on the future, so all motor I/O
-        is serialized to one worker. Calling
-        ``scope.motion.move_xy`` directly from PROTOCOL_WORKER
-        instead would let motor serial writes from this thread
-        interleave with any io_executor-queued motor command (UI
-        sliders, manual moves) mid-step.
+        Each axis move is a motion member called under the run's taking,
+        so it runs on the motion lane through the run's door, serialized
+        with every other motor command; the protocol thread never writes
+        the motor board itself.
         """
         p = self._p
         # Through the one conversion a step move takes, so only the axes this
@@ -538,18 +534,18 @@ class ProtocolStepRunner:
         """Move X and Y as one request, then Z, each to its stage target given, and record it."""
         p = self._p
         if sx is not None and sy is not None:
-            self._move_xy_through_io(sx, sy)
+            self._move_xy_on_the_motion_lane(sx, sy)
             p._target_x_pos = sx
             p._target_y_pos = sy
 
         # Z does not depend on X/Y: a step whose plate position is unknown
         # still has a focus, and its image records that Z.
         if z is not None:
-            self._move_z_through_io(z)
+            self._move_z_on_the_motion_lane(z)
             p._target_z_pos = z
 
-    def _move_xy_through_io(self, x_um: float, y_um: float) -> None:
-        """Start X and Y moving on the io lane as one request, and wait for the command, not the arrival.
+    def _move_xy_on_the_motion_lane(self, x_um: float, y_um: float) -> None:
+        """Start X and Y moving on the motion lane as one request, and wait for the command, not the arrival.
 
         The public member, under the run's taking: it goes through the run's
         door on the lane, and a refusal raises rather than letting the step
@@ -562,8 +558,8 @@ class ProtocolStepRunner:
         move = self._p._scope.motion.start_move_xy(x_um, y_um)
         self._p._step_moves.append(move)
 
-    def _move_z_through_io(self, z_um: float) -> None:
-        """Start Z moving on the io lane, as ``_move_xy_through_io`` starts X and Y."""
+    def _move_z_on_the_motion_lane(self, z_um: float) -> None:
+        """Start Z moving on the motion lane, as ``_move_xy_on_the_motion_lane`` starts X and Y."""
         move = self._p._scope.motion.start_move_z(z_um)
         self._p._step_moves.append(move)
 
@@ -586,8 +582,8 @@ class ProtocolStepRunner:
             if isinstance(failure, MoveStoppedError) and failure.reason != 'superseded':
                 raise failure
 
-    def _move_turret_through_io(self, slot: int) -> None:
-        """Turn the turret to ``slot`` on the io lane and wait for it.
+    def _move_turret_on_the_motion_lane(self, slot: int) -> None:
+        """Turn the turret to ``slot`` on the motion lane and wait for it.
 
         Z is not restored after the turret's safety park: the step's own Z
         move follows at once and would overwrite it.
@@ -610,19 +606,19 @@ class ProtocolStepRunner:
         # The run turns the turret itself, on every host: a step's captures
         # are only of its objective if that objective is in the light path.
         if targets.turret_slot is not None:
-            self._move_turret_through_io(targets.turret_slot)
+            self._move_turret_on_the_motion_lane(targets.turret_slot)
         self._move_to_stage(targets.x_um, targets.y_um, targets.z_um)
 
     # ------------------------------------------------------------------
     # Grease redistribution
     # ------------------------------------------------------------------
 
-    def perform_grease_redistribution(self):
+    def perform_grease_redistribution(self) -> None:
         p = self._p
         p._grease_redistribution_event.clear()
-        result = p._io_executor.protocol_put(IOTask(action=self._grease_redist_w_pos))
+        result = p._motion_executor.protocol_put(IOTask(action=self._grease_redist_w_pos))
         if result is not PROTOCOL_ENQUEUED:
-            # The grease task did not enter the queue -- io executor disabled,
+            # The grease task did not enter the queue -- motion lane disabled,
             # protocol not running, or queue full all return a non-enqueued
             # value -- so the matching set() inside _grease_redist_w_pos's
             # finally will never run. Release the gate now or the next scan's
@@ -630,7 +626,7 @@ class ProtocolStepRunner:
             # exist, a silent hang the consecutive-failure cap cannot catch.
             logger.warning(
                 '[PROTOCOL] Grease redistribution task was not queued '
-                '(io executor unavailable or queue full); skipping it and '
+                '(motion lane unavailable or queue full); skipping it and '
                 'releasing the scan gate'
             )
             p._grease_redistribution_event.set()
@@ -643,7 +639,7 @@ class ProtocolStepRunner:
             # get_current_position is a cache read (a zero-serial-IO accessor);
             # safe to call directly from any thread that needs the live z position.
             z_orig = p._scope.motion.get_current_position(axis=axis)
-            # This routine RUNS on the io worker, so the lane runs these moves
+            # This routine RUNS on the motion lane's worker, so the lane runs these moves
             # inline there: enqueueing them back onto the single worker and
             # waiting could never complete.
             p._scope.motion.move_z(0)
@@ -659,7 +655,7 @@ class ProtocolStepRunner:
                 logger.debug(f'[PROTOCOL] Grease redistribution completed in {elapsed:.1f}s')
         finally:
             # ALWAYS release the gate, even if a move raised. A raise propagates
-            # to the io_executor task runner (which logs it with a traceback), so
+            # to the motion lane's task runner (which logs it with a traceback), so
             # the failure is still surfaced -- but the gate MUST be released
             # first or the next scan's scan_iterate gate blocks forever, a silent
             # hang the consecutive-failure cap cannot catch (this runs
@@ -671,7 +667,7 @@ class ProtocolStepRunner:
     # ------------------------------------------------------------------
 
     def leds_off(self) -> None:
-        """Turn all LEDs off on the io lane, under the run's taking.
+        """Turn all LEDs off on the LED board's lane, under the run's taking.
 
         The lane refuses the run only once its taking has let go of the
         scope, and then the LEDs are no longer the run's to darken: the
@@ -753,32 +749,32 @@ class ProtocolStepRunner:
     def apply_led_transition(self, transition: LedTransition, ctx: LedTransitionCtx) -> None:
         """Drive an LED lifecycle transition through the run's LED authority.
 
-        Submitted on the protocol IO queue so the transition's LED commands
-        serialize with the run's moves and captures -- a move must not race the
-        LEDs off at a well boundary. No-op when the run holds no lease.
+        Submitted on the LED board's lane's run queue and waited for, so a
+        move the run starts after it finds the LEDs as the transition left
+        them -- a move must not race the LEDs off at a well boundary, and the
+        stage does not start its return between scans with a channel still
+        lit. Motion runs on a lane of its own, so the order is the wait's,
+        not a queue's. No-op when the run holds no lease.
 
-        Whether the submitter waits for completion is a property of the
-        transition (FIRE_AND_FORGET_TRANSITIONS): the scan-idle darkening is
-        enqueued without waiting, because on the failure-retry path the
-        executor carrying it may be the very thing that wedged the scan and
-        FIFO ordering already places the off before anything later.
+        The wait is bounded at 30 s, past which it raises: an LED board
+        wedged by the scan's failure holds the run for at most that long.
+        The scan-idle entry contains the raise and goes on, the off still
+        queued (``ProtocolRunLoop._enter_inter_scan_idle``); a step's
+        transition is the step's failure.
 
-        A waited transition's failure is its waiter's to report, so its task
-        is silent and the lane does not report it a second time; a
-        fire-and-forget one has no waiter, and the lane is its reporter.
+        The transition's failure is its waiter's to report, so its task is
+        silent and the lane does not report it a second time.
         """
         p = self._p
         lease = getattr(p, '_led_lease', None)
         if lease is None:
             return
-        waited = transition not in FIRE_AND_FORGET_TRANSITIONS
         fut = p._io_executor.protocol_put(
-            IOTask(action=lease.apply, args=(transition, ctx), silent_on_failure=waited),
+            IOTask(action=lease.apply, args=(transition, ctx), silent_on_failure=True),
             return_future=True,
         )
         if fut:
-            if waited:
-                fut.result(timeout=30)
+            fut.result(timeout=30)
         else:
             lease.apply(transition, ctx)
 

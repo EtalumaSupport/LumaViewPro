@@ -701,7 +701,7 @@ def move_z(position: float):
         lambda: ctx.scope.motion.start_move_z(position),
         lambda: _handle_ui_update_for_axis(axis='Z'),
         'MOVE_Z',
-        lane=ctx.io_executor,
+        lane=ctx.motion_executor,
     )
 
 
@@ -717,7 +717,7 @@ def move_to_plate(label: str, at: 'PlateLocation') -> None:
         label,
         axes=_plate_axes(at),
         call=lambda: ctx.scope.motion.start_move_to_plate(at),
-        lane=ctx.io_executor,
+        lane=ctx.motion_executor,
     )
 
 
@@ -734,7 +734,7 @@ def move_to_plate_nearest(label: str, at: 'PlateLocation') -> None:
         label,
         axes=_plate_axes(at),
         call=lambda: ctx.scope.motion.start_move_to_plate_nearest(at),
-        lane=ctx.io_executor,
+        lane=ctx.motion_executor,
     )
 
 
@@ -750,7 +750,7 @@ def go_to_bookmark(label: str, axes: tuple[str, ...]) -> None:
         label,
         axes=axes,
         call=lambda: ctx.session.start_go_to_bookmark(axes),
-        lane=ctx.io_executor,
+        lane=ctx.motion_executor,
     )
 
 
@@ -761,7 +761,7 @@ def go_to_channel_focus(label: str, channel: str) -> None:
         label,
         axes=('Z',),
         call=lambda: ctx.session.start_go_to_channel_focus(channel),
-        lane=ctx.io_executor,
+        lane=ctx.motion_executor,
     )
 
 
@@ -778,7 +778,7 @@ def jog(axis: str, steps: float, coarse: bool):
         lambda: ctx.scope.motion.start_jog(axis, steps, coarse),
         lambda: _handle_ui_update_for_axis(axis='Z' if axis == 'Z' else 'XY'),
         f'JOG_{axis}',
-        lane=ctx.io_executor,
+        lane=ctx.motion_executor,
     )
 
 

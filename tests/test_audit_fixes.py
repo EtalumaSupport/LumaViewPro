@@ -1809,11 +1809,12 @@ def _make_capture_runner(**overrides):
     kwargs.update(overrides)
     # The scope asks the runner's claim, as a session composes them.
     kwargs['scope'].set_activity_claim(kwargs['activity_claim'])
-    # The engine reads IO and CAMERA from its scope; a test that passes its
-    # own lane puts it there.
+    # The engine reads IO, MOTION and CAMERA from its scope; a test that
+    # passes its own lane puts it there.
     swap_lanes(
         kwargs['scope'],
         io=kwargs.pop('io_executor', None),
+        motion=kwargs.pop('motion_executor', None),
         camera=kwargs.pop('camera_executor', None),
     )
     return SequencedCaptureRunner(
@@ -8887,7 +8888,7 @@ class TestGreaseRedistributionGateAlwaysReleased:
         assert runner._grease_redistribution_event.is_set()
 
     def test_grease_completes_promptly_and_restores_z(self, sim_scope):
-        """The grease routine executes ON the single io worker. Enqueueing
+        """The grease routine executes ON the motion lane's worker. Enqueueing
         its Z moves back onto that worker and blocking could never succeed
         -- the worker cannot reach a task queued behind the one it is
         running -- so each wait consumed its full 120 s move timeout, the
@@ -8900,11 +8901,11 @@ class TestGreaseRedistributionGateAlwaysReleased:
         from _lumascope.modules.lumascope_api._lumascope import scope_lane_closed
         from _lumascope.modules.sequential_io_executor import SequentialIOExecutor
 
-        io = SequentialIOExecutor(closed_answer=scope_lane_closed, name='TEST_IO')
-        io.start()
-        io.protocol_start()
+        motion = SequentialIOExecutor(closed_answer=scope_lane_closed, name='TEST_MOTION')
+        motion.start()
+        motion.protocol_start()
         try:
-            runner = _make_capture_runner(scope=sim_scope, io_executor=io)
+            runner = _make_capture_runner(scope=sim_scope, motion_executor=motion)
             step = ProtocolStepRunner(runner)
 
             z_start = 500.0
@@ -8922,7 +8923,7 @@ class TestGreaseRedistributionGateAlwaysReleased:
                 'the grease routine must restore Z to its starting position'
             )
         finally:
-            io.shutdown()
+            motion.shutdown()
 
     def test_enqueue_dropped_releases_gate(self):
         from _lumascope.modules.protocol_step_runner import ProtocolStepRunner
@@ -8932,7 +8933,7 @@ class TestGreaseRedistributionGateAlwaysReleased:
         # perform_grease_redistribution must release the gate itself.
         runner = self._make_runner()
         step = ProtocolStepRunner(runner)
-        runner._io_executor.protocol_put.return_value = None
+        runner._motion_executor.protocol_put.return_value = None
         runner._grease_redistribution_event.set()
 
         step.perform_grease_redistribution()
@@ -8949,7 +8950,7 @@ class TestGreaseRedistributionGateAlwaysReleased:
         # would race the in-flight grease move (the gate runs at zero period).
         runner = self._make_runner()
         step = ProtocolStepRunner(runner)
-        runner._io_executor.protocol_put.return_value = PROTOCOL_ENQUEUED
+        runner._motion_executor.protocol_put.return_value = PROTOCOL_ENQUEUED
         runner._grease_redistribution_event.clear()
 
         step.perform_grease_redistribution()

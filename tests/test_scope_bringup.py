@@ -68,15 +68,14 @@ def _real_executor(name):
 
 class TestDispatchInvariant:
     def test_construction_services_the_scope_for_dispatch(self):
-        io_ex = _real_executor('BRINGUP_IO2')
-        cam_ex = _real_executor('BRINGUP_CAM2')
-        scope = swap_lanes(_real_scope(), io=io_ex, camera=cam_ex)
+        motion_ex = _real_executor('BRINGUP_MOTION2')
+        scope = swap_lanes(_real_scope(), motion=motion_ex)
         construct_session(settings={}, scope=scope, executor_bundle=real_executor_bundle())
 
         # The plain home: the session here holds no settings to read the
         # put-back from, and the lane it runs on is all this test asks.
         scope.motion.home('Z', put_back=False)
-        assert io_ex.submitted, (
+        assert motion_ex.submitted, (
             "a session-composed scope must dispatch through the scope's own "
             'lane; the session composing around it must not reroute it'
         )
@@ -110,6 +109,7 @@ class TestShutdownStopsWhatTheSessionHolds:
             )
         for executor in (
             bundle.io_executor,
+            bundle.motion_executor,
             bundle.camera_executor,
             bundle.file_io_executor,
         ):

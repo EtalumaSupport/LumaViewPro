@@ -2,7 +2,7 @@
 """A Z move asked while the turret changes waits for the whole change.
 
 ``MotionAPI.move_turret`` is three moves -- the Z park, the turret move and
-the Z restore -- run as one task on the scope's one-worker io lane, and
+the Z restore -- run as one task on the scope's one-worker motion lane, and
 every Z mover is a call on that lane (``Admission.LANE_CALL``). So a Z move
 asked mid-change runs after the restore and Z ends where it was asked. Run
 anywhere inside the change, the restore would put Z back where it was
@@ -42,7 +42,7 @@ def test_a_z_move_asked_mid_change_runs_after_the_restore(sim_turreted_session):
         changing.start()
         held.result(_WAIT_S)
 
-        lane = scope.io_lane()
+        lane = scope.motion_lane()
         asking = threading.Thread(target=call, args=('z', lambda: motion.move_z(_ASKED_Z_UM)))
         asking.start()
         # The lane offers no event for "a call is queued"; its queue depth is

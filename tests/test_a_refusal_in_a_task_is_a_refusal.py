@@ -128,7 +128,7 @@ def test_a_waited_refusal_reaches_its_caller_and_is_logged_once_without_a_traceb
             scope.motion._dispatch_motion(
                 _move_absolute_impl, 'move_absolute', args=(error,), timeout_s=5.0
             )
-        scope._io_executor.put(IOTask(action=lambda: None), return_future=True).result(timeout=5.0)
+        scope.motion_lane().put(IOTask(action=lambda: None), return_future=True).result(timeout=5.0)
 
     # The refusal is its waiter's: the raise reaches the caller, and the
     # caller -- here the test -- is where it is reported. The lane logs
@@ -175,9 +175,9 @@ def test_a_one_axis_move_on_an_unhomed_scope_is_refused_as_not_homed(
         lambda: scope.motion.move_xy(y_um=1000.0),
         None,
         'MOVE_Y',
-        lane=scope._io_executor,
+        lane=scope.motion_lane(),
     )
-    scope._io_executor.put(IOTask(action=lambda: None), return_future=True).result(timeout=5.0)
+    scope.motion_lane().put(IOTask(action=lambda: None), return_future=True).result(timeout=5.0)
 
     assert [(n.severity, n.title) for n in centre_posts] == [(Severity.WARNING, 'Scope Not Homed')]
     assert centre_posts[0].reason == 'position_unknown'

@@ -1057,8 +1057,13 @@ class SequencedCaptureRunner:
 
     @property
     def _io_executor(self) -> SequentialIOExecutor:
-        """The scope's IO lane. Read from the scope, never held as a copy."""
+        """The scope's IO lane, the LED board's. Read from the scope, never held as a copy."""
         return self._scope.io_lane()
+
+    @property
+    def _motion_executor(self) -> SequentialIOExecutor:
+        """The scope's MOTION lane. Read from the scope, never held as a copy."""
+        return self._scope.motion_lane()
 
     @property
     def camera_executor(self) -> SequentialIOExecutor:
@@ -2228,6 +2233,7 @@ class SequencedCaptureRunner:
             # waits for it before the run reads the camera.
             self.camera_executor.protocol_start(self._held_claim)
             self._io_executor.protocol_start(self._held_claim)
+            self._motion_executor.protocol_start(self._held_claim)
 
             # Dispatch the main run loop onto protocol_thread. Completion is
             # signalled by the run phase returning to IDLE inside _cleanup.
@@ -3466,7 +3472,7 @@ class SequencedCaptureRunner:
             # has to run whatever happens here; a raise would leak the claim
             # and refuse every future run.
             self._settle_run_outcome(run_ending)
-            # run_cleanup ends both lanes' run modes; a cleanup that raised
+            # run_cleanup ends the lanes' run modes; a cleanup that raised
             # before it did would leave their workers serving a queue no run
             # fills, starving every later move and camera task. Ended here,
             # on every path and before the run ends, because no later pass
@@ -3474,6 +3480,7 @@ class SequencedCaptureRunner:
             # A no-op on a lane already out of its run mode.
             self.camera_executor.end_protocol_mode()
             self._io_executor.end_protocol_mode()
+            self._motion_executor.end_protocol_mode()
             # Release on every path -- early-return, normal end, or an
             # exception mid-cleanup -- so the lease can never leak and lock out
             # the next run. After run_cleanup, not before: apply(RUN_END) runs

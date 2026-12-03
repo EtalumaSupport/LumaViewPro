@@ -74,7 +74,7 @@ def test_a_home_is_named_as_holding_the_scope(session, monkeypatch):
         release.set()
     home.join(HELD_S)
     assert 'home' in still[0].lower(), still
-    assert any(item.startswith('the IO lane (') for item in still), still
+    assert any(item.startswith('the MOTION lane (') for item in still), still
 
 
 def test_a_plugin_run_is_named_from_its_press_to_its_end_with_no_claim_held(session):

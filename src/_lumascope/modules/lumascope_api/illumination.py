@@ -49,12 +49,17 @@ if TYPE_CHECKING:
 _api_log = _logging.getLogger('LVP.api')
 
 
-# How long a dispatched LED write waits on the io worker before giving up.
-# An LED command is a short serial write behind at most one other queued
-# command, so this is a liveness bound rather than a budget -- if it ever
-# expires, the worker is wedged and the caller should hear about it instead
-# of blocking forever. Deliberately not a public parameter: an external
-# caller has no way to know what value would be right.
+# How long a dispatched LED write waits on the LED board's lane before giving
+# up. An LED command is a short serial write behind at most one other queued
+# command -- the lane carries the LED board alone; motion, whose commands wait
+# on the stage, has a lane of its own -- so this is a liveness bound rather
+# than a budget: if it ever expires, the worker is wedged and the caller
+# should hear about it instead of blocking forever. One exception remains:
+# the LED board's own diagnostics called straight from the API (the selftest,
+# up to 90 s; a raw LED command, up to its timeout) take no claim, so a write
+# asked meanwhile waits behind them and can overrun. Deliberately not a
+# public parameter: an external caller has no way to know what value would be
+# right.
 _LED_WRITE_TIMEOUT_S = 5.0
 
 
@@ -83,17 +88,6 @@ class LedTransition(enum.Enum):
 # for these so the confirm-before-acquire is a property of the transition, not a
 # flag each caller must remember to pass.
 _CONFIRM_ON_TRANSITIONS = frozenset({LedTransition.STEP_LIGHT, LedTransition.AF_ENTER})
-
-# Transitions the submitter must NOT wait on: SCAN_IDLE is applied by the run
-# loop on the failure-retry path, where the executor carrying the LED command
-# may be the very thing that wedged the scan -- waiting there stalls the
-# run-loop thread (delaying a user Stop and the consecutive-failure abort) for
-# the full result timeout while the off cannot execute anyway until the queue
-# drains. FIFO ordering on the protocol IO queue already places the off before
-# any later move or step light, so nothing downstream needs the completion.
-# Same idiom as _CONFIRM_ON_TRANSITIONS: waiting semantics are a property of
-# the transition, not a flag each caller must remember.
-FIRE_AND_FORGET_TRANSITIONS = frozenset({LedTransition.SCAN_IDLE})
 
 
 class LedEndPolicy(enum.Enum):

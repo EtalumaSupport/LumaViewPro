@@ -73,5 +73,5 @@ def test_a_refused_move_raises_instead_of_being_skipped():
     assert excinfo.value is refusal
 
     with pytest.raises(HardwareCommandRefusedError) as excinfo:
-        step_runner._move_turret_through_io(2)
+        step_runner._move_turret_on_the_motion_lane(2)
     assert excinfo.value is refusal

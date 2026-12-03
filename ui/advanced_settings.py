@@ -325,7 +325,7 @@ class AdvancedSettings(Popup, SettingControls):
     def set_acceleration_limit_pct(self, limit_pct):
         """Hand the acceleration limit to the Session, which commands the motors and stores it.
 
-        The motor serial write goes through ``io_executor`` instead of running
+        The motor serial write goes through ``motion_executor`` instead of running
         synchronously on MainThread. The slider's ``on_value`` event can fire at
         up to 60 Hz on a smooth drag -- without the executor route, every tick
         blocks the UI on a serial write.
@@ -344,10 +344,10 @@ class AdvancedSettings(Popup, SettingControls):
         self._acceleration_dispatch_trigger()
 
     def _dispatch_acceleration_to_motor(self):
-        """Send the most-recent acceleration value to the motor on IO_WORKER.
+        """Send the most-recent acceleration value to the motor on the motion lane.
 
         Reads ``self._pending_acceleration_pct`` (latest stash from
-        ``set_acceleration_limit_pct``) and submits the Session member on the IO
+        ``set_acceleration_limit_pct``) and submits the Session member on the motion
         lane. If the slider moved again while the trigger was
         pending, only the latest value reaches the motor -- no queued command
         burst.
@@ -361,7 +361,7 @@ class AdvancedSettings(Popup, SettingControls):
             lambda: session.set_acceleration_limit_pct(limit_pct),
             self._show_stored_acceleration_limit,
             'ACCELERATION_LIMIT',
-            lane=ctx.io_executor,
+            lane=ctx.motion_executor,
         )
 
     def close(self):

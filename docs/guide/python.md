@@ -316,7 +316,7 @@ scope.motion.remove_position_listener(on_position)
 ```
 
 **Threads.** A listener is called on the thread that made the change: the
-IO lane or the motion monitor for a move, the IO lane for an LED, the camera's
+MOTION lane or the motion monitor for a move, the IO lane for an LED, the camera's
 thread for a frame. So a listener
 returns quickly, and does not call back into the API and wait. A listener's
 raise is reported once and the other listeners are still called, so a listener

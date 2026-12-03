@@ -58,6 +58,7 @@ def ctx(monkeypatch):
         scope=scope,
         lumaview=SimpleNamespace(scope=scope),
         io_executor=object(),
+        motion_executor=object(),
         camera_executor=object(),
         settings=stored,
         _settings=stored,
@@ -167,7 +168,7 @@ def test_an_advanced_camera_switch_writes_its_member_on_the_camera_lane(
 # ---------------------------------------------------------------------------
 
 
-def test_the_acceleration_limit_is_written_on_the_io_lane(ctx, boundary, monkeypatch):
+def test_the_acceleration_limit_is_written_on_the_motion_lane(ctx, boundary, monkeypatch):
     import ui.advanced_settings as advanced_settings
 
     monkeypatch.setattr(advanced_settings, 'submit_reported', boundary.submit_reported)
@@ -180,13 +181,13 @@ def test_the_acceleration_limit_is_written_on_the_io_lane(ctx, boundary, monkeyp
     advanced_settings.AdvancedSettings._dispatch_acceleration_to_motor(widget)
 
     (submit,) = boundary.submits
-    assert submit.lane is ctx.io_executor
+    assert submit.lane is ctx.motion_executor
     # The redraw shows the stored limit, so a refused entry does not stay in the box.
     assert submit.redraw is widget._show_stored_acceleration_limit
     ctx.session.set_acceleration_limit_pct.assert_called_once_with(40)
 
 
-def test_goto_focus_starts_the_sessions_go_to_focus_on_the_io_lane(ctx, boundary, monkeypatch):
+def test_goto_focus_starts_the_sessions_go_to_focus_on_the_motion_lane(ctx, boundary, monkeypatch):
     """Go To Focus asks the Session for the channel's focus move, which
     reads the saved focus and refuses one never saved; the button reads no
     focus of its own."""
@@ -203,7 +204,7 @@ def test_goto_focus_starts_the_sessions_go_to_focus_on_the_io_lane(ctx, boundary
     channel_control.ChannelControl.goto_focus(SimpleNamespace(channel=LED1))
 
     (submit,) = boundary.submits
-    assert submit.lane is ctx.io_executor
+    assert submit.lane is ctx.motion_executor
     assert submit.label == f'GOTO_FOCUS_{LED1}'
     ctx.session.start_go_to_channel_focus.assert_called_once_with(LED1)
     ctx.scope.motion.start_move_z.assert_not_called()

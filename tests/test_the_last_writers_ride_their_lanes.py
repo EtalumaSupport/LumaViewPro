@@ -50,7 +50,7 @@ _GATED = [
         lambda sc: sc.motion.set_acceleration_limit_pct(limit_pct=50),
         '_motion_driver',
         'set_acceleration_limits',
-        'io',
+        'motion',
     ),
     (
         'restore_led_state',
@@ -78,7 +78,7 @@ _GATED = [
         lambda sc: sc.diagnostics.set_motor_fan_duty(0),
         '_motion_driver',
         'set_fan_duty',
-        'io',
+        'motion',
     ),
     (
         'enter_led_engineering_mode',
@@ -156,7 +156,7 @@ class TestAGatedMember:
     ):
         sc = sim_session.scope
         spy, lanes = _spy(sc, slot, method)
-        expected = sim_session.io_executor if lane == 'io' else sim_session.camera_executor
+        expected = getattr(sim_session, f'{lane}_executor')
         with sim_session.diagnostic_claim() as held, acting(held), spy:
             call(sc)
         assert lanes, f'{member} under the holder never reached the driver'

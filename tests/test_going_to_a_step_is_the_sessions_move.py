@@ -11,8 +11,9 @@ conversion. A script had neither.
 
 ``ScopeSession.go_to_step`` goes to a step as a click does, through
 ``ProtocolsAPI.step_targets``, the one conversion the run engine now calls
-too, as one task on the IO lane that asks about every axis once before
-anything moves.
+too: every refusal asked before anything moves, then one task on the motion
+lane that asks about every axis once and starts the moves, then one on the
+LED board's lane that stores the step and lights its preview.
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ import ast
 import copy
 import datetime
 import logging
+import threading
 
 import pandas as pd
 import pytest
@@ -34,7 +36,7 @@ from _lumascope.modules.exceptions import (
 from _lumascope.modules.image_mode import ImageMode
 from _lumascope.modules.lumascope_api.illumination import LedState
 from _lumascope.modules.protocol import Protocol, StepNotFoundError
-from _lumascope.modules.scope_session import ScopeSession
+from _lumascope.modules.scope_session import ScopeSession, ShownChannel
 from tests.ast_seams import parse_module, production_modules, walk_defs
 from tests.scope_fakes import TEST_TURRET_OBJECTIVES, channel_reading, home_sim_scope
 from tests.settings_fixtures import complete_settings
@@ -549,6 +551,146 @@ class TestTheLedPreview:
         session.go_to_step(protocol, 0)
 
         assert self._lit(session) == {'BF'}
+
+
+class TestTheLedsWhileTheTurretTurns:
+    """The turret turns on the motion lane, and the LEDs are free meanwhile.
+
+    The step's moves run on the motion lane and its channel and preview on
+    the LED board's, so a light switched while the turret turns lands at once.
+    Each test holds the turret mid-turn (``simulation.hold_axis``) and acts
+    there, then clears the hold well inside the motion monitor's 2 s stall
+    window.
+    """
+
+    @staticmethod
+    def _a_step_in_another_slot(built: ScopeSession) -> Protocol:
+        """A one-step BF protocol whose objective sits in slot 2, with the turret put in slot 1."""
+        built.scope.motion.move_turret(1)
+        return _protocol('6 well microplate', _step(30.0, 20.0, 4000.0, TEST_TURRET_OBJECTIVES[2]))
+
+    @staticmethod
+    def _go_held(built: ScopeSession, protocol: Protocol, step_index: int):
+        """``go_to_step`` on its own thread, held mid-turn; returns its end and its outcome."""
+        ended = threading.Event()
+        outcome = []
+
+        def go() -> None:
+            try:
+                built.go_to_step(protocol, step_index)
+                outcome.append('returned')
+            except BaseException as ex:
+                outcome.append(ex)
+            finally:
+                ended.set()
+
+        held = built.scope.simulation.hold_axis('T')
+        threading.Thread(target=go, daemon=True).start()
+        held.result(_MOVE_WAIT_S)
+        return ended, outcome
+
+    @staticmethod
+    def _release(built: ScopeSession, ended: threading.Event) -> None:
+        built.scope.simulation.clear()
+        assert ended.wait(_MOVE_WAIT_S)
+
+    @staticmethod
+    def _shown_events(built: ScopeSession) -> list:
+        heard = []
+        built.add_shown_channel_listener(lambda channel, lit: heard.append((channel, lit)))
+        return heard
+
+    def test_a_first_visits_preview_replaces_a_light_switched_while_the_turret_turns(
+        self, turret_session
+    ):
+        """D8: the switch lands at once, and the preview, after the turn, replaces it.
+
+        The shown-channel stream ends saying what ``shown_channel`` says: the
+        preview's darkening is told, though the step's channel was dark when
+        the go-to-step was asked.
+        """
+        built = turret_session
+        built.update_settings('protocol_led_on', False)
+        built.scope.illumination.leds_off()
+        protocol = self._a_step_in_another_slot(built)
+        heard = self._shown_events(built)
+        ended, outcome = self._go_held(built, protocol, 0)
+        try:
+            built.light_shown_channel(True)
+            assert not ended.is_set(), 'the light waited for the turret'
+        finally:
+            self._release(built, ended)
+
+        assert outcome == ['returned']
+        assert TestTheLedPreview._lit(built) == set()
+        assert built.shown_channel == ShownChannel('BF', False)
+        assert heard[-1] == ('BF', False)
+
+    def test_a_repeat_visit_keeps_the_light_the_person_switched_while_the_turret_turned(
+        self, turret_session
+    ):
+        """D12: a repeat leaves the LEDs as the person left them, read after the turn.
+
+        Shown on another channel since the first visit, the repeat moves the
+        shown channel back to the step's, lit as the shown channel is when the
+        light is decided: dark, since the person put it out mid-turn.
+        """
+        built = turret_session
+        built.update_settings('protocol_led_on', True)
+        protocol = self._a_step_in_another_slot(built)
+        built.go_to_step(protocol, 0)
+        built.show_channel(LED0)
+        built.scope.motion.move_turret(1)
+        heard = self._shown_events(built)
+        ended, outcome = self._go_held(built, protocol, 0)
+        try:
+            built.light_shown_channel(False)
+            assert not ended.is_set(), 'the light waited for the turret'
+        finally:
+            self._release(built, ended)
+
+        assert outcome == ['returned']
+        assert TestTheLedPreview._lit(built) == set()
+        assert built.shown_channel == ShownChannel('BF', False)
+        assert heard[-1] == ('BF', False)
+
+    def test_a_second_go_to_step_waits_for_the_first_to_end(self, turret_session):
+        """D10: one go-to-step at a time, across its two lanes.
+
+        The second asks for a step on glass the turret does not carry, refused
+        before anything of its own moves; while the first holds the turret
+        mid-turn, that refusal has not come, and it comes once the first has
+        ended. Interleaved, the stage would end at one step and the channel,
+        the preview and the record at the other.
+        """
+        built = turret_session
+        protocol = self._a_step_in_another_slot(built)
+        assert '40x Oly' not in TEST_TURRET_OBJECTIVES.values()
+        refused_step = _protocol('6 well microplate', _step(30.0, 20.0, 4000.0, '40x Oly'))
+        ended, outcome = self._go_held(built, protocol, 0)
+        second = []
+        second_ended = threading.Event()
+
+        def go_second() -> None:
+            try:
+                built.go_to_step(refused_step, 0)
+            except BaseException as ex:
+                second.append(ex)
+            finally:
+                second_ended.set()
+
+        threading.Thread(target=go_second, daemon=True).start()
+        try:
+            # The one witness of a wait is its not having ended: bounded, and
+            # well inside the hold.
+            assert not second_ended.wait(0.5), 'the second go-to-step ran beside the first'
+        finally:
+            self._release(built, ended)
+        assert second_ended.wait(_MOVE_WAIT_S)
+
+        assert outcome == ['returned']
+        assert [type(ex) for ex in second] == [ProtocolRunRefusedError]
+        assert second[0].reason == 'turret_objectives_unassigned'
 
 
 # The settings key each step column lands in.

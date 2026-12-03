@@ -383,18 +383,21 @@ def run_cleanup(
     scan_in_progress.clear()
 
     io_executor = scope.io_lane()
+    motion_executor = scope.motion_lane()
     camera_executor = scope.camera_lane()
     io_executor.protocol_end()
+    motion_executor.protocol_end()
     # Wait for any task that was in-flight when protocol_end fired to
     # finish before we mutate scope / camera / settings state below --
-    # an in-flight task on the io_executor worker may be reading the
-    # same state. Bounded so a wedged task can't block cleanup
+    # an in-flight task on the LED or motion lane's worker may be reading
+    # the same state. Bounded so a wedged task can't block cleanup
     # indefinitely; if the timeout fires we log and proceed.
-    if not io_executor.wait_for_idle(timeout=2.0):
-        logger.warning(
-            f'[{logger_name}] Cleanup: io_executor still mid-task '
-            'after 2.0 s wait; proceeding to teardown anyway'
-        )
+    for lane in (io_executor, motion_executor):
+        if not lane.wait_for_idle(timeout=2.0):
+            logger.warning(
+                f'[{logger_name}] Cleanup: the {lane.executor_name} lane still mid-task '
+                'after 2.0 s wait; proceeding to teardown anyway'
+            )
     if autofocus_thread is not None:
         # Signal any lingering AF run to unwind. abort() is a no-op when
         # the thread is idle, so this is always safe to call.
@@ -403,6 +406,7 @@ def run_cleanup(
     logger.info(f'[{logger_name}] Cleanup: protocol_end called on all executors')
 
     io_executor.clear_protocol_pending()
+    motion_executor.clear_protocol_pending()
     camera_executor.clear_protocol_pending()
     # The run is NOT ended here. The phase returns to IDLE in the caller's
     # finally, after the activity claim is released -- one writer, on a

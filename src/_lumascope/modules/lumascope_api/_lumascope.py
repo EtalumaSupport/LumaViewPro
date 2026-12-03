@@ -671,15 +671,21 @@ class Lumascope:
         # late, through the method: the driver slot is assigned after this.
         self._frame_validity = FrameValidity(self._frames_delivered)
 
-        # The scope's two lanes, built and started here and shut by
-        # disconnect(). Every LED, motion and camera command goes through
-        # one, so commands from any caller -- a session's GUI or REST, or a
-        # script's bare scope -- run one at a time per bus, in order, and a
-        # run holding the scope can refuse what is not its own. A session
-        # composed over this scope asks the lanes its activity claim.
+        # The scope's three lanes, one per board, built and started here and
+        # shut by disconnect(). Every LED, motion and camera command goes
+        # through its board's lane (``_lane_for``), so commands from any
+        # caller -- a session's GUI or REST, or a script's bare scope -- run
+        # one at a time per board, in order, and a run holding the scope can
+        # refuse what is not its own. Motion has its own lane because its
+        # long commands wait on the stage (a turret change waits out its
+        # park, turn and restore): on the LED board's worker they would hold
+        # every LED write behind them. A session composed over this scope
+        # asks the lanes its activity claim.
         self._io_executor = SequentialIOExecutor(name='IO', closed_answer=scope_lane_closed)
+        self._motion_executor = SequentialIOExecutor(name='MOTION', closed_answer=scope_lane_closed)
         self._camera_executor = SequentialIOExecutor(name='CAMERA', closed_answer=scope_lane_closed)
         self._io_executor.start()
+        self._motion_executor.start()
         self._camera_executor.start()
         # The key the camera lane's claim returned to the session, which
         # hands it here: the camera temperature read carries it, so the
@@ -2224,13 +2230,22 @@ class Lumascope:
     # --- The scope's lanes, for the session that composes around it ---
 
     def io_lane(self) -> SequentialIOExecutor:
-        """The lane this scope runs its LED and motion commands on.
+        """The lane this scope runs its LED commands on.
 
         Composition wiring for the session that holds this scope -- it asks
         the lane its activity claim and builds its run engine around it --
         and not part of the L2 API surface.
         """
         return self._io_executor
+
+    def motion_lane(self) -> SequentialIOExecutor:
+        """The lane this scope runs its motion commands on.
+
+        Composition wiring for the session that holds this scope -- it asks
+        the lane its activity claim and builds its run engine around it --
+        and not part of the L2 API surface.
+        """
+        return self._motion_executor
 
     def camera_lane(self) -> SequentialIOExecutor:
         """The lane this scope runs its camera commands on.
@@ -2244,7 +2259,7 @@ class Lumascope:
     def _lane_for(self, board: Board) -> SequentialIOExecutor:
         """The lane every command for ``board`` runs on, whichever sub-API sends it."""
         return {
-            Board.MOTOR: self._io_executor,
+            Board.MOTOR: self._motion_executor,
             Board.LED: self._io_executor,
             Board.CAMERA: self._camera_executor,
         }[board]
@@ -2612,7 +2627,11 @@ class Lumascope:
         # they are idle and their threads end within the bounded join.
         steps = [
             lane.shutdown
-            for lane in (built.get('_io_executor'), built.get('_camera_executor'))
+            for lane in (
+                built.get('_io_executor'),
+                built.get('_motion_executor'),
+                built.get('_camera_executor'),
+            )
             if lane is not None
         ]
         if 'motion' in built:
@@ -2661,6 +2680,7 @@ class Lumascope:
         # bounded off below waits on. A command sent afterwards is refused
         # at once rather than queued where no worker will run it.
         self._io_executor.shutdown(wait=False)
+        self._motion_executor.shutdown(wait=False)
         self._camera_executor.shutdown(wait=False)
 
         # Darken the LEDs before any board is torn down. Closing the

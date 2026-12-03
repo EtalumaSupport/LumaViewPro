@@ -320,7 +320,7 @@ class TestTheInterlocksRead:
         finally:
             ls720.disconnect()
 
-    def test_is_answered_while_the_io_lane_is_busy(self, scope, monkeypatch):
+    def test_is_answered_while_the_motion_lane_is_busy(self, scope, monkeypatch):
         monkeypatch.setattr(scope._motion_driver, 'interlocks', lambda: frozenset({'lid_open'}))
         running, release = threading.Event(), threading.Event()
 
@@ -328,7 +328,7 @@ class TestTheInterlocksRead:
             running.set()
             release.wait(10)
 
-        done = scope._io_executor.put(IOTask(action=busy), return_future=True)
+        done = scope.motion_lane().put(IOTask(action=busy), return_future=True)
         assert running.wait(5), 'the lane never started the task holding it'
         try:
             started = time.monotonic()

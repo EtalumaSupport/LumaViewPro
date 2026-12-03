@@ -530,5 +530,5 @@ class VerticalControl(BoxLayout):
             lambda: motion.move_turret(selected_position),
             self.show_turret_state,
             f'TURRET_POS_{selected_position}',
-            lane=ctx.io_executor,
+            lane=ctx.motion_executor,
         )

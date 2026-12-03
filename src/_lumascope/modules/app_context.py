@@ -136,8 +136,13 @@ class AppContext:
 
     @property
     def io_executor(self) -> 'SequentialIOExecutor':
-        """The session's IO lane."""
+        """The session's IO lane, the LED board's."""
         return self._require_session().io_executor
+
+    @property
+    def motion_executor(self) -> 'SequentialIOExecutor':
+        """The session's MOTION lane."""
+        return self._require_session().motion_executor
 
     @property
     def camera_executor(self) -> 'SequentialIOExecutor':

@@ -58,7 +58,7 @@ class _AskingStand(_Stand):
 
 
 class _RunNowExecutor:
-    """The io lane as the display sees it: the task runs, then its
+    """The motion lane as the display sees it: the task runs, then its
     callback when it has one, whether the task raised or not. What it
     raised is kept, as the real lane reports it rather than dropping it."""
 
@@ -116,7 +116,7 @@ def _built(monkeypatch, session, cls):
         SimpleNamespace(
             scope=session.scope,
             session=session,
-            io_executor=_RunNowExecutor(),
+            motion_executor=_RunNowExecutor(),
             lumaview=SimpleNamespace(scope=session.scope),
             motion_settings=SimpleNamespace(
                 ids={

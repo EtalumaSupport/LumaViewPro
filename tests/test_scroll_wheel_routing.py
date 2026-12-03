@@ -299,7 +299,7 @@ class TestWheelDirectionIsConsistent:
             'verticalcontrol_id': types.SimpleNamespace(update_gui=lambda **_: None)
         }
         shader.ShaderViewer._flush_scroll_z(viewer, 0)
-        assert gui_ctx.io_executor.call(IOTask(action=lambda: None), 'settle', 30.0) is None
+        assert gui_ctx.motion_executor.call(IOTask(action=lambda: None), 'settle', 30.0) is None
         assert motion.target_positions == before
         assert [n.title for n in centre_posts] == ['Scope Not Homed']
 

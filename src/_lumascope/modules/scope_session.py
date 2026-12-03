@@ -153,6 +153,7 @@ from _lumascope.modules.scheduler import Scheduler, ThreadingTimerScheduler
 from _lumascope.modules.settings_saver import SettingsSaver
 from _lumascope.modules.sequential_io_executor import (
     IOTask,
+    refuse_blocking_on_a_lane_worker,
     refuse_blocking_on_a_worker,
     slow_task_budget,
 )
@@ -760,6 +761,7 @@ def _read_only(value):
 @api_fields('manual_capture', 'manual_recording', 'post_processing', 'scope')
 @host_wiring(
     'io_executor',
+    'motion_executor',
     'camera_executor',
     'executor_bundle',
     'settings',
@@ -938,6 +940,10 @@ class ScopeSession:
         # the person lit in between. Forgotten at every run transition, so
         # the first click after a run previews whatever the run left.
         self._last_step_gone_to: tuple | None = None
+        # Held by one go-to-step from its refusals to the camera's channel,
+        # across its motion lane and LED board's lane halves, so a second
+        # cannot interleave with it. Taken by no lane worker.
+        self._going_to_a_step = threading.Lock()
         # The lock each channel's last turning off of auto-gain took, by
         # channel: what the camera reached, readable after the setter has
         # answered (a setting's URL answers only its read). A record of that
@@ -963,8 +969,9 @@ class ScopeSession:
         # hardware, whoever submits. The IO key is kept for the one named
         # override on that lane, shutdown's LED drain; the camera key goes to
         # the scope for its temperature read, so the lanes ask before the
-        # scope is serviced.
+        # scope is serviced. The motion lane has no named override.
         self._io_override_key = self.io_executor.ask_claim(self._activity_claim)
+        self.motion_executor.ask_claim(self._activity_claim)
         self._camera_override_key = self.camera_executor.ask_claim(self._activity_claim)
         # The scope reads the configuration it acts on -- labware, stage
         # offset, turret map, objective, scale bar -- from these settings,
@@ -1055,8 +1062,13 @@ class ScopeSession:
 
     @property
     def io_executor(self) -> 'SequentialIOExecutor':
-        """The scope's IO lane. Read from the scope, never held as a copy."""
+        """The scope's IO lane, the LED board's. Read from the scope, never held as a copy."""
         return self.scope.io_lane()
+
+    @property
+    def motion_executor(self) -> 'SequentialIOExecutor':
+        """The scope's MOTION lane. Read from the scope, never held as a copy."""
+        return self.scope.motion_lane()
 
     @property
     def camera_executor(self) -> 'SequentialIOExecutor':
@@ -2212,6 +2224,7 @@ class ScopeSession:
             executor_bundle = create_default(
                 scope.io_lane(),
                 scope.camera_lane(),
+                scope.motion_lane(),
             )
 
             # Service registration (the camera override key) happens in
@@ -4288,8 +4301,9 @@ class ScopeSession:
             MotorStopFailedError: a move already started could not be
                 stopped, as ``start_go_to_step``.
             BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on
-                the UI thread; call either form from a worker. Nothing was
-                started.
+                the UI thread; call either form from a worker. Or
+                ``'blocking_on_worker'``, called on a lane's worker. Nothing
+                was started.
         """
         self._start_go_to_step(protocol, step_index, 'go_to_step').result()
 
@@ -4298,16 +4312,21 @@ class ScopeSession:
     def start_go_to_step(self, protocol: 'Protocol', step_index: int) -> 'Operation[None]':
         """Start going to step ``step_index`` of ``protocol`` (the window's click on a step).
 
-        One task on the scope's IO lane: the axes are asked once whether
-        they know their position; the turret turns to the step's objective
-        and X, Y and Z are started towards the step together, on the
-        protocol's own plate, at the targets a run computes for the step;
-        the step's values go into its channel's live settings
+        Every refusal is asked before anything moves. Then one task on the
+        scope's motion lane: the axes are asked once whether they know their
+        position; the turret turns to the step's objective and X, Y and Z
+        are started towards the step together, on the protocol's own plate,
+        at the targets a run computes for the step. Then one task on the LED
+        board's lane: the step's values go into its channel's live settings
         as any channel write puts them, the channel acquiring as the step
         does, so the channel and the step agree; its saved focus is left as
         it is, where New starts the next protocol; and the step's LED preview is
         applied -- its channel at its current when ``protocol_led_on`` is
-        set, every channel dark when not. It returns once that task has run,
+        set, every channel dark when not. The LEDs are free while the turret
+        turns: a light the person switches meanwhile is replaced by a first
+        visit's preview and kept by a repeat visit to the shown channel. One
+        go-to-step runs at a time; another asked meanwhile waits for this
+        one. It returns once both tasks have run,
         before the stage arrives, with one ``Operation`` for the moves it
         started, X and Y as one request (``MotionAPI.start_move_xy``) and
         then Z: done once every one has ended, its ``result()`` returns None
@@ -4325,7 +4344,7 @@ class ScopeSession:
         another channel was shown meanwhile the step's channel is shown again,
         lit or dark as the shown channel was.
 
-        Once that task has run, the step's channel's stored settings go on
+        Once those tasks have run, the step's channel's stored settings go on
         the camera before this returns, so a still asked after
         it is taken at the step's settings. It waits on the camera lane, so
         it is refused on the UI thread: call it from a worker.
@@ -4390,7 +4409,8 @@ class ScopeSession:
                 stopped: the board did not take the STOP, or the move did not
                 settle after it.
             BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on
-                the UI thread. Nothing was started.
+                the UI thread; ``'blocking_on_worker'``, called on a lane's
+                worker. Nothing was started.
 
         Any other raise once the moves have started (the preview's LED
         command among them) stops them first, by one STOP that withholds no
@@ -4404,13 +4424,20 @@ class ScopeSession:
     def _start_go_to_step(self, protocol: 'Protocol', step_index: int, member: str) -> Operation:
         """``start_go_to_step``, its refusals naming ``member``: the one body of both go-to-step members."""
         refuse_waiting_on_ui_thread(member)
-        # Read before the start, as the lane reads it: the step this call
-        # was made for, whatever the list holds once the lane has run.
+        # The lock below is held across waits on the motion and LED lanes, so
+        # a lane's worker may not take it: it could wait on a holder that is
+        # waiting on that worker.
+        refuse_blocking_on_a_lane_worker(member)
+        # Read before the start, as the lanes read it: the step this call
+        # was made for, whatever the list holds once the lanes have run.
         channel = protocol.step_row(step_index=step_index)['channel']
-        with self._a_channel_change(channel, member):
+        # One go-to-step at a time, from its refusals to the camera's channel:
+        # two interleaved across their lanes would leave the stage at one step
+        # and the channel, the preview and the record at the other.
+        with self._going_to_a_step, self._a_channel_change(channel, member):
             try:
                 with self.scope.motion.starting_together() as started:
-                    started.append(self._start_moving_to_step(protocol, step_index))
+                    self._go_to_step_on_the_lanes(protocol, step_index, started)
                     self.apply_channel_camera(channel)
             except BaseException:
                 # The record the lane wrote names a step the stage did not reach.
@@ -4420,8 +4447,14 @@ class ScopeSession:
                 raise
         return started[0]
 
-    def _start_moving_to_step(self, protocol: 'Protocol', step_index: int) -> Operation:
-        """The IO-lane task of going to a step, and the operation of its moves."""
+    def _go_to_step_on_the_lanes(
+        self, protocol: 'Protocol', step_index: int, started: list[Operation]
+    ) -> None:
+        """Go to a step: its refusals, its moves on the motion lane, its channel and preview on the LED board's.
+
+        The moves' operation joins ``started`` the moment the motion lane
+        returns it, so a raise from the LED board's half stops them.
+        """
         from _lumascope.modules.protocol import (
             refuse_values_out_of_range,
             step_channel_values_refused,
@@ -4437,42 +4470,57 @@ class ScopeSession:
             step['channel'], 'go_to_step', then='be gone to'
         )
         # The step's own refusal of its values, in the step's form, before
-        # the lane is asked; the lane asks the channel write's own before any
-        # move starts.
+        # the lanes are asked; the channel write's own is asked below.
         refuse_values_out_of_range(
             step_channel_values_refused(step),
             f'Step {step_index + 1}',
         )
-        # Every member inside bounds its own wait, so the task has no bound
+        shows, asked = self._refuse_going_to_step(protocol, step_index, step)
+        # Every member inside bounds its own wait, so neither task has a bound
         # of its own to add.
-        moves = self.io_executor.call(
-            IOTask(action=self._go_to_step_on_lane, args=(protocol, step_index, step, targets)),
+        moves = self.motion_executor.call(
+            IOTask(action=self._go_to_step_moves, args=(targets,)),
             'go_to_step',
             timeout_s=None,
         )
-        return Operation.all_of(moves)
+        started.append(Operation.all_of(moves))
+        self.io_executor.call(
+            IOTask(action=self._go_to_step_light, args=(protocol, step_index, step, shows, asked)),
+            'go_to_step',
+            timeout_s=None,
+        )
 
-    def _go_to_step_on_lane(
-        self, protocol: 'Protocol', step_index: int, step, targets: 'StepTargets'
-    ) -> tuple[Operation, ...]:
-        """The lane half of ``go_to_step``: ask once, start the moves, load the channel, preview.
+    def _refuse_going_to_step(
+        self, protocol: 'Protocol', step_index: int, step
+    ) -> tuple[bool, '_AskedChannelWrite']:
+        """Every refusal of going to a step that is asked of the scope, before anything moves.
 
-        Returns the started moves: one XY request for the X and Y this scope
-        has (done at once with neither), and Z's move when it has Z.
+        In the order one task on a lane answered them: what holds the scope,
+        then the boards, then the light and the step's channel values. Each
+        is asked from a read made here; whatever changes after it is asked
+        again where it acts -- a light asks the LED controller and a
+        recording at its write, a lane asks the holder at its admission --
+        so a late change only refuses after the moves, which then stop.
+
+        Returns:
+            Whether this visit shows the step's preview (a first visit, not a
+            repeat), and the step's channel values as the channel write asked
+            them.
         """
-        motion = self.scope.motion
+        # What holds the scope, or a control session someone else holds,
+        # answers first, as a lane's admission answered before its task ran.
+        refusing = self._activity_claim.refusing_holder(current_taking(), falsifies_recording=False)
+        if refusing is not None:
+            raise command_refused(refusing, 'go_to_step')
         # A motorized scope whose controller is out of reach cannot go to the
-        # step: one that never came up has no axes, so the moves below would
-        # be none and the step a silent no-op.
-        motion.refuse_controller_not_connected('go_to_step')
+        # step: one that never came up has no axes, so the moves would be
+        # none and the step a silent no-op.
+        self.scope.motion.refuse_controller_not_connected('go_to_step')
         # The step's channel goes onto the camera after the moves; with no
         # camera the step would be moved to and stored with nothing to see.
         self.scope.camera.refuse_camera_not_connected('go_to_step')
         last = self._last_step_gone_to
         shows = last is None or last[0] is not protocol or last[1] != step_index
-        # A first visit is the step's preview. A repeat leaves the LEDs as the
-        # person left them while the step's channel is shown, and moves the shown
-        # channel, lit or dark as its LED reads, back to it when another was shown.
         was_lit = self._channel_lit(self._shown_channel)
         moves_light = shows or self._shown_channel != step['channel']
         lit = self._settings['protocol_led_on'] if shows else was_lit
@@ -4482,7 +4530,7 @@ class ScopeSession:
             # before anything moves; a dark one needs no board. A recording
             # refuses a light of an LED not lit above 0 mA, so it is asked
             # here too, before the stage is sent anywhere; the light's own
-            # write asks again on the lane.
+            # write asks again on its lane.
             illumination = self.scope.illumination
             illumination.refuse_controller_not_connected('go_to_step')
             refusing = self._activity_claim.refusing_holder(
@@ -4497,31 +4545,61 @@ class ScopeSession:
         # before anything moves, so their refusal (the camera's range unread
         # among them) leaves the stage where it is; they are stored once the
         # moves are under way, so a move's refusal stores nothing.
-        asked = self._ask_channel_write(self._step_channel_fields(step))
+        return shows, self._ask_channel_write(self._step_channel_fields(step))
+
+    def _go_to_step_moves(self, targets: 'StepTargets') -> tuple[Operation, ...]:
+        """The motion lane's half of ``go_to_step``: ask the axes once, start the moves.
+
+        Returns the started moves: one XY request for the X and Y this scope
+        has (done at once with neither), and Z's move when it has Z.
+        """
+        motion = self.scope.motion
         # The turret included: a failed turret home leaves T unknown
         # while the stage axes still know theirs. One command, so a capture
         # asked while the turret turns waits for the step's moves rather
         # than taking the new objective at the previous step's position.
-        # A raise once a move has started (the store's, the preview's) stops
-        # the moves started before it goes on.
-        with motion.starting_together() as moves:
-            with motion.one_command(self.scope.capabilities.axes, then='go to the step'):
-                if targets.turret_slot is not None:
-                    # The step's own Z move follows, so the turret need not put Z back.
-                    motion.move_turret(targets.turret_slot, restore_z=False)
-                moves.append(motion.start_move_xy(targets.x_um, targets.y_um))
-                if targets.z_um is not None:
-                    moves.append(motion.start_move_z(targets.z_um))
-            self._load_step_into_channel(asked)
-            self._last_step_gone_to = (protocol, step_index)
-            if moves_light:
-                # After the step's moves are started, in the same task: a toggle
-                # the person makes while the stage travels lands after the step's
-                # preview. The step's values are now its channel's, so the
-                # channel lights at the step's current.
-                self._show_leds(step['channel'], lit)
-                self._show_channel(step['channel'], was_lit=was_lit)
+        # A raise once a move has started stops the moves started before it
+        # goes on.
+        with (
+            motion.starting_together() as moves,
+            motion.one_command(self.scope.capabilities.axes, then='go to the step'),
+        ):
+            if targets.turret_slot is not None:
+                # The step's own Z move follows, so the turret need not put Z back.
+                motion.move_turret(targets.turret_slot, restore_z=False)
+            moves.append(motion.start_move_xy(targets.x_um, targets.y_um))
+            if targets.z_um is not None:
+                moves.append(motion.start_move_z(targets.z_um))
         return tuple(moves)
+
+    def _go_to_step_light(
+        self,
+        protocol: 'Protocol',
+        step_index: int,
+        step,
+        shows: bool,
+        asked: '_AskedChannelWrite',
+    ) -> None:
+        """The LED board's lane's half of ``go_to_step``: the step into its channel, then its preview.
+
+        After the step's moves are started. The light is decided here, in
+        the task that writes it, from the LEDs as they are now: a light the
+        person switched while the turret turned is what a first visit's
+        preview replaces and what a repeat visit keeps.
+        """
+        self._load_step_into_channel(asked)
+        self._last_step_gone_to = (protocol, step_index)
+        # A first visit is the step's preview. A repeat leaves the LEDs as the
+        # person left them while the step's channel is shown, and moves the shown
+        # channel, lit or dark as its LED reads, back to it when another was shown.
+        was_lit = self._channel_lit(self._shown_channel)
+        if shows or self._shown_channel != step['channel']:
+            # A toggle the person makes while the stage travels lands after
+            # the step's preview. The step's values are now its channel's, so
+            # the channel lights at the step's current.
+            lit = self._settings['protocol_led_on'] if shows else was_lit
+            self._show_leds(step['channel'], lit)
+            self._show_channel(step['channel'], was_lit=was_lit)
 
     def _load_step_into_channel(self, asked: '_AskedChannelWrite') -> None:
         """The step's asked values into its channel's live settings, through the one channel write.

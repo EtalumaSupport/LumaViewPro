@@ -151,7 +151,7 @@ _LEFT_WORK_WAIT_S = 30.0
 
 
 def real_executor_bundle(**members):
-    """A started executor bundle of real lanes around two fresh device lanes.
+    """A started executor bundle of real lanes around three fresh device lanes.
 
     A session's close asks its lanes what they are still doing and waits
     until nothing is; a real idle lane answers that by being idle, where a
@@ -165,18 +165,19 @@ def real_executor_bundle(**members):
     from _lumascope.modules.lumascope_api._lumascope import scope_lane_closed
     from _lumascope.modules.sequential_io_executor import SequentialIOExecutor
 
-    io, camera = (
+    io, camera, motion = (
         SequentialIOExecutor(closed_answer=scope_lane_closed, name='IO'),
         SequentialIOExecutor(closed_answer=scope_lane_closed, name='CAMERA'),
+        SequentialIOExecutor(closed_answer=scope_lane_closed, name='MOTION'),
     )
-    io.start()
-    camera.start()
-    bundle = create_default(io, camera)
+    for lane in (io, camera, motion):
+        lane.start()
+    bundle = create_default(io, camera, motion)
 
     def stop() -> None:
         bundle.shutdown()
-        io.shutdown(wait=False)
-        camera.shutdown(wait=False)
+        for lane in (io, camera, motion):
+            lane.shutdown(wait=False)
 
     _TEARDOWNS.append(stop)
     return dataclasses.replace(bundle, **members) if members else bundle
@@ -249,7 +250,7 @@ def session_on_a_simulated_scope(*, settings=None, file_io_executor=None, **kwar
 
 
 def give_stub_lanes(scope):
-    """Give a `Lumascope.__new__` stub the two started lanes a built scope has.
+    """Give a `Lumascope.__new__` stub the three started lanes a built scope has.
 
     A stub skips the constructor, so it has no lanes, and every dispatcher
     runs its command on one; nor has it the claim slot beside them, empty as
@@ -260,10 +261,11 @@ def give_stub_lanes(scope):
     from _lumascope.modules.sequential_io_executor import SequentialIOExecutor
 
     scope._io_executor = SequentialIOExecutor(closed_answer=scope_lane_closed, name='IO')
+    scope._motion_executor = SequentialIOExecutor(closed_answer=scope_lane_closed, name='MOTION')
     scope._camera_executor = SequentialIOExecutor(closed_answer=scope_lane_closed, name='CAMERA')
     scope._camera_override_key = None
     scope._activity_claim = None
-    for lane in (scope._io_executor, scope._camera_executor):
+    for lane in (scope._io_executor, scope._motion_executor, scope._camera_executor):
         lane.start()
         _TEARDOWNS.append(lane.shutdown)
     return scope
@@ -383,20 +385,21 @@ def set_camera_limits(monkeypatch, scope, **limits):
     return changed[0] if len(changed) == 1 else tuple(changed)
 
 
-def swap_lanes(scope, *, io=None, camera=None):
+def swap_lanes(scope, *, io=None, camera=None, motion=None):
     """Put a test's own lane in place of a scope's: the one sanctioned lane seam.
 
-    A scope builds its own IO and CAMERA lanes, and the session, the run
+    A scope builds its own IO, MOTION and CAMERA lanes, and the session, the run
     engine and cleanup all read them from it, so a test that needs a
     recording, stalled or double lane puts it here and every reader sees
     it. On a real scope the lane it replaces is shut; on a mock scope the
-    lane is what ``io_lane()`` / ``camera_lane()`` answer. The test owns
+    lane is what ``io_lane()`` / ``motion_lane()`` / ``camera_lane()`` answer. The test owns
     the lane it passed. Returns the scope.
     """
     from unittest.mock import Mock
 
     for lane, getter, slot in (
         (io, 'io_lane', '_io_executor'),
+        (motion, 'motion_lane', '_motion_executor'),
         (camera, 'camera_lane', '_camera_executor'),
     ):
         if lane is None:

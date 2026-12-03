@@ -1,5 +1,5 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""Guard: production code puts only the IO and CAMERA lanes into run mode.
+"""Guard: production code puts only the board lanes (IO, MOTION, CAMERA) into run mode.
 
 A run's writes are counted by the run's own write batch, not by the file
 lane: the lane cannot say which queued writes are a run's, and a run mode
@@ -9,7 +9,7 @@ lane's run-mode members still exist, because every lane is a
 stops a new call reaching them on the file lane except this guard.
 
 Every production call of a run-mode member must be made on a receiver
-known to be the IO or CAMERA lane, or by the executor on itself. A new
+known to be the IO, MOTION or CAMERA lane, or by the executor on itself. A new
 receiver -- the file lane, or a name this guard cannot tell apart from
 it -- fails until it is added here on purpose.
 """
@@ -32,8 +32,10 @@ _RUN_MODE_MEMBERS = MemberNames(
     },
 )
 
-# Receivers that name the IO or CAMERA lane.
-_RUN_MODE_LANES = Words({'io_executor', '_io_executor', 'camera_executor'})
+# Receivers that name the IO, MOTION or CAMERA lane.
+_RUN_MODE_LANES = Words(
+    {'io_executor', '_io_executor', 'motion_executor', '_motion_executor', 'camera_executor'}
+)
 
 _EXECUTOR_SOURCE = 'src/_lumascope/modules/sequential_io_executor.py'
 
@@ -66,21 +68,21 @@ def _run_mode_calls():
                 yield rel, node.lineno, _receiver_name(node.func.value), node.func.attr
 
 
-def test_only_the_io_and_camera_lanes_enter_run_mode():
+def test_only_the_board_lanes_enter_run_mode():
     offenders = [
         f'{rel}:{line}: {receiver}.{member}()'
         for rel, line, receiver, member in _run_mode_calls()
         if receiver not in _RUN_MODE_LANES and not (rel == _EXECUTOR_SOURCE and receiver == 'self')
     ]
     assert not offenders, (
-        "A run-mode member is called on a lane that is not IO or CAMERA; a run's "
+        "A run-mode member is called on a lane that is not IO, MOTION or CAMERA; a run's "
         'writes are counted by its write batch, never by run mode on the file lane:\n'
         + '\n'.join(offenders)
     )
 
 
 def test_the_scan_sees_the_run_mode_calls_that_exist():
-    """The guard is not vacuous: it finds the run's own IO and CAMERA calls."""
+    """The guard is not vacuous: it finds the run's own IO, MOTION and CAMERA calls."""
     found = {(rel, receiver, member) for rel, _line, receiver, member in _run_mode_calls()}
     assert (
         'src/_lumascope/modules/sequenced_capture_runner.py',
@@ -93,6 +95,16 @@ def test_the_scan_sees_the_run_mode_calls_that_exist():
         'protocol_start',
     ) in found
     assert ('src/_lumascope/modules/protocol_cleanup.py', 'io_executor', 'protocol_end') in found
+    assert (
+        'src/_lumascope/modules/protocol_cleanup.py',
+        'motion_executor',
+        'protocol_end',
+    ) in found
+    assert (
+        'src/_lumascope/modules/sequenced_capture_runner.py',
+        '_motion_executor',
+        'protocol_start',
+    ) in found
     assert (
         'src/_lumascope/modules/sequenced_capture_runner.py',
         '_io_executor',

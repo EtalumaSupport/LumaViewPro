@@ -181,6 +181,23 @@ def refuse_blocking_on_a_worker(member: str) -> None:
         raise BlockingCallRefusedError('blocking_on_worker', member, worker=worker.executor_name)
 
 
+def refuse_blocking_on_a_lane_worker(member: str) -> None:
+    """Refuse a wait on a lane from a lane's worker, before the wait is made.
+
+    A lane worker never waits on another lane, nor on anything a caller
+    waiting on a lane may hold: that wait is one half of the pair that
+    makes a deadlock. A worker that is not a lane's (the GUI's worker pool)
+    may wait.
+
+    Raises:
+        BlockingCallRefusedError: ``'blocking_on_worker'``, this thread is
+            a lane's worker.
+    """
+    worker = getattr(_lane_worker, 'executor', None)
+    if worker is not None:
+        raise BlockingCallRefusedError('blocking_on_worker', member, worker=worker.executor_name)
+
+
 # Set while the GUI's inline boundary runs a call on its own thread. That
 # thread draws the window, so a call that waits on a lane there freezes the
 # window for as long as the lane takes; it has to be submitted to the worker
@@ -993,12 +1010,7 @@ class SequentialIOExecutor:
             finally:
                 if counted:
                     self._claim.leave_falsifying_change()
-        if worker is not None:
-            # A lane worker never waits on another lane: that wait is one
-            # half of the pair that makes a deadlock.
-            raise BlockingCallRefusedError(
-                'blocking_on_worker', member, worker=worker.executor_name
-            )
+        refuse_blocking_on_a_lane_worker(member)
         refuse_blocking_inline(member)
         fut = self.submit(task, member, override=override)
         try:

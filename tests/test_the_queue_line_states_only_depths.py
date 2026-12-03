@@ -34,7 +34,15 @@ def test_an_idle_sessions_line_states_depths_and_the_threads_in_words(sim_sessio
     threads = {name: pairs.pop(name) for name in ('PROTOCOL', 'SCOPEDISPLAY')}
     # No run is in flight, and a host with no display never starts its thread.
     assert threads == {'PROTOCOL': 'idle', 'SCOPEDISPLAY': 'off'}
-    assert set(pairs) == {'IO', 'CAMERA', 'FILE', 'POSTPROC', 'WORKER_POOL', 'DIAGNOSTICS'}
+    assert set(pairs) == {
+        'IO',
+        'MOTION',
+        'CAMERA',
+        'FILE',
+        'POSTPROC',
+        'WORKER_POOL',
+        'DIAGNOSTICS',
+    }
     assert all(depth.isdigit() for depth in pairs.values()), pairs
 
 

@@ -27,6 +27,7 @@ with nothing reported, since bring-up or the removal has already said so.
 from __future__ import annotations
 
 import logging
+import threading
 
 import pytest
 
@@ -334,6 +335,29 @@ def test_with_no_camera_go_to_step_is_refused_before_anything_moves(
         axis: scope.motion.get_current_position(axis) for axis in scope.capabilities.axes
     } == position
     assert _camera_store(session) == before
+
+
+def test_with_no_camera_go_to_step_under_a_held_scope_names_the_holder_first(make_session):
+    """What holds the scope answers before the missing camera.
+
+    Go-to-step asks its refusals before either lane is reached, in the order
+    one lane task answered them: the holder (a lane's admission), then the
+    boards its body asked for. Asked the other way, a person whose scope a
+    diagnostic holds would be told to connect a camera.
+    """
+    session = _camera_less(make_session, 'LS850')
+    refused = []
+
+    def a_click_from_another_thread() -> None:
+        refused.append(_refused(lambda: session.start_go_to_step(_protocol(), 0)))
+
+    # The claim's own thread acts under it; the click comes from another.
+    with session.diagnostic_claim():
+        clicking = threading.Thread(target=a_click_from_another_thread)
+        clicking.start()
+        clicking.join(30.0)
+
+    assert [refusal.reason for refusal in refused] == ['exclusive_activity_running']
 
 
 def test_with_no_camera_the_session_binning_is_refused_naming_it(make_session, monkeypatch):

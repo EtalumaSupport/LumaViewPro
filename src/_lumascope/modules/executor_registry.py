@@ -4,13 +4,14 @@
 
 Every entry point that boots LVP (Kivy app, REST API, headless test
 runner, future CLI tools) needs the same topology of SequentialIOExecutor
-instances. Two of them are the scope's own, built and stopped by the
-``Lumascope`` itself so a bare scope in a script serializes its commands
-too; the bundle holds them beside the ones it builds:
+instances. Three of them are the scope's own, one per board, built and
+stopped by the ``Lumascope`` itself so a bare scope in a script serializes
+its commands too; the bundle holds them beside the ones it builds:
 
-    IO          -- the scope's: generic motor/serial work; all motor serial
-                  I/O goes through this one executor to prevent concurrent
-                  motor-board access
+    IO          -- the scope's: the LED board's commands
+    MOTION      -- the scope's: the motor board's commands; every move,
+                  home and turret change, so a command that waits on the
+                  stage holds no LED write
     CAMERA      -- the scope's: camera-config / settings writes
                   (CAMERA_WORKER thread)
     FILE        -- file IO; a run's writes are paced by the run's own batch
@@ -40,7 +41,7 @@ AutofocusRunner it drives are available, and lives on the session.
 Before the registry every entry point open-coded ~45 lines of construct +
 start + register, with the failure mode that adding (e.g.) a new REST
 shell silently forgot one executor and surfaced as a deep deferred
-RuntimeError. ``create_default(io, camera)`` returns a
+RuntimeError. ``create_default(io, camera, motion)`` returns a
 single ``ExecutorBundle`` that holds every executor with ``start()``
 already called on the ones it built. Callers unpack the bundle
 into their context object.
@@ -83,6 +84,7 @@ class ExecutorBundle:
     """Holds the executors + long-lived threads LVP needs at runtime."""
 
     io_executor: SequentialIOExecutor = field(metadata=_the_scopes('IO'))
+    motion_executor: SequentialIOExecutor = field(metadata=_the_scopes('MOTION'))
     camera_executor: SequentialIOExecutor = field(metadata=_the_scopes('CAMERA'))
     protocol_thread: ProtocolThread
     # No run mode and no bound: a run's writes are counted and paced by the
@@ -132,7 +134,7 @@ class ExecutorBundle:
     def shutdown(self) -> None:
         """Stop every thread this bundle started, without waiting for queued work.
 
-        The IO and CAMERA lanes are the scope's and stop when the scope
+        The IO, MOTION and CAMERA lanes are the scope's and stop when the scope
         disconnects; the display and protocol threads that consume them stop
         here first either way.
         """
@@ -168,6 +170,7 @@ def session_lane_closed(member: str) -> SessionClosingError:
 def create_default(
     io_executor: SequentialIOExecutor,
     camera_executor: SequentialIOExecutor,
+    motion_executor: SequentialIOExecutor,
 ) -> ExecutorBundle:
     """Construct + start the standard LVP executor topology around a scope's lanes.
 
@@ -176,9 +179,11 @@ def create_default(
             started by the scope.
         camera_executor: The scope's CAMERA lane (``scope.camera_lane()``),
             already started by the scope.
+        motion_executor: The scope's MOTION lane (``scope.motion_lane()``),
+            already started by the scope.
 
     Returns:
-        ExecutorBundle holding the scope's two lanes and every executor and
+        ExecutorBundle holding the scope's three lanes and every executor and
         thread it built, those started. The session that holds the bundle
         tears it down in ``ScopeSession.shutdown()``.
     """
@@ -191,6 +196,7 @@ def create_default(
     }
     bundle = ExecutorBundle(
         io_executor=io_executor,
+        motion_executor=motion_executor,
         camera_executor=camera_executor,
         # Protocol scan-loop driver. Generic callable runner; SCE.run()
         # submits self._run_loop_executor.run_loop and receives a Future.

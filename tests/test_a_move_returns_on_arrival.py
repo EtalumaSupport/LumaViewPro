@@ -181,7 +181,7 @@ class TestTheWaitIsOffTheLane:
             mover.start()
             assert moving.wait(_TRAVEL_WAIT_S), 'X never read MOVING'
 
-        session.io_executor.call(IOTask(action=lambda: None), 'lane_probe', timeout_s=5.0)
+        session.motion_executor.call(IOTask(action=lambda: None), 'lane_probe', timeout_s=5.0)
         still_travelling = motion.get_axis_state('X') == AxisState.MOVING
 
         mover.join(timeout=_TRAVEL_WAIT_S)
