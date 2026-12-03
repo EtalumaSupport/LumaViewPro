@@ -18,6 +18,7 @@ import datetime
 import sys
 import threading
 import types
+import zipfile
 
 import pandas as pd
 import pytest
@@ -373,3 +374,38 @@ def test_a_read_that_does_not_answer_holds_up_neither_the_run_nor_its_stop(tmp_p
             answer.set()
 
     assert (outcome.status, outcome.reason) == ('aborted', 'stopped'), outcome
+
+
+# ---------------------------------------------------------- the support report
+
+
+def test_a_support_bundle_carries_what_windows_said(tmp_path, monkeypatch):
+    _Reader(monkeypatch, _facts(restart_waiting=True, network=True))
+    session = ScopeSession.create(
+        complete_settings(microscope='LS850T'), simulate=True, warn_pre_release=False
+    )
+    try:
+        saved = session.make_logs_zip(output_dir=tmp_path / 'out')
+    finally:
+        session.shutdown()
+
+    with zipfile.ZipFile(saved.path) as zf:
+        written = zf.read('windows_update/windows_update.txt').decode()
+        errors = [name for name in zf.namelist() if name.startswith('windows_update_ERROR')]
+    assert written.startswith('Windows Update: restart waiting True, internet False, network True')
+    assert errors == []
+
+
+def test_a_support_bundle_says_why_windows_refused_the_read(tmp_path, monkeypatch):
+    _Reader(monkeypatch, refuse=OSError('Windows refused the NetworkListManager read'))
+    session = ScopeSession.create(
+        complete_settings(microscope='LS850T'), simulate=True, warn_pre_release=False
+    )
+    try:
+        saved = session.make_logs_zip(output_dir=tmp_path / 'out')
+    finally:
+        session.shutdown()
+
+    with zipfile.ZipFile(saved.path) as zf:
+        why = zf.read('windows_update_ERROR.txt').decode()
+    assert 'Windows refused the NetworkListManager read' in why

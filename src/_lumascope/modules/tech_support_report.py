@@ -2545,6 +2545,24 @@ class TechSupportReport:
             setupapi_log_excerpt(store_inf_folder()) + '\n', encoding='utf-8'
         )
 
+    def _step_windows_update(self, tmp):
+        """What Windows says now about the updates that can stop a run: the facts ``WindowsUpdateNotice`` is judged from.
+
+        A run lost to a driver install or an update restart is read here
+        beside the PC's state; a read Windows refuses raises, and the step's
+        guard writes why.
+        """
+        d = tmp / 'windows_update'
+        d.mkdir()
+        started = time.monotonic()
+        facts = windows_update.read_windows_update()
+        text = (
+            'Not read: this host is not Windows.'
+            if facts is None
+            else windows_update.log_line(facts, time.monotonic() - started)
+        )
+        (d / 'windows_update.txt').write_text(text + '\n', encoding='utf-8')
+
     def _step_data_folder(self, tmp):
         """Copy the installation's data folder but its icons and unread files, every ``current.json*``'s stored ``api_key`` value blanked.
 
@@ -2858,6 +2876,7 @@ class TechSupportReport:
             (self._step_usb_census, 'usb_census'),
             (self._step_camera_usb_bindings, 'camera_usb_bindings'),
             (self._step_windows_drivers, 'windows_drivers'),
+            (self._step_windows_update, 'windows_update'),
         ):
             try:
                 step(tmp)
