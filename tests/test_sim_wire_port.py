@@ -25,7 +25,7 @@ from _lumascope.drivers.motorboard import MotorBoard
 from _lumascope.drivers.sim_wire import backend as sim_backend
 from _lumascope.drivers.sim_wire import port as sim_port
 from _lumascope.drivers.sim_wire.backend import LedBoardSpec, MotorBoardSpec, SimWireBackend
-from _lumascope.drivers.sim_wire.mp import tmc5072
+from _lumascope.drivers.sim_wire.mp import channel, tmc5072
 from tests.ast_seams import REPO_ROOT, tracked_files
 from tests.motorconfig_fixtures import SHIPPED_MOTOR_DEFAULTS
 
@@ -147,6 +147,48 @@ def test_a_ctrl_c_that_lands_before_the_read_fires_when_the_read_begins(dialect)
         proc.wait()
         proc.stdin.close()
         proc.stdout.close()
+
+
+# Each way a firmware can wait on its input, as it would write it.
+_INPUT_WAITS = {
+    'a line read': 'sys.stdin.readline()',
+    'a read of one character': 'sys.stdin.read(1)',
+    'a read of one byte': 'sys.stdin.buffer.read(1)',
+    'a read into a buffer': 'sys.stdin.buffer.readinto(bytearray(1))',
+    'a poll of stdin': 'p = select.poll(); p.register(sys.stdin, select.POLLIN); p.poll(0)',
+    'a poll of its byte stream': (
+        'p = select.poll(); p.register(sys.stdin.buffer, select.POLLIN); p.poll(0)'
+    ),
+}
+
+
+def test_the_power_on_boot_ends_at_the_firmwares_first_wait_for_input_however_it_waits():
+    # The port holds a host's open until the board says its power-on boot is
+    # over. A firmware whose loop polls and takes a byte at a time never calls
+    # readline, so a boot that only a readline ended would never end for it.
+    booted = channel.booted_frame().encode()
+    env = dict(
+        os.environ,
+        MICROPYPATH=':'.join((*sim_backend._module_path('instant'), '.frozen')),
+        **{channel.POWER_ON_ENV: '1'},
+    )
+    not_ended = []
+    for dialect in sim_backend.RUNTIME_TAGS:
+        for name, wait in _INPUT_WAITS.items():
+            script = (
+                'import power_on\nimport select\nimport sys\n'
+                f"sys.stdout.write('before ')\n{wait}\nsys.stdout.write('after')\n"
+            )
+            out = subprocess.run(
+                [str(sim_backend.runtime_path(dialect)), '-c', script],
+                input=b'x\n',
+                capture_output=True,
+                env=env,
+                check=True,
+            ).stdout
+            if out != b'before ' + booted + b'after':
+                not_ended.append((sim_backend.RUNTIME_TAGS[dialect], name, out))
+    assert not not_ended
 
 
 # parametrize-justified: each dialect boots its own firmware emulator
