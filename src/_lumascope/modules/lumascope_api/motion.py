@@ -109,6 +109,11 @@ _NOT_YET_READ = object()
 # any of them.
 _ASKED_BEFORE_A_STOP = -1
 
+# How far below the stage floor an objective's top stays at its safe maximum
+# Z. A safety rule, one for every scope, so no unit's config can loosen it;
+# the floor's own height is each unit's calibration, in its motor config.
+_SAFE_MAX_Z_CLEARANCE_UM = 1000.0
+
 
 def _home_runs_its_own_moves(body):
     """A home body's own moves are asked as the home makes them.
@@ -2228,6 +2233,41 @@ class MotionAPI:
         if limits is None:
             return None
         return AxisLimits(min_um=float(limits['min']), max_um=float(limits['max']))
+
+    @api(reads=True)
+    def safe_max_z_um(self, objective_id: str) -> float:
+        """The highest Z, in um, LVP drives to on its own with ``objective_id`` mounted.
+
+        At this Z the objective's top is still 1 mm below the stage floor.
+        Every objective is 45 mm parfocal and its working distance is the
+        gap from its end to the focal plane, so its top sits that far below
+        the Z in focus; the floor is where the optics focus on it, the
+        unit's calibration from its motor config (4 mm on the EL-0940
+        scopes, 2 mm on the LS720). So the answer is the floor plus the
+        working distance less 1 mm, and never past Z's travel limit.
+
+        The bound for LVP's own moves, a focus scan's among them; not a
+        limit on a person's moves, since a sample has height. Nothing here
+        refuses or clamps a move.
+
+        Args:
+            objective_id: The objective's catalog key.
+
+        Raises:
+            CatalogNameRefusedError: ``'objective_not_in_catalog'``, the
+                catalog holds no objective keyed ``objective_id``.
+            HardwareCommandRefusedError: ``'not_connected'`` or
+                ``'axis_absent'``, no motor controller or no Z; a scope
+                that cannot move Z has no height to answer with.
+        """
+        self.refuse_absent('safe_max_z_um', 'Z')
+        objective = self._scope.objective_helper.get_objective_info(objective_id)
+        top_clear_um = (
+            self._driver.floor_focus_z_um()
+            + objective.working_distance_mm * 1000.0
+            - _SAFE_MAX_Z_CLEARANCE_UM
+        )
+        return min(top_clear_um, float(self._driver.axis_limits(axis='Z')['max']))
 
     @slow_task_budget(_HOMING_SLOW_TASK_S)
     @_home_runs_its_own_moves

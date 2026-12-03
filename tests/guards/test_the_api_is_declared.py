@@ -1155,6 +1155,7 @@ OPEN_STRINGS: dict[str, str] = {
     'Lumascope.objective parameter objective_id': _OBJECTIVE,
     'MissingPart.channel field': _CHANNEL,
     'MotionAPI.move_to_well parameter well': _WELL,
+    'MotionAPI.safe_max_z_um parameter objective_id': _OBJECTIVE,
     'MotionAPI.start_move_to_well parameter well': _WELL,
     'MotorBoardInfo.firmware_date field': _BOARD,
     'MotorBoardInfo.firmware_version field': _BOARD,

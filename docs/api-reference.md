@@ -6874,6 +6874,7 @@ form, `move_*` or `home`, waits and is in-process only.
 | [`read_interlocks`](#MotionAPI.read_interlocks) | The stage's hardware interlocks open now (`'lid_open'`, `'stage_unpowered'`). |
 | [`remove_position_listener`](#MotionAPI.remove_position_listener) | Unregister a position listener. |
 | [`remove_turret_listener`](#MotionAPI.remove_turret_listener) | Unregister a turret listener. |
+| [`safe_max_z_um`](#MotionAPI.safe_max_z_um) | The highest Z, in um, LVP drives to on its own with `objective_id` mounted. |
 | [`set_precision_mode`](#MotionAPI.set_precision_mode) | Set Z's precision mode: how tightly the focus motor stops. |
 | [`start_center_on`](#MotionAPI.start_center_on) | Start X and Y moving so a point of the camera's frame comes to its center; return the started moves. |
 | [`start_jog`](#MotionAPI.start_jog) | Start `axis` moving by `steps` of the active objective's jog step; return the started move. |
@@ -7987,6 +7988,44 @@ Unregister a turret listener.
 **Args**
 
 - `listener`: A callable previously passed to `add_turret_listener`. Silently ignores listeners that are not currently registered.
+
+<a id="MotionAPI.safe_max_z_um"></a>
+### `MotionAPI.safe_max_z_um`
+
+```python
+def safe_max_z_um(self, objective_id: str) -> float
+```
+
+Marks: reads (changes nothing).  
+Route: `GET /api/v1/scope/motion/safe_max_z_um`.
+
+The highest Z, in um, LVP drives to on its own with `objective_id` mounted.
+
+At this Z the objective's top is still 1 mm below the stage floor.
+Every objective is 45 mm parfocal and its working distance is the
+gap from its end to the focal plane, so its top sits that far below
+the Z in focus; the floor is where the optics focus on it, the
+unit's calibration from its motor config (4 mm on the EL-0940
+scopes, 2 mm on the LS720). So the answer is the floor plus the
+working distance less 1 mm, and never past Z's travel limit.
+
+The bound for LVP's own moves, a focus scan's among them; not a
+limit on a person's moves, since a sample has height. Nothing here
+refuses or clamps a move.
+
+**Args**
+
+- `objective_id`: The objective's catalog key.
+
+**Raises**
+
+- `CatalogNameRefusedError`: `'objective_not_in_catalog'`, the catalog holds no objective keyed `objective_id`.
+- `HardwareCommandRefusedError`: `'not_connected'` or `'axis_absent'`, no motor controller or no Z; a scope that cannot move Z has no height to answer with.
+
+**Outcomes by REST status**
+
+- 422: [`CatalogNameRefusedError`](#CatalogNameRefusedError): `objective_not_in_catalog`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `axis_absent`
+- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_connected`
 
 <a id="MotionAPI.set_precision_mode"></a>
 ### `MotionAPI.set_precision_mode`
@@ -18285,6 +18324,7 @@ Each member's route. The server's own (jobs, handles, events, the live view, fil
 | `GET` | `/api/v1/scope/motion/jog_step_um` | [`MotionAPI.jog_step_um`](#MotionAPI.jog_step_um) |
 | `GET` | `/api/v1/scope/motion/positions_to_keep` | [`MotionAPI.positions_to_keep`](#MotionAPI.positions_to_keep) |
 | `GET` | `/api/v1/scope/motion/read_interlocks` | [`MotionAPI.read_interlocks`](#MotionAPI.read_interlocks) |
+| `GET` | `/api/v1/scope/motion/safe_max_z_um` | [`MotionAPI.safe_max_z_um`](#MotionAPI.safe_max_z_um) |
 | `POST` | `/api/v1/scope/motion/set_precision_mode` | [`MotionAPI.set_precision_mode`](#MotionAPI.set_precision_mode) |
 | `POST` | `/api/v1/scope/motion/start_center_on` | [`MotionAPI.start_center_on`](#MotionAPI.start_center_on) |
 | `POST` | `/api/v1/scope/motion/start_home` | [`MotionAPI.start_home`](#MotionAPI.start_home) |
