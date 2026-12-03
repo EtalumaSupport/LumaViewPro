@@ -112,14 +112,19 @@ def _objectives_with(change) -> str:
         (lambda entry: entry.update(AF_rnge=50.0), "the undeclared key 'AF_rnge'"),
         (lambda entry: entry.pop('focal_length'), "no 'focal_length'"),
         (lambda entry: entry.update(DOF='5.8'), "a 'DOF' that is not a number"),
+        (
+            lambda entry: entry.update(working_distance=0),
+            "a 'working_distance' of 0, not above 0",
+        ),
     ],
-    ids=['undeclared-key', 'missing-field', 'not-a-number'],
+    ids=['undeclared-key', 'missing-field', 'not-a-number', 'no-working-distance'],
 )
 def test_an_objective_entry_off_its_declared_shape_names_the_objective_and_key(
     tmp_path, change, words
 ):
     """Every declared key is required and no other is taken: a misspelt key
-    would leave its field at a value nobody wrote."""
+    would leave its field at a value nobody wrote. A working distance is
+    above 0: every objective's safe maximum Z is computed from it."""
     root = _install(tmp_path, 'objectives.json', _objectives_with(change))
 
     with pytest.raises(InstallationFileError, match=f"objective '4x Oly' {words}"):

@@ -128,6 +128,9 @@ _OPTIONAL_FILE_KEYS = frozenset({'focus_peak_fwhm_dense_um'})
 # Keys an older catalogue carries that nothing reads: skipped, not refused,
 # so a data folder copied from an earlier build still loads.
 _RETIRED_FILE_KEYS = frozenset({'z_settle_tolerance_um', 'z_settle_timeout_ms'})
+# Fields no real objective holds at 0 or below, and a reader computes from:
+# an objective's safe maximum Z is the stage floor plus its working distance.
+_POSITIVE_FIELDS = frozenset({'working_distance_mm'})
 
 
 def under_field_names(stated: Mapping) -> dict:
@@ -173,6 +176,10 @@ def _read_objective(objective_id: object, entry: object, filepath: pathlib.Path)
         elif not is_finite_number(value):
             raise InstallationFileError(
                 filepath, f'gives objective {objective_id!r} a {key!r} that is not a number'
+            )
+        elif field in _POSITIVE_FIELDS and value <= 0:
+            raise InstallationFileError(
+                filepath, f'gives objective {objective_id!r} a {key!r} of {value!r}, not above 0'
             )
         values[field] = value
     return Objective(id=objective_id, short_name=objective_short_name(objective_id), **values)
