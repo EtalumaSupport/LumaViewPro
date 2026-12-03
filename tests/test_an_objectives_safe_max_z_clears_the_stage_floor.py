@@ -15,10 +15,13 @@ simulated scope, through the API an integrator calls.
 
 import pytest
 
+from _lumascope.drivers.exceptions import HardwareError
+from _lumascope.drivers.null_motorboard import NullMotionBoard
 from _lumascope.modules.exceptions import CatalogNameRefusedError, HardwareCommandRefusedError
 from _lumascope.modules.scope_session import ScopeSession
 from tests.installation_fixtures import write_installation
 from tests.settings_fixtures import complete_settings
+from tests.wire_boards import motor_on_the_wire
 
 # (model, objective): um. The LS720's cap is 10830 um to within its step
 # conversion: its switch back-off is a whole number of microsteps.
@@ -78,6 +81,17 @@ def test_an_objective_the_catalogue_lacks_is_refused(make_session):
         motion.safe_max_z_um('7x Imaginary')
 
     assert refused.value.reason == 'objective_not_in_catalog'
+
+
+def test_the_el0940_driver_on_its_firmware_and_the_null_board_answer_the_floor():
+    """The simulated scope above runs the simulated EL-0940 board; the
+    production driver answers the same floor over the shipped firmware, and
+    a scope with no motor board has none to answer."""
+    board, _sim = motor_on_the_wire(dialect='3.0')
+
+    assert board.floor_focus_z_um() == 4000.0
+    with pytest.raises(HardwareError, match='no stage floor'):
+        NullMotionBoard().floor_focus_z_um()
 
 
 def test_a_scope_with_no_z_has_no_safe_max_z(make_session):
