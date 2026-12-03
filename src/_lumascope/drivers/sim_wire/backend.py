@@ -71,7 +71,7 @@ LED_CHIP_SELECT = ((1, 'DAC'),)
 LED_ENABLE_PINS = (14, 15, 18, 19, 20, 21, 23, 24)
 
 # A complete unit config from the board bring-up template, built by the
-# Firmware repo's tools/build_sim_firmware.py. The firmware reads all of it
+# Firmware repo's tools/build_firmware_mpy.py. The firmware reads all of it
 # at boot; the simulator sets the model and the axes.
 _MOTORCONFIG_BASE = _PACKAGE / 'firmware' / 'motorconfig-base.json'
 
