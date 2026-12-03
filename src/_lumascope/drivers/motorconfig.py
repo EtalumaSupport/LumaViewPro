@@ -179,11 +179,11 @@ class MotorConfig:
         Missing keys are left at their default values.  This is safe for
         boards with minimal configs (e.g., only serial number and model).
 
-        Basic type validation is applied to numeric fields -- if a board
-        sends a non-numeric value where a number is expected, the board
-        value is rejected and the default is kept. A travel or travel margin
-        the limit cannot be computed from is rejected the same way, alone
-        and then as the pair the merge would give (`_keep_a_usable_travel`).
+        Each board figure is judged by its section's rule in the figure
+        table; one the rule refuses is rejected and the default is kept. A
+        travel or travel margin the limit cannot be computed from is
+        rejected the same way, alone and then as the pair the merge would
+        give (`_keep_a_usable_travel`).
         An optics figure the table refuses is removed, default and all
         (`_merge_optics`).
 
@@ -250,49 +250,40 @@ class MotorConfig:
                 )
                 held.pop(key, None)
 
-    # Sections where values must be numeric (int or float).
-    _NUMERIC_SECTIONS = frozenset({MICROSTEPS, TRAVEL, MARGIN, ANTIBACKLASH, AFTER_HOME})
-    # Sections read by key: a board value that is not a mapping cannot be
-    # read, so it is rejected and the default kept, as a non-numeric value is.
-    _MAPPING_SECTIONS = _NUMERIC_SECTIONS | {TURRET}
+    # The sections a board figure is judged in here, each by its rule in the
+    # figure table, so no board figure reaches a read unjudged. Optics is
+    # merged on its own terms (`_merge_optics`).
+    _BOARD_JUDGED_SECTIONS = frozenset(JUDGED_SECTIONS) - {OPTICS}
 
     def _validate_board_config(self, board_config: dict) -> dict:
-        """Return a copy of board_config with invalid values removed."""
+        """A copy of ``board_config`` without the figures their section's rule refuses.
+
+        A judged section that is not a mapping cannot be read by key, so it
+        is dropped whole; the default stands in either case. A key outside
+        the judged sections is carried as it is: the board states keys
+        nothing here reads.
+        """
         cleaned = {}
         for key, value in board_config.items():
-            if key in self._MAPPING_SECTIONS and not isinstance(value, dict):
+            if key not in self._BOARD_JUDGED_SECTIONS:
+                cleaned[key] = value
+                continue
+            if not isinstance(value, dict):
                 logger.warning(
                     f'[MotorConfig] Rejecting board section {key}={value!r} '
                     f'(type={type(value).__name__}): not a mapping'
                 )
                 continue
-            if key in self._NUMERIC_SECTIONS and isinstance(value, dict):
-                valid_axes = {}
-                for axis, val in value.items():
-                    if not is_finite_number(val):
-                        logger.warning(
-                            f'[MotorConfig] Rejecting non-numeric board value '
-                            f'{key}.{axis}={val!r} (type={type(val).__name__})'
-                        )
-                    elif key in (TRAVEL, MARGIN) and (problem := figure_problem(key, val)):
-                        logger.warning(
-                            f'[MotorConfig] Rejecting board value {key}.{axis}={val!r}: {problem}'
-                        )
-                    else:
-                        valid_axes[axis] = val
-                cleaned[key] = valid_axes
-            elif key == TURRET and isinstance(value, dict):
-                valid_pos = {}
-                for pos, val in value.items():
-                    if is_finite_number(val):
-                        valid_pos[pos] = val
-                    else:
-                        logger.warning(
-                            f'[MotorConfig] Rejecting non-numeric turret position {pos}={val!r}'
-                        )
-                cleaned[key] = valid_pos
-            else:
-                cleaned[key] = value
+            kept = {}
+            for name, figure in value.items():
+                problem = figure_problem(key, figure)
+                if problem is None:
+                    kept[name] = figure
+                else:
+                    logger.warning(
+                        f'[MotorConfig] Rejecting board value {key}.{name}={figure!r}: {problem}'
+                    )
+            cleaned[key] = kept
         return cleaned
 
     @staticmethod

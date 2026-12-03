@@ -101,7 +101,7 @@ def test_a_boards_figures_that_give_no_limit_are_dropped_for_the_defaults(caplog
     }
     assert rejected == {
         'board value Axis Travel Limit.Y',
-        'non-numeric board value Axis Travel Margin.Z',
+        'board value Axis Travel Margin.Z',
         'board value Axis Travel Margin.Y',
         'board value Axis Travel Margin.X',
         'board value Axis Travel Limit.X',
