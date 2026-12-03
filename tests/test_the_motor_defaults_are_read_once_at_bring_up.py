@@ -94,6 +94,9 @@ def _defaults_with(section, axis, value):
         ('Axis antibacklash', 'Z', -25, 'Z: antibacklash -25 is not a number of um'),
         ('Optics', 'PixelSize', '2.0', "PixelSize: optics figure '2.0' is not a positive"),
         ('Optics', 'LensFocalLength', 0, 'LensFocalLength: optics figure 0 is not a positive'),
+        ('Z Focus on Stage Floor', 'Z', None, "states no 'Z Focus on Stage Floor' for Z"),
+        ('Z Focus on Stage Floor', 'Z', '4', "Z: stage floor focus '4' is not a positive"),
+        ('Z Focus on Stage Floor', 'Z', 0, 'Z: stage floor focus 0 is not a positive'),
     ],
     ids=[
         'margin-the-whole-travel',
@@ -108,6 +111,9 @@ def _defaults_with(section, axis, value):
         'negative-antibacklash',
         'a-pixel-size-written-as-text',
         'a-zero-focal-length',
+        'no-stage-floor',
+        'a-stage-floor-written-as-text',
+        'a-zero-stage-floor',
     ],
 )
 def test_a_figure_a_driver_cannot_use_stops_the_bring_up(tmp_path, section, axis, value, says):

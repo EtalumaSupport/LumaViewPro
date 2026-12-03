@@ -17,6 +17,7 @@ import pathlib
 
 from _lumascope.drivers.motorconfig import (
     ANTIBACKLASH,
+    FLOOR,
     JUDGED_SECTIONS,
     LIMITED_AXES,
     MARGIN,
@@ -30,13 +31,15 @@ from _lumascope.modules.path_utils import read_installation_file
 
 
 # The figures a motor driver reads with no default under them: each limited
-# axis's travel pair, every axis's conversion, and the Z antibacklash the
-# focus moves take.
+# axis's travel pair, every axis's conversion, the Z antibacklash the focus
+# moves take, and the stage floor's focus every safe maximum Z is measured
+# from.
 _REQUIRED = (
     (TRAVEL, LIMITED_AXES),
     (MARGIN, LIMITED_AXES),
     (MICROSTEPS, (*LIMITED_AXES, 'T')),
     (ANTIBACKLASH, ('Z',)),
+    (FLOOR, ('Z',)),
 )
 
 

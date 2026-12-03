@@ -21,6 +21,7 @@ REFUSED_BOARD_FIGURES = (
     ('Axis antibacklash', 'Z', -5, lambda c: c.antibacklash_um('Z')),
     ('Initial Position after home', 'Z', -1, lambda c: c.position_after_home_usteps('Z')),
     ('TurretPosition', '2', 'east', lambda c: c.turret_position_usteps(2)),
+    ('Z Focus on Stage Floor', 'Z', 0, lambda c: c.floor_focus_z_um()),
 )
 
 
@@ -44,6 +45,16 @@ def test_a_board_figure_its_sections_rule_refuses_is_dropped_for_the_default(cap
 def test_a_board_figure_its_sections_rule_accepts_is_the_units_own():
     config = MotorConfig(SHIPPED_MOTOR_DEFAULTS)
 
-    config.update_from_board({'TurretPosition': {'2': 80360}, 'Axis antibacklash': {'Z': 30}})
+    config.update_from_board(
+        {
+            'TurretPosition': {'2': 80360},
+            'Axis antibacklash': {'Z': 30},
+            'Z Focus on Stage Floor': {'Z': 4.5},
+        }
+    )
 
-    assert (config.turret_position_usteps(2), config.antibacklash_um('Z')) == (80360, 30)
+    assert (
+        config.turret_position_usteps(2),
+        config.antibacklash_um('Z'),
+        config.floor_focus_z_um(),
+    ) == (80360, 30, 4500.0)

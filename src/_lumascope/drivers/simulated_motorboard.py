@@ -1273,6 +1273,10 @@ class SimulatedMotorBoard:
             return None
         return self.axes_config[axis]['limits']
 
+    def floor_focus_z_um(self) -> float:
+        """The Z, in um, at which the optics focus on the stage floor."""
+        return self.motorconfig.floor_focus_z_um()
+
     # ------------------------------------------------------------------
     # New MotorBoard methods (2026-03-13)
     # ------------------------------------------------------------------

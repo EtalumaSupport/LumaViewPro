@@ -29,6 +29,7 @@ ANTIBACKLASH = 'Axis antibacklash'
 AFTER_HOME = 'Initial Position after home'
 TURRET = 'TurretPosition'
 OPTICS = 'Optics'
+FLOOR = 'Z Focus on Stage Floor'
 
 
 def _travel_problem(travel_mm: object) -> str | None:
@@ -62,6 +63,13 @@ def _position_problem(usteps: object) -> str | None:
     return None
 
 
+def _floor_problem(height_mm: object) -> str | None:
+    # Every objective's safe maximum Z is measured up from it.
+    if not is_finite_number(height_mm) or height_mm <= 0:
+        return f'stage floor focus {height_mm!r} is not a positive number of mm'
+    return None
+
+
 def _optics_problem(figure: object) -> str | None:
     # The image scale in every saved file is computed from it.
     if not is_finite_number(figure) or figure <= 0:
@@ -81,6 +89,7 @@ _FIGURE_PROBLEM = {
     AFTER_HOME: _position_problem,
     TURRET: _position_problem,
     OPTICS: _optics_problem,
+    FLOOR: _floor_problem,
 }
 
 JUDGED_SECTIONS = tuple(_FIGURE_PROBLEM)
@@ -345,6 +354,19 @@ class MotorConfig:
             'min': 0.0,
             'max': (self.travel_limit_mm(axis) - self.travel_margin_mm(axis)) * 1000.0,
         }
+
+    def floor_focus_z_um(self) -> float:
+        """The Z, in um, at which the optics focus on the stage floor.
+
+        A calibration: at the factory a sample on the floor is brought to
+        focus at this Z by placing the optics module, so it is the unit's,
+        not the code's. Every objective's safe maximum Z is measured up
+        from it.
+
+        Raises:
+            KeyError: the config states none.
+        """
+        return float(self._figure(FLOOR, 'Z')) * 1000.0
 
     def antibacklash_um(self, axis: str) -> int:
         """The axis's antibacklash overshoot, in um.

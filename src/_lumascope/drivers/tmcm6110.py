@@ -953,6 +953,16 @@ class Tmcm6110Board:
             raise _PartAbsentError(f'Unsupported axis ({axis})')
         return self.axes_config[axis]['limits']
 
+    def floor_focus_z_um(self) -> float:
+        """The Z, in um, at which the optics focus on the stage floor.
+
+        Raises:
+            HardwareError: no board was found, so there is no config.
+        """
+        if self.motorconfig is None:
+            raise _PartAbsentError('No TMCM-6110 found: no stage floor')
+        return self.motorconfig.floor_focus_z_um()
+
     # ------------------------------------------------------------------
     # What the board has no part in
     # ------------------------------------------------------------------

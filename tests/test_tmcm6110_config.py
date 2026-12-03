@@ -231,6 +231,11 @@ def test_no_section_is_refused():
             lambda s: s.update({'Travel Margin': 80}),
             r'Travel Margin = 80 is not below the Y travel \(79\.79 mm\)',
         ),
+        (lambda s: s.pop('Z Focus on Stage Floor'), r'Z Focus on Stage Floor is missing'),
+        (
+            lambda s: s['Z Focus on Stage Floor'].update({'Z': 0}),
+            r'Z Focus on Stage Floor\.Z = 0 is not a positive number',
+        ),
     ],
 )
 def test_a_bad_value_is_refused_naming_it(edit, named):

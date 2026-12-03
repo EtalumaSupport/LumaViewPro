@@ -1430,6 +1430,10 @@ class MotorBoard(SerialBoard):
 
         return axis_config['limits']
 
+    def floor_focus_z_um(self) -> float:
+        """The Z, in um, at which the optics focus on the stage floor."""
+        return self.motorconfig.floor_focus_z_um()
+
     # ------------------------------------------------------------------
     # Diagnostic queries -- firmware-version-gated
     # ------------------------------------------------------------------

@@ -17,6 +17,7 @@ from collections.abc import Mapping
 from typing import ClassVar
 
 from _lumascope.drivers import motion_units
+from _lumascope.drivers.motorconfig import FLOOR
 from _lumascope.lib.real_numbers import is_finite_number, is_integer_number
 
 SECTION = 'TMCM-6110'
@@ -191,6 +192,8 @@ class Tmcm6110Config:
 
             self._homing[axis] = _frozen(self._checked_homing(axis))
 
+        self._floor_focus_z_mm = self._positive(FLOOR, 'Z')
+
         self._travel_margin_mm = self._positive('Travel Margin')
         for axis in AXES:
             if self._travel_margin_mm >= self._travel_limit_mm[axis]:
@@ -255,6 +258,11 @@ class Tmcm6110Config:
     def direction(self, axis: str) -> int:
         """+1 or -1: the sign from the board's position to the API's."""
         return self._direction[axis.upper()]
+
+    def floor_focus_z_um(self) -> float:
+        """The Z, in um, at which the optics focus on the stage floor (as
+        `MotorConfig.floor_focus_z_um`)."""
+        return self._floor_focus_z_mm * 1000.0
 
     def index_position_um(self, axis: str) -> float:
         """Where the API places the board's 0: X and Y's index, Z's switch

@@ -292,6 +292,14 @@ class NullMotionBoard:
         cfg = self.axes_config.get(axis, {})
         return cfg.get('limits')
 
+    def floor_focus_z_um(self) -> float:
+        """No board, so no Z and no stage floor.
+
+        Raises:
+            HardwareError: always.
+        """
+        raise _PartAbsentError('No motor board: no stage floor')
+
     # ------------------------------------------------------------------
     # Acceleration (no-ops)
     # ------------------------------------------------------------------
