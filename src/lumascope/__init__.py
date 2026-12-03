@@ -238,6 +238,7 @@ from _lumascope.modules.exceptions import (
     VideoFramesDroppedError,
     VideoNotFinishedError,
     VideoWriterFailedError,
+    WindowsUpdateNotice,
 )
 from _lumascope.modules.frame_validity import (
     Change,
@@ -907,6 +908,7 @@ __all__ = [
     'VideoPhase',
     'VideoProgress',
     'VideoWriterFailedError',
+    'WindowsUpdateNotice',
     'WorkItem',
     'WorkKind',
     'ZProject',

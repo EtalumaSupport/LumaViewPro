@@ -503,7 +503,12 @@ class SequencedCaptureRunner:
             [typing.Callable[[LedTransition, LedTransitionCtx], object]], None
         ]
         | None = None,
+        on_run_committed: typing.Callable[[SequencedCaptureRunMode], None] | None = None,
     ):
+        # Told the run's mode once the run has passed every gate and taken
+        # the scope, on the starter's thread; it must not wait, since the
+        # run's first scan is behind it.
+        self._on_run_committed = on_run_committed
         # Told the channel each step has lit, once its light is on: the
         # session's shown channel follows the run.
         self._on_step_lit = on_step_lit
@@ -2154,6 +2159,8 @@ class SequencedCaptureRunner:
             from _lumascope.modules.notification_center import notifications
 
             notifications.report_outcome(plan.single_scan, solicited=True, category='Protocol')
+        if self._on_run_committed is not None:
+            self._on_run_committed(plan.run_mode)
 
         # How a Stop accepted during the setup below ended the run; None
         # while no Stop has been seen, and for every dispatched run.

@@ -22,8 +22,10 @@ psutil==7.2.2
 av==17.0.1
 # The support report reads a Windows host's CPU, memory, disks and display
 # through WMI (tech_support_report._read_windows_system_classes), since
-# current Windows 11 has no `wmic`. Kivy installs it today (through
-# pypiwin32); it is named here because LVP imports it directly.
+# current Windows 11 has no `wmic`, and the session reads whether Windows
+# Update can stop a run through its COM interfaces (windows_update). Kivy
+# installs it today (through pypiwin32); it is named here because LVP
+# imports it directly.
 pywin32==312; sys_platform == "win32"
 # The startup check of the installed packages against this file
 # (src/_lumascope/lib/installed_packages.py) parses it. matplotlib and

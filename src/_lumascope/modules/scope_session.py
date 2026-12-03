@@ -46,6 +46,7 @@ from _lumascope.modules import (
     path_utils,
     settings_paths,
     wall_time,
+    windows_update,
 )
 from _lumascope.modules.channel_record import ChannelSliderMaxima, refuse_unknown_channel
 from _lumascope.modules.composition import COMPOSED_BY_CREATE, refuse_unless_composed
@@ -253,6 +254,7 @@ if TYPE_CHECKING:
     from _lumascope.modules.protocol_image_writer import RunWriteBatch
     from _lumascope.modules.lumascope_api.protocols import StepTargets, TurretSlotQuestion
     from _lumascope.modules.protocol_runner import ProtocolRunner
+    from _lumascope.modules.protocol_state_machine import SequencedCaptureRunMode
     from _lumascope.modules.run_outcome import RunOutcome
     from _lumascope.modules.sequential_io_executor import SequentialIOExecutor
     from _lumascope.modules.plugins import PluginHealth
@@ -1041,6 +1043,7 @@ class ScopeSession:
             on_run_ending=self._show_the_channel_shown_before_the_run,
             on_saved=self._saved,
             set_channel_settings=self.set_channel_settings,
+            on_run_committed=self._run_committed,
         )
         self._protocol_runner = None
         # The computer is kept awake while the session is open, in every host
@@ -7725,13 +7728,15 @@ class ScopeSession:
 
         A read Windows refuses (``OSError``, its GPUs not listed) is reported
         and leaves no reading: the reading observes the PC, so the motion's
-        end stands.
+        end stands. Windows Update's reach is read once at the same moment,
+        as a task of its own after the motion's, whatever this reading finds.
         """
         if self.live_work.lifecycle != SessionLifecycle.OPEN:
             return
         opened, self._host_opened = self._host_opened, None
         if opened is None:
             return
+        self._read_windows_update_later(solicited=False, category='Host')
         live_folder = self.setting('live_folder')
         try:
             settled = host_resources.read_host(live_folder, read_gpus=True)
@@ -7744,6 +7749,50 @@ class ScopeSession:
         notice = host_resources.judge(reading)
         if notice is not None:
             notifications.report_outcome(notice, solicited=False, category='Host')
+
+    def _run_committed(self, run_mode: 'SequencedCaptureRunMode') -> None:
+        """A run has passed every gate and taken the scope: a full protocol hears what Windows can do to it."""
+        from _lumascope.modules.protocol_state_machine import SequencedCaptureRunMode
+
+        if run_mode is SequencedCaptureRunMode.FULL_PROTOCOL:
+            # Solicited: it answers the person's start, and an unattended
+            # run's scope holds back only what nobody asked for.
+            self._read_windows_update_later(solicited=True, category='Protocol')
+
+    def _read_windows_update_later(self, *, solicited: bool, category: str) -> None:
+        """Windows Update's reach read and told on the diagnostics lane, so nothing waits on the read.
+
+        A task of its own, queued behind whatever the lane is running: the
+        read can take seconds, and no motion, capture, Stop or run waits on
+        it. Queued with ``put``, which reports a task that raises; ``submit``
+        leaves that to a waiter, and nothing waits here.
+        """
+        self.executor_bundle.diagnostics_executor.put(
+            IOTask(
+                action=self._tell_windows_update,
+                kwargs={'solicited': solicited, 'category': category},
+            )
+        )
+
+    def _tell_windows_update(self, *, solicited: bool, category: str) -> None:
+        """Read Windows Update's reach, log it, and tell what can stop a run.
+
+        A refused read is reported unsolicited, as the host reading's is: shown
+        at startup, and on an unattended run only logged, so a PC whose
+        Windows Update service is off is not told so at every run.
+        """
+        started = time.monotonic()
+        try:
+            facts = windows_update.read_windows_update()
+        except OSError as refused:
+            notifications.report_outcome(refused, solicited=False, category=category)
+            return
+        if facts is None:
+            return
+        logger.info(windows_update.log_line(facts, time.monotonic() - started))
+        notice = windows_update.judge(facts)
+        if notice is not None:
+            notifications.report_outcome(notice, solicited=solicited, category=category)
 
     @api
     @property

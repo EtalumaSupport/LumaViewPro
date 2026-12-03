@@ -441,6 +441,7 @@ NaN stays a NaN, and a key keeps its type.
 - [`VideoFramesDroppedError`](#VideoFramesDroppedError)
 - [`VideoNotFinishedError`](#VideoNotFinishedError)
 - [`VideoWriterFailedError`](#VideoWriterFailedError)
+- [`WindowsUpdateNotice`](#WindowsUpdateNotice)
 
 **Tables**
 
@@ -18077,6 +18078,29 @@ reading the run's outcome reads what the person was shown.
 - `protocol_step`: True for a protocol video step, False for a manual recording; each is named in its own words.
 
 Reason `video_writer_died`: no cause, REST 500.
+
+<a id="WindowsUpdateNotice"></a>
+### `lumascope.WindowsUpdateNotice`
+
+A notice; bases `Notice`, `Exception`.
+
+Windows can stop a run on this PC: a restart is waiting, or Windows Update can install updates.
+
+Told on Windows when a session's startup motion ends, once a session,
+and when a full protocol run starts, as an answer to its start. A
+graphics driver installed while LumaViewPro runs closes it, and a restart
+for an update stops the run; Windows offers a program no way to hold
+either off, so the words say what the person can do. Whether updates are
+paused cannot be read, so a paused PC that can reach an update source is
+told too.
+
+**Attributes**
+
+- `restart_waiting`: Windows has installed updates that need a restart.
+- `update_source_reachable`: Windows Update can reach the internet, or on any network the update server the PC's policy names.
+- `drivers_excluded`: The PC's policy leaves drivers out of Windows Update, so no driver sentence is said.
+
+Reason `windows_update_can_stop_a_run`: no cause, reported, never an answer.
 
 ## Routes
 

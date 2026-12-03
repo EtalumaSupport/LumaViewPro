@@ -53,6 +53,7 @@ from _lumascope.drivers.usb_driver_binding import (
 from _lumascope.lvp_logger import collect_installed_packages, logging_started
 from _lumascope.modules import recording_frames
 from _lumascope.modules import wall_time
+from _lumascope.modules import windows_update
 from _lumascope.modules.exceptions import (
     HARDWARE_STATE_REASONS,
     AxisStateUnknownError,
@@ -644,14 +645,6 @@ def _collect_system_info():
         )
 
     return info
-
-
-def _read_local_machine_value(path: str, name: str) -> object:
-    """A value under HKEY_LOCAL_MACHINE; raises ``OSError`` when the key or the value is absent."""
-    import winreg  # local-import: Windows' own module, read only there
-
-    with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, path) as key:
-        return winreg.QueryValueEx(key, name)[0]
 
 
 def _census_line(device) -> str:
@@ -2544,7 +2537,7 @@ class TechSupportReport:
         if platform.system() != 'Windows':
             (d / 'windows_drivers.txt').write_text('Not read: this host is not Windows.\n')
             return
-        facts = signing_facts(_read_local_machine_value)
+        facts = signing_facts(windows_update.read_local_machine_value)
         (d / 'signing.txt').write_text(
             ''.join(f'{name}: {fact}\n' for name, fact in facts.items()), encoding='utf-8'
         )

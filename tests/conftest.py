@@ -787,6 +787,36 @@ def _no_test_reads_the_host_it_runs_on():
     host_resources.read_host = real
 
 
+@pytest.fixture(autouse=True, scope='session')
+def _no_test_reads_windows_update_on_the_host_it_runs_on():
+    """Every session reads Windows Update as a PC with nothing that can stop a run, never the one the test runs on.
+
+    On a Windows host a real read would tell the notice at every test's
+    startup motion and full protocol run. Swapped and restored by hand for
+    the reason ``_no_test_reads_the_host_it_runs_on`` gives; a test of the
+    read replaces ``read_windows_update`` through its own ``monkeypatch``.
+    """
+    from _lumascope.modules import windows_update
+
+    real = windows_update.read_windows_update
+    windows_update.read_windows_update = a_pc_windows_update_cannot_reach
+    yield
+    windows_update.read_windows_update = real
+
+
+def a_pc_windows_update_cannot_reach(**_ignored):
+    """A Windows PC offline, with no restart waiting and no policy set."""
+    from _lumascope.modules.windows_update import WindowsUpdateFacts
+
+    return WindowsUpdateFacts(
+        restart_waiting=False,
+        internet=False,
+        network=False,
+        update_server=None,
+        drivers_excluded=False,
+    )
+
+
 def a_roomy_host(save_folder, *, read_gpus):
     """A PC inside every line of the startup reading: 16 GB available, 500 GB free, nothing else running, one GPU."""
     from collections import namedtuple
