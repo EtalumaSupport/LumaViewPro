@@ -115,13 +115,18 @@ def runtime_platform() -> str | None:
 def runtime_path(dialect: str) -> pathlib.Path:
     """The MicroPython runtime a dialect runs on, for this machine, or a
     refusal naming why."""
+    return _runtime_at(RUNTIME_TAGS[dialect])
+
+
+def _runtime_at(tag: str) -> pathlib.Path:
+    """This machine's MicroPython runtime at a tag, or a refusal naming why."""
     platform_tag = runtime_platform()
     if platform_tag is None:
         raise SerialException(
             f'no simulator runtime for {sys.platform}/{platform.machine()}; '
             'the firmware-backed simulator runs on macOS and Linux x86_64'
         )
-    path = _PACKAGE / 'runtime' / platform_tag / f'micropython-{RUNTIME_TAGS[dialect]}'
+    path = _PACKAGE / 'runtime' / platform_tag / f'micropython-{tag}'
     if not path.exists():
         raise SerialException(
             f'{path} missing: run src/_lumascope/drivers/sim_wire/runtime/build_sim_runtime.sh'
@@ -295,6 +300,41 @@ class LedBoardSpec:
             fault_names=(),
             label=f'[sim led {self.model} fw {LED_DIALECT} {self.timing}]',
             oracle=self.oracle,
+        )
+
+
+_EL0940_BUILDS = _PACKAGE / 'firmware' / 'el0940'
+
+
+@dataclass(frozen=True)
+class El0940BuildSpec:
+    """A simulated board running one build of the 5.0 firmware tree: which
+    build, by its folder, and which clock. No simulated scope has one yet: a
+    test builds an `EmulatedBoard` from its image."""
+
+    build: str
+    timing: str = 'instant'
+
+    def __post_init__(self):
+        builds = sorted(path.name for path in _EL0940_BUILDS.iterdir() if path.is_dir())
+        if self.build not in builds:
+            raise ValueError(f'build {self.build!r} is not one of {builds}')
+        if self.timing not in TIMINGS:
+            raise ValueError(f'timing mode {self.timing!r} is not one of {TIMINGS}')
+
+    def image(self) -> BoardImage:
+        folder = _EL0940_BUILDS / self.build
+        # The build's own manifest names the MicroPython its files were
+        # compiled for, which is the one its board runs.
+        manifest = json.loads((folder / 'MANIFEST.json').read_text())
+        return BoardImage(
+            runtime=str(_runtime_at(manifest['micropython'])),
+            files={name: (folder / name).read_bytes() for name in manifest['files']},
+            module_path=_module_path(self.timing),
+            # The tree drives no hardware yet, so there is no fault to inject.
+            fault_targets=(),
+            fault_names=(),
+            label=f'[sim el0940 {self.build} build {manifest["build"]} {self.timing}]',
         )
 
 
