@@ -210,6 +210,31 @@ def test_a_rebuild_with_every_name_taken_is_refused_names_exhausted(sim_scope, t
     assert all(path.read_bytes() == b'an earlier video' for path in taken)
 
 
+def test_a_video_that_cannot_be_finished_fails_the_build_as_a_folders_does(
+    sim_scope, tmp_path, monkeypatch
+):
+    """A recording's video that the disk cannot finish fails the build with
+    ``PostProcessingFailedError``, the one fault a build declares, naming the
+    video and the system's words, and leaves no file."""
+    import pytest
+
+    from _lumascope.modules.exceptions import PostProcessingFailedError
+    from tests.video_close_faults import fail_the_close
+
+    folder = _make_manual_folder(sim_scope, tmp_path, n_frames=2, include_hyperstack=False)
+    failing = fail_the_close(monkeypatch, of=lambda path: True)
+
+    with pytest.raises(PostProcessingFailedError) as failed:
+        _build(folder)
+
+    told = str(failed.value)
+    assert failed.value.reason == 'post_processing_failed', failed.value.reason
+    assert 'could not be finished' in told and 'No space left on device' in told, told
+    assert 'MyRecording.mp4' in told, told
+    assert failed.value.produced_paths == ()
+    assert len(failing) == 1 and list(folder.glob('*.mp4')) == []
+
+
 def test_a_frame_that_cannot_be_read_leaves_the_video_short_and_says_so(sim_scope, tmp_path):
     import pytest
 

@@ -30,6 +30,7 @@ from _lumascope.modules.api_surface import ProgressCallback
 from _lumascope.modules.notification_center import cause_in_words
 from _lumascope.modules.protocol_post_processor import (
     ProtocolPostProcessor,
+    _Unwritten,
     group_progress,
     rows_of,
 )
@@ -840,6 +841,21 @@ class VideoBuilder(ProtocolPostProcessor):
             raise self._refuse(
                 'names_exhausted', f'{e}. Move or remove earlier videos, then build again.'
             ) from e
+        except (OSError, VideoNotFinishedError) as failed:
+            # A video that could not be written or finished is answered as a
+            # protocol folder's build answers it: the build stopped at it.
+            raise self._incomplete(
+                group_errors=[],
+                attempted=1,
+                refused_count=0,
+                colliding_names=set(),
+                dropped_frames=(),
+                artifact_paths=[],
+                output_root=str(path),
+                accounting_note='',
+                excluded_inputs=(),
+                stopped=_Unwritten(output_file_loc, failed, written=False),
+            ) from failed
 
         if on_progress is not None:
             on_progress(100, None)
