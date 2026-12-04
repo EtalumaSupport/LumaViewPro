@@ -810,3 +810,28 @@ def simulated_camera_on_a_real_scope(monkeypatch):
         'create',
         lambda name='auto', **kwargs: real_camera_create('sim', **kwargs),
     )
+
+
+def stand_in_null_boards(set_attr=setattr):
+    """The board registries answer as a machine with no boards: the null boards.
+
+    A stand-in by design: the registries' own search scans the host's serial
+    ports, which a test never reaches. ``set_attr`` is ``monkeypatch.setattr``
+    in the suite's process; a child process the suite starts, which ends
+    with the test, takes the default.
+    """
+    from _lumascope.drivers.null_ledboard import NullLEDBoard
+    from _lumascope.drivers.null_motorboard import NullMotionBoard
+    from _lumascope.drivers.registry import DriverFallback
+    from _lumascope.modules.lumascope_api import _lumascope
+
+    absent = DriverFallback('not_detected', ())
+    for registry, null_board in (
+        (_lumascope.led_registry, NullLEDBoard),
+        (_lumascope.motor_registry, NullMotionBoard),
+    ):
+        set_attr(
+            registry,
+            'create_with_fallback',
+            lambda name='auto', null_board=null_board, **kw: (null_board(), absent),
+        )

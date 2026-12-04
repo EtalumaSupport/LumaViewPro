@@ -324,46 +324,16 @@ _install_host_absent_production_modules()
 # ---------------------------------------------------------------------------
 # A real serial port is unreachable from a test
 # ---------------------------------------------------------------------------
-# Both boards connect inside their constructors: SerialBoard enumerates with
-# list_ports.comports and opens the match with serial.Serial. A test that
-# reaches a real board therefore opens the bench's port when a scope is
-# attached (two concurrent full-suite runs held both boards' ports and
-# interrupted the motor firmware) and passes quietly through the no-port
-# path when none is, so the suite behaved differently by what was plugged
-# in. Unless --run-hardware is set, enumeration finds nothing and the open
-# raises, and the TOUCH fails the test at its end: the driver registry's
-# auto mode swallows a failed constructor into a null driver, so an
-# exception alone would let the test go green on a null board, which is
-# the quiet pass again.
-SERIAL_REFUSAL_BANNER = 'REAL SERIAL PORT REACHED'
-_serial_touches: list[tuple[str, str]] = []
-
-
-def _install_serial_refusers():
-    import serial
-    import serial.tools.list_ports as list_ports
-
-    real_serial = serial.Serial
-
-    def refused_comports(*args, **kwargs):
-        _serial_touches.append(('enumerate', 'serial.tools.list_ports.comports'))
-        return []
-
-    class RefusedSerial(real_serial):
-        # A subclass, so a Mock(spec=serial.Serial) keeps the real methods;
-        # only the open is intercepted. Refused in __new__, before an instance
-        # exists, since pyserial's __del__ closes a half-built one and raises.
-        def __new__(cls, *args, **kwargs):
-            port = kwargs.get('port') or (args[0] if args else '?')
-            _serial_touches.append(('open', str(port)))
-            raise serial.SerialException(f'{SERIAL_REFUSAL_BANNER}: {port} (no --run-hardware)')
-
-    list_ports.comports = refused_comports
-    serial.Serial = RefusedSerial
-
+# Unless --run-hardware is set, enumeration finds nothing and the open
+# raises, and the TOUCH fails the test at its end (why the touch, not the
+# raise, and how a child process refuses for itself: tests/serial_refusal.py).
+from tests.serial_refusal import SERIAL_REFUSAL_BANNER
+from tests.serial_refusal import touches as _serial_touches
 
 if not _flag_in_argv('--run-hardware'):
-    _install_serial_refusers()
+    from tests import serial_refusal
+
+    serial_refusal.install()
 
 
 # A real scope takes its installation's instance lock, on the port that
@@ -995,27 +965,16 @@ def _no_test_leaves_the_popups_muted():
 @pytest.fixture
 def no_hardware(monkeypatch):
     """The registries answer as a machine with no scope does: null boards, no camera."""
-    from _lumascope.drivers.null_ledboard import NullLEDBoard
-    from _lumascope.drivers.null_motorboard import NullMotionBoard
     from _lumascope.drivers.registry import DriverFallback, _NoLiveDriverError
     from _lumascope.modules.lumascope_api import _lumascope
+    from tests.scope_fakes import stand_in_null_boards
 
-    absent = DriverFallback('not_detected', ())
-    monkeypatch.setattr(
-        _lumascope.led_registry,
-        'create_with_fallback',
-        lambda name='auto', **kw: (NullLEDBoard(), absent),
-    )
-    monkeypatch.setattr(
-        _lumascope.motor_registry,
-        'create_with_fallback',
-        lambda name='auto', **kw: (NullMotionBoard(), absent),
-    )
+    stand_in_null_boards(monkeypatch.setattr)
 
     def no_camera(name='auto', **kw):
         if kw.get('simulate'):
             return real_create(name, **kw)
-        raise _NoLiveDriverError('camera', absent)
+        raise _NoLiveDriverError('camera', DriverFallback('not_detected', ()))
 
     real_create = _lumascope.camera_registry.create
     monkeypatch.setattr(_lumascope.camera_registry, 'create', no_camera)

@@ -183,6 +183,8 @@ def test_a_refused_gain_reaches_a_rest_client_with_what_the_camera_holds(tmp_pat
 _HALF_LANDED_FRAME = """
 import dataclasses, json, sys, tempfile
 sys.path[:0] = ['src', '.']
+from tests import serial_refusal
+serial_refusal.refuse_in_this_child()
 try:
     import pypylon  # noqa: F401
 except ImportError:
@@ -190,7 +192,11 @@ except ImportError:
 from _lumascope.drivers import camera as camera_module
 from _lumascope.modules.exceptions import CameraSettingRejected
 from _lumascope.modules.scope_session import ScopeSession
+from tests.scope_fakes import stand_in_null_boards
 from tests.settings_fixtures import complete_settings
+
+# The camera is the subject; the boards are the null ones a host with none has.
+stand_in_null_boards()
 
 with tempfile.TemporaryDirectory() as folder:
     session = ScopeSession.create(complete_settings(live_folder=folder), source_path=sys.argv[1])
@@ -238,7 +244,8 @@ def test_a_frame_size_half_landed_on_the_emulator_is_held_as_the_camera_reads_it
     lands, the height is refused, and the API holds, and the refusal says,
     the frame the camera reads, not the one before the write. The child's
     scope is built on an installation of its own, so a scope held on this
-    checkout's lock port does not refuse it."""
+    checkout's lock port does not refuse it, and with the null boards, so
+    it never searches the host's serial ports for real ones."""
     repo = pathlib.Path(__file__).resolve().parents[1]
     done = subprocess.run(
         [sys.executable, '-I', '-c', _HALF_LANDED_FRAME, str(installation_of_its_own())],
