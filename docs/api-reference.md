@@ -304,6 +304,7 @@ NaN stays a NaN, and a key keeps its type.
 - [`CameraNodeNotReadableError`](#CameraNodeNotReadableError)
 - [`CameraNotAvailableError`](#CameraNotAvailableError)
 - [`CameraReadFailedError`](#CameraReadFailedError)
+- [`CameraRunningLumaViewFirmwareError`](#CameraRunningLumaViewFirmwareError)
 - [`CameraSettingRejected`](#CameraSettingRejected)
 - [`CameraSettingUnsupportedError`](#CameraSettingUnsupportedError)
 - [`CameraSetupFailedError`](#CameraSetupFailedError)
@@ -1363,7 +1364,7 @@ settings, then the camera start gate released) and is torn down by
 
 **Raises**
 
-- `ArgumentRefusedError`: `'not_an_installation'`, a `source_path` that holds no `data/settings.json` template. `'needs_simulated_scope'`, `simulated` without `simulate`: a real scope's file lane writes to a real drive, and only a simulated scope's boards and camera take a fault. `'needs_simulated_camera'`, the record's `camera_stall`, `focal_spread_um` or `camera_supports_high_conversion_gain` for a model simulated with an FX2 or with `camera_present` False (`argument` names the scope's `sim_camera_stall`, `sim_focal_spread_um` or `sim_camera_supports_high_conversion_gain`). `'not_injectable_on_board'`, its `model_answer`, `refused_stream_starts`, `refused_camera_writes`, `refused_camera_reads` or `camera_usb_bindings` for a scope whose board or camera cannot show it; `'fault_unknown'`, its `refused_stream_starts`, `refused_camera_writes` or `refused_camera_reads` with `camera_present` False, a camera the scope does not have; `'fault_bound'`, a negative `refused_stream_starts` or a refusal's count below 1; `'not_offered'`, a node or an answer the camera's write does not give. `'wrong_kind'`, a block of `settings` that is not the kind the shipped template holds (`argument` names it). `'gain_range_inverted'`, the auto-gain range in `settings` with its minimum gain above its maximum (`argument` names `protocol.autogain`). `'needs_simulated_firmware'`, the record's `unit_config` for a scope whose motor board is not the simulated motor firmware: the `fast` simulator tier (chosen, or run where this machine has no MicroPython runtime, which the words then say), or a model with no EL-0940 motor board; `'missing_key'` or `'wrong_kind'`, a `unit_config` without the `Microscope`, `Axis Present` or `IniFiles` the simulator boots it by, or one marking no axis present; `'not_offered'`, a register table its `IniFiles` names that the simulated firmware does not carry (`argument` names the scope's `sim_unit_config` throughout).
+- `ArgumentRefusedError`: `'not_an_installation'`, a `source_path` that holds no `data/settings.json` template. `'needs_simulated_scope'`, `simulated` without `simulate`: a real scope's file lane writes to a real drive, and only a simulated scope's boards and camera take a fault. `'needs_simulated_camera'`, the record's `camera_stall`, `focal_spread_um` or `camera_supports_high_conversion_gain` for a model simulated with an FX2 or with `camera_present` False (`argument` names the scope's `sim_camera_stall`, `sim_focal_spread_um` or `sim_camera_supports_high_conversion_gain`). `'not_injectable_on_board'`, its `model_answer`, `refused_stream_starts`, `refused_camera_writes`, `refused_camera_reads`, `camera_usb_bindings` or `classic_running_lumaview_firmware` for a scope whose board or camera cannot show it; `'fault_unknown'`, its `refused_stream_starts`, `refused_camera_writes` or `refused_camera_reads` with `camera_present` False, a camera the scope does not have; `'fault_bound'`, a negative `refused_stream_starts` or a refusal's count below 1; `'not_offered'`, a node or an answer the camera's write does not give. `'wrong_kind'`, a block of `settings` that is not the kind the shipped template holds (`argument` names it). `'gain_range_inverted'`, the auto-gain range in `settings` with its minimum gain above its maximum (`argument` names `protocol.autogain`). `'needs_simulated_firmware'`, the record's `unit_config` for a scope whose motor board is not the simulated motor firmware: the `fast` simulator tier (chosen, or run where this machine has no MicroPython runtime, which the words then say), or a model with no EL-0940 motor board; `'missing_key'` or `'wrong_kind'`, a `unit_config` without the `Microscope`, `Axis Present` or `IniFiles` the simulator boots it by, or one marking no axis present; `'not_offered'`, a register table its `IniFiles` names that the simulated firmware does not carry (`argument` names the scope's `sim_unit_config` throughout).
 - `SettingRefusedError`: `'wrong_kind'` or `'out_of_range'`, a value in `settings` the writer refuses: a dict handed to a session is a write of every key at once, held to the same ranges.
 - `ScopeInUseError`: `'scope_in_use'`, a session with `simulate=False` asked for while another LumaViewPro, REST server or script drives the microscope, or while another real scope in this process is open. Nothing was opened.
 - `CatalogNameRefusedError`: `'model_unknown'`, the scope is to be built as a model the catalog does not list: the stored `microscope` with no motor board reporting a model to stand in its place, or, for a simulated scope, `simulated.model` (`argument` names the stored setting or `simulated`). Nothing it started is left running.
@@ -12990,6 +12991,7 @@ argument of another type is refused in.
 - <a id="SimulatedScope.camera_stall"></a>`camera_stall`: `SimulatedStall | None = None` -- A stall for the simulated camera's stream, so the scope shows a stream that stops delivering; the simulated camera's alone. None stalls nothing.
 - <a id="SimulatedScope.camera_supports_high_conversion_gain"></a>`camera_supports_high_conversion_gain`: `bool = False` -- Whether the scope's camera has a switchable conversion gain, as an IDS on firmware 3.95 does, so the Advanced Settings toggle and a run in each mode are shown without one; the simulated camera's alone. False is the stock dart, which has none.
 - <a id="SimulatedScope.camera_usb_bindings"></a>`camera_usb_bindings`: `tuple[SimulatedUsbBinding, ...] = ()` -- The drivers Windows has the simulated FX2's USB identities on at bring-up (`bind_camera_usb_driver`), so bring-up meets a Classic on no driver, on another package, or on LumaViewPro's and not started; a model simulated with an FX2 alone. Empty is LumaViewPro's driver, started, on both.
+- <a id="SimulatedScope.classic_running_lumaview_firmware"></a>`classic_running_lumaview_firmware`: `bool = False` -- Whether the simulated FX2 is found still running LumaView's firmware (USB `04B4:1004`, on LumaView's libusbK driver), as a Classic LumaView ran last is until it is power-cycled; a model simulated with an FX2 alone. False is the FX2 at its bootloader.
 - <a id="SimulatedScope.drift"></a>`drift`: `bool = False` -- Whether the slide drifts a pixel around a circle, a step a frame, so a running stream looks alive on a display. Both simulated cameras take it. False is a still slide, as a bench holds one: two frames made under the same settings at the same stage position are the same picture, which a measurement of what a change does to the frames needs. The GUI simulator asks for it; nothing else does.
 - <a id="SimulatedScope.file_stall"></a>`file_stall`: `SimulatedStall | None = None` -- A stall for the session's file lane, so the scope shows a save drive that stops answering: `after_s` seconds after bring-up the lane's worker is held for `for_s` seconds. None stalls nothing.
 - <a id="SimulatedScope.focal_spread_um"></a>`focal_spread_um`: `float = 0.0` -- How far the simulated sample's focus may lie from where bring-up places the stage, drawn once per session, so every session needs a real autofocus; the simulated camera's alone. 0 puts the sample in focus there. Not a finite number of 0 or more, the record is not built: `ArgumentRefusedError` `'not_a_number'` or `'fault_bound'`, naming `focal_spread_um`.
@@ -14383,6 +14385,7 @@ Each carries its meaning, the phrase a list of parts names it by:
 - `fx2_failed` -- failed with the camera, the one USB device it is part of.
 - `camera_firmware_missing` -- firmware file missing.
 - `camera_driver_unusable` -- on no driver, one not LumaViewPro's, or ours not started.
+- `camera_running_lumaview_firmware` -- still running LumaView's firmware.
 - `camera_not_initialized` -- not opened.
 - `camera_setup_failed` -- opened, set-up failed.
 - `camera_bring_up_failed` -- LumaViewPro failed bringing it up.
@@ -15369,10 +15372,10 @@ The camera did not come up; the heading and the advice follow the cause.
 
 **Attributes**
 
-- `reason`: `'port_in_use'` -- the part was found and its port could not be opened, most often because another program holds it. `'not_detected'` -- no driver found the part on USB. These two are the hardware registry's own causes, the LED board's too. `'camera_driver_unavailable'` -- no camera was found, and a camera driver this scope could be using did not load on this installation. `'camera_firmware_missing'` -- the firmware file a Classic's driver uploads to the camera is not installed. `'camera_driver_unusable'` -- Windows has a Classic on no driver, on a package not LumaViewPro's, or on LumaViewPro's and did not start it (a problem code). `'camera_not_initialized'` -- the camera was found and could not be opened, one another application holds included, or did not come up for any other hardware cause before its open. `'camera_setup_failed'` -- the camera was found and opened, and setting it up failed; no cable or other program explains that. `'camera_bring_up_failed'` -- LumaViewPro's own code failed while bringing the camera up; nothing says the camera is at fault.
+- `reason`: `'port_in_use'` -- the part was found and its port could not be opened, most often because another program holds it. `'not_detected'` -- no driver found the part on USB. These two are the hardware registry's own causes, the LED board's too. `'camera_driver_unavailable'` -- no camera was found, and a camera driver this scope could be using did not load on this installation. `'camera_firmware_missing'` -- the firmware file a Classic's driver uploads to the camera is not installed. `'camera_driver_unusable'` -- Windows has a Classic on no driver, on a package not LumaViewPro's, or on LumaViewPro's and did not start it (a problem code). `'camera_running_lumaview_firmware'` -- a Classic is still running the firmware LumaView loaded into it, until it is power-cycled. `'camera_not_initialized'` -- the camera was found and could not be opened, one another application holds included, or did not come up for any other hardware cause before its open. `'camera_setup_failed'` -- the camera was found and opened, and setting it up failed; no cable or other program explains that. `'camera_bring_up_failed'` -- LumaViewPro's own code failed while bringing the camera up; nothing says the camera is at fault.
 - `remedy`: Repair (`'repair_camera_driver'`) for a `'camera_driver_unusable'` camera the Session can repair: an installed Windows build carrying the Classic driver package; None otherwise.
 
-Reasons `camera_bring_up_failed`, `camera_driver_unavailable`, `camera_driver_unusable`, `camera_firmware_missing`, `camera_not_initialized`, `camera_setup_failed`, `not_detected`, `port_in_use`: no cause, REST 500.
+Reasons `camera_bring_up_failed`, `camera_driver_unavailable`, `camera_driver_unusable`, `camera_firmware_missing`, `camera_not_initialized`, `camera_running_lumaview_firmware`, `camera_setup_failed`, `not_detected`, `port_in_use`: no cause, REST 500.
 
 <a id="CameraReadFailedError"></a>
 ### `lumascope.CameraReadFailedError`
@@ -15385,6 +15388,21 @@ The words carry the SDK's own text, for the log; the person reads its
 type's sentence of what failed and what to do.
 
 Reason `camera_read_failed`: no cause, REST 500.
+
+<a id="CameraRunningLumaViewFirmwareError"></a>
+### `lumascope.CameraRunningLumaViewFirmwareError`
+
+A fault; bases `Fault`, `HardwareError`.
+
+The Lumascope Classic is still running the firmware LumaView loaded into it.
+
+The FX2 keeps RAM-loaded firmware while it has power, so a scope LumaView
+ran last answers under LumaView's identity (`04B4:1004`), neither its
+bootloader's nor LumaViewPro's firmware's, until it is power-cycled.
+LumaViewPro never drives it: on Windows it is on LumaView's driver, and
+LumaView may still hold it. The message names the device found.
+
+Reason `camera_running_lumaview_firmware`: no cause, REST 500.
 
 <a id="CameraSettingRejected"></a>
 ### `lumascope.CameraSettingRejected`

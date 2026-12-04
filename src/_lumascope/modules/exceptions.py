@@ -34,6 +34,7 @@ from _lumascope.drivers.exceptions import (
     CameraFirmwareMissingError,
     CameraNoAnswerError,
     CameraReadFailedError,
+    CameraRunningLumaViewFirmwareError,
     CameraSetupFailedError,
     MotionInterlockError,
 )
@@ -1407,6 +1408,9 @@ class CameraNotAvailableError(Fault, BringUpError):
             ``'camera_driver_unusable'`` -- Windows has a Classic on no
             driver, on a package not LumaViewPro's, or on LumaViewPro's
             and did not start it (a problem code).
+            ``'camera_running_lumaview_firmware'`` -- a Classic is still
+            running the firmware LumaView loaded into it, until it is
+            power-cycled.
             ``'camera_not_initialized'`` -- the camera was found and could not
             be opened, one another application holds included, or did not come
             up for any other hardware cause before its open.
@@ -1442,6 +1446,10 @@ class CameraNotAvailableError(Fault, BringUpError):
             'Camera Driver Not Usable',
             '{detail}.',
         ),
+        'camera_running_lumaview_firmware': (
+            CameraRunningLumaViewFirmwareError.title,
+            CameraRunningLumaViewFirmwareError.person_words,
+        ),
         'camera_not_initialized': (
             'Camera Not Opened',
             'The camera was found but could not be opened. Close any other program using '
@@ -1461,7 +1469,11 @@ class CameraNotAvailableError(Fault, BringUpError):
     }
     titles: ClassVar[dict[str, str]] = {reason: title for reason, (title, _) in _WORDS.items()}
     causes: ClassVar[dict[str, RefusalCause | None]] = dict.fromkeys(_WORDS)
-    same_fact_as = (CameraFirmwareMissingError, CameraSetupFailedError)
+    same_fact_as = (
+        CameraFirmwareMissingError,
+        CameraRunningLumaViewFirmwareError,
+        CameraSetupFailedError,
+    )
 
     # What 'camera_driver_unusable' tells the person to do, by whether the
     # driver can be installed from here.

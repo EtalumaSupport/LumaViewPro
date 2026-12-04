@@ -38,6 +38,10 @@ CENSUS_VENDORS = {
 }
 FX2_BOOTLOADER = 'USB\\VID_04B4&PID_8613'
 FX2_FIRMWARE = 'USB\\VID_04B4&PID_EA17'
+# A Classic still running the firmware LumaView loaded into it: LumaView's
+# image carries this product ID where LumaViewPro's carries EA17. Not ours
+# to bind or drive; it is told, never used.
+FX2_LUMAVIEW = 'USB\\VID_04B4&PID_1004'
 # The names our INF gives each identity in Device Manager.
 DEVICE_NAMES = {
     FX2_BOOTLOADER: 'Lumascope Classic (Bootloader)',

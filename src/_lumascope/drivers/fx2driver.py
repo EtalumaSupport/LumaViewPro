@@ -123,6 +123,7 @@ from _lumascope.drivers.exceptions import (
     CameraFirmwareMissingError,
     CameraNoAnswerError,
     CameraReadFailedError,
+    CameraRunningLumaViewFirmwareError,
     CameraSetupFailedError,
     CameraStreamStartFailedError,
     CameraUsbNotFoundError,
@@ -136,6 +137,7 @@ from _lumascope.drivers.usb_driver_binding import (
     DEVICE_NAMES,
     FX2_BOOTLOADER,
     FX2_FIRMWARE,
+    FX2_LUMAVIEW,
     DeviceBinding,
     refuse_unusable,
 )
@@ -539,6 +541,7 @@ REGISTRY_NAME = 'fx2'
 VID = 0x04B4
 PID_BOOT = 0x8613  # FX2 bootloader (before firmware upload)
 PID_APP = 0xEA17  # Running firmware
+PID_LUMAVIEW = 0x1004  # Running LumaView's firmware: told, never driven
 
 # Vendor request codes -- FX2 firmware vendor command handler
 VR_ANCHOR_DLD = 0xA0  # Cypress standard: firmware upload
@@ -1940,6 +1943,8 @@ class _FX2Connection:
                 uploading to the device failed.
             CameraUsbDriverUnusableError: A device is bound to a driver that
                 cannot serve it.
+            CameraRunningLumaViewFirmwareError: The Classic is still running
+                LumaView's firmware.
             CameraUsbLookupFailedError: The bindings could not be read.
             CameraFirmwareMissingError: The firmware file is not in the
                 installation.
@@ -2019,6 +2024,9 @@ class _FX2Connection:
         read first, and with no device of either plugged in no FX2 is here:
         said from that list, without loading the USB library, which a PC
         with no Classic must never load (the module docstring).
+
+        A Classic found under neither, still running LumaView's firmware, is
+        refused as that, never as absent: its words say how to free it.
         """
         transport = self._transport
         listed = {
@@ -2028,6 +2036,9 @@ class _FX2Connection:
             devices is not None and not any(device.present for device in devices)
             for devices in listed.values()
         ):
+            running_lumaview = [d for d in transport.bindings(FX2_LUMAVIEW) if d.present]
+            if running_lumaview:
+                self._refuse_lumaview_firmware(running_lumaview[0].describe())
             seen = '; '.join(
                 f'{DEVICE_NAMES[identity]}: {device.describe()}'
                 for identity, devices in listed.items()
@@ -2058,6 +2069,10 @@ class _FX2Connection:
         with _usb_call_failed('finding the bootloader'):
             dev = transport.find(PID_BOOT)
         if dev is None:
+            with _usb_call_failed("finding LumaView's firmware"):
+                running_lumaview = transport.find(PID_LUMAVIEW)
+            if running_lumaview is not None:
+                self._refuse_lumaview_firmware(transport.describe(running_lumaview))
             logger.info('[FX2 Conn  ] no FX2 found; %s', transport.vendor_devices())
             raise _FX2AbsentError(
                 f'No Lumascope FX2 device found (checked PID 0x{PID_APP:04X} and 0x{PID_BOOT:04X})'
@@ -2096,6 +2111,26 @@ class _FX2Connection:
         raise CameraUsbNotFoundError(
             f'The FX2 did not re-enumerate as PID 0x{PID_APP:04X} after its firmware '
             f'upload (waited {self.FIRMWARE_RE_ENUM_TIMEOUT:.0f}s)'
+        )
+
+    @staticmethod
+    def _refuse_lumaview_firmware(device: str) -> NoReturn:
+        """Refuse a Classic found running LumaView's firmware, naming ``device``.
+
+        Its driver is never checked: on Windows it is on LumaView's, which
+        the binding check would call a wrong driver and offer to repair.
+
+        Raises:
+            CameraRunningLumaViewFirmwareError: Always.
+        """
+        logger.info(
+            "[FX2 Conn  ] a Classic still running LumaView's firmware (PID 0x%04X): %s",
+            PID_LUMAVIEW,
+            device,
+        )
+        raise CameraRunningLumaViewFirmwareError(
+            f"Lumascope Classic still running LumaView's firmware (PID 0x{PID_LUMAVIEW:04X}): "
+            f'{device}'
         )
 
     def _check_bindings(self, identity: str, devices: list[DeviceBinding] | None) -> None:

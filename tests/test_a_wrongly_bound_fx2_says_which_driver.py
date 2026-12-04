@@ -180,9 +180,10 @@ def test_the_windows_transport_refuses_a_present_device_and_not_a_past_one(monke
         FX2_BOOTLOADER: [_binding(FX2_BOOTLOADER, present=False, service=None)],
         FX2_FIRMWARE: [_binding(FX2_FIRMWARE, present=True, service=None)],
     }
-    # a stand-in by design: SetupAPI, absent off Windows.
+    # a stand-in by design: SetupAPI, absent off Windows; it lists no other
+    # identity (no Classic left running LumaView's firmware).
     monkeypatch.setattr(
-        '_lumascope.drivers.windows_usb.device_bindings', lambda identity: seen[identity]
+        '_lumascope.drivers.windows_usb.device_bindings', lambda identity: seen.get(identity, [])
     )
     # a stand-in by design: the USB bus, on which nothing is found.
     monkeypatch.setattr(

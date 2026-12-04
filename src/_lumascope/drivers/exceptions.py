@@ -356,6 +356,27 @@ class CameraFirmwareMissingError(Fault, Exception):
         self.searched = tuple(searched)
 
 
+class CameraRunningLumaViewFirmwareError(Fault, HardwareError):
+    """The Lumascope Classic is still running the firmware LumaView loaded into it.
+
+    The FX2 keeps RAM-loaded firmware while it has power, so a scope LumaView
+    ran last answers under LumaView's identity (``04B4:1004``), neither its
+    bootloader's nor LumaViewPro's firmware's, until it is power-cycled.
+    LumaViewPro never drives it: on Windows it is on LumaView's driver, and
+    LumaView may still hold it. The message names the device found.
+    """
+
+    causes: ClassVar[dict[str, RefusalCause | None]] = {'camera_running_lumaview_firmware': None}
+    title = "Classic Running LumaView's Firmware"
+
+    words_for_person = False
+    person_words = (
+        "The Lumascope Classic is still running LumaView's firmware, which LumaViewPro "
+        "cannot use. Close LumaView if it is open, unplug the microscope's USB cable "
+        'and power for a few seconds, plug them back in, then restart LumaViewPro.'
+    )
+
+
 class _PartAbsentError(Fault, HardwareError):
     """A driver was asked for a part it does not have: an axis, a turret, a
     board, an active camera or an SDK node.

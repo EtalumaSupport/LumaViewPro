@@ -45,6 +45,7 @@ from _lumascope.drivers.exceptions import (
     CameraFirmwareMissingError,
     CameraReadFailedError,
     CameraSetupFailedError,
+    CameraRunningLumaViewFirmwareError,
     CameraUsbDriverUnusableError,
     HardwareError,
 )
@@ -392,6 +393,8 @@ def _camera_failure_cause(exc: BaseException, fx2_could_be_this_scope: bool) -> 
         return 'camera_firmware_missing'
     if isinstance(exc, CameraUsbDriverUnusableError):
         return 'camera_driver_unusable'
+    if isinstance(exc, CameraRunningLumaViewFirmwareError):
+        return 'camera_running_lumaview_firmware'
     if isinstance(exc, CameraSetupFailedError):
         return 'camera_setup_failed'
     if isinstance(exc, PermissionError):
@@ -878,6 +881,7 @@ class Lumascope:
         sim_camera_supports_high_conversion_gain: bool = False,
         sim_unit_config: Mapping[str, object] | None = None,
         sim_camera_usb_bindings: 'tuple[SimulatedUsbBinding, ...]' = (),
+        sim_classic_running_lumaview_firmware: bool = False,
         sim_unidentified_usb_devices: int = 0,
         on_progress: ProgressCallback | None = None,
         _composition: object = None,
@@ -990,6 +994,11 @@ class Lumascope:
                 a Classic on no driver, on another package, or on
                 LumaViewPro's and not started. Refused on real hardware and
                 on a model not simulated with an FX2.
+            sim_classic_running_lumaview_firmware: Whether the simulated FX2
+                is found still running LumaView's firmware
+                (``SimulatedScope.classic_running_lumaview_firmware``).
+                Refused on real hardware and on a model not simulated with
+                an FX2.
             sim_unidentified_usb_devices: How many devices whose descriptor
                 Windows could not read are on the simulated bus, so the USB
                 census meets them (``SimulatedScope.unidentified_usb_devices``).
@@ -1014,7 +1023,8 @@ class Lumascope:
                 ``'not_offered'``, a register table its ``IniFiles`` names
                 that the simulated firmware does not carry;
                 ``'not_injectable_on_board'``, ``sim_camera_usb_bindings``
-                for a model not simulated with an FX2.
+                or ``sim_classic_running_lumaview_firmware`` for a model
+                not simulated with an FX2.
             ScopeInUseError: ``'scope_in_use'``, a real scope asked for while
                 another LumaViewPro, REST server or script drives the
                 microscope, or while another real scope in this process is
@@ -1035,6 +1045,11 @@ class Lumascope:
             ),
             ('sim_unit_config', sim_unit_config, sim_unit_config is not None),
             ('sim_camera_usb_bindings', sim_camera_usb_bindings, bool(sim_camera_usb_bindings)),
+            (
+                'sim_classic_running_lumaview_firmware',
+                sim_classic_running_lumaview_firmware,
+                sim_classic_running_lumaview_firmware,
+            ),
             (
                 'sim_unidentified_usb_devices',
                 sim_unidentified_usb_devices,
@@ -1086,13 +1101,17 @@ class Lumascope:
                         )
             if sim_unit_config is not None:
                 _refuse_an_unbootable_unit_config(sim_unit_config, sim_tier, sim_motor_board)
-            if sim_camera_usb_bindings and sim_led_board != LedBoardFamily.FX2:
-                raise ArgumentRefusedError(
-                    'not_injectable_on_board',
-                    argument='sim_camera_usb_bindings',
-                    value=None,
-                    board='the simulated camera',
-                )
+            for argument, given in (
+                ('sim_camera_usb_bindings', bool(sim_camera_usb_bindings)),
+                ('sim_classic_running_lumaview_firmware', sim_classic_running_lumaview_firmware),
+            ):
+                if given and sim_led_board != LedBoardFamily.FX2:
+                    raise ArgumentRefusedError(
+                        'not_injectable_on_board',
+                        argument=argument,
+                        value=None,
+                        board='the simulated camera',
+                    )
         else:
             board_names_its_model = True
             selected_model = configured_model
@@ -1324,6 +1343,7 @@ class Lumascope:
                 stage_xy=_sim_stage_xy,
                 pixel_size=_sim_pixel_size,
                 on_bus=sim_camera_present,
+                running_lumaview_firmware=sim_classic_running_lumaview_firmware,
                 slide=sim_slide,
                 drift=sim_drift,
             )

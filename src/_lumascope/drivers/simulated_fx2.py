@@ -41,6 +41,7 @@ from _lumascope.drivers.fx2driver import (
     MIRROR_ROW,
     PID_APP,
     PID_BOOT,
+    PID_LUMAVIEW,
     REG_COL_SIZE,
     REG_EXPOSURE,
     REG_GLOBAL_GAIN,
@@ -73,10 +74,14 @@ from _lumascope.drivers.simulated_specimen import (
 from _lumascope.drivers.usb_driver_binding import (
     FX2_BOOTLOADER,
     FX2_FIRMWARE,
+    FX2_LUMAVIEW,
     DeviceBinding,
 )
 
 TIMINGS = ('instant', 'realistic')
+
+# The product ID each of a Classic's USB identities answers under.
+_PID_OF = {FX2_BOOTLOADER: PID_BOOT, FX2_FIRMWARE: PID_APP, FX2_LUMAVIEW: PID_LUMAVIEW}
 
 # Upload to re-enumeration on the bench: 6.5 s on three launches (an LS620
 # twice, an LS720), macOS, 2026-09-30.
@@ -559,14 +564,19 @@ class SimulatedFX2Transport:
         self._on_gone: Callable[[], None] | None = None
         # The driver each identity is bound to, as Windows would bind it
         # with LumaViewPro's package installed. WinUSB here is our package;
-        # any other driver is another package's.
-        self.services = {FX2_BOOTLOADER: 'WinUSB', FX2_FIRMWARE: 'WinUSB'}
+        # any other driver is another package's. LumaView's firmware is on
+        # LumaView's libusbK, as the 2026-11-30 bench census recorded.
+        self.services = {
+            FX2_BOOTLOADER: 'WinUSB',
+            FX2_FIRMWARE: 'WinUSB',
+            FX2_LUMAVIEW: 'libusbK',
+        }
         # Windows' problem code on each identity's device; None for none.
-        self.problem_codes: dict[str, int | None] = {FX2_BOOTLOADER: None, FX2_FIRMWARE: None}
+        self.problem_codes: dict[str, int | None] = dict.fromkeys(self.services)
 
     def bindings(self, identity: str) -> list[DeviceBinding]:
         """The device on the bus, when it is of ``identity``, and its driver, as Windows reports it."""
-        if self.device.pid != (PID_BOOT if identity == FX2_BOOTLOADER else PID_APP):
+        if self.device.pid != _PID_OF[identity]:
             return []
         service = self.services[identity]
         binding = DeviceBinding(
@@ -701,9 +711,9 @@ class SimulatedFX2Transport:
 class SimulatedFX2:
     """A simulated FX2 and the connection its two drivers share.
 
-    Building it puts the device on the bus, or leaves it off as an FX2
-    unplugged before the scope came up; ``connect`` runs the driver's own
-    bring-up against it.
+    Building it puts the device on the bus, at its bootloader or still
+    running LumaView's firmware, or leaves it off as an FX2 unplugged before
+    the scope came up; ``connect`` runs the driver's own bring-up against it.
     """
 
     def __init__(
@@ -714,6 +724,7 @@ class SimulatedFX2:
         stage_xy: Callable[[], tuple[float | None, float | None]] | None = None,
         pixel_size: Callable[[], float | None] | None = None,
         on_bus: bool = True,
+        running_lumaview_firmware: bool = False,
         slide: Slide | RonchiRuling | ImageSlide = Slide.CELLS,
         drift: bool = False,
     ):
@@ -728,6 +739,10 @@ class SimulatedFX2:
         if not on_bus:
             # No PID answers, as after the transport's unplug.
             self.device.pid = None
+        elif running_lumaview_firmware:
+            # LumaView ran it last and it kept power: it answers under
+            # LumaView's firmware, as the 2026-11-30 bench found it.
+            self.device.pid = PID_LUMAVIEW
         # Kept for its faults: the transport is where the cable is pulled.
         self.transport = SimulatedFX2Transport(self.device)
         self._timing = timing

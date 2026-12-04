@@ -232,6 +232,7 @@ type BoardConfigValue = str | int | float | bool | list | dict | None
     'camera_supports_high_conversion_gain',
     'unit_config',
     'camera_usb_bindings',
+    'classic_running_lumaview_firmware',
     'unidentified_usb_devices',
 )
 @dataclasses.dataclass(frozen=True)
@@ -348,6 +349,11 @@ class SimulatedScope:
             bring-up meets a Classic on no driver, on another package, or
             on LumaViewPro's and not started; a model simulated with an
             FX2 alone. Empty is LumaViewPro's driver, started, on both.
+        classic_running_lumaview_firmware: Whether the simulated FX2 is
+            found still running LumaView's firmware (USB ``04B4:1004``, on
+            LumaView's libusbK driver), as a Classic LumaView ran last is
+            until it is power-cycled; a model simulated with an FX2 alone.
+            False is the FX2 at its bootloader.
         unidentified_usb_devices: How many devices whose descriptor Windows
             could not read are on the simulated bus (Device Manager's
             "Unknown USB Device", problem code 43), so the USB census meets
@@ -372,6 +378,7 @@ class SimulatedScope:
     slide_images: str | None = None
     drift: bool = False
     camera_usb_bindings: tuple[SimulatedUsbBinding, ...] = ()
+    classic_running_lumaview_firmware: bool = False
     unidentified_usb_devices: int = 0
 
     @property

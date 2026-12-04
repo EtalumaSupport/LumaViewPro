@@ -2059,8 +2059,9 @@ class ScopeSession:
                 ``sim_camera_supports_high_conversion_gain``).
                 ``'not_injectable_on_board'``, its ``model_answer``,
                 ``refused_stream_starts``, ``refused_camera_writes``,
-                ``refused_camera_reads`` or ``camera_usb_bindings`` for a
-                scope whose board or camera cannot show it;
+                ``refused_camera_reads``, ``camera_usb_bindings`` or
+                ``classic_running_lumaview_firmware`` for a scope whose
+                board or camera cannot show it;
                 ``'fault_unknown'``, its ``refused_stream_starts``,
                 ``refused_camera_writes`` or ``refused_camera_reads`` with
                 ``camera_present`` False, a camera the scope does not have;
@@ -2203,6 +2204,7 @@ class ScopeSession:
                 sim_camera_supports_high_conversion_gain=simulated.camera_supports_high_conversion_gain,
                 sim_unit_config=simulated.unit_config,
                 sim_camera_usb_bindings=simulated.camera_usb_bindings,
+                sim_classic_running_lumaview_firmware=simulated.classic_running_lumaview_firmware,
                 sim_unidentified_usb_devices=simulated.unidentified_usb_devices,
                 on_progress=on_progress,
                 _composition=COMPOSED_BY_CREATE,

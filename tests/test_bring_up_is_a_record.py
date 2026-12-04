@@ -22,7 +22,11 @@ import pytest
 import _lumascope.modules.lumascope_api._lumascope as lumascope_module
 import _lumascope.modules.settings_init as settings_init
 from _lumascope.drivers import fx2driver
-from _lumascope.drivers.exceptions import BoardNoReplyError, CameraUsbDriverUnusableError
+from _lumascope.drivers.exceptions import (
+    BoardNoReplyError,
+    CameraRunningLumaViewFirmwareError,
+    CameraUsbDriverUnusableError,
+)
 from _lumascope.drivers.null_ledboard import NullLEDBoard
 from _lumascope.drivers.null_motorboard import NullMotionBoard
 from _lumascope.drivers.registry import DeclinedDriver, DriverFallback, _NoLiveDriverError
@@ -496,6 +500,30 @@ class TestAClassicRefusedItsDriver:
         finally:
             s.shutdown()
             s.scope.disconnect()
+
+
+def test_a_classic_still_running_lumaview_firmware_is_told_so_by_the_camera_alone(
+    tmp_path, centre_posts
+):
+    """A Classic LumaView ran last answers under LumaView's firmware until it
+    is power-cycled: one notice says so and how to free it, never "Camera
+    not found" beside the LED board's cable-and-24V notice."""
+    s = ScopeSession.create(
+        complete_settings(live_folder=str(tmp_path), microscope='LS620'),
+        simulate=True,
+        simulated=SimulatedScope(classic_running_lumaview_firmware=True),
+        warn_pre_release=False,
+    )
+    try:
+        record = s.bring_up_record
+        assert _status(record, Board.CAMERA).reason == 'camera_running_lumaview_firmware'
+        assert _status(record, Board.LED).reason == 'fx2_failed'
+        (told,) = centre_posts
+        assert told.reason == 'camera_running_lumaview_firmware'
+        assert told.message == CameraRunningLumaViewFirmwareError.person_words
+        assert 'Close LumaView' in told.message and 'power' in told.message
+    finally:
+        s.shutdown()
 
 
 class TestNothingCameUp:

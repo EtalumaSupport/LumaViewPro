@@ -76,6 +76,10 @@ class PartReason(enum.StrEnum):
         'camera_driver_unusable',
         "on no driver, one not LumaViewPro's, or ours not started",
     )
+    CAMERA_RUNNING_LUMAVIEW_FIRMWARE = (
+        'camera_running_lumaview_firmware',
+        "still running LumaView's firmware",
+    )
     CAMERA_NOT_INITIALIZED = 'camera_not_initialized', 'not opened'
     CAMERA_SETUP_FAILED = 'camera_setup_failed', 'opened, set-up failed'
     CAMERA_BRING_UP_FAILED = 'camera_bring_up_failed', 'LumaViewPro failed bringing it up'

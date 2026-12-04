@@ -19,8 +19,14 @@ from pathlib import Path
 import pytest
 
 from _lumascope.drivers import fx2driver
+from _lumascope.drivers.exceptions import CameraRunningLumaViewFirmwareError
 from _lumascope.drivers.registry import DriverDeclinedError
-from _lumascope.drivers.usb_driver_binding import FX2_BOOTLOADER, FX2_FIRMWARE, DeviceBinding
+from _lumascope.drivers.usb_driver_binding import (
+    FX2_BOOTLOADER,
+    FX2_FIRMWARE,
+    FX2_LUMAVIEW,
+    DeviceBinding,
+)
 
 REPO = Path(__file__).resolve().parent.parent
 
@@ -53,12 +59,12 @@ def undecided_gate(monkeypatch):
     fx2driver._FX2Connection._reset_for_test()
 
 
-def _binding(identity: str, *, present: bool) -> DeviceBinding:
+def _binding(identity: str, *, present: bool, ours: bool = True) -> DeviceBinding:
     return DeviceBinding(
         instance_id=f'{identity}\\5&1&0&1',
         present=present,
-        service='WinUSB',
-        provider='Etaluma',
+        service='WinUSB' if ours else 'libusbK',
+        provider='Etaluma' if ours else 'libusbK',
         inf='oem7.inf',
         version=None,
         date=None,
@@ -67,7 +73,7 @@ def _binding(identity: str, *, present: bool) -> DeviceBinding:
         location=None,
         parent=None,
         interface_guids=None,
-        ours=True,
+        ours=ours,
         unreadable=(),
     )
 
@@ -75,7 +81,8 @@ def _binding(identity: str, *, present: bool) -> DeviceBinding:
 def _windows_lists(monkeypatch, listed: dict[str, list[DeviceBinding]]) -> None:
     # a stand-in by design: SetupAPI, absent off Windows.
     monkeypatch.setattr(
-        '_lumascope.drivers.windows_usb.device_bindings', lambda identity: listed[identity]
+        '_lumascope.drivers.windows_usb.device_bindings',
+        lambda identity: listed.get(identity, []),
     )
 
 
@@ -102,6 +109,22 @@ def test_a_windows_connect_with_no_classic_plugged_in_says_so_from_windows_list(
     assert any(
         'Windows lists no device of either identity' in r.getMessage() for r in caplog.records
     )
+
+
+def test_a_classic_running_lumaview_firmware_is_refused_as_that_from_windows_list(
+    undecided_gate, monkeypatch
+):
+    # On LumaView's own driver, which the binding check would call a wrong
+    # driver and offer to repair: refused as LumaView's firmware instead.
+    _windows_lists(
+        monkeypatch,
+        {FX2_LUMAVIEW: [_binding(FX2_LUMAVIEW, present=True, ours=False)]},
+    )
+
+    with pytest.raises(CameraRunningLumaViewFirmwareError, match='PID 0x1004'):
+        fx2driver._FX2Connection(fx2driver._WinUsbTransport())
+
+    assert undecided_gate == [], 'the library was loaded for a device LumaViewPro never drives'
 
 
 def test_a_windows_connect_with_a_classic_plugged_in_reaches_for_the_library(

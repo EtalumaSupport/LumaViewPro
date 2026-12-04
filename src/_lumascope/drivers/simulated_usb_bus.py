@@ -24,6 +24,7 @@ from _lumascope.drivers.usb_driver_binding import (
     CENSUS_VENDORS,
     FX2_BOOTLOADER,
     FX2_FIRMWARE,
+    FX2_LUMAVIEW,
     BoundDriver,
 )
 
@@ -67,7 +68,7 @@ class SimulatedUsbBus:
         """The census of the bus now, ports numbered in the order the parts are listed."""
         devices: list[CensusDevice] = []
         if self._fx2 is not None:
-            for identity in (FX2_BOOTLOADER, FX2_FIRMWARE):
+            for identity in (FX2_BOOTLOADER, FX2_FIRMWARE, FX2_LUMAVIEW):
                 vendor_id, product_id = ids_of(identity)
                 for binding in self._fx2.bindings(identity):
                     devices.append(
