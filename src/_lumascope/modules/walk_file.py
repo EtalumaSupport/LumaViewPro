@@ -1,8 +1,10 @@
 """A walk file: the steps ``--walk`` performs, read and checked whole.
 
 Read in ``lumaviewpro.py`` beside ``--simulate``, before Kivy is imported, so
-a malformed walk stops the launch before anything starts; hence no Kivy
-import here. The driver that performs the steps is ``ui.walk``.
+a malformed walk stops the launch before anything starts; hence no GUI
+toolkit is imported here, and the reader sits below the GUI, where every
+GUI's driver reads the same script. Kivy's driver, which performs the
+steps, is ``ui.walk``.
 
 A walk is a JSON list of steps, each an object with ``do`` naming the action
 and the keys that action takes. Any step may carry ``settle_s`` (seconds to
@@ -15,8 +17,11 @@ import inspect
 import json
 import os
 import pathlib
+from typing import ClassVar
 
+from _lumascope.lib.lumascope_error import RefusalCause
 from _lumascope.lib.real_numbers import is_finite_number
+from _lumascope.modules.exceptions import Refusal
 
 DEFAULT_SETTLE_S = 0.3
 
@@ -38,8 +43,19 @@ _ACTIONS: dict[str, tuple[frozenset[str], frozenset[str]]] = {
 _EVERY_STEP = frozenset({'do', 'settle_s', 'note'})
 
 
-class WalkFileError(ValueError):
-    """A walk file that cannot be performed as written; the message names the step."""
+class WalkFileError(Refusal, ValueError):
+    """A walk file that cannot be performed as written; the message names the step.
+
+    Refused at launch, before anything starts: the same walk can be
+    performed once its file is mended. A ``ValueError``, as a malformed
+    argument is.
+
+    Attributes:
+        reason: ``'walk_file_refused'``.
+    """
+
+    causes: ClassVar[dict[str, RefusalCause | None]] = {'walk_file_refused': RefusalCause.REQUEST}
+    title = 'Walk File Refused'
 
 
 def take_walk_flag(argv: list[str], *, simulate: bool) -> tuple[pathlib.Path, list[dict]] | None:

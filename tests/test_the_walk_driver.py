@@ -9,7 +9,7 @@ nested RelativeLayout and one scrolled out of a ScrollView, a control inside a
 collapsed drawer, an open modal, a filtered numeric field, a spinner, a native
 file picker.
 
-The flag is read by ``ui.walk_file.take_walk_flag``, which
+The flag is read by ``_lumascope.modules.walk_file.take_walk_flag``, which
 ``lumaviewpro.py`` calls before Kivy is imported; its refusals are run against
 that function, so no test here can start the app.
 """
@@ -46,7 +46,7 @@ from kivy.uix.floatlayout import FloatLayout
 from kivy.uix.popup import Popup
 from ui import file_dialogs
 from ui.walk import Walk
-from ui.walk_file import parse_walk
+from _lumascope.modules.walk_file import parse_walk
 
 EventLoop.ensure_window()
 Window.size = (900, 700)
@@ -776,7 +776,7 @@ def test_a_required_popup_that_never_comes_stops_the_walk(tmp_path):
     ],
 )
 def test_the_flag_is_refused_and_taken_out_of_argv(tmp_path, args, simulate, says):
-    from ui.walk_file import WalkFileError, take_walk_flag
+    from _lumascope.modules.walk_file import WalkFileError, take_walk_flag
 
     walk = tmp_path / 'walk.json'
     walk.write_text(json.dumps([{'do': 'press', 'path': 'Panel/btn'}]))
@@ -802,7 +802,7 @@ def test_the_flag_is_refused_and_taken_out_of_argv(tmp_path, args, simulate, say
 
 
 def test_the_flag_gives_the_walk_and_leaves_argv_for_kivy(tmp_path):
-    from ui.walk_file import take_walk_flag
+    from _lumascope.modules.walk_file import take_walk_flag
 
     walk = tmp_path / 'walk.json'
     walk.write_text(json.dumps([{'do': 'quit'}]))
@@ -813,7 +813,7 @@ def test_the_flag_gives_the_walk_and_leaves_argv_for_kivy(tmp_path):
 
 
 def test_a_walk_that_injects_nothing_is_taken_for_a_real_scope(tmp_path):
-    from ui.walk_file import take_walk_flag
+    from _lumascope.modules.walk_file import take_walk_flag
 
     walk = tmp_path / 'walk.json'
     walk.write_text(json.dumps([{'do': 'press', 'path': 'Panel/btn'}, {'do': 'quit'}]))
@@ -837,7 +837,7 @@ def test_a_walk_without_the_development_requirements_is_refused_before_kivy(tmp_
             sys.executable,
             '-c',
             "import sys; sys.modules['pytest'] = None; "
-            'from ui.walk_file import WalkFileError, take_walk_flag\n'
+            'from _lumascope.modules.walk_file import WalkFileError, take_walk_flag\n'
             'try:\n'
             f'    take_walk_flag(["lumaviewpro.py", "--walk={walk}"], simulate=True)\n'
             'except WalkFileError as e:\n'
@@ -861,7 +861,7 @@ def test_reading_the_flag_imports_no_kivy():
         [
             sys.executable,
             '-c',
-            'import sys; import ui.walk_file; '
+            'import sys; import _lumascope.modules.walk_file; '
             "print(sorted(m for m in sys.modules if m.split('.')[0] == 'kivy'))",
         ],
         cwd=REPO,
@@ -874,7 +874,7 @@ def test_reading_the_flag_imports_no_kivy():
 
 
 def test_the_walk_file_parser_names_each_defect():
-    from ui.walk_file import WalkFileError, parse_walk
+    from _lumascope.modules.walk_file import WalkFileError, parse_walk
 
     for text, says in [
         ('{}', 'a list of steps'),

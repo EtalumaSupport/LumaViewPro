@@ -46,7 +46,7 @@ exactly as a stall makes one. ``inject`` calls one of the simulator's faults
 bench; a refusal from the fault stops the walk at that step. A walk with
 an ``inject`` is refused at launch without ``--simulate``.
 
-Walk files are read and checked by ``ui.walk_file``.
+Walk files are read and checked by ``_lumascope.modules.walk_file``.
 """
 
 import logging
@@ -81,7 +81,7 @@ from _lumascope.modules import gui_logger
 from _lumascope.modules.exceptions import Refusal, a_type_named
 from ui import file_dialogs
 from ui.progress_popup import CustomPopup
-from ui.walk_file import DEFAULT_SETTLE_S, ends_in_quit, unattended
+from _lumascope.modules.walk_file import DEFAULT_SETTLE_S, ends_in_quit, unattended
 
 logger = logging.getLogger('LVP.walk')
 

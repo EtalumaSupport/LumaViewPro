@@ -249,7 +249,7 @@ if __name__ == '__main__':
     # --walk=<file> performs a walk's steps on the GUI once bring-up
     # has finished (ui/walk.py; what it waits on is _bring_up_owes
     # below), on the simulator or a real scope.
-    from ui.walk_file import take_walk_flag
+    from _lumascope.modules.walk_file import take_walk_flag
 
     try:
         walk = take_walk_flag(sys.argv, simulate=simulate_mode)

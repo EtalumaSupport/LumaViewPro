@@ -16950,6 +16950,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-video_not_finished"></a>`video_not_finished` | fault | -- | reported, never an answer | Video Not Finished | -- |
 | <a id="reason-video_writer_died"></a>`video_writer_died` | fault | -- | reported, never an answer | Recording Failed | -- |
 | <a id="reason-wait_on_ui_thread"></a>`wait_on_ui_thread` | refusal | request | REST 422 | Blocking Call Refused | [`BlockingCallRefusedError`](#BlockingCallRefusedError) |
+| <a id="reason-walk_file_refused"></a>`walk_file_refused` | refusal | request | reported, never an answer | Walk File Refused | -- |
 | <a id="reason-well_unknown"></a>`well_unknown` | refusal | request | REST 422 | Not a Well | [`ArgumentRefusedError`](#ArgumentRefusedError) |
 | <a id="reason-windows_update_can_stop_a_run"></a>`windows_update_can_stop_a_run` | notice | -- | reported, never an answer | Windows Can Stop a Run | -- |
 | <a id="reason-write_batch_abandoned"></a>`write_batch_abandoned` | fault | -- | reported, never an answer | Run Images Not Saved | -- |
