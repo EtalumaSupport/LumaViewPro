@@ -29,8 +29,8 @@ from fastapi.testclient import TestClient
 
 from _lumascope.modules.exceptions import (
     ArgumentRefusedError,
-    RunWaitExpiredError,
     LiveFolderPathRefusedError,
+    OperationWaitExpiredError,
     Remedy,
 )
 from _lumascope.modules.exceptions import INTERNAL_FAULT_SENTENCE
@@ -203,7 +203,7 @@ def test_a_move_another_request_stopped_answers_409_as_a_notice(client, session)
 
 def test_a_quiet_outcome_answers_by_its_cause_and_says_it_is_quiet(client, session, monkeypatch):
     def expired():
-        raise RunWaitExpiredError('run_composite', 5.0, None)
+        raise OperationWaitExpiredError(None, 5.0)
 
     monkeypatch.setattr(session.scope.illumination, 'leds_off', expired)
 
@@ -214,7 +214,7 @@ def test_a_quiet_outcome_answers_by_its_cause_and_says_it_is_quiet(client, sessi
     assert (body['kind'], body['reason'], body['detail']) == (
         'quiet',
         'still_running',
-        'run_composite: the run was still going when the wait ran out after 5 s; '
+        'the operation was still going when the wait ran out after 5 s; '
         "it goes on, held by this error's operation",
     )
 

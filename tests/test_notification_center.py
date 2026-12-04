@@ -339,8 +339,8 @@ class TestEveryHostReadsAnOutcomeAlike:
     def test_each_kind_is_read_from_its_type(self):
         from _lumascope.modules.exceptions import (
             CaptureFailedError,
-            RunWaitExpiredError,
             LiveFolderPathRefusedError,
+            OperationWaitExpiredError,
             RefusalCause,
             SingleScanNotice,
         )
@@ -348,7 +348,7 @@ class TestEveryHostReadsAnOutcomeAlike:
 
         refusal = outcome_of(LiveFolderPathRefusedError('outside_live_folder', '..', 'Not there.'))
         notice = outcome_of(SingleScanNotice(period_s=0.0, duration_s=0.0))
-        quiet = outcome_of(RunWaitExpiredError('run_composite', 5.0, None))
+        quiet = outcome_of(OperationWaitExpiredError(None, 5.0))
         typed = outcome_of(CaptureFailedError('no_frame'))
         untyped = outcome_of(ValueError('bad shape (3,)'))
 

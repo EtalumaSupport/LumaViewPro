@@ -2487,33 +2487,6 @@ class CaptureFailedError(Fault, CaptureError):
         return self.reason != 'unknown_save_encoding'
 
 
-class RunWaitExpiredError(ProtocolError, Quiet, TimeoutError):
-    """A run's waiting form ran out of its ``timeout_s`` with the run still going: nothing failed.
-
-    Raised by a ``ProtocolRunner`` ``run_*`` member. A ``TimeoutError``, as a caller's own
-    wait expiring always is, and quiet: the run goes on, and ``operation``
-    is the caller's hold on it, to wait on again or to stop. ``TimeoutError``
-    is the last base, so its ``OSError`` constructor never reads the words
-    as an errno.
-
-    Attributes:
-        reason: ``'still_running'``.
-        member: The waiting form that was called.
-        operation: The run's ``Operation``, still running when this was raised.
-    """
-
-    title = 'Still Going'
-    causes: ClassVar[dict[str, RefusalCause | None]] = {'still_running': RefusalCause.STATE}
-
-    def __init__(self, member: str, timeout_s: float, operation):
-        super().__init__(
-            f'{member}: the run was still going when the wait ran out after {_figures(timeout_s)} s; '
-            "it goes on, held by this error's operation"
-        )
-        self.member = member
-        self.operation = operation
-
-
 @api_fields('holder', 'holder_trigger', 'unconnected_parts', 'axes_without_position', 'missing')
 class ProtocolRunRefusedError(Refusal, ProtocolError):
     """A sequenced run, or the protocol it would run, was refused before any state was committed.
@@ -6413,9 +6386,10 @@ class OperationSettleRefusedError(Refusal, RuntimeError):
 class OperationWaitExpiredError(Quiet, TimeoutError):
     """A wait on an operation ran out of its ``timeout`` with the operation still going: nothing failed.
 
-    Raised by ``Operation.result`` and ``Operation.exception``. A
-    ``TimeoutError``, as a caller's own wait expiring always is, and quiet:
-    the operation goes on, to be waited on again or stopped. An operation
+    Raised by ``Operation.result`` and ``Operation.exception``, and by a
+    ``ProtocolRunner`` ``run_*`` member, whose ``operation`` is then the
+    run. A ``TimeoutError``, as a caller's own wait expiring always is, and
+    quiet: the operation goes on, to be waited on again or stopped. An operation
     that ended in a ``TimeoutError`` of its own raises that one instead.
     ``TimeoutError`` is the last base, so its ``OSError`` constructor never
     reads the words as an errno.
@@ -6426,9 +6400,8 @@ class OperationWaitExpiredError(Quiet, TimeoutError):
         timeout_s: The wait that ran out, in seconds.
     """
 
-    title = RunWaitExpiredError.title
+    title = 'Still Going'
     causes: ClassVar[dict[str, RefusalCause | None]] = {'still_running': RefusalCause.STATE}
-    same_fact_as = (RunWaitExpiredError,)
 
     def __init__(self, operation, timeout_s: float):
         super().__init__(

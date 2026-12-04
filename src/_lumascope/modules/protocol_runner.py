@@ -26,8 +26,6 @@ import typing
 from _lumascope.modules.activity_claim import HeldClaim
 from _lumascope.modules.exceptions import (
     CompositeFailedError,
-    OperationWaitExpiredError,
-    RunWaitExpiredError,
 )
 from _lumascope.modules.finite_number import refuse_unless_wait_s
 from _lumascope.modules.channel_record import refuse_unknown_channel
@@ -795,13 +793,12 @@ class ProtocolRunner:
             BoardReportedError: ``'board_reported_error'``, as ``start_single_scan``.
             BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on the
                 UI thread, whose form is ``start_single_scan``. Nothing was started.
-            RunWaitExpiredError: ``'still_running'``, a ``TimeoutError``:
+            OperationWaitExpiredError: ``'still_running'``, a ``TimeoutError``:
                 ``timeout_s`` ran out; its ``operation`` holds the run, still
                 going.
         """
         refuse_waiting_on_ui_thread('run_single_scan')
         return self._waited(
-            'run_single_scan',
             lambda: self.start_single_scan(
                 protocol=protocol,
                 sequence_name=sequence_name,
@@ -871,13 +868,12 @@ class ProtocolRunner:
             BoardReportedError: ``'board_reported_error'``, as ``start_protocol``.
             BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on the
                 UI thread, whose form is ``start_protocol``. Nothing was started.
-            RunWaitExpiredError: ``'still_running'``, a ``TimeoutError``:
+            OperationWaitExpiredError: ``'still_running'``, a ``TimeoutError``:
                 ``timeout_s`` ran out; its ``operation`` holds the run, still
                 going.
         """
         refuse_waiting_on_ui_thread('run_protocol')
         return self._waited(
-            'run_protocol',
             lambda: self.start_protocol(
                 protocol=protocol,
                 sequence_name=sequence_name,
@@ -963,13 +959,12 @@ class ProtocolRunner:
             BoardReportedError: ``'board_reported_error'``, as ``start_autofocus``.
             BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on the
                 UI thread, whose form is ``start_autofocus``. Nothing was started.
-            RunWaitExpiredError: ``'still_running'``, a ``TimeoutError``:
+            OperationWaitExpiredError: ``'still_running'``, a ``TimeoutError``:
                 ``timeout_s`` ran out; its ``operation`` holds the run, still
                 going.
         """
         refuse_waiting_on_ui_thread('run_autofocus')
         return self._waited(
-            'run_autofocus',
             lambda: self.start_autofocus(
                 channel=channel,
                 from_the_floor=from_the_floor,
@@ -1035,13 +1030,12 @@ class ProtocolRunner:
                 ``start_autofocus_all_steps``.
             BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on the
                 UI thread, whose form is ``start_autofocus_all_steps``. Nothing was started.
-            RunWaitExpiredError: ``'still_running'``, a ``TimeoutError``:
+            OperationWaitExpiredError: ``'still_running'``, a ``TimeoutError``:
                 ``timeout_s`` ran out; its ``operation`` holds the run, still
                 going.
         """
         refuse_waiting_on_ui_thread('run_autofocus_all_steps')
         return self._waited(
-            'run_autofocus_all_steps',
             lambda: self.start_autofocus_all_steps(
                 protocol=protocol,
                 events=events,
@@ -1117,13 +1111,12 @@ class ProtocolRunner:
             BoardReportedError: ``'board_reported_error'``, as ``start_zstack``.
             BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on the
                 UI thread, whose form is ``start_zstack``. Nothing was started.
-            RunWaitExpiredError: ``'still_running'``, a ``TimeoutError``:
+            OperationWaitExpiredError: ``'still_running'``, a ``TimeoutError``:
                 ``timeout_s`` ran out; its ``operation`` holds the run, still
                 going.
         """
         refuse_waiting_on_ui_thread('run_zstack')
         return self._waited(
-            'run_zstack',
             lambda: self.start_zstack(
                 channel=channel,
                 sequence_name=sequence_name,
@@ -1135,9 +1128,7 @@ class ProtocolRunner:
             timeout_s,
         )
 
-    def _waited(
-        self, member: str, start: typing.Callable[[], Operation], timeout_s: float | None
-    ) -> RunOutcome:
+    def _waited(self, start: typing.Callable[[], Operation], timeout_s: float | None) -> RunOutcome:
         """Start the run and wait for its outcome; a wait that runs out hands the caller the run, still going.
 
         The wait is judged before *start* is called, so a wait no host can
@@ -1146,14 +1137,7 @@ class ProtocolRunner:
         """
         if timeout_s is not None:
             refuse_unless_wait_s(timeout_s, 'timeout_s')
-        run = start()
-        try:
-            return run.result(timeout=timeout_s)
-        except OperationWaitExpiredError as expired:
-            # A run that ended in another operation's expired wait is not this wait's.
-            if expired.operation is not run:
-                raise
-            raise RunWaitExpiredError(member, timeout_s, run) from None
+        return start().result(timeout=timeout_s)
 
     @api(in_process=True, admitted_by=admitted_by_of(start_composite))
     def run_composite(
@@ -1243,7 +1227,7 @@ class ProtocolRunner:
                 failed with in ``merge_failure``, ``'merge_not_started'``, the
                 merge did not start, or ``'cleanup_error'``, the run's cleanup
                 failed while it settled the run's outcome.
-            RunWaitExpiredError: ``'still_running'``, a ``TimeoutError``:
+            OperationWaitExpiredError: ``'still_running'``, a ``TimeoutError``:
                 ``timeout_s`` ran out before the run or its merge ended;
                 its ``operation`` holds the run, still going.
             BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on
@@ -1255,7 +1239,6 @@ class ProtocolRunner:
         """
         refuse_waiting_on_ui_thread('run_composite')
         settled = self._waited(
-            'run_composite',
             lambda: self.start_composite(
                 sequence_name=sequence_name,
                 parent_dir=parent_dir,

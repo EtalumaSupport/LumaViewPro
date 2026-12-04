@@ -105,7 +105,7 @@ def test_the_walk_finds_the_outcomes():
     for name in (
         'StepNotFoundError',
         'NoHardwareDetectedNotice',
-        'RunWaitExpiredError',
+        'OperationWaitExpiredError',
         'BoardNoReplyError',
         'HomingFaultError',
     ):

@@ -343,7 +343,6 @@ NaN stays a NaN, and a key keeps its type.
 - [`Refusal`](#Refusal)
 - [`RestServerNotStartedError`](#RestServerNotStartedError)
 - [`RunCheckFailedError`](#RunCheckFailedError)
-- [`RunWaitExpiredError`](#RunWaitExpiredError)
 - [`ScopeDisconnectError`](#ScopeDisconnectError)
 - [`ScopeInUseError`](#ScopeInUseError)
 - [`SessionClosingError`](#SessionClosingError)
@@ -11618,14 +11617,14 @@ A run that ends any way returns its outcome, a stopped one included.
 - `BoardReplyUnreadableError`: `'board_reply_unreadable'`, as `start_autofocus`.
 - `BoardReportedError`: `'board_reported_error'`, as `start_autofocus`.
 - `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_autofocus`. Nothing was started.
-- `RunWaitExpiredError`: `'still_running'`, a `TimeoutError`: `timeout_s` ran out; its `operation` holds the run, still going.
+- `OperationWaitExpiredError`: `'still_running'`, a `TimeoutError`: `timeout_s` ran out; its `operation` holds the run, still going.
 
 **Outcomes**
 
 - [`AxisMovingError`](#AxisMovingError): [`axis_moving`](#reason-axis_moving)
 - [`ObjectiveUnknownError`](#ObjectiveUnknownError): [`slot_unknown`](#reason-slot_unknown), [`slot_unassigned`](#reason-slot_unassigned), [`not_in_catalog`](#reason-not_in_catalog), [`none_selected`](#reason-none_selected)
 - [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`already_running`](#reason-already_running), [`autofocus_running`](#reason-autofocus_running), [`camera_not_delivering`](#reason-camera_not_delivering), [`camera_not_streaming`](#reason-camera_not_streaming), [`camera_range_unread`](#reason-camera_range_unread), [`capture_location_unusable`](#reason-capture_location_unusable), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`exclusive_activity_running`](#reason-exclusive_activity_running), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`frame_size_unknown`](#reason-frame_size_unknown), [`lid_open_before_motion`](#reason-lid_open_before_motion), [`no_room_above_the_floor`](#reason-no_room_above_the_floor), [`objective_not_mounted`](#reason-objective_not_mounted), [`position_unknown`](#reason-position_unknown), [`post_processing_running`](#reason-post_processing_running), [`recording_active`](#reason-recording_active), [`stage_unpowered_before_motion`](#reason-stage_unpowered_before_motion), [`turret_objectives_unassigned`](#reason-turret_objectives_unassigned), [`turret_slot_ambiguous`](#reason-turret_slot_ambiguous), [`turret_slot_reassigned`](#reason-turret_slot_reassigned), [`channel_unknown`](#reason-channel_unknown), [`empty_protocol`](#reason-empty_protocol), [`not_on_this_scope`](#reason-not_on_this_scope), [`objectives_require_turret`](#reason-objectives_require_turret), [`positions_outside_travel`](#reason-positions_outside_travel), [`positions_unreachable`](#reason-positions_unreachable), [`sequence_name_invalid`](#reason-sequence_name_invalid), [`step_position_missing`](#reason-step_position_missing), [`validation_failed`](#reason-validation_failed), [`not_connected`](#reason-not_connected)
-- [`RunWaitExpiredError`](#RunWaitExpiredError): [`still_running`](#reason-still_running)
+- [`OperationWaitExpiredError`](#OperationWaitExpiredError): [`still_running`](#reason-still_running)
 - [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running), [`activity_ended`](#reason-activity_ended), [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
 - [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_a_number`](#reason-not_a_number), [`out_of_range`](#reason-out_of_range), [`channel_unknown`](#reason-channel_unknown), [`no_channel_selected`](#reason-no_channel_selected)
@@ -11676,12 +11675,12 @@ A run that ends any way returns its outcome, a stopped one included.
 - `BoardReplyUnreadableError`: `'board_reply_unreadable'`, as `start_autofocus_all_steps`.
 - `BoardReportedError`: `'board_reported_error'`, as `start_autofocus_all_steps`.
 - `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_autofocus_all_steps`. Nothing was started.
-- `RunWaitExpiredError`: `'still_running'`, a `TimeoutError`: `timeout_s` ran out; its `operation` holds the run, still going.
+- `OperationWaitExpiredError`: `'still_running'`, a `TimeoutError`: `timeout_s` ran out; its `operation` holds the run, still going.
 
 **Outcomes**
 
 - [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`already_running`](#reason-already_running), [`autofocus_running`](#reason-autofocus_running), [`camera_not_delivering`](#reason-camera_not_delivering), [`camera_not_streaming`](#reason-camera_not_streaming), [`camera_range_unread`](#reason-camera_range_unread), [`capture_location_unusable`](#reason-capture_location_unusable), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`exclusive_activity_running`](#reason-exclusive_activity_running), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`frame_size_unknown`](#reason-frame_size_unknown), [`lid_open_before_motion`](#reason-lid_open_before_motion), [`objective_not_mounted`](#reason-objective_not_mounted), [`position_unknown`](#reason-position_unknown), [`post_processing_running`](#reason-post_processing_running), [`recording_active`](#reason-recording_active), [`stage_unpowered_before_motion`](#reason-stage_unpowered_before_motion), [`turret_objectives_unassigned`](#reason-turret_objectives_unassigned), [`turret_slot_ambiguous`](#reason-turret_slot_ambiguous), [`turret_slot_reassigned`](#reason-turret_slot_reassigned), [`channel_unknown`](#reason-channel_unknown), [`empty_protocol`](#reason-empty_protocol), [`not_on_this_scope`](#reason-not_on_this_scope), [`objectives_require_turret`](#reason-objectives_require_turret), [`positions_outside_travel`](#reason-positions_outside_travel), [`positions_unreachable`](#reason-positions_unreachable), [`sequence_name_invalid`](#reason-sequence_name_invalid), [`step_position_missing`](#reason-step_position_missing), [`validation_failed`](#reason-validation_failed), [`not_connected`](#reason-not_connected)
-- [`RunWaitExpiredError`](#RunWaitExpiredError): [`still_running`](#reason-still_running)
+- [`OperationWaitExpiredError`](#OperationWaitExpiredError): [`still_running`](#reason-still_running)
 - [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running), [`activity_ended`](#reason-activity_ended), [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
 - [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_a_number`](#reason-not_a_number), [`out_of_range`](#reason-out_of_range)
@@ -11755,7 +11754,7 @@ The run's RunOutcome: `artifact_path` the merged composite, `status` 'completed'
 - `HardwareCommandRefusedError`: `'not_connected'`, as `start_composite`. Nothing was started.
 - `ObjectiveUnknownError`: `'slot_unknown'`, `'slot_unassigned'`, `'not_in_catalog'` or `'none_selected'`, as `start_composite`. Nothing was started.
 - `CompositeFailedError`: no composite was produced, so a caller can tell an aborted run from a failed merge: `'run_not_completed'`, the run ended before it completed, its ending in `run_ending`; or the merge produced no file, `'no_run_dir'`, the run has no folder to merge from, `'no_composite_config'`, it carries no composite thresholds, `'merge_failed'`, the merge finished without writing a file, `'merge_error'`, the merge failed, what it failed with in `merge_failure`, `'merge_not_started'`, the merge did not start, or `'cleanup_error'`, the run's cleanup failed while it settled the run's outcome.
-- `RunWaitExpiredError`: `'still_running'`, a `TimeoutError`: `timeout_s` ran out before the run or its merge ended; its `operation` holds the run, still going.
+- `OperationWaitExpiredError`: `'still_running'`, a `TimeoutError`: `timeout_s` ran out before the run or its merge ended; its `operation` holds the run, still going.
 - `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_composite`. Nothing was started.
 - `ArgumentRefusedError`: `'not_a_number'` or `'out_of_range'`, `timeout_s` is not a wait from 0 to 30 days. Nothing was started.
 
@@ -11764,7 +11763,7 @@ The run's RunOutcome: `artifact_path` the merged composite, `status` 'completed'
 - [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`already_running`](#reason-already_running), [`autofocus_running`](#reason-autofocus_running), [`camera_not_delivering`](#reason-camera_not_delivering), [`camera_not_streaming`](#reason-camera_not_streaming), [`camera_range_unread`](#reason-camera_range_unread), [`capture_location_unusable`](#reason-capture_location_unusable), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`exclusive_activity_running`](#reason-exclusive_activity_running), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`frame_size_unknown`](#reason-frame_size_unknown), [`lid_open_before_motion`](#reason-lid_open_before_motion), [`objective_not_mounted`](#reason-objective_not_mounted), [`position_unknown`](#reason-position_unknown), [`post_processing_running`](#reason-post_processing_running), [`recording_active`](#reason-recording_active), [`stage_unpowered_before_motion`](#reason-stage_unpowered_before_motion), [`turret_objectives_unassigned`](#reason-turret_objectives_unassigned), [`turret_slot_ambiguous`](#reason-turret_slot_ambiguous), [`turret_slot_reassigned`](#reason-turret_slot_reassigned), [`composite_needs_two_channels`](#reason-composite_needs_two_channels), [`composite_two_transmitted_channels`](#reason-composite_two_transmitted_channels), [`composite_video_channel`](#reason-composite_video_channel), [`channel_unknown`](#reason-channel_unknown), [`empty_protocol`](#reason-empty_protocol), [`not_on_this_scope`](#reason-not_on_this_scope), [`objectives_require_turret`](#reason-objectives_require_turret), [`positions_outside_travel`](#reason-positions_outside_travel), [`positions_unreachable`](#reason-positions_unreachable), [`sequence_name_invalid`](#reason-sequence_name_invalid), [`step_position_missing`](#reason-step_position_missing), [`validation_failed`](#reason-validation_failed), [`not_connected`](#reason-not_connected)
 - [`AxisMovingError`](#AxisMovingError): [`axis_moving`](#reason-axis_moving)
 - [`ObjectiveUnknownError`](#ObjectiveUnknownError): [`slot_unknown`](#reason-slot_unknown), [`slot_unassigned`](#reason-slot_unassigned), [`not_in_catalog`](#reason-not_in_catalog), [`none_selected`](#reason-none_selected)
-- [`RunWaitExpiredError`](#RunWaitExpiredError): [`still_running`](#reason-still_running)
+- [`OperationWaitExpiredError`](#OperationWaitExpiredError): [`still_running`](#reason-still_running)
 - [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running), [`activity_ended`](#reason-activity_ended), [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
 - [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread), [`blocking_on_worker`](#reason-blocking_on_worker), [`blocking_inline`](#reason-blocking_inline)
@@ -11822,12 +11821,12 @@ A run that ends any way returns its outcome, a stopped one included.
 - `BoardReplyUnreadableError`: `'board_reply_unreadable'`, as `start_protocol`.
 - `BoardReportedError`: `'board_reported_error'`, as `start_protocol`.
 - `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_protocol`. Nothing was started.
-- `RunWaitExpiredError`: `'still_running'`, a `TimeoutError`: `timeout_s` ran out; its `operation` holds the run, still going.
+- `OperationWaitExpiredError`: `'still_running'`, a `TimeoutError`: `timeout_s` ran out; its `operation` holds the run, still going.
 
 **Outcomes**
 
 - [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`already_running`](#reason-already_running), [`autofocus_running`](#reason-autofocus_running), [`camera_not_delivering`](#reason-camera_not_delivering), [`camera_not_streaming`](#reason-camera_not_streaming), [`camera_range_unread`](#reason-camera_range_unread), [`capture_location_unusable`](#reason-capture_location_unusable), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`exclusive_activity_running`](#reason-exclusive_activity_running), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`frame_size_unknown`](#reason-frame_size_unknown), [`lid_open_before_motion`](#reason-lid_open_before_motion), [`objective_not_mounted`](#reason-objective_not_mounted), [`position_unknown`](#reason-position_unknown), [`post_processing_running`](#reason-post_processing_running), [`recording_active`](#reason-recording_active), [`stage_unpowered_before_motion`](#reason-stage_unpowered_before_motion), [`turret_objectives_unassigned`](#reason-turret_objectives_unassigned), [`turret_slot_ambiguous`](#reason-turret_slot_ambiguous), [`turret_slot_reassigned`](#reason-turret_slot_reassigned), [`channel_unknown`](#reason-channel_unknown), [`empty_protocol`](#reason-empty_protocol), [`not_on_this_scope`](#reason-not_on_this_scope), [`objectives_require_turret`](#reason-objectives_require_turret), [`positions_outside_travel`](#reason-positions_outside_travel), [`positions_unreachable`](#reason-positions_unreachable), [`sequence_name_invalid`](#reason-sequence_name_invalid), [`step_position_missing`](#reason-step_position_missing), [`validation_failed`](#reason-validation_failed), [`not_connected`](#reason-not_connected)
-- [`RunWaitExpiredError`](#RunWaitExpiredError): [`still_running`](#reason-still_running)
+- [`OperationWaitExpiredError`](#OperationWaitExpiredError): [`still_running`](#reason-still_running)
 - [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running), [`activity_ended`](#reason-activity_ended), [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
 - [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_a_number`](#reason-not_a_number), [`out_of_range`](#reason-out_of_range)
@@ -11886,12 +11885,12 @@ A run that ends any way returns its outcome, a stopped one included.
 - `BoardReplyUnreadableError`: `'board_reply_unreadable'`, as `start_single_scan`.
 - `BoardReportedError`: `'board_reported_error'`, as `start_single_scan`.
 - `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_single_scan`. Nothing was started.
-- `RunWaitExpiredError`: `'still_running'`, a `TimeoutError`: `timeout_s` ran out; its `operation` holds the run, still going.
+- `OperationWaitExpiredError`: `'still_running'`, a `TimeoutError`: `timeout_s` ran out; its `operation` holds the run, still going.
 
 **Outcomes**
 
 - [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`already_running`](#reason-already_running), [`autofocus_running`](#reason-autofocus_running), [`camera_not_delivering`](#reason-camera_not_delivering), [`camera_not_streaming`](#reason-camera_not_streaming), [`camera_range_unread`](#reason-camera_range_unread), [`capture_location_unusable`](#reason-capture_location_unusable), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`exclusive_activity_running`](#reason-exclusive_activity_running), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`frame_size_unknown`](#reason-frame_size_unknown), [`lid_open_before_motion`](#reason-lid_open_before_motion), [`objective_not_mounted`](#reason-objective_not_mounted), [`position_unknown`](#reason-position_unknown), [`post_processing_running`](#reason-post_processing_running), [`recording_active`](#reason-recording_active), [`stage_unpowered_before_motion`](#reason-stage_unpowered_before_motion), [`turret_objectives_unassigned`](#reason-turret_objectives_unassigned), [`turret_slot_ambiguous`](#reason-turret_slot_ambiguous), [`turret_slot_reassigned`](#reason-turret_slot_reassigned), [`channel_unknown`](#reason-channel_unknown), [`empty_protocol`](#reason-empty_protocol), [`not_on_this_scope`](#reason-not_on_this_scope), [`objectives_require_turret`](#reason-objectives_require_turret), [`positions_outside_travel`](#reason-positions_outside_travel), [`positions_unreachable`](#reason-positions_unreachable), [`sequence_name_invalid`](#reason-sequence_name_invalid), [`step_position_missing`](#reason-step_position_missing), [`validation_failed`](#reason-validation_failed), [`not_connected`](#reason-not_connected)
-- [`RunWaitExpiredError`](#RunWaitExpiredError): [`still_running`](#reason-still_running)
+- [`OperationWaitExpiredError`](#OperationWaitExpiredError): [`still_running`](#reason-still_running)
 - [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running), [`activity_ended`](#reason-activity_ended), [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
 - [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_a_number`](#reason-not_a_number), [`out_of_range`](#reason-out_of_range)
@@ -11952,14 +11951,14 @@ A run that ends any way returns its outcome, a stopped one included.
 - `BoardReplyUnreadableError`: `'board_reply_unreadable'`, as `start_zstack`.
 - `BoardReportedError`: `'board_reported_error'`, as `start_zstack`.
 - `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_zstack`. Nothing was started.
-- `RunWaitExpiredError`: `'still_running'`, a `TimeoutError`: `timeout_s` ran out; its `operation` holds the run, still going.
+- `OperationWaitExpiredError`: `'still_running'`, a `TimeoutError`: `timeout_s` ran out; its `operation` holds the run, still going.
 
 **Outcomes**
 
 - [`AxisMovingError`](#AxisMovingError): [`axis_moving`](#reason-axis_moving)
 - [`ObjectiveUnknownError`](#ObjectiveUnknownError): [`slot_unknown`](#reason-slot_unknown), [`slot_unassigned`](#reason-slot_unassigned), [`not_in_catalog`](#reason-not_in_catalog), [`none_selected`](#reason-none_selected)
 - [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`already_running`](#reason-already_running), [`autofocus_running`](#reason-autofocus_running), [`camera_not_delivering`](#reason-camera_not_delivering), [`camera_not_streaming`](#reason-camera_not_streaming), [`camera_range_unread`](#reason-camera_range_unread), [`capture_location_unusable`](#reason-capture_location_unusable), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`exclusive_activity_running`](#reason-exclusive_activity_running), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`frame_size_unknown`](#reason-frame_size_unknown), [`lid_open_before_motion`](#reason-lid_open_before_motion), [`objective_not_mounted`](#reason-objective_not_mounted), [`position_unknown`](#reason-position_unknown), [`post_processing_running`](#reason-post_processing_running), [`recording_active`](#reason-recording_active), [`stage_unpowered_before_motion`](#reason-stage_unpowered_before_motion), [`turret_objectives_unassigned`](#reason-turret_objectives_unassigned), [`turret_slot_ambiguous`](#reason-turret_slot_ambiguous), [`turret_slot_reassigned`](#reason-turret_slot_reassigned), [`zstack_not_configured`](#reason-zstack_not_configured), [`zslices_outside_travel`](#reason-zslices_outside_travel), [`channel_unknown`](#reason-channel_unknown), [`empty_protocol`](#reason-empty_protocol), [`not_on_this_scope`](#reason-not_on_this_scope), [`objectives_require_turret`](#reason-objectives_require_turret), [`positions_outside_travel`](#reason-positions_outside_travel), [`positions_unreachable`](#reason-positions_unreachable), [`sequence_name_invalid`](#reason-sequence_name_invalid), [`step_position_missing`](#reason-step_position_missing), [`validation_failed`](#reason-validation_failed), [`not_connected`](#reason-not_connected)
-- [`RunWaitExpiredError`](#RunWaitExpiredError): [`still_running`](#reason-still_running)
+- [`OperationWaitExpiredError`](#OperationWaitExpiredError): [`still_running`](#reason-still_running)
 - [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running), [`activity_ended`](#reason-activity_ended), [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
 - [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_a_number`](#reason-not_a_number), [`out_of_range`](#reason-out_of_range), [`channel_unknown`](#reason-channel_unknown), [`no_channel_selected`](#reason-no_channel_selected)
@@ -15898,9 +15897,10 @@ A quiet outcome; bases `Quiet`, `TimeoutError`.
 
 A wait on an operation ran out of its `timeout` with the operation still going: nothing failed.
 
-Raised by `Operation.result` and `Operation.exception`. A
-`TimeoutError`, as a caller's own wait expiring always is, and quiet:
-the operation goes on, to be waited on again or stopped. An operation
+Raised by `Operation.result` and `Operation.exception`, and by a
+`ProtocolRunner` `run_*` member, whose `operation` is then the
+run. A `TimeoutError`, as a caller's own wait expiring always is, and
+quiet: the operation goes on, to be waited on again or stopped. An operation
 that ended in a `TimeoutError` of its own raises that one instead.
 `TimeoutError` is the last base, so its `OSError` constructor never
 reads the words as an errno.
@@ -16394,27 +16394,6 @@ the stage raises reaches the caller as itself, in that part's own words.
 - `message`: The sentence a user reads; the same text as the exception's message.
 
 Reason `validation_crashed`: no cause, REST 500.
-
-<a id="RunWaitExpiredError"></a>
-### `lumascope.RunWaitExpiredError`
-
-A quiet outcome; bases `ProtocolError`, `Quiet`, `TimeoutError`.
-
-A run's waiting form ran out of its `timeout_s` with the run still going: nothing failed.
-
-Raised by a `ProtocolRunner` `run_*` member. A `TimeoutError`, as a caller's own
-wait expiring always is, and quiet: the run goes on, and `operation`
-is the caller's hold on it, to wait on again or to stop. `TimeoutError`
-is the last base, so its `OSError` constructor never reads the words
-as an errno.
-
-**Attributes**
-
-- `reason`: `'still_running'`.
-- `member`: The waiting form that was called.
-- `operation`: The run's `Operation`, still running when this was raised.
-
-Reason `still_running`: cause state, REST 409.
 
 <a id="ScopeDisconnectError"></a>
 ### `lumascope.ScopeDisconnectError`
@@ -16940,7 +16919,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-step_position_missing"></a>`step_position_missing` | refusal | request | REST 422 | Step Has No Position | [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
 | <a id="reason-step_value_refused"></a>`step_value_refused` | refusal | request | REST 422 | Step Not Changed | [`StepEditRefusedError`](#StepEditRefusedError) |
 | <a id="reason-still_moving"></a>`still_moving` | quiet outcome | state | REST 409 | Still Moving | [`MoveWaitExpiredError`](#MoveWaitExpiredError) |
-| <a id="reason-still_running"></a>`still_running` | quiet outcome | state | REST 409 | Still Going | [`OperationWaitExpiredError`](#OperationWaitExpiredError), [`RunWaitExpiredError`](#RunWaitExpiredError) |
+| <a id="reason-still_running"></a>`still_running` | quiet outcome | state | REST 409 | Still Going | [`OperationWaitExpiredError`](#OperationWaitExpiredError) |
 | <a id="reason-stimulation_not_performed"></a>`stimulation_not_performed` | refusal | request | REST 422 | Protocol Refused | [`ProtocolAsksForStimulationError`](#ProtocolAsksForStimulationError) |
 | <a id="reason-stopped"></a>`stopped` | notice | state | REST 409 | Stopped | [`HoldEndedError`](#HoldEndedError), [`HomingStoppedError`](#HomingStoppedError), [`MoveStoppedError`](#MoveStoppedError) |
 | <a id="reason-stored_setting_replaced"></a>`stored_setting_replaced` | notice | -- | reported, never an answer | Saved settings replaced | -- |

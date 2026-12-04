@@ -90,7 +90,7 @@ def test_the_walk_finds_both_kinds():
     refusals = _types_mixing_in(Refusal)
     for name in ('StepNotFoundError', 'ProtocolScheduleRefusedError', *_FACTORIES):
         assert name in refusals, name
-    assert 'RunWaitExpiredError' in _types_mixing_in(Quiet)
+    assert 'OperationWaitExpiredError' in _types_mixing_in(Quiet)
 
 
 def test_a_refusal_is_not_built_with_a_reason_it_declares_no_cause_for():

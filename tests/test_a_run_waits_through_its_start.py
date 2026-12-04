@@ -5,7 +5,7 @@
 by the started operation's ``result(timeout_s)``, in-process only: it takes
 exactly its start's parameters, each passed as its start takes it, and
 ``timeout_s`` by keyword; it returns the run's outcome however the run
-ended; a wait that runs out raises ``RunWaitExpiredError``, quiet, a
+ended; a wait that runs out raises ``OperationWaitExpiredError``, quiet, a
 ``TimeoutError``, holding the run's operation, which is still running and
 can be waited on again or stopped.
 """
@@ -16,7 +16,7 @@ import pytest
 
 from _lumascope.modules import live_work
 from _lumascope.modules.api_surface import IN_PROCESS, mark_of
-from _lumascope.modules.exceptions import RunWaitExpiredError
+from _lumascope.modules.exceptions import OperationWaitExpiredError
 from _lumascope.modules.notification_center import OutcomeKind, outcome_of
 from _lumascope.modules.protocol_runner import ProtocolRunner
 from tests.test_composite_run_e2e import headless_settings, open_composite_session
@@ -76,7 +76,7 @@ def test_a_wait_that_runs_out_hands_back_the_run_still_going(session_and_runner,
     # wait runs out.
     session.scope._motion_driver.set_timing_mode('realistic')
 
-    with pytest.raises(RunWaitExpiredError) as expired:
+    with pytest.raises(OperationWaitExpiredError) as expired:
         runner.run_single_scan(_one_step(session), parent_dir=str(tmp_path), timeout_s=0.01)
 
     assert isinstance(expired.value, TimeoutError)

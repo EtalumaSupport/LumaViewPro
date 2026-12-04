@@ -19,9 +19,9 @@ from _lumascope.drivers.exceptions import CameraReadFailedError, LedFirmwareWedg
 from _lumascope.modules.exceptions import (
     INTERNAL_FAULT_SENTENCE,
     CaptureFailedError,
-    RunWaitExpiredError,
     HardwareCommandRefusedError,
     ObjectiveUnknownError,
+    OperationWaitExpiredError,
     SingleScanNotice,
 )
 from _lumascope.modules.notification_center import (
@@ -158,7 +158,7 @@ class TestAFault:
 @pytest.mark.parametrize(
     'quiet',
     [
-        RunWaitExpiredError('run_composite', 5.0, None),
+        OperationWaitExpiredError(None, 5.0),
         CancelledError(),
     ],
     ids=['quiet_marker', 'cancel'],

@@ -21,9 +21,9 @@ import pytest
 import _lumascope.modules.sequential_io_executor as sio
 from _lumascope.modules.activity_claim import ActivityClaim
 from _lumascope.modules.exceptions import (
-    RunWaitExpiredError,
     HardwareCommandRefusedError,
     LaneCallStillRunningError,
+    OperationWaitExpiredError,
 )
 from _lumascope.modules.notification_center import OutcomeKind, Severity, notifications, outcome_of
 from _lumascope.modules.lumascope_api._lumascope import scope_lane_closed
@@ -115,7 +115,7 @@ class TestWhoReports:
 
     def test_a_quiet_outcome_is_logged_at_info_and_never_shown(self, lane, centre_posts, caplog):
         with caplog.at_level(logging.DEBUG):
-            expired = RunWaitExpiredError('run_composite', 5.0, None)
+            expired = OperationWaitExpiredError(None, 5.0)
             lane.put(IOTask(action=_raise, args=(expired,)))
             _drain(lane)
 

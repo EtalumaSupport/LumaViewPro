@@ -21,7 +21,6 @@ from _lumascope.modules.exceptions import (
     ClaimStillLentError,
     LaneCallStillRunningError,
     OperationWaitExpiredError,
-    RunWaitExpiredError,
 )
 from _lumascope.modules.finite_number import WAIT_S, refuse_unless_wait_s
 from _lumascope.modules.scope_session import ScopeSession
@@ -103,7 +102,6 @@ def test_a_wait_is_said_in_figures():
     # ``:g`` said the longest wait as 2.592e+06, to a person and to every client.
     refused = _refused(lambda: refuse_unless_wait_s(3e6, 'timeout_s'))
     ran_out = [
-        RunWaitExpiredError('run_single_scan', WAIT_S[1], operation=None),
         LaneCallStillRunningError('call_overran', 'move_z', WAIT_S[1]),
         OperationWaitExpiredError(None, WAIT_S[1]),
         ClaimStillLentError(WAIT_S[1]),
