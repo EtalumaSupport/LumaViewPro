@@ -708,15 +708,12 @@ class ProtocolSettings(FloatLayout):
         opened = []
 
         def _open():
-            try:
-                opened.append(ctx.session.open_remembered_protocol())
-            except Exception as e:
-                # Shown, though nobody asked for this load: the panel shows only
-                # the kept file's name, and this is the one place the person
-                # learns why their protocol did not load, or was forgotten.
-                from _lumascope.modules.notification_center import notifications
-
-                notifications.report_outcome(e, solicited=False, category='UI:LOAD_PROTOCOL')
+            # Shown, though nobody asked for this load: the panel shows only
+            # the kept file's name, and this is the one place the person
+            # learns why their protocol did not load, or was forgotten.
+            run_unasked(
+                lambda: opened.append(ctx.session.open_remembered_protocol()), 'LOAD_PROTOCOL'
+            )
 
         def _show():
             # The answer, drawn: the protocol opened, or the kept file's name.

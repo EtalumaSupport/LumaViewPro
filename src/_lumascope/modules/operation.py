@@ -32,6 +32,7 @@ and ``asyncio.wrap_future`` behave as a Future's do. What it adds:
 
 import concurrent.futures
 import contextlib
+import functools
 import queue
 import threading
 from collections.abc import Callable, Iterator
@@ -72,15 +73,12 @@ class _CallbackThread:
 
     @staticmethod
     def _serve(handed: queue.SimpleQueue) -> None:
-        for callback, op in iter(handed.get, None):
-            try:
-                callback(op)
-            except Exception as ex:
-                # A callback is the caller's code and nobody waits on it here,
-                # so its raise is reported, as a raising UI callback is.
-                from _lumascope.modules.notification_center import notifications
+        from _lumascope.modules.notification_center import notifications
 
-                notifications.report_outcome(ex, solicited=False, category='Operation')
+        for callback, op in iter(handed.get, None):
+            # A callback is the caller's code and nobody waits on it here,
+            # so its raise is reported, as a raising UI callback is.
+            notifications.reported(functools.partial(callback, op), category='Operation')
 
     def join(self, timeout_s: float) -> None:
         """Run every callback handed so far, then end the thread; the next hand starts another.

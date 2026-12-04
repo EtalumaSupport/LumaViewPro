@@ -257,10 +257,7 @@ class ScopeDisplayThread:
         if held is None:
             return
         render, category = held
-        try:
-            render()
-        except Exception as ex:
-            notifications.report_outcome(ex, solicited=False, category=category)
+        notifications.reported(render, category=category)
 
     def _run_loop(self) -> None:
         while not self._stop_event.is_set():

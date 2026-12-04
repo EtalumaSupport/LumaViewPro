@@ -1141,9 +1141,6 @@ class ActivityClaim:
         """
         if self._on_transition is None:
             return
-        try:
-            self._on_transition()
-        except Exception as ex:
-            from _lumascope.modules.notification_center import notifications
+        from _lumascope.modules.notification_center import notifications
 
-            notifications.report_outcome(ex, solicited=False, category='Run State')
+        notifications.reported(self._on_transition, category='Run State')

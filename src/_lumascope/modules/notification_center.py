@@ -20,6 +20,7 @@ Usage::
 
 from __future__ import annotations
 
+import functools
 import itertools
 import logging
 import threading
@@ -703,10 +704,24 @@ class NotificationCenter:
         (``report_outcome``), and the listeners after it are still told.
         """
         for listener in listeners:
-            try:
-                listener(*args)
-            except Exception as ex:
-                self.report_outcome(ex, solicited=False, category=category)
+            self.reported(functools.partial(listener, *args), category=category)
+
+    def reported(self, fn: Callable[[], object], *, category: str, solicited: bool = False) -> bool:
+        """Run ``fn``; report what it raises, under ``category``. True when it returned.
+
+        The one routine for a call whose raise is reported where it
+        happened: a listener, a callback, a handler or a person's request
+        whose flight ends here. ``solicited`` says whether someone asked for
+        the call, as ``report_outcome`` takes it. The answer tells the caller
+        whether the call got through, so a step that must follow either way
+        runs without deciding what the outcome meant.
+        """
+        try:
+            fn()
+        except Exception as ex:
+            self.report_outcome(ex, solicited=solicited, category=category)
+            return False
+        return True
 
     def report_outcome(
         self,

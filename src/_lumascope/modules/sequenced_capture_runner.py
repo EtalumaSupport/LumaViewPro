@@ -2562,11 +2562,7 @@ class SequencedCaptureRunner:
             from _lumascope.modules.notification_center import notifications
 
             told = [self._on_run_idle] if self._on_run_idle is not None else []
-            for tell in told + after_end:
-                try:
-                    tell()
-                except Exception as ex:
-                    notifications.report_outcome(ex, solicited=False, category='Protocol')
+            notifications.tell_listeners(told + after_end, category='Protocol')
 
     def _run_loop_under_claim(self, run: EngineRun, asked: int) -> None:
         """The run loop, on the protocol thread, acting under the run's taking.
@@ -3307,16 +3303,9 @@ class SequencedCaptureRunner:
             actions.append(
                 lambda: send_files_written(events, run, run_dir=run_dir, outcome=outcome)
             )
-            for action in actions:
-                try:
-                    action()
-                except Exception as ex:
-                    notifications.report_outcome(ex, solicited=False, category='Protocol')
+            notifications.tell_listeners(actions, category='Protocol')
 
-        try:
-            write_batch.close()
-        except Exception as ex:
-            notifications.report_outcome(ex, solicited=False, category='Protocol')
+        notifications.reported(write_batch.close, category='Protocol')
         return _files_written
 
     def _halt_the_run_s_move(self, ending: RunEnding) -> tuple[tuple[str, str], ...]:

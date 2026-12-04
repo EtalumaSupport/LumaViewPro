@@ -214,16 +214,13 @@ def _ask_next_drain(generation: int) -> None:
 
 def _run_inline(func: Callable) -> None:
     """Run a post with no GUI (tests, headless, REST), reporting a raise."""
-    try:
-        func(0)
-    except Exception as ex:
-        # The GUI's policy too, once its start has finished (its
-        # main loop's handler): a REST or headless caller must not be
-        # killed by one bad UI callback. The failure still has to be
-        # visible -- discarding it made a throwing protocol or
-        # recording callback produce no record at all, so the run
-        # looked like it had succeeded -- and it is reported, not
-        # only logged, since no caller waits on a scheduled one.
-        from _lumascope.modules.notification_center import notifications
+    # The GUI's policy too, once its start has finished (its main loop's
+    # handler, under the same category): a REST or headless caller must not
+    # be killed by one bad UI callback. The failure still has to be visible
+    # -- discarding it made a throwing protocol or recording callback
+    # produce no record at all, so the run looked like it had succeeded --
+    # and it is reported, not only logged, since no caller waits on a
+    # scheduled one.
+    from _lumascope.modules.notification_center import notifications
 
-        notifications.report_outcome(ex, solicited=False, category='UI')
+    notifications.reported(lambda: func(0), category='UI:UNCAUGHT')

@@ -438,7 +438,7 @@ _UI_EXCEPT_PIN = {
     ('ui/post_processing.py', 'Exception'): 0,
     ('ui/post_processing.py', 'FileNotFoundError, ValueError'): 0,
     ('ui/protocol_settings.py', 'ConfigError'): 0,
-    ('ui/protocol_settings.py', 'Exception'): 1,
+    ('ui/protocol_settings.py', 'Exception'): 0,
     ('ui/protocol_settings.py', 'TypeError, ValueError'): 0,
     ('ui/protocol_settings.py', 'ValueError'): 0,
     ('ui/scope_display.py', 'Exception'): 0,
@@ -455,7 +455,7 @@ _UI_EXCEPT_PIN = {
     # injected refused), not an API outcome; one catch where the driver runs
     # a step (Eric, 2026-10-04; the refusal folded in, 2026-10-30).
     ('ui/walk.py', 'Refusal, WalkStepError'): 1,
-    ('ui/ui_helpers.py', 'Exception'): 1,
+    ('ui/ui_helpers.py', 'Exception'): 0,
     ('ui/ui_helpers.py', 'ValueError'): 1,
     ('ui/vertical_control.py', 'Exception'): 0,
     ('ui/zstack.py', 'Exception'): 0,

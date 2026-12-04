@@ -521,12 +521,9 @@ class IOTask:
         def _safe_callback(dt: float) -> None:
             # The task is done and its waiter answered; a callback's raise
             # has no caller left to reach, so it is reported here.
-            try:
-                self.callback(*cb_args, **cb_kwargs)
-            except Exception as ex:
-                from _lumascope.modules.notification_center import notifications
+            from _lumascope.modules.notification_center import notifications
 
-                notifications.report_outcome(ex, solicited=False, category='IOTask')
+            notifications.reported(lambda: self.callback(*cb_args, **cb_kwargs), category='IOTask')
 
         if self.pass_result:
             # Only copy when we need to mutate

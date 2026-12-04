@@ -515,17 +515,18 @@ def report_unasked(exception: Exception, label: str) -> None:
     for a call it ran, and the main loop's handler for a raise no call
     caught.
     """
-    _report(exception, label, solicited=False)
-
-
-def _report(exception: Exception, label: str, *, solicited: bool) -> None:
     from _lumascope.modules.notification_center import notifications
 
-    notifications.report_outcome(exception, solicited=solicited, category=f'UI:{label}')
+    notifications.report_outcome(exception, solicited=False, category=_category(label))
+
+
+def _category(label: str) -> str:
+    """A GUI outcome's category: its gesture's label under ``UI``."""
+    return f'UI:{label}'
 
 
 def _contained(fn: typing.Callable[[], object] | None, label: str, *, solicited: bool) -> bool:
-    """The only place in the GUI that catches an outcome: run *fn*, report what it raises.
+    """Run *fn* through the one reporter's routine, under the GUI's category for *label*.
 
     The main loop's handler reports, through ``report_unasked``, what no
     call caught. True when *fn* returned (or there was none), False when it
@@ -533,12 +534,9 @@ def _contained(fn: typing.Callable[[], object] | None, label: str, *, solicited:
     """
     if fn is None:
         return True
-    try:
-        fn()
-    except Exception as e:
-        _report(e, label, solicited=solicited)
-        return False
-    return True
+    from _lumascope.modules.notification_center import notifications
+
+    return notifications.reported(fn, category=_category(label), solicited=solicited)
 
 
 # ============================================================================

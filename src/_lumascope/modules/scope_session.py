@@ -6619,13 +6619,14 @@ class ScopeSession:
 
         waiter = concurrent.futures.Future()
         waiter.set_running_or_notify_cancel()
-        try:
-            self.post_processing.lane.submit(
+        # The lane refuses the task when it is closed at shutdown.
+        submitted = notifications.reported(
+            lambda: self.post_processing.lane.submit(
                 IOTask(action=processors), 'plugins.run_protocol_complete_processors', waiter=waiter
-            )
-        except Exception as refused:
-            # The lane refused the task (closed at shutdown).
-            notifications.report_outcome(refused, solicited=False, category='Plugins')
+            ),
+            category='Plugins',
+        )
+        if not submitted:
             return
         waiter.add_done_callback(answer)
 

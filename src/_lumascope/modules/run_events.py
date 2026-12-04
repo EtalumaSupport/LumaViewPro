@@ -248,10 +248,11 @@ class RunEvents:
     on_ui_thread: bool = False
 
 
-def _report(event: str, ex: Exception) -> None:
+def _handle(handler: Callable[..., object], event: str, args: tuple) -> None:
+    """Call ``handler(*args)``; a raise is reported under the event's name."""
     from _lumascope.modules.notification_center import notifications
 
-    notifications.report_outcome(ex, solicited=False, category=event)
+    notifications.reported(lambda: handler(*args), category=event)
 
 
 def deliver(
@@ -280,10 +281,7 @@ def deliver(
 
     def _deliver(dt: float) -> None:
         with delivery:
-            try:
-                handler(*args)
-            except Exception as ex:
-                _report(event, ex)
+            _handle(handler, event, args)
 
     if not events.on_ui_thread:
         _deliver(0)
@@ -300,7 +298,4 @@ def deliver_here(handler: Callable[..., object] | None, event: str, *args: objec
     """Call ``handler(*args)`` on this thread; report its exception once."""
     if handler is None:
         return
-    try:
-        handler(*args)
-    except Exception as ex:
-        _report(event, ex)
+    _handle(handler, event, args)

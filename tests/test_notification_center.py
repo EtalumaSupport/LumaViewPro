@@ -399,3 +399,38 @@ class TestEveryHostReadsAnOutcomeAlike:
         from _lumascope.modules.notification_center import OutcomeKind
 
         assert OutcomeKind.QUIET.value == 'quiet'
+
+
+class TestARaiseNobodyWaitsOnIsReportedOnce:
+    """``NotificationCenter.reported``: the one routine that runs a call and reports what it raises."""
+
+    def test_a_raise_is_reported_under_the_callers_category_and_answers_false(self):
+        from _lumascope.modules.exceptions import LiveFolderPathRefusedError
+
+        nc = NotificationCenter(dedup_window_s=0.0)
+        told = []
+        nc.add_listener(told.append, min_severity=Severity.INFO)
+
+        def refused():
+            raise LiveFolderPathRefusedError('outside_live_folder', '..', 'Not there.')
+
+        def broken():
+            raise RuntimeError('broken')
+
+        assert nc.reported(refused, category='UI:SAVE', solicited=True) is False
+        assert nc.reported(broken, category='Protocol') is False
+
+        assert [(n.category, n.solicited, n.severity) for n in told] == [
+            ('UI:SAVE', True, Severity.WARNING),
+            ('Protocol', False, Severity.ERROR),
+        ]
+
+    def test_a_call_that_returns_answers_true_and_reports_nothing(self):
+        nc = NotificationCenter()
+        told = []
+        nc.add_listener(told.append, min_severity=Severity.INFO)
+        ran = []
+
+        assert nc.reported(lambda: ran.append(1), category='Protocol') is True
+        assert ran == [1]
+        assert told == []

@@ -554,16 +554,13 @@ class RunWriteBatch:
 
     def _run_completion(self, on_complete, outcome: str) -> None:
         # Outside the lock: the actions schedule callbacks and read state
-        # that must not wait on a write landing.
-        try:
-            on_complete(outcome)
-        except Exception as ex:
-            # Runs on whichever thread landed the last write -- often the
-            # file lane's worker, which would otherwise report this as that
-            # write failing. No caller waits on it, so it is reported here.
-            from _lumascope.modules.notification_center import notifications
+        # that must not wait on a write landing. Runs on whichever thread
+        # landed the last write -- often the file lane's worker, which would
+        # otherwise report a raise as that write failing. No caller waits on
+        # it, so it is reported here.
+        from _lumascope.modules.notification_center import notifications
 
-            notifications.report_outcome(ex, solicited=False, category='Protocol')
+        notifications.reported(lambda: on_complete(outcome), category='Protocol')
 
 
 class CapturedFrame(NamedTuple):
