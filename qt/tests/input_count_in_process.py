@@ -20,8 +20,6 @@ import qt.testing as testing  # before the API's first import, so its logs go to
 _INSTALLATION = testing.make_installation(prefix='lvp_qt_inputs_')
 testing.enter(_INSTALLATION)
 
-import time  # noqa: E402
-
 import pytest  # noqa: E402
 from PySide6.QtCore import QPoint, Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
@@ -34,28 +32,8 @@ from PySide6.QtWidgets import (  # noqa: E402
     QWidget,
 )
 
-from qt.dispatch import QtScheduler, install_ui_dispatcher  # noqa: E402
-
-
-class _LiveViewStandIn:
-    """A stand-in by design: the subject is the input, not the image."""
-
-    def show_held(self, *args, **kwargs) -> None:
-        pass
-
-    def fit(self) -> None:
-        pass
-
-    def set_crosshairs(self, shown: bool) -> None:
-        pass
-
-
-def _pump_until(app, done, seconds: float = 20.0) -> None:
-    deadline = time.monotonic() + seconds
-    while not done():
-        assert time.monotonic() < deadline, 'condition not met in time'
-        app.processEvents()
-        time.sleep(0.01)
+from qt.dispatch import install_ui_dispatcher  # noqa: E402
+from qt.tests.in_process import panel_context  # noqa: E402
 
 
 class _Window:
@@ -68,16 +46,13 @@ class _Window:
     """
 
     def __init__(self, app, session) -> None:
-        from qt.panels import PanelContext
         from qt.panels.protocol import ProtocolPanel
 
         self.app = app
         self.session = session
         self.root = QWidget()
         layout = QVBoxLayout(self.root)
-        self.panel = ProtocolPanel(
-            PanelContext(session=session, live_view=_LiveViewStandIn(), scheduler=QtScheduler())
-        )
+        self.panel = ProtocolPanel(panel_context(session))
         self.button = QPushButton('Pressed')
         self.check = QCheckBox('Checked')
         self.slider = QSlider(Qt.Orientation.Horizontal)

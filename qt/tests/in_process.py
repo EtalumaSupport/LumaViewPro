@@ -1,0 +1,40 @@
+# Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
+"""What an in-process Qt check shares: panels over a session with no window's live view, and the loop run until a condition holds.
+
+Imports nothing from the API at import, so a check module may import it
+before it enters its installation (``qt.testing.enter``).
+"""
+
+from __future__ import annotations
+
+import time
+
+
+class LiveViewStandIn:
+    """A stand-in by design: the subject of each check is a panel's request or lock, not the image."""
+
+    def show_held(self, *args, **kwargs) -> None:
+        pass
+
+    def fit(self) -> None:
+        pass
+
+    def set_crosshairs(self, shown: bool) -> None:
+        pass
+
+
+def panel_context(session):
+    """The context a panel is built with, its live view the stand-in."""
+    from qt.dispatch import QtScheduler
+    from qt.panels import PanelContext
+
+    return PanelContext(session=session, live_view=LiveViewStandIn(), scheduler=QtScheduler())
+
+
+def pump_until(app, done, seconds: float = 20.0) -> None:
+    """Run the loop until ``done()`` is true; fail when it is not within ``seconds``."""
+    deadline = time.monotonic() + seconds
+    while not done():
+        assert time.monotonic() < deadline, 'condition not met in time'
+        app.processEvents()
+        time.sleep(0.01)
