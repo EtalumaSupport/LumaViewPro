@@ -138,16 +138,23 @@ class _InputCount(QObject):
         if kind in self._PRESSES and receiver.isWindowType():
             self.count += 1
             if kind == QEvent.Type.MouseButtonPress:
-                self._commit_the_field_left(event)
+                self._commit_the_field_left(receiver, event)
         return False
 
     @staticmethod
-    def _commit_the_field_left(event: QEvent) -> None:
+    def _commit_the_field_left(window: QObject, event: QEvent) -> None:
         focused = QApplication.focusWidget()
         if not isinstance(focused, QLineEdit):
             return
-        pressed = QApplication.widgetAt(event.globalPosition().toPoint())
-        if pressed is None or pressed is focused or focused.isAncestorOf(pressed):
+        # The widget pressed, found in the window the press was handed to, at
+        # the press's own position there: never re-derived from the screen.
+        top = next(
+            (top for top in QApplication.topLevelWidgets() if top.windowHandle() is window), None
+        )
+        if top is None:
+            return
+        pressed = top.childAt(event.position().toPoint()) or top
+        if pressed is focused or focused.isAncestorOf(pressed):
             return
         focused.clearFocus()
 

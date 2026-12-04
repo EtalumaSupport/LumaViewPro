@@ -167,3 +167,37 @@ def test_a_press_off_a_refused_edit_knows_of_the_refusal_and_a_press_after_tab_d
         assert window.seen[-1]['refused'] is False
     finally:
         notifications.remove_listener(posts.append)
+
+
+def test_a_press_past_the_screens_edge_commits_the_field_it_leaves(session):
+    """The field is committed by a press anywhere in the window the press was handed to, on the screen or past its edge."""
+    app, _session = session
+    from PySide6.QtWidgets import QLineEdit
+
+    root = QWidget()
+    field = QLineEdit('1', root)
+    field.setGeometry(10, 10, 200, 30)
+    far = QPushButton('Far', root)
+    screen_height = app.primaryScreen().geometry().height()
+    far.setGeometry(10, screen_height + 100, 200, 30)
+    root.resize(400, screen_height + 200)
+    committed = []
+    field.editingFinished.connect(lambda: committed.append(field.text()))
+    root.show()
+    QTest.qWaitForWindowExposed(root)
+    try:
+        field.setFocus(Qt.FocusReason.MouseFocusReason)
+        app.processEvents()
+        field.selectAll()
+        QTest.keyClicks(field, '2')
+        app.processEvents()
+        QTest.mouseClick(
+            root.windowHandle(),
+            Qt.MouseButton.LeftButton,
+            Qt.KeyboardModifier.NoModifier,
+            far.geometry().center(),
+        )
+        app.processEvents()
+        assert committed == ['2']
+    finally:
+        root.close()
