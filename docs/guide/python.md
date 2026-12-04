@@ -21,7 +21,7 @@ finds and names (`Using: ...`), or into `venv\` with `--venv`, run as
 `venv\Scripts\python`. A Python it did not
 install into fails at the import, `ModuleNotFoundError: No module named
 'lumascope'`. A Python whose installed packages are not the ones
-`requirements.txt` pins is refused at the import, `PackagesNotAsPinnedError`.
+`requirements.txt` pins is refused at the import, `'packages_not_as_pinned'`.
 The refusal names each package, the version installed, the version pinned and
 the install script. When that Python can install into itself, it also gives the
 pip line that fixes it. Re-run the install script after a pull. The source folder, the one
@@ -90,7 +90,7 @@ Given `settings_file`, the session saves every accepted write
 itself, within a second and at shutdown, once the scope is up. While the
 settings are provisional (`session.bring_up_record.settings_set_aside` is
 not None), or when the scope found no hardware at bring-up, writes are kept
-unsaved and the session says so once (`SettingsNotSavedNotice`). Without `settings_file` nothing is
+unsaved and the session says so once (`'settings_provisional'` or `'settings_unmeasured'`). Without `settings_file` nothing is
 saved, which is what a test or a one-off script usually wants. Pass it,
 `settings_file=ScopeSession.user_settings_file(root)`, only when your
 program's writes should become LumaViewPro's stored settings: a simulated
@@ -124,7 +124,7 @@ CPU since `create`. On Windows it also reads the PC's GPUs, each typed as
 Windows types it: integrated or discrete on a PC with one of each, the discrete
 one being the GPU Windows names High performance. A host whose window draws
 hands `create` the GPU it draws on (`drawing_gpu`). The reading is
-`host_reading`, and `status` carries it. `LowSystemResourcesNotice` is reported
+`host_reading`, and `status` carries it. A `'low_system_resources'` notice is reported
 then, once, when memory is under 4 GB, free space under 50 GB, another program
 over 30% of the machine, or the window draws on the integrated GPU beside a
 discrete one.

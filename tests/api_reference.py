@@ -61,7 +61,7 @@ from _lumascope.modules.api_surface import (
     sets_of,
     stop_of,
 )
-from _lumascope.modules.exceptions import Notice, Quiet, Refusal
+from _lumascope.modules.exceptions import Notice, Quiet, Refusal, ServerRefusedError
 from _lumascope.modules.lumascope_api.camera import CameraAPI
 from _lumascope.modules.image_utils import _FORMER_KEYS_READ_BACK, FILE_FACTS, FactKind
 from _lumascope.modules.lumascope_api.frame_record import FrameRecord
@@ -109,7 +109,7 @@ Every name with a section of its own is imported from `lumascope`, as its headin
 
 Every entry has an anchor: `<a id="ScopeSession">` for a class, a function or an outcome, `<a id="ScopeSession.create">` for a member or a field. Read the one entry a task needs by its anchor, not the whole file; a class's section opens with a table of its members.
 
-A member's **Raises** is its contract: each outcome class it raises, with the reasons it quotes; a member that raises nothing says so beside its marks. **Outcomes** lists those with the outcomes of the doors the member enters (a hardware lane, a guarded write, a post-processing build's admission), refusals and faults alike; for a member on the wire they are **Outcomes by REST status**, under the HTTP status each answers, which leaves out what no route can meet (a `BlockingCallRefusedError`: a REST call runs its member on a thread of its own). A request can also be refused by the server before its member runs, a [`ServerRefusedError`](#ServerRefusedError): `invalid_request` (422), arguments that do not fit the member, a NaN or an infinity among them, and the reasons under its entry; no route lists those. Every outcome class, with each reason's cause and status, is under [Outcomes](#outcomes).
+A member's **Raises** is its contract: each outcome class it raises, with the reasons it quotes; a member that raises nothing says so beside its marks. **Outcomes** lists those with the outcomes of the doors the member enters (a hardware lane, a guarded write, a post-processing build's admission), refusals and faults alike; for a member on the wire they are **Outcomes by REST status**, under the HTTP status each answers, which leaves out what no route can meet (a `BlockingCallRefusedError`: a REST call runs its member on a thread of its own). A request can also be refused by the server before its member runs: [`invalid_request`](#reason-invalid_request) (422), arguments that do not fit the member, a NaN or an infinity among them, and the other reasons [Every reason](#every-reason) says the server answers; no route lists those. Every outcome a caller can catch by its class, with each reason's cause and status, is under [Outcomes](#outcomes), and every reason, caught or only reported, under [Every reason](#every-reason).
 
 A member's doors are named beside its marks (`enters:`):
 
@@ -303,6 +303,9 @@ class _Index:
     delivers: dict[str, list[str]]
     # Every outcome class a member's ``Raises:`` names: what a member can answer.
     answers: frozenset[str]
+    # The outcome classes ``lumascope`` publishes (``published_outcomes``),
+    # by name: what a caller can catch.
+    published_outcomes: dict[str, type[LumascopeError]]
     # Each record that has no wire form -> what in it has none, by the
     # wire encoder's own verdict (``wire_gaps``), its own fields by name.
     in_process_only: dict[type, list[str]]
@@ -351,11 +354,13 @@ def _index(marked: dict[str, Marked], universe: dict[str, type], aliases: dict[s
     )
     delivers: dict[str, list[str]] = collections.defaultdict(list)
     answers: set[str] = set()
+    entered: set[Admission] = set()
     for item in (marked[k] for k in sorted(marked)):
         key = entry_key(item)
         function = None if item.field else member_function(item.value)
         if function is not None:
             answers |= {name for name, _ in raises_of(inspect.getdoc(function) or '')}
+            entered |= set(admitted_by_of(item.value))
         for edge, text in _edges(item):
             handed = _callback_arguments(text) if edge == 'parameter' else set()
             for used in sorted(_names(text) & universe.keys()):
@@ -392,17 +397,54 @@ def _index(marked: dict[str, Marked], universe: dict[str, type], aliases: dict[s
             held = _without_wire_form(cls, wire_encoding.wire_gaps(cls, classes, project_aliases))
             if held:
                 in_process_only[cls] = held
+    outcomes = outcome_classes()
+    doors = {
+        name
+        for door in entered
+        for name, _ in raises_of(inspect.getdoc(problems.DOORS[door]) or '')
+    }
     return _Index(
         universe=universe,
-        outcomes=outcome_classes(),
+        outcomes=outcomes,
         named_by=named_by,
         routes=found_routes,
         reached=reached,
         handed_out=handed_out,
         delivers=delivers,
         answers=frozenset(answers),
+        published_outcomes=published_outcomes(answers | doors, outcomes),
         in_process_only=in_process_only,
     )
+
+
+# Raised before a member's body runs, so named in no member's ``Raises:``,
+# yet met by an in-process caller: each published, with where it is met.
+# ``tests/guards/test_the_public_face_is_generated.py`` holds each still
+# raised there.
+RAISED_BEFORE_A_BODY = {
+    'ArgumentTypeRefusedError': 'the argument check every member runs before its body',
+    'NoWireFormError': "a record's `to_dict()`",
+}
+
+
+def published_outcomes(
+    declared: set[str], outcomes: dict[str, type[LumascopeError]]
+) -> dict[str, type[LumascopeError]]:
+    """The outcome classes a caller can catch, by name: what ``lumascope`` publishes.
+
+    A class a published member's ``Raises:`` or a door it enters names
+    (*declared*), one ``RAISED_BEFORE_A_BODY`` lists, every base of those,
+    and the root. Every other outcome reaches no caller as its class: it is
+    only reported, as a ``Notification`` that carries its reason and title,
+    or caught inside the API. Its reasons are still rows of the reference's
+    reason table.
+    """
+    found = {LumascopeError.__name__: LumascopeError}
+    for name in sorted(declared | RAISED_BEFORE_A_BODY.keys()):
+        for base in outcomes[name].__mro__:
+            if base.__name__ in outcomes and outcomes[base.__name__] is base:
+                found[base.__name__] = base
+    return found
 
 
 def _without_wire_form(cls: type, gaps: list[str]) -> list[str]:
@@ -430,6 +472,11 @@ def _links(keys: list[str]) -> str:
     return ', '.join(f'[`{k}`](#{k})' for k in keys)
 
 
+def _has_a_section(owner: str, index: _Index) -> bool:
+    """Whether *owner*, a name that keys an item, has a section: every name but an outcome the rule leaves out."""
+    return owner not in index.outcomes or owner in index.published_outcomes
+
+
 def _reached(cls: type, index: _Index) -> list[str]:
     """How a caller comes to hold *cls*: its path from the session, its handle, and what names it."""
     lines = []
@@ -453,11 +500,14 @@ def _reached(cls: type, index: _Index) -> list[str]:
         ('parameter', 'Taken by'),
         ('callback', 'Handed to a callback of'),
     ):
-        # A member or field that delivers the record is named once, as its deliverer.
+        # A member or field that delivers the record is named once, as its
+        # deliverer; a field of an outcome with no section is not linked.
         keys = [
             k
             for k in named.get(edge, [])
-            if not k.startswith(f'{cls.__name__}.') and k not in delivered
+            if not k.startswith(f'{cls.__name__}.')
+            and k not in delivered
+            and _has_a_section(k.partition('.')[0], index)
         ]
         if keys:
             lines.append(f'{words}: {_links(keys)}.')
@@ -512,8 +562,15 @@ JOB_OUTCOMES = (
 )
 
 
+def _reason_link(reason: str) -> str:
+    """*reason* linked to its row of the reason table."""
+    return f'[`{reason}`](#reason-{reason})'
+
+
 def _said(name: str, reasons: list[str]) -> str:
-    return f'[`{name}`](#{name})' + (f': {", ".join(f"`{r}`" for r in reasons)}' if reasons else '')
+    return f'[`{name}`](#{name})' + (
+        f': {", ".join(map(_reason_link, reasons))}' if reasons else ''
+    )
 
 
 def _outcomes(doc: str, item: Marked, index: _Index) -> str:
@@ -684,6 +741,75 @@ def _reasons(cls: type, index: _Index) -> str:
         for reason, (cause, status) in answers.items()
     ]
     return '| Reason | Cause | REST status |\n|---|---|---|\n' + '\n'.join(rows)
+
+
+def _title_of(cls: type, reason: str) -> str | None:
+    """The title *cls* states for *reason*: its one title, or the reason's row; None when it states none."""
+    for base in cls.__mro__:
+        stated = vars(base)
+        if isinstance(stated.get('title'), str):
+            return stated['title']
+        if 'titles' in stated:
+            return stated['titles'][reason]
+    return None
+
+
+# Outcomes met by a caller who cannot catch them by name, each said by where
+# it is met in place of a REST status: the server's own refusals carry their
+# statuses (``problems._SERVER_STATUS``), and the import's refusal is raised
+# before ``lumascope`` exists.
+_MET_BEFORE_A_MEMBER = {
+    'PackagesNotAsPinnedError': 'refuses `import lumascope`',
+}
+
+
+def _answer(reason: str, carriers: list[type], index: _Index) -> str:
+    """What *reason* is to a caller: the REST status a member or the server answers it with, or reported only."""
+    for cls in carriers:
+        if cls.__name__ in _MET_BEFORE_A_MEMBER:
+            return _MET_BEFORE_A_MEMBER[cls.__name__]
+        server = issubclass(cls, ServerRefusedError)
+        if server or cls.__name__ in index.published_outcomes:
+            if issubclass(cls, Notice) and cls.__name__ not in index.answers:
+                continue
+            return f'REST {problems._status_of(cls, reason)}' + (', the server' if server else '')
+    return 'reported, never an answer'
+
+
+def _reason_table(index: _Index) -> str:
+    """Every reason any outcome carries, published class or not: its kind, cause, title and answer.
+
+    A reason means one thing wherever it is carried (``LumascopeError``'s
+    check), so one row says it; a class a caller can catch is named beside
+    it.
+    """
+    carried: dict[str, list[type]] = collections.defaultdict(list)
+    for _, cls in sorted(index.outcomes.items()):
+        for reason in getattr(cls, 'causes', None) or {}:
+            if cls not in carried[reason]:
+                carried[reason].append(cls)
+    rows = []
+    for reason, carriers in sorted(carried.items()):
+        first = carriers[0]
+        kind = _kind(first).removeprefix('a ')
+        cause = first.causes[reason]
+        title = next((t for c in carriers if (t := _title_of(c, reason)) is not None), None)
+        named = ', '.join(
+            f'[`{c.__name__}`](#{c.__name__})'
+            for c in carriers
+            if c.__name__ in index.published_outcomes
+        )
+        cells = [
+            f'<a id="reason-{reason}"></a>`{reason}`',
+            kind,
+            '--' if cause is None else cause.value,
+            _answer(reason, carriers, index),
+            '--' if title is None else title.replace('|', '\\|'),
+            named or '--',
+        ]
+        rows.append('| ' + ' | '.join(cells) + ' |')
+    head = '| Reason | Kind | Cause | Answer | Title | Class |\n|---|---|---|---|---|---|\n'
+    return head + '\n'.join(rows)
 
 
 def _class(owner: _Owner, index: _Index, *, outcome: bool = False) -> str:
@@ -1119,7 +1245,7 @@ def published(sections: Declared) -> dict[str, object]:
     entries = [(o.name, o.owner) for o in sections.classes]
     entries += [(item.member, item.value) for o in sections.modules for item in o.items]
     entries += [(c.__name__, c) for c in sections.closed]
-    entries += sorted(sections.index.outcomes.items())
+    entries += sorted(sections.index.published_outcomes.items())
     for name, value in entries:
         if found.setdefault(name, value) is not value:
             raise ValueError(f'two published objects are named {name}: {found[name]!r}, {value!r}')
@@ -1139,7 +1265,13 @@ def render(sections: Declared) -> str:
         ('**Functions**', [i.member for i in functions]),
         ('**Records**', records),
         ('**[Closed sets](#closed-sets)**', [c.__name__ for c in closed]),
-        ('**[Outcomes](#outcomes)**', [LumascopeError.__name__, *sorted(index.outcomes)]),
+        (
+            '**[Outcomes](#outcomes)**',
+            [
+                LumascopeError.__name__,
+                *sorted(index.published_outcomes.keys() - {'LumascopeError'}),
+            ],
+        ),
     ]
     contents = ['## Contents']
     contents += [
@@ -1159,14 +1291,26 @@ def render(sections: Declared) -> str:
     )
     sections += [_closed_set(c, index) for c in closed]
     sections.append(
-        '## Outcomes\n\nEvery outcome class: its kind, its reasons, whether the same request could '
-        "succeed later (each reason's cause), and the HTTP status REST answers it with. A notice "
-        "no member's **Raises** names is only reported: it is never an answer, so it has no status."
+        '## Outcomes\n\nEvery outcome a caller can catch by its class: its kind, its reasons, '
+        "whether the same request could succeed later (each reason's cause), and the HTTP status "
+        'REST answers it with. An outcome no member raises to its caller is only reported: a '
+        'listener is handed it as a `Notification` carrying its reason and title, never as its '
+        'class, so it has no class here and no status; its reasons are rows of '
+        '[Every reason](#every-reason) with the rest.'
     )
     sections.append(_root())
-    for name, cls in sorted(index.outcomes.items()):
+    for name, cls in sorted(index.published_outcomes.items()):
+        if cls is LumascopeError:
+            continue
         owner = outcome_owners.get(name, _Owner(cls, name, ()))
         sections.append(_class(_with_kind_fields(owner), index, outcome=True))
+    sections.append(
+        '### Every reason\n\nEvery reason an outcome carries, whether a caller can catch its '
+        'class or not: a reason means one thing wherever it is carried. *Answer* is the HTTP '
+        'status a member or the server answers it with, or that it is only reported, to a '
+        'listener and the log; *Class* the published classes that carry it.\n\n'
+        + _reason_table(index)
+    )
     sections.append(
         "## Routes\n\nEach member's route. The server's own (jobs, handles, events, the live view, "
         'files, `/still`, `openapi.json`) are in [REST](guide/rest.md).\n\n' + _routes_table(index)

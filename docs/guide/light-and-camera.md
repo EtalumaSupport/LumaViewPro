@@ -30,7 +30,7 @@ answers the current commanded ([Intent and what was delivered](concepts.md#inten
 `led_off(channel)` and `leds_off()` turn them off. A current above zero but
 below one of the board's steps is raised to one step, and one above the board's
 ceiling, `scope.capabilities.led_max_ma`, is lit at the ceiling and reported
-(`ValueClampedNotice`). One below zero is refused
+(`'value_clamped'`). One below zero is refused
 (`'out_of_range'`). A channel this scope lacks, or one with no LED
 (`Lumi`), is refused `'not_on_this_scope'`. One the release does not know is
 refused `'channel_unknown'`. A write the LED board does not answer raises
@@ -85,7 +85,7 @@ it.
 
 **A write applies or raises.** Every camera write either took effect or raises.
 A gain, exposure or black level past the camera's declared range is set at the
-range's end and reported once, in a `ValueClampedNotice` on the event stream.
+range's end and reported once, a `'value_clamped'` notice on the event stream.
 The range for gain and exposure is `scope.camera.setting_limits`, read again
 after each change of the camera's readout, since a pixel format or a binning
 moves it. A value no range makes sense of -- not a finite number, an exposure

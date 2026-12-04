@@ -246,6 +246,10 @@ class ManualCaptureController:
                 ``'deadline_expired'``, ``'no_fresh_frame'``,
                 ``'chunk_rejected'`` or ``'record_read_failed'``; the
                 operation raises it, never the call.
+            ImageSaveError: ``'image_save_failed'``, the frame was taken but
+                the disk refused its file (a missing or read-only folder, a
+                full disk, a denied permission); the operation raises it,
+                never the call.
             LaneCallStillRunningError: ``'call_overran'``, the still has not
                 finished within the bound a capture and its write are given,
                 or ``'lane_closed'``, the scope disconnected while it ran: the
@@ -253,6 +257,9 @@ class ManualCaptureController:
                 and a second still is refused until then (the
                 ``HardwareCommandRefusedError`` above); the operation raises
                 it, never the call.
+            FrameDepthError: ``'frame_depth_exceeded'``, the frame holds a value
+                above the significant bits it states, so it cannot be
+                scaled; a fault in what wrote it; the operation raises it.
         """
         if not self._in_flight.acquire(blocking=False):
             raise HardwareCommandRefusedError('capture_in_flight', _MEMBER)

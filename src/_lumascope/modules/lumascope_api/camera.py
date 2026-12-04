@@ -2055,7 +2055,7 @@ class CameraAPI:
 
         A gain past the camera's range now (``setting_limits``) is set at
         the range's end, and the clamp is told once the camera has taken it
-        (``ValueClampedNotice``), so the answer is the gain the camera runs.
+        (``'value_clamped'``), so the answer is the gain the camera runs.
 
         Args:
             gain_db: The gain in dB, at least 0.
@@ -2895,7 +2895,7 @@ class CameraAPI:
         A side below the camera's minimum frame or above the scope's maximum
         at the binning held (the sensor, or the model's smaller maximum,
         ``capabilities.camera_limits``) is set at that limit, and the call,
-        once the frame is saved, reports one ``ValueClampedNotice``; an
+        once the frame is saved, reports one ``'value_clamped'`` notice; an
         undeclared end narrows nothing. A side floored only to the camera's
         pixel grid is not told.
 
@@ -4479,7 +4479,7 @@ class CameraAPI:
         gain, exposure, black level or frame size the snapshot carries meets
         its setter's rule: one the setter refuses is refused before anything
         is written, and one past the camera's range is put back at the
-        range's end and told (``ValueClampedNotice``, as unasked-for). The
+        range's end and told (``'value_clamped'``, as unasked-for). The
         auto-gain loop goes back to the snapshot's state: re-armed when an
         arm was recorded, turned off first when none was and one stands now,
         untouched when the snapshot does not say. The restore is one command

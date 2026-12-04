@@ -1690,6 +1690,9 @@ class RestServerNotStartedError(Fault, Exception):
 class UnfitArgument(NamedTuple):
     """One argument of a request that does not fit its member, as the request reader found it.
 
+    A request refused ``'invalid_request'`` carries one for each such
+    argument, its problem's ``errors``.
+
     Attributes:
         loc: Where the argument is: ``'body'``, ``'query'`` or ``'path'``,
             then its name and, inside it, the key or index.
@@ -2902,8 +2905,10 @@ class RecordingRefusedError(Refusal, CaptureError):
         reason: Machine-readable refusal code for callers that map
             refusals to responses (REST status codes, UI branches). A
             reason it shares with another refusal is explained there: with
-            ``ProtocolRunRefusedError``, and ``'capture_location_unusable'``
-            and ``'names_exhausted'`` with ``CaptureLocationError``. Its
+            ``ProtocolRunRefusedError``. ``'capture_location_unusable'``,
+            the free space where it would write cannot be read, and
+            ``'names_exhausted'``, the name and every numbered variant are
+            taken, are the same facts wherever they are carried. Its
             own: ``'falsifying_change_in_flight'`` -- an objective,
             camera frame or LED-lighting change is under way, which a
             recording would capture through. ``'other_led_lit'`` -- an LED other than
@@ -3113,11 +3118,9 @@ class PostProcessingRefusedError(Refusal, CaptureError):
             (the drive the build writes on has less free than a run needs
             to start), as ``ProtocolRunRefusedError`` explains them,
             ``'capture_location_unusable'`` (the free space where the build
-            would write cannot be read), as ``CaptureLocationError``
-            explains it, ``'unreadable'``, as
-            ``InputFramesUnusableError`` explains it, and
-            ``'names_exhausted'``, as ``CaptureLocationError`` explains it
-            (a cell count's results and every numbered name after them),
+            would write cannot be read), ``'unreadable'`` (a source frame
+            that is missing or will not decode), and ``'names_exhausted'`` (a cell
+            count's results and every numbered name after them are taken),
             are the same facts.
         holder: The kind of activity holding the scope, for
             ``'exclusive_activity_running'``; else None.
@@ -5033,7 +5036,7 @@ class ArgumentRefusedError(Refusal, ValueError):
               whole number of at least 1, ``'from 0 to 100'``), with
               ``limits`` where the rule includes both its ends. A value past the
               attached hardware's limit is clamped to it and told
-              (``ValueClampedNotice``), not refused.
+              (``'value_clamped'``), not refused.
             - ``'channel_unknown'`` -- the name is not one of this release's
               channels (``offered``, the catalog). Names are exact:
               ``'bf'`` is not ``'BF'``. A channel this model lacks is a
@@ -6140,8 +6143,8 @@ class CameraSettingRejected(Fault, Exception):  # noqa: N818 -- named for the ev
     applied/delivered value, failure by this raise, so a caller cannot
     record a rejected apply as applied by forgetting to check a return code.
 
-    A driver's ``CameraWriteFailedError`` reaches a caller as this,
-    ``'camera_rejected'``, chained from it.
+    A driver's failed node write reaches a caller as this,
+    ``'camera_rejected'``, chained from the driver's fault.
 
     A fault, not a refusal: the camera did not take a value it should
     have, and the words say so. They are written for the person, so the

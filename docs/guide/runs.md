@@ -146,8 +146,8 @@ A run is started by the session's protocol runner and returns an
 | `start_single_scan(protocol)` | every step once |
 | `start_protocol(protocol)` | every scan of the schedule |
 | `start_autofocus(channel)` | an autofocus where the stage is, leaving the stage at the Z it chose (`RunOutcome.autofocus_z_um`) and saving it as the channel's focus (`RunOutcome.focus_written`); under a diagnostic's claim, saved nowhere |
-| `start_autofocus(channel, from_the_floor=True)` | Find focus: a sweep from the floor focus (`MotionAPI.floor_focus_z_um`) up to the objective's safe maximum Z (`MotionAPI.safe_max_z_um`), whatever Z the stage stands at, then the autofocus at its best, ending and saving as above; no move it chooses goes above the safe maximum; a final pass scoring highest there fails (`AutofocusFailedError` `'best_at_safe_max'`), and an objective whose safe maximum is not above the floor is refused (`'no_room_above_the_floor'`) |
-| `start_autofocus_all_steps(protocol)` | an autofocus at each step (once per z-stack), each focus found written into the protocol, however the scan ended, when its steps did not change (`RunOutcome.focus_written`); a scan stopped or failed partway reports how many steps it focused (`FocusKeptNotice`) |
+| `start_autofocus(channel, from_the_floor=True)` | Find focus: a sweep from the floor focus (`MotionAPI.floor_focus_z_um`) up to the objective's safe maximum Z (`MotionAPI.safe_max_z_um`), whatever Z the stage stands at, then the autofocus at its best, ending and saving as above; no move it chooses goes above the safe maximum; a final pass scoring highest there fails (`'best_at_safe_max'`), and an objective whose safe maximum is not above the floor is refused (`'no_room_above_the_floor'`) |
+| `start_autofocus_all_steps(protocol)` | an autofocus at each step (once per z-stack), each focus found written into the protocol, however the scan ended, when its steps did not change (`RunOutcome.focus_written`); a scan stopped or failed partway reports how many steps it focused (`'focus_kept'`) |
 | `start_zstack(channel)` | a stack of the stored range where the stage is |
 | `start_composite(...)` | one capture per acquiring channel (two or more, at most one of BF, PC and DF), merged |
 
@@ -170,8 +170,7 @@ always ends with a `RunOutcome` -- it does not raise -- whose `status` is one of
 `completed`, `incomplete`, `aborted`, `failed` or `failed_at_start`, with a
 `reason` and the words a person reads. Every `reason` is a
 [`RunEndReason`](../api-reference.md#RunEndReason); a `failed_at_start` run's is
-one of the seven [`RunFailedToStartError`](../api-reference.md#RunFailedToStartError)
-lists. The run's own `stop()` ends
+one of seven: [`start_failed`](../api-reference.md#reason-start_failed), [`dispatch_refused`](../api-reference.md#reason-dispatch_refused), [`capture_location_failed`](../api-reference.md#reason-capture_location_failed), [`run_dir_init_failed`](../api-reference.md#reason-run_dir_init_failed), [`camera_lane_stalled`](../api-reference.md#reason-camera_lane_stalled), [`camera_read_failed`](../api-reference.md#reason-camera_read_failed), [`camera_disconnected`](../api-reference.md#reason-camera_disconnected). The run's own `stop()` ends
 it `aborted`, `'stopped'`. A STOP ends it as [Stopping](motion.md#stopping) says.
 
 ### A run's files

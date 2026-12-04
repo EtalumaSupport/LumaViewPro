@@ -981,13 +981,13 @@ class SimulationAPI:
                 ``'auto_exposure'``, ``'frame_size'``, ``'binning'``,
                 ``'pixel_format'``, ``'black_level'``, ``'auto_gain'``,
                 or ``'auto_gain_once'``.
-            answer: What the node write answers: ``'raise'``
-                (``CameraWriteFailedError``, the driver's failed node
-                write); ``'removed'`` (the same, with the camera gone from
-                the bus during the write; it stays removed for the session,
-                as after ``remove_camera``); ``'no_answer'``
-                (``CameraNoAnswerError``: the write timed out, and the
-                camera stays on the bus). Each moves nothing. Or
+            answer: What the node write answers: ``'raise'`` (the
+                driver's failed node write, ``CameraSettingRejected``
+                ``'camera_rejected'`` to the caller); ``'removed'`` (the
+                same, with the camera gone from the bus during the write;
+                it stays removed for the session, as after
+                ``remove_camera``); ``'no_answer'`` (the write timed out,
+                ``'camera_no_answer'``, and the camera stays on the bus). Each moves nothing. Or
                 ``'unreported'``: the write is made and answers nothing, as
                 a driver's whose read-back failed after the write took (not
                 for ``'frame_size'``, whose write answers the window it

@@ -953,6 +953,9 @@ class PostProcessingAPI:
                 ``produced_paths``.
             SessionClosingError: ``'session_closing'``, the session's close
                 is running or has finished; nothing was started.
+            FrameDepthError: ``'frame_depth_exceeded'``, a frame holds a value
+                above the significant bits it states, so it cannot be
+                scaled; a fault in what wrote it.
         """
         return self._build(
             folder,
@@ -997,6 +1000,9 @@ class PostProcessingAPI:
                 ``build`` raises, the operation raises.
             SessionClosingError: ``'session_closing'``, the session's close
                 is running or has finished; nothing was started.
+            FrameDepthError: ``'frame_depth_exceeded'``, a frame holds a value
+                above the significant bits it states, so it cannot be
+                scaled; a fault in what wrote it; the operation raises it.
         """
         return Operation.following(
             self._build(
@@ -1553,6 +1559,9 @@ class PostProcessingAPI:
                 ``significant_bits`` is outside 1 to 16, the depths a frame's
                 16-bit container holds; ``'channel_unknown'``, its ``channel``
                 is not one of this release's channels.
+            FrameDepthError: ``'frame_depth_exceeded'``, the image holds a value
+                above the significant bits it states, so it cannot be
+                scaled; a fault in what wrote it.
         """
         from _lumascope.modules import image_utils
         from _lumascope.modules.post_processing import PostProcessing, cell_count_scale
@@ -1636,6 +1645,9 @@ class PostProcessingAPI:
                 names the rest.
             SessionClosingError: ``'session_closing'``, the session's close
                 is running or has finished; nothing was started.
+            FrameDepthError: ``'frame_depth_exceeded'``, an image holds a value
+                above the significant bits it states, so it cannot be
+                scaled; a fault in what wrote it.
         """
         return self._count_cells_on_lane(
             folder, method=method, channel=channel, on_progress=on_progress, waiter=None
@@ -1669,6 +1681,9 @@ class PostProcessingAPI:
                 operation raises.
             SessionClosingError: ``'session_closing'``, the session's close
                 is running or has finished; nothing was started.
+            FrameDepthError: ``'frame_depth_exceeded'``, an image holds a value
+                above the significant bits it states, so it cannot be
+                scaled; a fault in what wrote it; the operation raises it.
         """
         return Operation.following(
             self._count_cells_on_lane(

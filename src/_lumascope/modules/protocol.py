@@ -2866,7 +2866,7 @@ class Protocol:
 
         Returns:
             ``(where, setting, asked, applied)`` for each value set at a
-            limit, in step order, as ``ValueClampedNotice`` lists them.
+            limit, in step order, as the ``'value_clamped'`` notice lists them.
 
         Raises:
             Nothing.

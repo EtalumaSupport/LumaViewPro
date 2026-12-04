@@ -1151,7 +1151,7 @@ class IlluminationAPI:
         deliver, and a request above zero but below one step at one step;
         that commanded current, not the request, is what is stored and
         returned. A current above the attached board's maximum is lit at the
-        maximum and told once the light has landed (``ValueClampedNotice``).
+        maximum and told once the light has landed (``'value_clamped'``).
         0 mA leaves the channel on at 0 mA, which the board treats as off.
         A channel lit for a capture of it is lit at its stored current, once
         it is shown (``ScopeSession.show_channel``), by

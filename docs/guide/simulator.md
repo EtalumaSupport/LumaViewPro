@@ -38,7 +38,7 @@ The tiers are the EL-0940 board's. `firmware` and `realistic` need a
 MicroPython runtime on the machine. LumaViewPro carries one for macOS. A
 Linux x86_64 machine builds its own with `build_sim_runtime.sh`, in the
 simulator's `runtime` folder of the source tree. Windows has none. Where there is none, the session runs `fast` and tells why, once,
-as `SimulatorTierFallbackNotice`; `status.simulator_tier` names the tier that runs. A Classic model is simulated as its own devices
+as `'simulator_tier_fallback'`; `status.simulator_tier` names the tier that runs. A Classic model is simulated as its own devices
 behind the production drivers, the same on every tier: the FX2 camera and LED
 board, and on the LS720 the TMCM-6110 motor board.
 
@@ -174,7 +174,7 @@ Its fields, each with its reference entry:
 - `camera_usb_bindings`, on a Classic, starts the FX2 on another driver, on
   none, or on LumaViewPro's with a Windows problem code. Bring-up then reports
   the camera's fault once, as on a PC whose driver went wrong:
-  `CameraNotAvailableError` `'camera_driver_unusable'`, whose `remedy` is
+  `'camera_driver_unusable'`, whose `remedy` is
   `repair_camera_driver` only on an installed Windows build.
 - `unidentified_usb_devices` adds devices whose descriptor Windows could not
   read, as Device Manager lists them. A simulated scope's USB census,

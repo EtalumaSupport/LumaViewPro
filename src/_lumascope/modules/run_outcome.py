@@ -156,7 +156,7 @@ class RunEndReason(enum.StrEnum):
         'stage_stopped',
         'Stopped',
         EndingKind.STOP,
-        'the stage was told to stop while the run was live, or a stop cut a move the run made (``RunEndedByStopNotice``)',
+        'the stage was told to stop while the run was live, or a stop cut a move the run made',
     )
     SHUTDOWN = (
         'shutdown',

@@ -374,7 +374,7 @@ class ProtocolRunner:
                 stage stands at, then autofocus at the best of that
                 sweep. No move it chooses goes above the safe maximum; a
                 final pass scoring highest there fails
-                (``AutofocusFailedError`` ``'best_at_safe_max'``), and the
+                (``'best_at_safe_max'``), and the
                 stage goes back to where the run found it. False
                 autofocuses about the Z the stage stands at.
             save_characterization_data: Whether to write the per-position

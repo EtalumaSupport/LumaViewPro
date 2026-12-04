@@ -235,7 +235,7 @@ def _capture_line(grabbed: _Grabbed, record: FrameRecord, previous_seq: int | No
 class SlowCameraStop:
     """The camera's slowest stop this session, told because it outlasted every exposure the camera takes.
 
-    The stream check tells it once a session as ``CameraStopStalledNotice``,
+    The stream check tells it once a session as ``'camera_stop_stalled'``,
     the first time the driver's longest stop outlasts the camera's maximum
     exposure by 5 s.
 
@@ -1438,7 +1438,7 @@ class ImagingAPI:
 
         A ``frames_summed`` above 100 (``SUM_COUNT_RANGE``) sums 100 frames, the
         record's ``frames_summed`` says 100, and the capture, once taken,
-        reports one ``ValueClampedNotice``.
+        reports one ``'value_clamped'`` notice.
 
         Args:
             channel: The channel whose stored settings the camera holds for
@@ -2173,7 +2173,7 @@ class ImagingAPI:
         stage position.
 
         A ``frames_summed`` above 100 (``SUM_COUNT_RANGE``) sums 100 frames, and
-        the grab, once taken, reports one ``ValueClampedNotice``.
+        the grab, once taken, reports one ``'value_clamped'`` notice.
 
         Args:
             force_to_8bit: True for an 8-bit image; False for the camera's
@@ -2911,7 +2911,7 @@ class ImagingAPI:
         camera's delivery thread and must not block: hand heavy work to a
         thread of your own. Each call has 24 ms. A listener that overruns
         it 30 calls in a row, or raises 30 calls in a row, is removed and
-        reported once (``FrameHandlerRemovedError``).
+        reported once (``'over_budget'`` or ``'raised'``).
 
         The record is shared across all listeners, the preview and a
         capture, and is read-only: ``frame.image`` refuses a write

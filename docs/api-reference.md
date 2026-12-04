@@ -8,7 +8,7 @@ Every name with a section of its own is imported from `lumascope`, as its headin
 
 Every entry has an anchor: `<a id="ScopeSession">` for a class, a function or an outcome, `<a id="ScopeSession.create">` for a member or a field. Read the one entry a task needs by its anchor, not the whole file; a class's section opens with a table of its members.
 
-A member's **Raises** is its contract: each outcome class it raises, with the reasons it quotes; a member that raises nothing says so beside its marks. **Outcomes** lists those with the outcomes of the doors the member enters (a hardware lane, a guarded write, a post-processing build's admission), refusals and faults alike; for a member on the wire they are **Outcomes by REST status**, under the HTTP status each answers, which leaves out what no route can meet (a `BlockingCallRefusedError`: a REST call runs its member on a thread of its own). A request can also be refused by the server before its member runs, a [`ServerRefusedError`](#ServerRefusedError): `invalid_request` (422), arguments that do not fit the member, a NaN or an infinity among them, and the reasons under its entry; no route lists those. Every outcome class, with each reason's cause and status, is under [Outcomes](#outcomes).
+A member's **Raises** is its contract: each outcome class it raises, with the reasons it quotes; a member that raises nothing says so beside its marks. **Outcomes** lists those with the outcomes of the doors the member enters (a hardware lane, a guarded write, a post-processing build's admission), refusals and faults alike; for a member on the wire they are **Outcomes by REST status**, under the HTTP status each answers, which leaves out what no route can meet (a `BlockingCallRefusedError`: a REST call runs its member on a thread of its own). A request can also be refused by the server before its member runs: [`invalid_request`](#reason-invalid_request) (422), arguments that do not fit the member, a NaN or an infinity among them, and the other reasons [Every reason](#every-reason) says the server answers; no route lists those. Every outcome a caller can catch by its class, with each reason's cause and status, is under [Outcomes](#outcomes), and every reason, caught or only reported, under [Every reason](#every-reason).
 
 A member's doors are named beside its marks (`enters:`):
 
@@ -277,119 +277,56 @@ NaN stays a NaN, and a key keeps its type.
 - [`AlreadyStartedError`](#AlreadyStartedError)
 - [`ArgumentRefusedError`](#ArgumentRefusedError)
 - [`ArgumentTypeRefusedError`](#ArgumentTypeRefusedError)
-- [`AutoGainNotSettledError`](#AutoGainNotSettledError)
-- [`AutofocusAborted`](#AutofocusAborted)
-- [`AutofocusFailedError`](#AutofocusFailedError)
-- [`AutofocusLedsHeldError`](#AutofocusLedsHeldError)
-- [`AutofocusOutOfTravelError`](#AutofocusOutOfTravelError)
-- [`AutofocusRunEnded`](#AutofocusRunEnded)
-- [`AutofocusStopped`](#AutofocusStopped)
-- [`AutofocusZNotRestoredError`](#AutofocusZNotRestoredError)
 - [`AxisMovingError`](#AxisMovingError)
 - [`AxisStateUnknownError`](#AxisStateUnknownError)
-- [`BinningSubstitutedNotice`](#BinningSubstitutedNotice)
 - [`BlockingCallRefusedError`](#BlockingCallRefusedError)
 - [`BoardNoReplyError`](#BoardNoReplyError)
 - [`BoardPortFailedError`](#BoardPortFailedError)
 - [`BoardReplyUnreadableError`](#BoardReplyUnreadableError)
 - [`BoardReportedError`](#BoardReportedError)
-- [`BringUpError`](#BringUpError)
-- [`CameraConfigNotAppliedNotice`](#CameraConfigNotAppliedNotice)
 - [`CameraDriverRepairFailedError`](#CameraDriverRepairFailedError)
 - [`CameraDriverRepairRefusedError`](#CameraDriverRepairRefusedError)
-- [`CameraDriverRepairedNotice`](#CameraDriverRepairedNotice)
-- [`CameraFeatureAbsentNotice`](#CameraFeatureAbsentNotice)
-- [`CameraFirmwareMissingError`](#CameraFirmwareMissingError)
-- [`CameraNoAnswerError`](#CameraNoAnswerError)
-- [`CameraNodeNotReadableError`](#CameraNodeNotReadableError)
-- [`CameraNotAvailableError`](#CameraNotAvailableError)
 - [`CameraReadFailedError`](#CameraReadFailedError)
-- [`CameraRunningLumaViewFirmwareError`](#CameraRunningLumaViewFirmwareError)
 - [`CameraSettingRejected`](#CameraSettingRejected)
 - [`CameraSettingUnsupportedError`](#CameraSettingUnsupportedError)
-- [`CameraSetupFailedError`](#CameraSetupFailedError)
-- [`CameraStopStalledNotice`](#CameraStopStalledNotice)
-- [`CameraStreamStalledError`](#CameraStreamStalledError)
 - [`CameraStreamStartFailedError`](#CameraStreamStartFailedError)
-- [`CameraUsbDriverUnusableError`](#CameraUsbDriverUnusableError)
 - [`CameraUsbLookupFailedError`](#CameraUsbLookupFailedError)
-- [`CameraUsbNotFoundError`](#CameraUsbNotFoundError)
-- [`CameraUsbOpenFailedError`](#CameraUsbOpenFailedError)
-- [`CameraWriteFailedError`](#CameraWriteFailedError)
 - [`CaptureError`](#CaptureError)
 - [`CaptureFailedError`](#CaptureFailedError)
-- [`CaptureLocationError`](#CaptureLocationError)
-- [`CapturePositionNotRecordedNotice`](#CapturePositionNotRecordedNotice)
 - [`CatalogNameRefusedError`](#CatalogNameRefusedError)
-- [`CellCountScaleDroppedNotice`](#CellCountScaleDroppedNotice)
-- [`ChannelBlockSupersededNotice`](#ChannelBlockSupersededNotice)
-- [`ChannelBlockUnusableNotice`](#ChannelBlockUnusableNotice)
-- [`ChannelRowsSkippedNotice`](#ChannelRowsSkippedNotice)
-- [`ChannelSettingCappedNotice`](#ChannelSettingCappedNotice)
 - [`ClaimStillLentError`](#ClaimStillLentError)
 - [`CompositeFailedError`](#CompositeFailedError)
 - [`ConfigError`](#ConfigError)
-- [`ConfigReadError`](#ConfigReadError)
 - [`ConfigurationDefectError`](#ConfigurationDefectError)
 - [`ControlSessionRefusedError`](#ControlSessionRefusedError)
 - [`DiagnosticRefusedError`](#DiagnosticRefusedError)
-- [`DriverDeclinedError`](#DriverDeclinedError)
 - [`DriverNotLiveError`](#DriverNotLiveError)
-- [`DuplicateCaptureFilenamesNotice`](#DuplicateCaptureFilenamesNotice)
-- [`ExposureAtMaximumNotice`](#ExposureAtMaximumNotice)
-- [`ExposureAtMinimumNotice`](#ExposureAtMinimumNotice)
-- [`FalsifyingChangeInFlightError`](#FalsifyingChangeInFlightError)
 - [`Fault`](#Fault)
 - [`FileWriterNotStuckError`](#FileWriterNotStuckError)
-- [`FileWriterReplacedError`](#FileWriterReplacedError)
-- [`FileWriterStalledError`](#FileWriterStalledError)
-- [`FocusKeptNotice`](#FocusKeptNotice)
 - [`FocusNotSavedError`](#FocusNotSavedError)
-- [`FocusNotWrittenError`](#FocusNotWrittenError)
 - [`FrameDepthError`](#FrameDepthError)
-- [`FrameHandlerRemovedError`](#FrameHandlerRemovedError)
-- [`FrameRefittedNotice`](#FrameRefittedNotice)
 - [`HardwareCommandRefusedError`](#HardwareCommandRefusedError)
 - [`HardwareError`](#HardwareError)
 - [`HoldEndedError`](#HoldEndedError)
 - [`HomingFailedError`](#HomingFailedError)
 - [`HomingFaultError`](#HomingFaultError)
 - [`HomingStoppedError`](#HomingStoppedError)
-- [`HyperstackNotBuiltError`](#HyperstackNotBuiltError)
-- [`HyperstacksSavedNotice`](#HyperstacksSavedNotice)
-- [`HyperstacksSavingNotice`](#HyperstacksSavingNotice)
 - [`ImageSaveError`](#ImageSaveError)
-- [`InputFramesUnusableError`](#InputFramesUnusableError)
 - [`InstallationFileError`](#InstallationFileError)
-- [`KeepAwakeNotHeldNotice`](#KeepAwakeNotHeldNotice)
 - [`LaneCallStillRunningError`](#LaneCallStillRunningError)
-- [`LedBoardUnavailableError`](#LedBoardUnavailableError)
-- [`LedFirmwareWedgedError`](#LedFirmwareWedgedError)
-- [`LedSafetyOffNotTakenError`](#LedSafetyOffNotTakenError)
 - [`LiveFolderFileNotWrittenError`](#LiveFolderFileNotWrittenError)
 - [`LiveFolderPathRefusedError`](#LiveFolderPathRefusedError)
 - [`LoggingConfigurationRefusedError`](#LoggingConfigurationRefusedError)
-- [`LowSystemResourcesNotice`](#LowSystemResourcesNotice)
-- [`MotionInterlockError`](#MotionInterlockError)
-- [`MotionNotCompletedError`](#MotionNotCompletedError)
-- [`MotorBoardUnavailableError`](#MotorBoardUnavailableError)
 - [`MotorStopFailedError`](#MotorStopFailedError)
 - [`MoveFaultError`](#MoveFaultError)
 - [`MoveNotCompletedError`](#MoveNotCompletedError)
 - [`MoveStoppedError`](#MoveStoppedError)
 - [`MoveWaitExpiredError`](#MoveWaitExpiredError)
-- [`NoHardwareDetectedNotice`](#NoHardwareDetectedNotice)
 - [`NoWireFormError`](#NoWireFormError)
 - [`Notice`](#Notice)
 - [`ObjectiveUnknownError`](#ObjectiveUnknownError)
-- [`OperationSettleRefusedError`](#OperationSettleRefusedError)
 - [`OperationWaitExpiredError`](#OperationWaitExpiredError)
-- [`PackagesNotAsPinnedError`](#PackagesNotAsPinnedError)
 - [`PixelSizeUnknownError`](#PixelSizeUnknownError)
-- [`PluginError`](#PluginError)
-- [`PluginFailedError`](#PluginFailedError)
-- [`PluginNotLoadedError`](#PluginNotLoadedError)
-- [`PluginProcessorSkippedError`](#PluginProcessorSkippedError)
 - [`PluginRegistrationError`](#PluginRegistrationError)
 - [`PositionOutOfRangeError`](#PositionOutOfRangeError)
 - [`PostProcessingFailedError`](#PostProcessingFailedError)
@@ -401,50 +338,21 @@ NaN stays a NaN, and a key keeps its type.
 - [`ProtocolNotSavedError`](#ProtocolNotSavedError)
 - [`ProtocolRunRefusedError`](#ProtocolRunRefusedError)
 - [`ProtocolScheduleRefusedError`](#ProtocolScheduleRefusedError)
-- [`ProtocolStepsInvalidNotice`](#ProtocolStepsInvalidNotice)
 - [`Quiet`](#Quiet)
-- [`RecordIncompleteError`](#RecordIncompleteError)
-- [`RecordingDetailsNotSavedError`](#RecordingDetailsNotSavedError)
-- [`RecordingFinalizeError`](#RecordingFinalizeError)
-- [`RecordingFramesUnstampedError`](#RecordingFramesUnstampedError)
-- [`RecordingPositionNotRecordedNotice`](#RecordingPositionNotRecordedNotice)
 - [`RecordingRefusedError`](#RecordingRefusedError)
-- [`RecordingSavedLateNotice`](#RecordingSavedLateNotice)
-- [`RecordingStoppedError`](#RecordingStoppedError)
 - [`Refusal`](#Refusal)
 - [`RestServerNotStartedError`](#RestServerNotStartedError)
 - [`RunCheckFailedError`](#RunCheckFailedError)
-- [`RunCleanupFailedError`](#RunCleanupFailedError)
-- [`RunEndedByStopNotice`](#RunEndedByStopNotice)
-- [`RunFailedError`](#RunFailedError)
-- [`RunFailedToStartError`](#RunFailedToStartError)
-- [`RunFilesNotWrittenError`](#RunFilesNotWrittenError)
-- [`RunImagesNotSavedError`](#RunImagesNotSavedError)
-- [`RunIncompleteError`](#RunIncompleteError)
 - [`RunWaitExpiredError`](#RunWaitExpiredError)
-- [`RunWriteRefusedError`](#RunWriteRefusedError)
 - [`ScopeDisconnectError`](#ScopeDisconnectError)
 - [`ScopeInUseError`](#ScopeInUseError)
-- [`ScopeModelDeferredNotice`](#ScopeModelDeferredNotice)
-- [`ServerRefusedError`](#ServerRefusedError)
 - [`SessionClosingError`](#SessionClosingError)
 - [`SettingRefusedError`](#SettingRefusedError)
 - [`SettingsFileError`](#SettingsFileError)
 - [`SettingsFileNotReplacedError`](#SettingsFileNotReplacedError)
-- [`SettingsFileNotWrittenError`](#SettingsFileNotWrittenError)
-- [`SettingsNotSavedNotice`](#SettingsNotSavedNotice)
-- [`SimulatorTierFallbackNotice`](#SimulatorTierFallbackNotice)
-- [`SingleScanNotice`](#SingleScanNotice)
-- [`SlowFileWritesNotice`](#SlowFileWritesNotice)
 - [`StepEditRefusedError`](#StepEditRefusedError)
 - [`StepNotFoundError`](#StepNotFoundError)
-- [`StoredSettingReplacedNotice`](#StoredSettingReplacedNotice)
 - [`SupportReportNotSavedError`](#SupportReportNotSavedError)
-- [`ValueClampedNotice`](#ValueClampedNotice)
-- [`VideoFramesDroppedError`](#VideoFramesDroppedError)
-- [`VideoNotFinishedError`](#VideoNotFinishedError)
-- [`VideoWriterFailedError`](#VideoWriterFailedError)
-- [`WindowsUpdateNotice`](#WindowsUpdateNotice)
 
 **Tables**
 
@@ -615,7 +523,7 @@ The session.
 
 **Outcomes**
 
-- [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_ended`
+- [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_ended`](#reason-control_session_ended)
 
 <a id="ScopeSession.add_outcome_listener"></a>
 ### `ScopeSession.add_outcome_listener`
@@ -758,10 +666,10 @@ slices when stacked.
 
 **Outcomes by REST status**
 
-- 409: [`AxisMovingError`](#AxisMovingError): `axis_moving`; [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `position_unknown`, `no_acquiring_channel`; [`ObjectiveUnknownError`](#ObjectiveUnknownError): `slot_unassigned`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `step_position_missing`, `positions_outside_travel`, `zstack_not_configured`, `positions_unreachable`, `zslices_outside_travel`; [`ArgumentRefusedError`](#ArgumentRefusedError): `channel_unknown`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_on_this_scope`; [`StepNotFoundError`](#StepNotFoundError): `no_such_step`; [`StepEditRefusedError`](#StepEditRefusedError): `step_value_refused`
-- 500: [`ConfigurationDefectError`](#ConfigurationDefectError): `channels_unresolved`
-- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_connected`; [`SessionClosingError`](#SessionClosingError): `session_closing`
+- 409: [`AxisMovingError`](#AxisMovingError): [`axis_moving`](#reason-axis_moving); [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`position_unknown`](#reason-position_unknown), [`no_acquiring_channel`](#reason-no_acquiring_channel); [`ObjectiveUnknownError`](#ObjectiveUnknownError): [`slot_unassigned`](#reason-slot_unassigned); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`step_position_missing`](#reason-step_position_missing), [`positions_outside_travel`](#reason-positions_outside_travel), [`zstack_not_configured`](#reason-zstack_not_configured), [`positions_unreachable`](#reason-positions_unreachable), [`zslices_outside_travel`](#reason-zslices_outside_travel); [`ArgumentRefusedError`](#ArgumentRefusedError): [`channel_unknown`](#reason-channel_unknown); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_on_this_scope`](#reason-not_on_this_scope); [`StepNotFoundError`](#StepNotFoundError): [`no_such_step`](#reason-no_such_step); [`StepEditRefusedError`](#StepEditRefusedError): [`step_value_refused`](#reason-step_value_refused)
+- 500: [`ConfigurationDefectError`](#ConfigurationDefectError): [`channels_unresolved`](#reason-channels_unresolved)
+- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected); [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="ScopeSession.app_version"></a>
 ### `ScopeSession.app_version`
@@ -812,10 +720,10 @@ Z and keeps its spacing. Returns how many steps took it.
 
 **Outcomes by REST status**
 
-- 409: [`AxisStateUnknownError`](#AxisStateUnknownError): `position_unknown`; [`AxisMovingError`](#AxisMovingError): `axis_moving`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `positions_unreachable`; [`ArgumentRefusedError`](#ArgumentRefusedError): `channel_unknown`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_on_this_scope`
-- 500: [`ConfigurationDefectError`](#ConfigurationDefectError): `channels_unresolved`
-- 503: [`SessionClosingError`](#SessionClosingError): `session_closing`
+- 409: [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown); [`AxisMovingError`](#AxisMovingError): [`axis_moving`](#reason-axis_moving); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`positions_unreachable`](#reason-positions_unreachable); [`ArgumentRefusedError`](#ArgumentRefusedError): [`channel_unknown`](#reason-channel_unknown); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_on_this_scope`](#reason-not_on_this_scope)
+- 500: [`ConfigurationDefectError`](#ConfigurationDefectError): [`channels_unresolved`](#reason-channels_unresolved)
+- 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="ScopeSession.apply_remedy"></a>
 ### `ScopeSession.apply_remedy`
@@ -852,10 +760,10 @@ The remedy's own answer: `recover_file_writer` answers how many of the run's ima
 
 **Outcomes by REST status**
 
-- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `exclusive_activity_running`; [`FileWriterNotStuckError`](#FileWriterNotStuckError): `file_writer_not_stuck`; [`CameraDriverRepairRefusedError`](#CameraDriverRepairRefusedError): `no_classic_plugged_in`, `repair_declined`, `driver_not_accepted`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`CameraDriverRepairRefusedError`](#CameraDriverRepairRefusedError): `repair_needs_windows`, `repair_needs_installed_build`, `repair_needs_driver_package`, `no_classic_bindings`, `driver_already_ours`
-- 500: [`CameraDriverRepairFailedError`](#CameraDriverRepairFailedError): `camera_driver_repair_failed`; [`CameraUsbLookupFailedError`](#CameraUsbLookupFailedError): `camera_usb_lookup_failed`
-- 503: [`SessionClosingError`](#SessionClosingError): `session_closing`
+- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running); [`FileWriterNotStuckError`](#FileWriterNotStuckError): [`file_writer_not_stuck`](#reason-file_writer_not_stuck); [`CameraDriverRepairRefusedError`](#CameraDriverRepairRefusedError): [`no_classic_plugged_in`](#reason-no_classic_plugged_in), [`repair_declined`](#reason-repair_declined), [`driver_not_accepted`](#reason-driver_not_accepted); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`CameraDriverRepairRefusedError`](#CameraDriverRepairRefusedError): [`repair_needs_windows`](#reason-repair_needs_windows), [`repair_needs_installed_build`](#reason-repair_needs_installed_build), [`repair_needs_driver_package`](#reason-repair_needs_driver_package), [`no_classic_bindings`](#reason-no_classic_bindings), [`driver_already_ours`](#reason-driver_already_ours)
+- 500: [`CameraDriverRepairFailedError`](#CameraDriverRepairFailedError): [`camera_driver_repair_failed`](#reason-camera_driver_repair_failed); [`CameraUsbLookupFailedError`](#CameraUsbLookupFailedError): [`camera_usb_lookup_failed`](#reason-camera_usb_lookup_failed)
+- 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="ScopeSession.apply_tiling"></a>
 ### `ScopeSession.apply_tiling`
@@ -885,9 +793,9 @@ protocol's own plate.
 
 **Outcomes by REST status**
 
-- 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `tiling_unknown`, `already_tiled`, `step_position_missing`, `objective_not_in_catalog`, `tiling_scale_unknown`, `positions_unreachable`, `tiles_outside_travel`; [`CatalogNameRefusedError`](#CatalogNameRefusedError): `labware_unknown`
-- 503: [`SessionClosingError`](#SessionClosingError): `session_closing`
+- 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`tiling_unknown`](#reason-tiling_unknown), [`already_tiled`](#reason-already_tiled), [`step_position_missing`](#reason-step_position_missing), [`objective_not_in_catalog`](#reason-objective_not_in_catalog), [`tiling_scale_unknown`](#reason-tiling_scale_unknown), [`positions_unreachable`](#reason-positions_unreachable), [`tiles_outside_travel`](#reason-tiles_outside_travel); [`CatalogNameRefusedError`](#CatalogNameRefusedError): [`labware_unknown`](#reason-labware_unknown)
+- 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="ScopeSession.apply_zstacking"></a>
 ### `ScopeSession.apply_zstacking`
@@ -917,9 +825,9 @@ writes those settings first.
 
 **Outcomes by REST status**
 
-- 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `zstack_not_configured`, `positions_unreachable`, `step_position_missing`, `zslices_outside_travel`
-- 503: [`SessionClosingError`](#SessionClosingError): `session_closing`
+- 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`zstack_not_configured`](#reason-zstack_not_configured), [`positions_unreachable`](#reason-positions_unreachable), [`step_position_missing`](#reason-step_position_missing), [`zslices_outside_travel`](#reason-zslices_outside_travel)
+- 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="ScopeSession.assign_turret_objective"></a>
 ### `ScopeSession.assign_turret_objective`
@@ -952,9 +860,9 @@ under a hold too.
 
 **Outcomes by REST status**
 
-- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `exclusive_activity_running`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `axis_absent`; [`PositionOutOfRangeError`](#PositionOutOfRangeError): `position_out_of_range`; [`CatalogNameRefusedError`](#CatalogNameRefusedError): `objective_not_in_catalog`
-- 503: [`SessionClosingError`](#SessionClosingError): `session_closing`
+- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent); [`PositionOutOfRangeError`](#PositionOutOfRangeError): [`position_out_of_range`](#reason-position_out_of_range); [`CatalogNameRefusedError`](#CatalogNameRefusedError): [`objective_not_in_catalog`](#reason-objective_not_in_catalog)
+- 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="ScopeSession.bookmark"></a>
 ### `ScopeSession.bookmark`
@@ -1055,7 +963,7 @@ bytes; a Python caller is handed the array.
 - `exclude_sources`: Hardware changes to ignore for validity, e.g. `(FrameValiditySource.Z_MOVE,)`. The frame returned can predate an excluded change, so a frame that is measured or recorded never excludes one.
 - `all_ones_check`: Measure the frame's saturation: a blown frame is grabbed again once and, blown again, kept; the record carries the fraction either way. False leaves both None.
 - `timeout_s`: Seconds each grab keeps taking frames for one that passes its checks, once the stale frames are passed over, from 0 to 30 days; 0, the default, gives each grab one try.
-- `frames_summed`: How many frames are summed into the image; above 100, 100 are, the record's `frames_summed` says 100, and the capture, once taken, reports one `ValueClampedNotice`.
+- `frames_summed`: How many frames are summed into the image; above 100, 100 are, the record's `frames_summed` says 100, and the capture, once taken, reports one `'value_clamped'` notice.
 - `sum_delay_s`: The wait, in seconds, between summed frames.
 - `sum_iteration_callback`: Called after each summed frame with how far the sum has got (`SumProgress`), on the camera's lane; None calls nothing. A still of one frame calls nothing.
 - `exposed_after_call`: True keeps only a frame exposed after this call, for a caller that changed what the camera sees outside LVP (its own light or shutter) and waited for it to settle. False (the default) waits for LVP's own changes only, so the frame can predate a change made outside LVP.
@@ -1071,14 +979,16 @@ CapturedStill: The image and the instrument's record of its frame.
 - `ConfigurationDefectError`: `'channels_unresolved'`, this scope's channels could not be resolved. Nothing is captured.
 - `CaptureFailedError`: `'no_frame'`, the camera delivered none within its grab window; `'deadline_expired'`, changes kept landing until the deadline passed; `'no_fresh_frame'`, frames came but none within the grab's bound counted for the `setting` changed; `'chunk_rejected'`, frames counted but none at the `setting` asked; `'record_read_failed'`, a frame came but the camera did not answer a read of the gain, exposure or black level its record needs, so it was not kept.
 - `CameraSettingRejected`: given `channel`, the camera did not take one of its settings: `'camera_rejected'`, it refused one or its driver raised from the write (chained); `'camera_no_answer'`, it answered neither of two tries, so whether it took it is not known; `'camera_read_failed'`, the camera's gain and exposure range could not be read, so none was sent. Nothing was captured.
+- `FrameDepthError`: `'frame_depth_exceeded'`, the frame holds a value above the significant bits it states, so it cannot be scaled; a fault in what wrote it.
 
 **Outcomes**
 
-- [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `camera_not_streaming`, `channel_not_shown`, `other_led_lit`, `exclusive_activity_running`, `not_on_this_scope`, `not_connected`
-- [`ArgumentRefusedError`](#ArgumentRefusedError): `channel_unknown`, `out_of_range`, `not_a_number`
-- [`ConfigurationDefectError`](#ConfigurationDefectError): `channels_unresolved`
-- [`CaptureFailedError`](#CaptureFailedError): `no_frame`, `deadline_expired`, `no_fresh_frame`, `chunk_rejected`, `record_read_failed`
-- [`CameraSettingRejected`](#CameraSettingRejected): `camera_rejected`, `camera_no_answer`, `camera_read_failed`
+- [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`camera_not_streaming`](#reason-camera_not_streaming), [`channel_not_shown`](#reason-channel_not_shown), [`other_led_lit`](#reason-other_led_lit), [`exclusive_activity_running`](#reason-exclusive_activity_running), [`not_on_this_scope`](#reason-not_on_this_scope), [`not_connected`](#reason-not_connected)
+- [`ArgumentRefusedError`](#ArgumentRefusedError): [`channel_unknown`](#reason-channel_unknown), [`out_of_range`](#reason-out_of_range), [`not_a_number`](#reason-not_a_number)
+- [`ConfigurationDefectError`](#ConfigurationDefectError): [`channels_unresolved`](#reason-channels_unresolved)
+- [`CaptureFailedError`](#CaptureFailedError): [`no_frame`](#reason-no_frame), [`deadline_expired`](#reason-deadline_expired), [`no_fresh_frame`](#reason-no_fresh_frame), [`chunk_rejected`](#reason-chunk_rejected), [`record_read_failed`](#reason-record_read_failed)
+- [`CameraSettingRejected`](#CameraSettingRejected): [`camera_rejected`](#reason-camera_rejected), [`camera_no_answer`](#reason-camera_no_answer), [`camera_read_failed`](#reason-camera_read_failed)
+- [`FrameDepthError`](#FrameDepthError): [`frame_depth_exceeded`](#reason-frame_depth_exceeded)
 
 <a id="ScopeSession.channel_auto_gain_lock"></a>
 ### `ScopeSession.channel_auto_gain_lock`
@@ -1112,7 +1022,7 @@ session started.
 
 **Outcomes by REST status**
 
-- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): `channel_unknown`
+- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`channel_unknown`](#reason-channel_unknown)
 
 <a id="ScopeSession.channel_colors"></a>
 ### `ScopeSession.channel_colors`
@@ -1141,7 +1051,7 @@ release's, so a folder captured on another unit still has one.
 
 **Outcomes by REST status**
 
-- 500: [`InstallationFileError`](#InstallationFileError): `installation_file_unusable`
+- 500: [`InstallationFileError`](#InstallationFileError): [`installation_file_unusable`](#reason-installation_file_unusable)
 
 <a id="ScopeSession.channel_settings"></a>
 ### `ScopeSession.channel_settings`
@@ -1170,7 +1080,7 @@ not changed.
 
 **Outcomes by REST status**
 
-- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): `channel_unknown`
+- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`channel_unknown`](#reason-channel_unknown)
 
 <a id="ScopeSession.channel_slider_maxima"></a>
 ### `ScopeSession.channel_slider_maxima`
@@ -1185,7 +1095,7 @@ Where `channel`'s manual exposure and illumination sliders stop.
 
 Display hints for a control, never a bound: a typed value may exceed
 either, up to the camera's or the LED board's limit; past it the
-write sets the limit and tells `ValueClampedNotice`. In-process
+write sets the limit and tells it, `'value_clamped'`. In-process
 only: a wire client reads the bounds in
 `scope.camera.setting_limits` and `scope.capabilities.led_max_ma`.
 The illumination maximum is None for a channel with no LED on this
@@ -1203,7 +1113,7 @@ is answered whatever the camera's.
 
 **Outcomes**
 
-- [`ArgumentRefusedError`](#ArgumentRefusedError): `channel_unknown`
+- [`ArgumentRefusedError`](#ArgumentRefusedError): [`channel_unknown`](#reason-channel_unknown)
 
 <a id="ScopeSession.clear_turret_objective"></a>
 ### `ScopeSession.clear_turret_objective`
@@ -1232,9 +1142,9 @@ capture refused for that afterwards if the clear is in the record.
 
 **Outcomes by REST status**
 
-- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `exclusive_activity_running`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `axis_absent`; [`PositionOutOfRangeError`](#PositionOutOfRangeError): `position_out_of_range`
-- 503: [`SessionClosingError`](#SessionClosingError): `session_closing`
+- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent); [`PositionOutOfRangeError`](#PositionOutOfRangeError): [`position_out_of_range`](#reason-position_out_of_range)
+- 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="ScopeSession.confirm_objective"></a>
 ### `ScopeSession.confirm_objective`
@@ -1271,10 +1181,10 @@ active objective changed.
 
 **Outcomes by REST status**
 
-- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `exclusive_activity_running`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): `slot_required`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `axis_absent`, `activity_ended`; [`CatalogNameRefusedError`](#CatalogNameRefusedError): `objective_not_in_catalog`; [`PositionOutOfRangeError`](#PositionOutOfRangeError): `position_out_of_range`
-- 500: [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
-- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `scope_disconnected`; [`SessionClosingError`](#SessionClosingError): `session_closing`
+- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`slot_required`](#reason-slot_required); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent), [`activity_ended`](#reason-activity_ended); [`CatalogNameRefusedError`](#CatalogNameRefusedError): [`objective_not_in_catalog`](#reason-objective_not_in_catalog); [`PositionOutOfRangeError`](#PositionOutOfRangeError): [`position_out_of_range`](#reason-position_out_of_range)
+- 500: [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`scope_disconnected`](#reason-scope_disconnected); [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="ScopeSession.control"></a>
 ### `ScopeSession.control`
@@ -1358,7 +1268,7 @@ settings, then the camera start gate released) and is torn down by
 - `no_engineering`: For Etaluma's own builds; a caller leaves it False. True makes `load_plugins` leave out the installed plugin named `etaluma_engineering`, as if it were not installed.
 - `simulated`: The scope a simulated session is built as and the faults it shows from bring-up on (`SimulatedScope`, the simulator surface's); None (the default) is the declared model with no fault. Refused unless `simulate`.
 - `outcome_listener`: Heard from before the scope is built, so it hears what bring-up reports; the session's `add_outcome_listener` says what it receives. A factory that raises takes it back; otherwise the session's `shutdown()` does.
-- `settings_file`: The file the session saves its settings to, one second after the first unsaved write and once at `shutdown()`, whole or not at all; the hosts name the installation's `user_settings_file(source_path)`. None (the default) saves nothing: a script's or a test's handed dict stays in memory. Writes are kept unsaved, and the session says so once (`SettingsNotSavedNotice`), while the settings are provisional or when the scope found no hardware at bring-up. Saving starts once the scope is up, so a factory that raises writes no file.
+- `settings_file`: The file the session saves its settings to, one second after the first unsaved write and once at `shutdown()`, whole or not at all; the hosts name the installation's `user_settings_file(source_path)`. None (the default) saves nothing: a script's or a test's handed dict stays in memory. Writes are kept unsaved, and the session says so once (`'settings_provisional'` or `'settings_unmeasured'`), while the settings are provisional or when the scope found no hardware at bring-up. Saving starts once the scope is up, so a factory that raises writes no file.
 - `on_progress`: Told before each of bring-up's steps (each part connected, then the scope configured), with the share of the steps already done, 0 to 75, and the step's words, on this call's thread, so a caller running this off its UI thread can say what bring-up is doing. A raise from it is a raise from here, and the teardown runs as for any other. None (the default) reports the steps to the log only.
 - `drawing_gpu`: The GPU the host's window draws on, as its OpenGL context names it, read on the thread that owns the context; the startup reading judges it against the discrete GPU of a PC Windows types as hybrid. None (the default) for a host with no window: nothing drawn is judged.
 
@@ -1373,12 +1283,12 @@ settings, then the camera start gate released) and is torn down by
 
 **Outcomes**
 
-- [`ScopeInUseError`](#ScopeInUseError): `scope_in_use`
-- [`ArgumentRefusedError`](#ArgumentRefusedError): `not_an_installation`, `needs_simulated_scope`, `needs_simulated_camera`, `not_injectable_on_board`, `fault_unknown`, `fault_bound`, `not_offered`, `wrong_kind`, `gain_range_inverted`, `needs_simulated_firmware`, `missing_key`
-- [`SettingRefusedError`](#SettingRefusedError): `wrong_kind`, `out_of_range`
-- [`CatalogNameRefusedError`](#CatalogNameRefusedError): `model_unknown`
-- [`InstallationFileError`](#InstallationFileError): `installation_file_unusable`
-- [`DriverNotLiveError`](#DriverNotLiveError): `driver_not_live`
+- [`ScopeInUseError`](#ScopeInUseError): [`scope_in_use`](#reason-scope_in_use)
+- [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_an_installation`](#reason-not_an_installation), [`needs_simulated_scope`](#reason-needs_simulated_scope), [`needs_simulated_camera`](#reason-needs_simulated_camera), [`not_injectable_on_board`](#reason-not_injectable_on_board), [`fault_unknown`](#reason-fault_unknown), [`fault_bound`](#reason-fault_bound), [`not_offered`](#reason-not_offered), [`wrong_kind`](#reason-wrong_kind), [`gain_range_inverted`](#reason-gain_range_inverted), [`needs_simulated_firmware`](#reason-needs_simulated_firmware), [`missing_key`](#reason-missing_key)
+- [`SettingRefusedError`](#SettingRefusedError): [`wrong_kind`](#reason-wrong_kind), [`out_of_range`](#reason-out_of_range)
+- [`CatalogNameRefusedError`](#CatalogNameRefusedError): [`model_unknown`](#reason-model_unknown)
+- [`InstallationFileError`](#InstallationFileError): [`installation_file_unusable`](#reason-installation_file_unusable)
+- [`DriverNotLiveError`](#DriverNotLiveError): [`driver_not_live`](#reason-driver_not_live)
 
 <a id="ScopeSession.create_empty_protocol"></a>
 ### `ScopeSession.create_empty_protocol`
@@ -1402,7 +1312,7 @@ carry the objective they were taken with.
 
 **Outcomes by REST status**
 
-- 422: [`ProtocolScheduleRefusedError`](#ProtocolScheduleRefusedError): `schedule_not_runnable`
+- 422: [`ProtocolScheduleRefusedError`](#ProtocolScheduleRefusedError): [`schedule_not_runnable`](#reason-schedule_not_runnable)
 
 <a id="ScopeSession.current_slot_objective_question"></a>
 ### `ScopeSession.current_slot_objective_question`
@@ -1439,7 +1349,7 @@ in memory like any other setting's, and not saved
 
 **Outcomes by REST status**
 
-- 409: [`ObjectiveUnknownError`](#ObjectiveUnknownError): `slot_unknown`
+- 409: [`ObjectiveUnknownError`](#ObjectiveUnknownError): [`slot_unknown`](#reason-slot_unknown)
 
 <a id="ScopeSession.delete_step"></a>
 ### `ScopeSession.delete_step`
@@ -1464,9 +1374,9 @@ Remove step `step_index` from `protocol`.
 
 **Outcomes by REST status**
 
-- 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`StepNotFoundError`](#StepNotFoundError): `no_such_step`
-- 503: [`SessionClosingError`](#SessionClosingError): `session_closing`
+- 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`StepNotFoundError`](#StepNotFoundError): [`no_such_step`](#reason-no_such_step)
+- 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="ScopeSession.diagnostic_claim"></a>
 ### `ScopeSession.diagnostic_claim`
@@ -1510,11 +1420,11 @@ The held claim.
 
 **Outcomes**
 
-- [`DiagnosticRefusedError`](#DiagnosticRefusedError): `exclusive_activity_running`
-- [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- [`ClaimStillLentError`](#ClaimStillLentError): `claim_still_lent`
-- [`CameraSettingRejected`](#CameraSettingRejected): `camera_rejected`, `camera_no_answer`, `camera_read_failed`
-- [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_connected`
+- [`DiagnosticRefusedError`](#DiagnosticRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running)
+- [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- [`ClaimStillLentError`](#ClaimStillLentError): [`claim_still_lent`](#reason-claim_still_lent)
+- [`CameraSettingRejected`](#CameraSettingRejected): [`camera_rejected`](#reason-camera_rejected), [`camera_no_answer`](#reason-camera_no_answer), [`camera_read_failed`](#reason-camera_read_failed)
+- [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected)
 
 <a id="ScopeSession.discard_pending_video"></a>
 ### `ScopeSession.discard_pending_video`
@@ -1538,8 +1448,8 @@ most, on disk but uncounted by the manifest and unnamed in
 
 **Outcomes by REST status**
 
-- 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 503: [`SessionClosingError`](#SessionClosingError): `session_closing`
+- 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="ScopeSession.end_control"></a>
 ### `ScopeSession.end_control`
@@ -1574,7 +1484,7 @@ The session ended.
 
 **Outcomes by REST status**
 
-- 422: [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_ended`
+- 422: [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_ended`](#reason-control_session_ended)
 
 <a id="ScopeSession.engineering_mode"></a>
 ### `ScopeSession.engineering_mode`
@@ -1633,21 +1543,21 @@ refuses. A refusal names `go_to_step`.
 
 **Outcomes**
 
-- [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `turret_objectives_unassigned`, `turret_slot_reassigned`, `turret_slot_ambiguous`, `objective_not_mounted`, `step_position_missing`, `values_out_of_range`
-- [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `exclusive_activity_running`, `not_on_this_scope`, `activity_ended`, `not_connected`, `scope_disconnected`
-- [`AxisStateUnknownError`](#AxisStateUnknownError): `position_unknown`
-- [`MoveStoppedError`](#MoveStoppedError): `stopped`, `lid_open_mid_move`, `superseded`
-- [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- [`StepNotFoundError`](#StepNotFoundError): `no_such_step`
-- [`ArgumentRefusedError`](#ArgumentRefusedError): `channel_unknown`, `gain_range_inverted`
-- [`PositionOutOfRangeError`](#PositionOutOfRangeError): `position_out_of_range`
-- [`BlockingCallRefusedError`](#BlockingCallRefusedError): `wait_on_ui_thread`, `blocking_on_worker`, `blocking_inline`
-- [`ConfigurationDefectError`](#ConfigurationDefectError): `channels_unresolved`
-- [`CameraSettingRejected`](#CameraSettingRejected): `camera_read_failed`, `camera_rejected`, `camera_no_answer`
-- [`MoveFaultError`](#MoveFaultError): `driver_failed`, `stalled`, `board_lost`, `position_unread_after_move`, `status_unread`, `monitor_ended_mid_move`, `faulted`
-- [`MotorStopFailedError`](#MotorStopFailedError): `motor_stop_failed`
-- [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
-- [`SessionClosingError`](#SessionClosingError): `session_closing`
+- [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`turret_objectives_unassigned`](#reason-turret_objectives_unassigned), [`turret_slot_reassigned`](#reason-turret_slot_reassigned), [`turret_slot_ambiguous`](#reason-turret_slot_ambiguous), [`objective_not_mounted`](#reason-objective_not_mounted), [`step_position_missing`](#reason-step_position_missing), [`values_out_of_range`](#reason-values_out_of_range)
+- [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running), [`not_on_this_scope`](#reason-not_on_this_scope), [`activity_ended`](#reason-activity_ended), [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
+- [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown)
+- [`MoveStoppedError`](#MoveStoppedError): [`stopped`](#reason-stopped), [`lid_open_mid_move`](#reason-lid_open_mid_move), [`superseded`](#reason-superseded)
+- [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- [`StepNotFoundError`](#StepNotFoundError): [`no_such_step`](#reason-no_such_step)
+- [`ArgumentRefusedError`](#ArgumentRefusedError): [`channel_unknown`](#reason-channel_unknown), [`gain_range_inverted`](#reason-gain_range_inverted)
+- [`PositionOutOfRangeError`](#PositionOutOfRangeError): [`position_out_of_range`](#reason-position_out_of_range)
+- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread), [`blocking_on_worker`](#reason-blocking_on_worker), [`blocking_inline`](#reason-blocking_inline)
+- [`ConfigurationDefectError`](#ConfigurationDefectError): [`channels_unresolved`](#reason-channels_unresolved)
+- [`CameraSettingRejected`](#CameraSettingRejected): [`camera_read_failed`](#reason-camera_read_failed), [`camera_rejected`](#reason-camera_rejected), [`camera_no_answer`](#reason-camera_no_answer)
+- [`MoveFaultError`](#MoveFaultError): [`driver_failed`](#reason-driver_failed), [`stalled`](#reason-stalled), [`board_lost`](#reason-board_lost), [`position_unread_after_move`](#reason-position_unread_after_move), [`status_unread`](#reason-status_unread), [`monitor_ended_mid_move`](#reason-monitor_ended_mid_move), [`faulted`](#reason-faulted)
+- [`MotorStopFailedError`](#MotorStopFailedError): [`motor_stop_failed`](#reason-motor_stop_failed)
+- [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="ScopeSession.start_go_to_step"></a>
 ### `ScopeSession.start_go_to_step`
@@ -1706,7 +1616,7 @@ it is refused on the UI thread: call it from a worker.
 **Raises**
 
 - `StepNotFoundError`: `step_index` is not a step of `protocol`. Nothing changes.
-- `ProtocolRunRefusedError`: `'step_position_missing'`, the step has no position on an axis the scope drives. This scope cannot put the step's objective in the light path: on a turret scope `'turret_objectives_unassigned'`, no slot carries it, or `'turret_slot_reassigned'` or `'turret_slot_ambiguous'`, the slot the step meant is no longer one slot carrying it; without a turret `'objective_not_mounted'`, it is not the selected objective. `'values_out_of_range'`, a value the step would store in its channels is outside its channel setting's range, each named by column and bound. Nothing changes. A value past the hardware's limit is stored at the limit and told (`ValueClampedNotice`).
+- `ProtocolRunRefusedError`: `'step_position_missing'`, the step has no position on an axis the scope drives. This scope cannot put the step's objective in the light path: on a turret scope `'turret_objectives_unassigned'`, no slot carries it, or `'turret_slot_reassigned'` or `'turret_slot_ambiguous'`, the slot the step meant is no longer one slot carrying it; without a turret `'objective_not_mounted'`, it is not the selected objective. `'values_out_of_range'`, a value the step would store in its channels is outside its channel setting's range, each named by column and bound. Nothing changes. A value past the hardware's limit is stored at the limit and told, a `value_clamped` notice, not refused.
 - `ArgumentRefusedError`: `'channel_unknown'`, the step's color is not a channel; `'gain_range_inverted'`, the step turns auto-gain on while the stored auto-gain range has its minimum gain above its maximum. Nothing changes.
 - `ConfigurationDefectError`: `'channels_unresolved'`, this scope's channels could not be resolved. Nothing changes.
 - `AxisStateUnknownError`: an axis the step moves does not know its position. Nothing changes.
@@ -1729,10 +1639,10 @@ raise goes on as it is.
 
 The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
-- 409: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `turret_objectives_unassigned`, `turret_slot_reassigned`, `turret_slot_ambiguous`, `objective_not_mounted`; [`AxisStateUnknownError`](#AxisStateUnknownError): `position_unknown`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `exclusive_activity_running`; [`MoveStoppedError`](#MoveStoppedError): `stopped`, `lid_open_mid_move`, `superseded`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`StepNotFoundError`](#StepNotFoundError): `no_such_step`; [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `step_position_missing`, `values_out_of_range`; [`ArgumentRefusedError`](#ArgumentRefusedError): `channel_unknown`, `gain_range_inverted`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_on_this_scope`, `activity_ended`; [`PositionOutOfRangeError`](#PositionOutOfRangeError): `position_out_of_range`
-- 500: [`ConfigurationDefectError`](#ConfigurationDefectError): `channels_unresolved`; [`MoveFaultError`](#MoveFaultError): `driver_failed`, `board_lost`, `stalled`, `position_unread_after_move`, `status_unread`, `monitor_ended_mid_move`, `faulted`; [`CameraSettingRejected`](#CameraSettingRejected): `camera_read_failed`, `camera_rejected`, `camera_no_answer`; [`MotorStopFailedError`](#MotorStopFailedError): `motor_stop_failed`; [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
-- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_connected`, `scope_disconnected`; [`SessionClosingError`](#SessionClosingError): `session_closing`
+- 409: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`turret_objectives_unassigned`](#reason-turret_objectives_unassigned), [`turret_slot_reassigned`](#reason-turret_slot_reassigned), [`turret_slot_ambiguous`](#reason-turret_slot_ambiguous), [`objective_not_mounted`](#reason-objective_not_mounted); [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running); [`MoveStoppedError`](#MoveStoppedError): [`stopped`](#reason-stopped), [`lid_open_mid_move`](#reason-lid_open_mid_move), [`superseded`](#reason-superseded); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`StepNotFoundError`](#StepNotFoundError): [`no_such_step`](#reason-no_such_step); [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`step_position_missing`](#reason-step_position_missing), [`values_out_of_range`](#reason-values_out_of_range); [`ArgumentRefusedError`](#ArgumentRefusedError): [`channel_unknown`](#reason-channel_unknown), [`gain_range_inverted`](#reason-gain_range_inverted); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_on_this_scope`](#reason-not_on_this_scope), [`activity_ended`](#reason-activity_ended); [`PositionOutOfRangeError`](#PositionOutOfRangeError): [`position_out_of_range`](#reason-position_out_of_range)
+- 500: [`ConfigurationDefectError`](#ConfigurationDefectError): [`channels_unresolved`](#reason-channels_unresolved); [`MoveFaultError`](#MoveFaultError): [`driver_failed`](#reason-driver_failed), [`board_lost`](#reason-board_lost), [`stalled`](#reason-stalled), [`position_unread_after_move`](#reason-position_unread_after_move), [`status_unread`](#reason-status_unread), [`monitor_ended_mid_move`](#reason-monitor_ended_mid_move), [`faulted`](#reason-faulted); [`CameraSettingRejected`](#CameraSettingRejected): [`camera_read_failed`](#reason-camera_read_failed), [`camera_rejected`](#reason-camera_rejected), [`camera_no_answer`](#reason-camera_no_answer); [`MotorStopFailedError`](#MotorStopFailedError): [`motor_stop_failed`](#reason-motor_stop_failed); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected); [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="ScopeSession.held_by_other"></a>
 ### `ScopeSession.held_by_other`
@@ -1771,7 +1681,7 @@ This PC's resources as read over the session's startup; None until its startup m
 
 Read once a session, over the window from `create` to the end of
 the first startup motion that ends as the motion's own (homed, a
-reported failed home, a skip, STOP). `LowSystemResourcesNotice`
+reported failed home, a skip, STOP). `'low_system_resources'`
 was told then when anything in it was past its line; a client that
 connected afterwards reads it here, or in `status`.
 
@@ -1881,10 +1791,10 @@ The shown channel now.
 
 **Outcomes by REST status**
 
-- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `exclusive_activity_running`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_on_this_scope`, `activity_ended`
-- 500: [`ConfigurationDefectError`](#ConfigurationDefectError): `channels_unresolved`; [`CameraSettingRejected`](#CameraSettingRejected): `camera_rejected`, `camera_no_answer`, `camera_read_failed`; [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
-- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_connected`, `scope_disconnected`
+- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_on_this_scope`](#reason-not_on_this_scope), [`activity_ended`](#reason-activity_ended)
+- 500: [`ConfigurationDefectError`](#ConfigurationDefectError): [`channels_unresolved`](#reason-channels_unresolved); [`CameraSettingRejected`](#CameraSettingRejected): [`camera_rejected`](#reason-camera_rejected), [`camera_no_answer`](#reason-camera_no_answer), [`camera_read_failed`](#reason-camera_read_failed); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
 
 <a id="ScopeSession.live_folder_listing"></a>
 ### `ScopeSession.live_folder_listing`
@@ -1917,7 +1827,7 @@ refuses it.
 
 **Outcomes by REST status**
 
-- 422: [`LiveFolderPathRefusedError`](#LiveFolderPathRefusedError): `path_not_found`, `not_a_folder`
+- 422: [`LiveFolderPathRefusedError`](#LiveFolderPathRefusedError): [`path_not_found`](#reason-path_not_found), [`not_a_folder`](#reason-not_a_folder)
 
 <a id="ScopeSession.live_folder_path"></a>
 ### `ScopeSession.live_folder_path`
@@ -1946,7 +1856,7 @@ or a stale setting.
 
 **Outcomes**
 
-- [`LiveFolderPathRefusedError`](#LiveFolderPathRefusedError): `capture_location_unusable`, `outside_live_folder`
+- [`LiveFolderPathRefusedError`](#LiveFolderPathRefusedError): [`capture_location_unusable`](#reason-capture_location_unusable), [`outside_live_folder`](#reason-outside_live_folder)
 
 <a id="ScopeSession.live_work"></a>
 ### `ScopeSession.live_work`
@@ -1999,7 +1909,7 @@ Call it once, after `create`.
 
 **Outcomes**
 
-- [`AlreadyStartedError`](#AlreadyStartedError): `plugins_loaded`
+- [`AlreadyStartedError`](#AlreadyStartedError): [`plugins_loaded`](#reason-plugins_loaded)
 
 <a id="ScopeSession.load_protocol"></a>
 ### `ScopeSession.load_protocol`
@@ -2035,16 +1945,17 @@ The protocol comes back with no unsaved changes, its file this one
 - `LiveFolderPathRefusedError`: `'path_not_found'`, nothing is at `file_path`; `'not_a_file'`, a folder is.
 - `ProtocolNotLoadedError`: The file is there and cannot be read.
 - `ProtocolFormatError`: The file is not a protocol LumaViewPro can take, or names a plate this installation's labware catalog does not have; refused before any protocol exists.
+- `ProtocolAsksForStimulationError`: `'stimulation_not_performed'`, a `ProtocolFormatError`: the file asks for stimulation, which this release does not perform.
 - `ProtocolRunRefusedError`: `'objective_not_mounted'`, `'objectives_require_turret'`, `'turret_objectives_unassigned'` or `'not_on_this_scope'`: the file holds a step this scope cannot perform; `'channel_unknown'`, a step names a channel no release has; `'values_out_of_range'`, its Layer Settings hold a value no channel setting takes; each the reason a run would give for the same file.
 - `ConfigurationDefectError`: `'channels_unresolved'`, this scope's channels could not be resolved, so no step can run.
 - `HardwareCommandRefusedError`: `'exclusive_activity_running'`, as `select_labware`; the scope stays on the plate it had.
 
 **Outcomes by REST status**
 
-- 409: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `objective_not_mounted`, `turret_objectives_unassigned`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `exclusive_activity_running`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`LiveFolderPathRefusedError`](#LiveFolderPathRefusedError): `path_not_found`, `not_a_file`; [`ProtocolFormatError`](#ProtocolFormatError): `protocol_invalid`; [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `objectives_require_turret`, `not_on_this_scope`, `channel_unknown`, `values_out_of_range`
-- 500: [`ProtocolNotLoadedError`](#ProtocolNotLoadedError): `protocol_not_loaded`; [`ConfigurationDefectError`](#ConfigurationDefectError): `channels_unresolved`
-- 503: [`SessionClosingError`](#SessionClosingError): `session_closing`
+- 409: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`objective_not_mounted`](#reason-objective_not_mounted), [`turret_objectives_unassigned`](#reason-turret_objectives_unassigned); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`LiveFolderPathRefusedError`](#LiveFolderPathRefusedError): [`path_not_found`](#reason-path_not_found), [`not_a_file`](#reason-not_a_file); [`ProtocolFormatError`](#ProtocolFormatError): [`protocol_invalid`](#reason-protocol_invalid); [`ProtocolAsksForStimulationError`](#ProtocolAsksForStimulationError): [`stimulation_not_performed`](#reason-stimulation_not_performed); [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`objectives_require_turret`](#reason-objectives_require_turret), [`not_on_this_scope`](#reason-not_on_this_scope), [`channel_unknown`](#reason-channel_unknown), [`values_out_of_range`](#reason-values_out_of_range)
+- 500: [`ProtocolNotLoadedError`](#ProtocolNotLoadedError): [`protocol_not_loaded`](#reason-protocol_not_loaded); [`ConfigurationDefectError`](#ConfigurationDefectError): [`channels_unresolved`](#reason-channels_unresolved)
+- 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="ScopeSession.load_user_settings"></a>
 ### `ScopeSession.load_user_settings`
@@ -2080,9 +1991,9 @@ called first opens no file.
 
 **Outcomes**
 
-- [`ArgumentRefusedError`](#ArgumentRefusedError): `not_an_installation`
-- [`SettingsFileError`](#SettingsFileError): `settings_file_unreadable`
-- [`InstallationFileError`](#InstallationFileError): `installation_file_unusable`
+- [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_an_installation`](#reason-not_an_installation)
+- [`SettingsFileError`](#SettingsFileError): [`settings_file_unreadable`](#reason-settings_file_unreadable)
+- [`InstallationFileError`](#InstallationFileError): [`installation_file_unusable`](#reason-installation_file_unusable)
 
 <a id="ScopeSession.make_logs_zip"></a>
 ### `ScopeSession.make_logs_zip`
@@ -2119,8 +2030,8 @@ Where the ZIP is, and the words that say where to send it.
 
 **Outcomes**
 
-- [`LiveFolderPathRefusedError`](#LiveFolderPathRefusedError): `not_a_folder`
-- [`SupportReportNotSavedError`](#SupportReportNotSavedError): `support_report_not_saved`
+- [`LiveFolderPathRefusedError`](#LiveFolderPathRefusedError): [`not_a_folder`](#reason-not_a_folder)
+- [`SupportReportNotSavedError`](#SupportReportNotSavedError): [`support_report_not_saved`](#reason-support_report_not_saved)
 
 <a id="ScopeSession.start_make_logs_zip"></a>
 ### `ScopeSession.start_make_logs_zip`
@@ -2157,7 +2068,7 @@ stop: once started it runs to its end.
 
 The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
-- 503: [`SessionClosingError`](#SessionClosingError): `session_closing`
+- 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="ScopeSession.make_support_report"></a>
 ### `ScopeSession.make_support_report`
@@ -2199,8 +2110,8 @@ Where the ZIP is, and the words that say where to send it.
 
 **Outcomes**
 
-- [`LiveFolderPathRefusedError`](#LiveFolderPathRefusedError): `not_a_folder`
-- [`SupportReportNotSavedError`](#SupportReportNotSavedError): `support_report_not_saved`
+- [`LiveFolderPathRefusedError`](#LiveFolderPathRefusedError): [`not_a_folder`](#reason-not_a_folder)
+- [`SupportReportNotSavedError`](#SupportReportNotSavedError): [`support_report_not_saved`](#reason-support_report_not_saved)
 
 <a id="ScopeSession.start_make_support_report"></a>
 ### `ScopeSession.start_make_support_report`
@@ -2240,7 +2151,7 @@ started during either waits for it to end.
 
 The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
-- 503: [`SessionClosingError`](#SessionClosingError): `session_closing`
+- 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="ScopeSession.model_at_next_start"></a>
 ### `ScopeSession.model_at_next_start`
@@ -2304,8 +2215,8 @@ which `add_step` fills at the current position.
 
 **Outcomes by REST status**
 
-- 409: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `no_acquiring_channel`; [`ObjectiveUnknownError`](#ObjectiveUnknownError): `slot_unknown`, `slot_unassigned`, `not_in_catalog`, `none_selected`; [`AxisStateUnknownError`](#AxisStateUnknownError): `position_unknown`; [`AxisMovingError`](#AxisMovingError): `axis_moving`
-- 422: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `tiling_unknown`, `overlap_out_of_range`, `tiles_outside_travel`, `zstack_not_configured`, `positions_unreachable`, `zslices_outside_travel`; [`ProtocolScheduleRefusedError`](#ProtocolScheduleRefusedError): `schedule_not_runnable`
+- 409: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`no_acquiring_channel`](#reason-no_acquiring_channel); [`ObjectiveUnknownError`](#ObjectiveUnknownError): [`slot_unknown`](#reason-slot_unknown), [`slot_unassigned`](#reason-slot_unassigned), [`not_in_catalog`](#reason-not_in_catalog), [`none_selected`](#reason-none_selected); [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown); [`AxisMovingError`](#AxisMovingError): [`axis_moving`](#reason-axis_moving)
+- 422: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`tiling_unknown`](#reason-tiling_unknown), [`overlap_out_of_range`](#reason-overlap_out_of_range), [`tiles_outside_travel`](#reason-tiles_outside_travel), [`zstack_not_configured`](#reason-zstack_not_configured), [`positions_unreachable`](#reason-positions_unreachable), [`zslices_outside_travel`](#reason-zslices_outside_travel); [`ProtocolScheduleRefusedError`](#ProtocolScheduleRefusedError): [`schedule_not_runnable`](#reason-schedule_not_runnable)
 
 <a id="ScopeSession.objective_id"></a>
 ### `ScopeSession.objective_id`
@@ -2330,7 +2241,7 @@ person has confirmed it. A display reads it as a state through
 
 **Outcomes by REST status**
 
-- 409: [`ObjectiveUnknownError`](#ObjectiveUnknownError): `slot_unknown`, `slot_unassigned`, `not_in_catalog`, `none_selected`
+- 409: [`ObjectiveUnknownError`](#ObjectiveUnknownError): [`slot_unknown`](#reason-slot_unknown), [`slot_unassigned`](#reason-slot_unassigned), [`not_in_catalog`](#reason-not_in_catalog), [`none_selected`](#reason-none_selected)
 
 <a id="ScopeSession.objective_question"></a>
 ### `ScopeSession.objective_question`
@@ -2358,7 +2269,7 @@ again when that ends. Answer through
 
 **Outcomes by REST status**
 
-- 409: [`ObjectiveUnknownError`](#ObjectiveUnknownError): `slot_unknown`
+- 409: [`ObjectiveUnknownError`](#ObjectiveUnknownError): [`slot_unknown`](#reason-slot_unknown)
 
 <a id="ScopeSession.plate_position"></a>
 ### `ScopeSession.plate_position`
@@ -2386,8 +2297,8 @@ Where the scope is on the plate: X and Y in mm, Z in um.
 
 **Outcomes by REST status**
 
-- 409: [`AxisStateUnknownError`](#AxisStateUnknownError): `position_unknown`; [`AxisMovingError`](#AxisMovingError): `axis_moving`
-- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_connected`
+- 409: [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown); [`AxisMovingError`](#AxisMovingError): [`axis_moving`](#reason-axis_moving)
+- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected)
 
 <a id="ScopeSession.plugin_api_level"></a>
 ### `ScopeSession.plugin_api_level`
@@ -2488,9 +2399,9 @@ the indexes of the steps pointed, which are empty when no question names it.
 
 **Outcomes by REST status**
 
-- 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `axis_absent`; [`ArgumentRefusedError`](#ArgumentRefusedError): `slot_not_holding_objective`
-- 503: [`SessionClosingError`](#SessionClosingError): `session_closing`
+- 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent); [`ArgumentRefusedError`](#ArgumentRefusedError): [`slot_not_holding_objective`](#reason-slot_not_holding_objective)
+- 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="ScopeSession.protocol_runner"></a>
 ### `ScopeSession.protocol_runner`
@@ -2568,8 +2479,8 @@ The file written.
 
 **Outcomes**
 
-- [`LiveFolderPathRefusedError`](#LiveFolderPathRefusedError): `capture_location_unusable`, `outside_live_folder`, `file_exists`, `not_a_folder`
-- [`LiveFolderFileNotWrittenError`](#LiveFolderFileNotWrittenError): `live_folder_file_not_written`
+- [`LiveFolderPathRefusedError`](#LiveFolderPathRefusedError): [`capture_location_unusable`](#reason-capture_location_unusable), [`outside_live_folder`](#reason-outside_live_folder), [`file_exists`](#reason-file_exists), [`not_a_folder`](#reason-not_a_folder)
+- [`LiveFolderFileNotWrittenError`](#LiveFolderFileNotWrittenError): [`live_folder_file_not_written`](#reason-live_folder_file_not_written)
 
 <a id="ScopeSession.remove_outcome_listener"></a>
 ### `ScopeSession.remove_outcome_listener`
@@ -2660,9 +2571,9 @@ Give step `step_index` of `protocol` the label `name`; returns its new name.
 
 **Outcomes by REST status**
 
-- 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`StepNotFoundError`](#StepNotFoundError): `no_such_step`; [`StepEditRefusedError`](#StepEditRefusedError): `step_value_refused`
-- 503: [`SessionClosingError`](#SessionClosingError): `session_closing`
+- 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`StepNotFoundError`](#StepNotFoundError): [`no_such_step`](#reason-no_such_step); [`StepEditRefusedError`](#StepEditRefusedError): [`step_value_refused`](#reason-step_value_refused)
+- 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="ScopeSession.renew_control"></a>
 ### `ScopeSession.renew_control`
@@ -2699,7 +2610,7 @@ The settings are provisional while
 `bring_up_record.settings_set_aside` is not None: the user's
 current.json could not be used and no one has decided its fate, so
 accepted writes are kept in memory and not saved
-(`SettingsNotSavedNotice`).
+(`'settings_provisional'`).
 
 Moves the unusable current.json aside (renamed, never deleted --
 it is the user's only copy) so a fresh one can take its place,
@@ -2714,7 +2625,7 @@ path, or None when nothing was provisional.
 
 **Outcomes by REST status**
 
-- 500: [`SettingsFileNotReplacedError`](#SettingsFileNotReplacedError): `settings_file_not_replaced`
+- 500: [`SettingsFileNotReplacedError`](#SettingsFileNotReplacedError): [`settings_file_not_replaced`](#reason-settings_file_not_replaced)
 
 <a id="ScopeSession.run_application_session"></a>
 ### `ScopeSession.run_application_session`
@@ -2751,9 +2662,9 @@ operation would.
 
 **Outcomes**
 
-- [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `home_in_flight`, `exclusive_activity_running`, `scope_disconnected`
-- [`BlockingCallRefusedError`](#BlockingCallRefusedError): `blocking_on_worker`, `wait_on_ui_thread`
-- [`SessionClosingError`](#SessionClosingError): `session_closing`
+- [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`home_in_flight`](#reason-home_in_flight), [`exclusive_activity_running`](#reason-exclusive_activity_running), [`scope_disconnected`](#reason-scope_disconnected)
+- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`blocking_on_worker`](#reason-blocking_on_worker), [`wait_on_ui_thread`](#reason-wait_on_ui_thread)
+- [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="ScopeSession.save_bookmark"></a>
 ### `ScopeSession.save_bookmark`
@@ -2787,9 +2698,9 @@ The values stored, as `bookmark` reads them; an axis not in `axes` is None.
 
 **Outcomes by REST status**
 
-- 409: [`AxisStateUnknownError`](#AxisStateUnknownError): `position_unknown`; [`AxisMovingError`](#AxisMovingError): `axis_moving`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): `not_offered`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `axis_absent`
-- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_connected`; [`SessionClosingError`](#SessionClosingError): `session_closing`
+- 409: [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown); [`AxisMovingError`](#AxisMovingError): [`axis_moving`](#reason-axis_moving); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_offered`](#reason-not_offered); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent)
+- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected); [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="ScopeSession.save_protocol"></a>
 ### `ScopeSession.save_protocol`
@@ -2830,10 +2741,10 @@ The path written; a missing folder is made.
 
 **Outcomes by REST status**
 
-- 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`LiveFolderPathRefusedError`](#LiveFolderPathRefusedError): `not_a_file`, `wrong_extension`, `not_a_folder`
-- 500: [`ProtocolNotSavedError`](#ProtocolNotSavedError): `protocol_not_saved`
-- 503: [`SessionClosingError`](#SessionClosingError): `session_closing`
+- 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`LiveFolderPathRefusedError`](#LiveFolderPathRefusedError): [`not_a_file`](#reason-not_a_file), [`wrong_extension`](#reason-wrong_extension), [`not_a_folder`](#reason-not_a_folder)
+- 500: [`ProtocolNotSavedError`](#ProtocolNotSavedError): [`protocol_not_saved`](#reason-protocol_not_saved)
+- 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="ScopeSession.scale_bar_enabled"></a>
 ### `ScopeSession.scale_bar_enabled`
@@ -2883,9 +2794,9 @@ on one would image one field under every well's name.
 
 **Outcomes by REST status**
 
-- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `exclusive_activity_running`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`CatalogNameRefusedError`](#CatalogNameRefusedError): `labware_unknown`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `axis_absent`
-- 503: [`SessionClosingError`](#SessionClosingError): `session_closing`
+- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`CatalogNameRefusedError`](#CatalogNameRefusedError): [`labware_unknown`](#reason-labware_unknown); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent)
+- 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="ScopeSession.select_model"></a>
 ### `ScopeSession.select_model`
@@ -2907,7 +2818,7 @@ at every start, so no selection applies to it and none is taken
 there; the saved one stays as it was.
 
 A model that is not the one running is reported as a
-`ScopeModelDeferredNotice`, `'scope_model_deferred'`, so every
+notice, `'scope_model_deferred'`, so every
 client hears that it applies at the next start.
 
 **Args**
@@ -2921,9 +2832,9 @@ client hears that it applies at the next start.
 
 **Outcomes by REST status**
 
-- 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`CatalogNameRefusedError`](#CatalogNameRefusedError): `model_unknown`; [`SettingRefusedError`](#SettingRefusedError): `model_named_by_board`
-- 503: [`SessionClosingError`](#SessionClosingError): `session_closing`
+- 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`CatalogNameRefusedError`](#CatalogNameRefusedError): [`model_unknown`](#reason-model_unknown); [`SettingRefusedError`](#SettingRefusedError): [`model_named_by_board`](#reason-model_named_by_board)
+- 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="ScopeSession.select_objective"></a>
 ### `ScopeSession.select_objective`
@@ -2962,16 +2873,16 @@ objective already active is a no-op.
 
 **Outcomes**
 
-- [`ArgumentRefusedError`](#ArgumentRefusedError): `turret_objectives_unassigned`, `objective_in_several_slots`
-- [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `exclusive_activity_running`, `axis_absent`, `activity_ended`, `not_connected`, `scope_disconnected`
-- [`AxisStateUnknownError`](#AxisStateUnknownError): `position_unknown`
-- [`MoveStoppedError`](#MoveStoppedError): `stopped`, `lid_open_mid_move`, `superseded`
-- [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- [`CatalogNameRefusedError`](#CatalogNameRefusedError): `objective_not_in_catalog`
-- [`BlockingCallRefusedError`](#BlockingCallRefusedError): `blocking_on_worker`, `blocking_inline`
-- [`MoveFaultError`](#MoveFaultError): `driver_failed`, `stalled`, `board_lost`, `position_unread_after_move`, `status_unread`, `monitor_ended_mid_move`, `faulted`
-- [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
-- [`SessionClosingError`](#SessionClosingError): `session_closing`
+- [`ArgumentRefusedError`](#ArgumentRefusedError): [`turret_objectives_unassigned`](#reason-turret_objectives_unassigned), [`objective_in_several_slots`](#reason-objective_in_several_slots)
+- [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running), [`axis_absent`](#reason-axis_absent), [`activity_ended`](#reason-activity_ended), [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
+- [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown)
+- [`MoveStoppedError`](#MoveStoppedError): [`stopped`](#reason-stopped), [`lid_open_mid_move`](#reason-lid_open_mid_move), [`superseded`](#reason-superseded)
+- [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- [`CatalogNameRefusedError`](#CatalogNameRefusedError): [`objective_not_in_catalog`](#reason-objective_not_in_catalog)
+- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`blocking_on_worker`](#reason-blocking_on_worker), [`blocking_inline`](#reason-blocking_inline)
+- [`MoveFaultError`](#MoveFaultError): [`driver_failed`](#reason-driver_failed), [`stalled`](#reason-stalled), [`board_lost`](#reason-board_lost), [`position_unread_after_move`](#reason-position_unread_after_move), [`status_unread`](#reason-status_unread), [`monitor_ended_mid_move`](#reason-monitor_ended_mid_move), [`faulted`](#reason-faulted)
+- [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="ScopeSession.start_select_objective"></a>
 ### `ScopeSession.start_select_objective`
@@ -3012,9 +2923,9 @@ The pick's `Operation`: its `result()` is whether the active objective changed, 
 
 The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
-- 409: [`ArgumentRefusedError`](#ArgumentRefusedError): `turret_objectives_unassigned`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `exclusive_activity_running`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`CatalogNameRefusedError`](#CatalogNameRefusedError): `objective_not_in_catalog`; [`ArgumentRefusedError`](#ArgumentRefusedError): `objective_in_several_slots`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `axis_absent`, `activity_ended`
-- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_connected`, `scope_disconnected`; [`SessionClosingError`](#SessionClosingError): `session_closing`
+- 409: [`ArgumentRefusedError`](#ArgumentRefusedError): [`turret_objectives_unassigned`](#reason-turret_objectives_unassigned); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`CatalogNameRefusedError`](#CatalogNameRefusedError): [`objective_not_in_catalog`](#reason-objective_not_in_catalog); [`ArgumentRefusedError`](#ArgumentRefusedError): [`objective_in_several_slots`](#reason-objective_in_several_slots); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent), [`activity_ended`](#reason-activity_ended)
+- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected); [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="ScopeSession.selected_model"></a>
 ### `ScopeSession.selected_model`
@@ -3079,7 +2990,7 @@ Every field is judged before any is stored: its range, Z's travel
 for a focus, and the stored auto-gain range for auto-gain turned on.
 A gain or exposure past the attached camera's range, a current above
 the LED board's maximum, or a sum above 100 is then set at the limit,
-stored so, and told once (`ValueClampedNotice`). Then, for the shown
+stored so, and told once (`'value_clamped'`). Then, for the shown
 channel, the camera takes the gain, exposure and auto-gain, and an
 illumination goes on its lit LED, before anything is stored, so a
 value the camera or the LED refuses is not stored and the earlier
@@ -3128,10 +3039,10 @@ The channel's settings as stored once the write is done, the lock's values and t
 
 **Outcomes by REST status**
 
-- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `exclusive_activity_running`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): `channel_unknown`, `gain_range_inverted`; [`SettingRefusedError`](#SettingRefusedError): `not_offered`, `wrong_kind`, `out_of_range`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_on_this_scope`, `activity_ended`; [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `positions_unreachable`; [`PositionOutOfRangeError`](#PositionOutOfRangeError): `position_out_of_range`
-- 500: [`ConfigurationDefectError`](#ConfigurationDefectError): `channels_unresolved`; [`CameraSettingRejected`](#CameraSettingRejected): `camera_rejected`, `camera_no_answer`, `camera_read_failed`; [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
-- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `scope_disconnected`; [`SessionClosingError`](#SessionClosingError): `session_closing`
+- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`channel_unknown`](#reason-channel_unknown), [`gain_range_inverted`](#reason-gain_range_inverted); [`SettingRefusedError`](#SettingRefusedError): [`not_offered`](#reason-not_offered), [`wrong_kind`](#reason-wrong_kind), [`out_of_range`](#reason-out_of_range); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_on_this_scope`](#reason-not_on_this_scope), [`activity_ended`](#reason-activity_ended); [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`positions_unreachable`](#reason-positions_unreachable); [`PositionOutOfRangeError`](#PositionOutOfRangeError): [`position_out_of_range`](#reason-position_out_of_range)
+- 500: [`ConfigurationDefectError`](#ConfigurationDefectError): [`channels_unresolved`](#reason-channels_unresolved); [`CameraSettingRejected`](#CameraSettingRejected): [`camera_rejected`](#reason-camera_rejected), [`camera_no_answer`](#reason-camera_no_answer), [`camera_read_failed`](#reason-camera_read_failed); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`scope_disconnected`](#reason-scope_disconnected); [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="ScopeSession.set_engineering_mode"></a>
 ### `ScopeSession.set_engineering_mode`
@@ -3158,8 +3069,8 @@ prepared keeps the mode it was prepared with.
 
 **Outcomes by REST status**
 
-- 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 503: [`SessionClosingError`](#SessionClosingError): `session_closing`
+- 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="ScopeSession.set_live_folder"></a>
 ### `ScopeSession.set_live_folder`
@@ -3184,7 +3095,7 @@ Stored in `live_folder` as a load stores it, as text.
 
 **Outcomes**
 
-- [`SettingRefusedError`](#SettingRefusedError): `out_of_range`
+- [`SettingRefusedError`](#SettingRefusedError): [`out_of_range`](#reason-out_of_range)
 
 <a id="ScopeSession.set_protocol_capture_root"></a>
 ### `ScopeSession.set_protocol_capture_root`
@@ -3206,8 +3117,8 @@ Give `protocol` the capture root that prefixes its runs' file names.
 
 **Outcomes by REST status**
 
-- 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 503: [`SessionClosingError`](#SessionClosingError): `session_closing`
+- 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="ScopeSession.set_protocol_labware"></a>
 ### `ScopeSession.set_protocol_labware`
@@ -3235,9 +3146,9 @@ scope with no XY stage the protocol takes Center Plate.
 
 **Outcomes by REST status**
 
-- 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`CatalogNameRefusedError`](#CatalogNameRefusedError): `labware_unknown`
-- 503: [`SessionClosingError`](#SessionClosingError): `session_closing`
+- 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`CatalogNameRefusedError`](#CatalogNameRefusedError): [`labware_unknown`](#reason-labware_unknown)
+- 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="ScopeSession.set_protocol_schedule"></a>
 ### `ScopeSession.set_protocol_schedule`
@@ -3269,9 +3180,9 @@ Set `protocol`'s period and duration, in seconds; 0 for both is one scan.
 
 **Outcomes by REST status**
 
-- 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`ProtocolScheduleRefusedError`](#ProtocolScheduleRefusedError): `schedule_not_runnable`
-- 503: [`SessionClosingError`](#SessionClosingError): `session_closing`
+- 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`ProtocolScheduleRefusedError`](#ProtocolScheduleRefusedError): [`schedule_not_runnable`](#reason-schedule_not_runnable)
+- 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="ScopeSession.set_scale_bar_enabled"></a>
 ### `ScopeSession.set_scale_bar_enabled`
@@ -3297,8 +3208,8 @@ Stored in `scale_bar.enabled`, which each capture reads.
 
 **Outcomes by REST status**
 
-- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `exclusive_activity_running`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 503: [`SessionClosingError`](#SessionClosingError): `session_closing`
+- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="ScopeSession.set_step_autofocus"></a>
 ### `ScopeSession.set_step_autofocus`
@@ -3334,9 +3245,9 @@ channel's reference slice whichever slices were set.
 
 **Outcomes by REST status**
 
-- 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`StepNotFoundError`](#StepNotFoundError): `no_such_step`
-- 503: [`SessionClosingError`](#SessionClosingError): `session_closing`
+- 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`StepNotFoundError`](#StepNotFoundError): [`no_such_step`](#reason-no_such_step)
+- 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="ScopeSession.set_ui_dispatcher"></a>
 ### `ScopeSession.set_ui_dispatcher`
@@ -3369,7 +3280,7 @@ run here, each raise reported.
 
 **Outcomes**
 
-- [`BlockingCallRefusedError`](#BlockingCallRefusedError): `swap_in_delivery`
+- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`swap_in_delivery`](#reason-swap_in_delivery)
 
 <a id="ScopeSession.setting"></a>
 ### `ScopeSession.setting`
@@ -3409,7 +3320,7 @@ protocol file, which only the host moves, are read here.
 
 **Outcomes by REST status**
 
-- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): `not_a_setting`, `has_member`
+- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_a_setting`](#reason-not_a_setting), [`has_member`](#reason-has_member)
 
 <a id="ScopeSession.settings_snapshot"></a>
 ### `ScopeSession.settings_snapshot`
@@ -3473,10 +3384,10 @@ The shown channel now.
 
 **Outcomes by REST status**
 
-- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `exclusive_activity_running`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): `channel_unknown`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_on_this_scope`, `activity_ended`
-- 500: [`ConfigurationDefectError`](#ConfigurationDefectError): `channels_unresolved`; [`CameraSettingRejected`](#CameraSettingRejected): `camera_rejected`, `camera_no_answer`, `camera_read_failed`; [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
-- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_connected`, `scope_disconnected`
+- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`channel_unknown`](#reason-channel_unknown); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_on_this_scope`](#reason-not_on_this_scope), [`activity_ended`](#reason-activity_ended)
+- 500: [`ConfigurationDefectError`](#ConfigurationDefectError): [`channels_unresolved`](#reason-channels_unresolved); [`CameraSettingRejected`](#CameraSettingRejected): [`camera_rejected`](#reason-camera_rejected), [`camera_no_answer`](#reason-camera_no_answer), [`camera_read_failed`](#reason-camera_read_failed); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
 
 <a id="ScopeSession.shown_channel"></a>
 ### `ScopeSession.shown_channel`
@@ -3538,7 +3449,7 @@ again.
 
 **Outcomes**
 
-- [`ScopeDisconnectError`](#ScopeDisconnectError): `disconnect_failed`
+- [`ScopeDisconnectError`](#ScopeDisconnectError): [`disconnect_failed`](#reason-disconnect_failed)
 
 <a id="ScopeSession.something_to_stop"></a>
 ### `ScopeSession.something_to_stop`
@@ -3650,8 +3561,8 @@ has ended reads it.
 
 **Outcomes**
 
-- [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `home_in_flight`, `exclusive_activity_running`
-- [`SessionClosingError`](#SessionClosingError): `session_closing`
+- [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`home_in_flight`](#reason-home_in_flight), [`exclusive_activity_running`](#reason-exclusive_activity_running)
+- [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="ScopeSession.start_go_to_bookmark"></a>
 ### `ScopeSession.start_go_to_bookmark`
@@ -3690,10 +3601,10 @@ One `Operation` for the moves started, done once every one is.
 
 The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
-- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `lid_open_before_motion`, `exclusive_activity_running`; [`AxisStateUnknownError`](#AxisStateUnknownError): `position_unknown`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): `not_offered`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `axis_absent`, `activity_ended`; [`PositionOutOfRangeError`](#PositionOutOfRangeError): `position_out_of_range`
-- 500: [`MoveFaultError`](#MoveFaultError): `driver_failed`, `board_lost`; [`MotorStopFailedError`](#MotorStopFailedError): `motor_stop_failed`; [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
-- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_connected`, `monitor_ended`, `scope_disconnected`
+- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`lid_open_before_motion`](#reason-lid_open_before_motion), [`exclusive_activity_running`](#reason-exclusive_activity_running); [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_offered`](#reason-not_offered); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent), [`activity_ended`](#reason-activity_ended); [`PositionOutOfRangeError`](#PositionOutOfRangeError): [`position_out_of_range`](#reason-position_out_of_range)
+- 500: [`MoveFaultError`](#MoveFaultError): [`driver_failed`](#reason-driver_failed), [`board_lost`](#reason-board_lost); [`MotorStopFailedError`](#MotorStopFailedError): [`motor_stop_failed`](#reason-motor_stop_failed); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`monitor_ended`](#reason-monitor_ended), [`scope_disconnected`](#reason-scope_disconnected)
 
 <a id="ScopeSession.start_go_to_channel_focus"></a>
 ### `ScopeSession.start_go_to_channel_focus`
@@ -3733,10 +3644,10 @@ The started move, as `MotionAPI.start_move_z` returns it.
 
 The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
-- 409: [`FocusNotSavedError`](#FocusNotSavedError): `focus_not_saved`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `position_unread`, `exclusive_activity_running`; [`AxisStateUnknownError`](#AxisStateUnknownError): `position_unknown`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): `channel_unknown`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `axis_absent`, `activity_ended`; [`PositionOutOfRangeError`](#PositionOutOfRangeError): `position_out_of_range`
-- 500: [`MoveFaultError`](#MoveFaultError): `driver_failed`, `board_lost`; [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
-- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_connected`, `monitor_ended`, `scope_disconnected`
+- 409: [`FocusNotSavedError`](#FocusNotSavedError): [`focus_not_saved`](#reason-focus_not_saved); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`position_unread`](#reason-position_unread), [`exclusive_activity_running`](#reason-exclusive_activity_running); [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`channel_unknown`](#reason-channel_unknown); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent), [`activity_ended`](#reason-activity_ended); [`PositionOutOfRangeError`](#PositionOutOfRangeError): [`position_out_of_range`](#reason-position_out_of_range)
+- 500: [`MoveFaultError`](#MoveFaultError): [`driver_failed`](#reason-driver_failed), [`board_lost`](#reason-board_lost); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`monitor_ended`](#reason-monitor_ended), [`scope_disconnected`](#reason-scope_disconnected)
 
 <a id="ScopeSession.status"></a>
 ### `ScopeSession.status`
@@ -3822,8 +3733,8 @@ The session's id, told to its taker and to no one else: what a call in the sessi
 
 **Outcomes by REST status**
 
-- 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`, `exclusive_activity_running`, `write_in_flight`, `files_writing`, `files_writing_stalled`, `post_processing_running`
-- 503: [`SessionClosingError`](#SessionClosingError): `session_closing`
+- 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held), [`exclusive_activity_running`](#reason-exclusive_activity_running), [`write_in_flight`](#reason-write_in_flight), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`post_processing_running`](#reason-post_processing_running)
+- 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="ScopeSession.tiling_config"></a>
 ### `ScopeSession.tiling_config`
@@ -3874,7 +3785,7 @@ slot's in the light path (`objective_id`).
 
 **Outcomes by REST status**
 
-- 422: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `axis_absent`; [`PositionOutOfRangeError`](#PositionOutOfRangeError): `position_out_of_range`
+- 422: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent); [`PositionOutOfRangeError`](#PositionOutOfRangeError): [`position_out_of_range`](#reason-position_out_of_range)
 
 <a id="ScopeSession.turret_slot_questions"></a>
 ### `ScopeSession.turret_slot_questions`
@@ -3983,10 +3894,10 @@ effect as they are written.
 
 **Outcomes by REST status**
 
-- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `exclusive_activity_running`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`SettingRefusedError`](#SettingRefusedError): `has_member`, `host_only`, `installation_only`, `not_a_setting`, `block`, `wrong_kind`, `out_of_range`; [`ArgumentRefusedError`](#ArgumentRefusedError): `gain_range_inverted`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `activity_ended`
-- 500: [`ConfigurationDefectError`](#ConfigurationDefectError): `channels_unresolved`; [`CameraSettingRejected`](#CameraSettingRejected): `camera_rejected`, `camera_no_answer`, `camera_read_failed`; [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
-- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `scope_disconnected`; [`SessionClosingError`](#SessionClosingError): `session_closing`
+- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`SettingRefusedError`](#SettingRefusedError): [`has_member`](#reason-has_member), [`host_only`](#reason-host_only), [`installation_only`](#reason-installation_only), [`not_a_setting`](#reason-not_a_setting), [`block`](#reason-block), [`wrong_kind`](#reason-wrong_kind), [`out_of_range`](#reason-out_of_range); [`ArgumentRefusedError`](#ArgumentRefusedError): [`gain_range_inverted`](#reason-gain_range_inverted); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`activity_ended`](#reason-activity_ended)
+- 500: [`ConfigurationDefectError`](#ConfigurationDefectError): [`channels_unresolved`](#reason-channels_unresolved); [`CameraSettingRejected`](#CameraSettingRejected): [`camera_rejected`](#reason-camera_rejected), [`camera_no_answer`](#reason-camera_no_answer), [`camera_read_failed`](#reason-camera_read_failed); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`scope_disconnected`](#reason-scope_disconnected); [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="ScopeSession.update_step"></a>
 ### `ScopeSession.update_step`
@@ -4035,9 +3946,9 @@ Returns the step's name after the update.
 
 **Outcomes by REST status**
 
-- 409: [`AxisMovingError`](#AxisMovingError): `axis_moving`; [`ObjectiveUnknownError`](#ObjectiveUnknownError): `slot_unassigned`; [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `position_unknown`, `no_acquiring_channel`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): `channel_unknown`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_on_this_scope`; [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `channel_already_in_add`; [`StepEditRefusedError`](#StepEditRefusedError): `step_value_refused`; [`StepNotFoundError`](#StepNotFoundError): `no_such_step`
-- 503: [`SessionClosingError`](#SessionClosingError): `session_closing`
+- 409: [`AxisMovingError`](#AxisMovingError): [`axis_moving`](#reason-axis_moving); [`ObjectiveUnknownError`](#ObjectiveUnknownError): [`slot_unassigned`](#reason-slot_unassigned); [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`position_unknown`](#reason-position_unknown), [`no_acquiring_channel`](#reason-no_acquiring_channel); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`channel_unknown`](#reason-channel_unknown); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_on_this_scope`](#reason-not_on_this_scope); [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`channel_already_in_add`](#reason-channel_already_in_add); [`StepEditRefusedError`](#StepEditRefusedError): [`step_value_refused`](#reason-step_value_refused); [`StepNotFoundError`](#StepNotFoundError): [`no_such_step`](#reason-no_such_step)
+- 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="ScopeSession.user_settings_file"></a>
 ### `ScopeSession.user_settings_file`
@@ -4118,16 +4029,18 @@ An `Operation` whose result is a `SavedStill` per file written, the unmarked fil
 - `ObjectiveUnknownError`: no one can say which objective is in the light path, so the still would carry no scale: on a turret scope `'slot_unknown'`, `'slot_unassigned'` or `'not_in_catalog'`, the slot in the light path is not known, has no objective, or has one the catalog lacks; without a turret `'none_selected'`, no objective has been confirmed. Nothing is captured; the operation raises it, never the call. Also `'slot_unknown'` when a turret change begins as the frame is taken: the frame is not saved.
 - `LiveFolderPathRefusedError`: `'capture_location_unusable'`, the live folder cannot take the still; the operation raises it, never the call.
 - `CaptureFailedError`: no frame passed, with the capture's own reason (`ScopeSession.capture_still`): `'no_frame'`, `'deadline_expired'`, `'no_fresh_frame'`, `'chunk_rejected'` or `'record_read_failed'`; the operation raises it, never the call.
+- `ImageSaveError`: `'image_save_failed'`, the frame was taken but the disk refused its file (a missing or read-only folder, a full disk, a denied permission); the operation raises it, never the call.
 - `LaneCallStillRunningError`: `'call_overran'`, the still has not finished within the bound a capture and its write are given, or `'lane_closed'`, the scope disconnected while it ran: the still may yet be taken and saved, its file logged when it is, and a second still is refused until then (the `HardwareCommandRefusedError` above); the operation raises it, never the call.
+- `FrameDepthError`: `'frame_depth_exceeded'`, the frame holds a value above the significant bits it states, so it cannot be scaled; a fault in what wrote it; the operation raises it.
 
 **Outcomes by REST status**
 
 The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
-- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `capture_in_flight`, `camera_not_streaming`, `other_led_lit`, `exclusive_activity_running`; [`ObjectiveUnknownError`](#ObjectiveUnknownError): `slot_unknown`, `slot_unassigned`, `not_in_catalog`, `none_selected`; [`LiveFolderPathRefusedError`](#LiveFolderPathRefusedError): `capture_location_unusable`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `activity_ended`
-- 500: [`CaptureFailedError`](#CaptureFailedError): `no_frame`, `deadline_expired`, `no_fresh_frame`, `chunk_rejected`, `record_read_failed`; [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
-- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_connected`, `scope_disconnected`
+- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`capture_in_flight`](#reason-capture_in_flight), [`camera_not_streaming`](#reason-camera_not_streaming), [`other_led_lit`](#reason-other_led_lit), [`exclusive_activity_running`](#reason-exclusive_activity_running); [`ObjectiveUnknownError`](#ObjectiveUnknownError): [`slot_unknown`](#reason-slot_unknown), [`slot_unassigned`](#reason-slot_unassigned), [`not_in_catalog`](#reason-not_in_catalog), [`none_selected`](#reason-none_selected); [`LiveFolderPathRefusedError`](#LiveFolderPathRefusedError): [`capture_location_unusable`](#reason-capture_location_unusable); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`activity_ended`](#reason-activity_ended)
+- 500: [`CaptureFailedError`](#CaptureFailedError): [`no_frame`](#reason-no_frame), [`deadline_expired`](#reason-deadline_expired), [`no_fresh_frame`](#reason-no_fresh_frame), [`chunk_rejected`](#reason-chunk_rejected), [`record_read_failed`](#reason-record_read_failed); [`ImageSaveError`](#ImageSaveError): [`image_save_failed`](#reason-image_save_failed); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed); [`FrameDepthError`](#FrameDepthError): [`frame_depth_exceeded`](#reason-frame_depth_exceeded)
+- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
 
 <a id="ManualRecordingController"></a>
 ## `lumascope.ManualRecordingController`
@@ -4257,10 +4170,10 @@ The recording's `Operation`: done once its frames, MP4 close and any hyperstack 
 
 The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
-- 409: [`RecordingRefusedError`](#RecordingRefusedError): `recording_active`, `exclusive_activity_running`, `post_processing_running`, `falsifying_change_in_flight`, `other_led_lit`, `camera_holds_another_channel`, `changes_not_in_force`, `capture_location_unusable`, `names_exhausted`, `disk_space_insufficient`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`; [`ObjectiveUnknownError`](#ObjectiveUnknownError): `slot_unknown`, `slot_unassigned`, `not_in_catalog`, `none_selected`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `exclusive_activity_running`
-- 422: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `activity_ended`
-- 500: [`CameraReadFailedError`](#CameraReadFailedError): `camera_read_failed`; [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
-- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_connected`, `scope_disconnected`
+- 409: [`RecordingRefusedError`](#RecordingRefusedError): [`recording_active`](#reason-recording_active), [`exclusive_activity_running`](#reason-exclusive_activity_running), [`post_processing_running`](#reason-post_processing_running), [`falsifying_change_in_flight`](#reason-falsifying_change_in_flight), [`other_led_lit`](#reason-other_led_lit), [`camera_holds_another_channel`](#reason-camera_holds_another_channel), [`changes_not_in_force`](#reason-changes_not_in_force), [`capture_location_unusable`](#reason-capture_location_unusable), [`names_exhausted`](#reason-names_exhausted), [`disk_space_insufficient`](#reason-disk_space_insufficient); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held); [`ObjectiveUnknownError`](#ObjectiveUnknownError): [`slot_unknown`](#reason-slot_unknown), [`slot_unassigned`](#reason-slot_unassigned), [`not_in_catalog`](#reason-not_in_catalog), [`none_selected`](#reason-none_selected); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running)
+- 422: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`activity_ended`](#reason-activity_ended)
+- 500: [`CameraReadFailedError`](#CameraReadFailedError): [`camera_read_failed`](#reason-camera_read_failed); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
 
 <a id="ManualRecordingController.stop"></a>
 ### `ManualRecordingController.stop`
@@ -4362,13 +4275,15 @@ out.
 - `PostProcessingRefusedError`: `'invalid_setting'`, no build is chosen, or a chosen build's setting is one its own member refuses, before anything is queued; or the refusal of the build that stopped the call, its `operation` naming it: `'protocol_data_unreadable'`, `'no_images'`, `'unsupported_source_format'`, `'output_outside_folder'`, `'collision'`, `'excluded_inputs'`, `'names_exhausted'` or `'manifest_unreadable'` (a recording's details file that cannot be read). A build with nothing to do is skipped, never raised.
 - `PostProcessingFailedError`: the build that stopped the call did not produce everything; its `operation` names it: `'post_processing_failed'`, it produced nothing; `'post_processing_incomplete'`, it produced part, named in `produced_paths`.
 - `SessionClosingError`: `'session_closing'`, the session's close is running or has finished; nothing was started.
+- `FrameDepthError`: `'frame_depth_exceeded'`, a frame holds a value above the significant bits it states, so it cannot be scaled; a fault in what wrote it.
 
 **Outcomes**
 
-- [`PostProcessingRefusedError`](#PostProcessingRefusedError): `names_exhausted`, `exclusive_activity_running`, `files_writing`, `files_writing_stalled`, `disk_space_insufficient`, `capture_location_unusable`, `invalid_setting`, `protocol_data_unreadable`, `no_images`, `unsupported_source_format`, `output_outside_folder`, `collision`, `excluded_inputs`, `manifest_unreadable`
-- [`LiveFolderPathRefusedError`](#LiveFolderPathRefusedError): `path_not_found`, `not_a_folder`
-- [`PostProcessingFailedError`](#PostProcessingFailedError): `post_processing_failed`, `post_processing_incomplete`
-- [`SessionClosingError`](#SessionClosingError): `session_closing`
+- [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`names_exhausted`](#reason-names_exhausted), [`exclusive_activity_running`](#reason-exclusive_activity_running), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`capture_location_unusable`](#reason-capture_location_unusable), [`invalid_setting`](#reason-invalid_setting), [`protocol_data_unreadable`](#reason-protocol_data_unreadable), [`no_images`](#reason-no_images), [`unsupported_source_format`](#reason-unsupported_source_format), [`output_outside_folder`](#reason-output_outside_folder), [`collision`](#reason-collision), [`excluded_inputs`](#reason-excluded_inputs), [`manifest_unreadable`](#reason-manifest_unreadable)
+- [`LiveFolderPathRefusedError`](#LiveFolderPathRefusedError): [`path_not_found`](#reason-path_not_found), [`not_a_folder`](#reason-not_a_folder)
+- [`PostProcessingFailedError`](#PostProcessingFailedError): [`post_processing_failed`](#reason-post_processing_failed), [`post_processing_incomplete`](#reason-post_processing_incomplete)
+- [`FrameDepthError`](#FrameDepthError): [`frame_depth_exceeded`](#reason-frame_depth_exceeded)
+- [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="PostProcessingAPI.start_build"></a>
 ### `PostProcessingAPI.start_build`
@@ -4409,14 +4324,16 @@ its end.
 
 - `PostProcessingRefusedError`: `'invalid_setting'`, no build is chosen, or a chosen build's setting is one its own member refuses; nothing was queued. Every other refusal and failure `build` raises, the operation raises.
 - `SessionClosingError`: `'session_closing'`, the session's close is running or has finished; nothing was started.
+- `FrameDepthError`: `'frame_depth_exceeded'`, a frame holds a value above the significant bits it states, so it cannot be scaled; a fault in what wrote it; the operation raises it.
 
 **Outcomes by REST status**
 
 The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
-- 409: [`PostProcessingRefusedError`](#PostProcessingRefusedError): `exclusive_activity_running`, `files_writing`, `files_writing_stalled`, `disk_space_insufficient`, `capture_location_unusable`
-- 422: [`PostProcessingRefusedError`](#PostProcessingRefusedError): `invalid_setting`
-- 503: [`SessionClosingError`](#SessionClosingError): `session_closing`
+- 409: [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`capture_location_unusable`](#reason-capture_location_unusable)
+- 422: [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`invalid_setting`](#reason-invalid_setting)
+- 500: [`FrameDepthError`](#FrameDepthError): [`frame_depth_exceeded`](#reason-frame_depth_exceeded)
+- 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="PostProcessingAPI.cell_count_size_scale"></a>
 ### `PostProcessingAPI.cell_count_size_scale`
@@ -4453,7 +4370,7 @@ methods bound get most of the travel.
 
 **Outcomes by REST status**
 
-- 422: [`PostProcessingRefusedError`](#PostProcessingRefusedError): `invalid_setting`
+- 422: [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`invalid_setting`](#reason-invalid_setting)
 
 <a id="PostProcessingAPI.count_cells"></a>
 ### `PostProcessingAPI.count_cells`
@@ -4499,14 +4416,16 @@ The results table, the method file, how many images were counted, each image lef
 - `PostProcessingRefusedError`: `'method_invalid'`, a `method` sent as its fields holds what `CellCountMethod` refuses; `'protocol_data_unreadable'`, the run's record, its protocol or its post-processing record cannot be read, or the protocol is gone; `'names_exhausted'`, every numbered name for the results is taken; `'no_images'`, the folder holds no image file; or its images hold nothing to count (`'no_data'`).
 - `PostProcessingFailedError`: `'post_processing_failed'`, the results could not be written, or the method before them; `'post_processing_incomplete'`, the results were written and the method after them was not, or some images could not be counted: the results hold every image that was, and the error names the rest.
 - `SessionClosingError`: `'session_closing'`, the session's close is running or has finished; nothing was started.
+- `FrameDepthError`: `'frame_depth_exceeded'`, an image holds a value above the significant bits it states, so it cannot be scaled; a fault in what wrote it.
 
 **Outcomes**
 
-- [`PostProcessingRefusedError`](#PostProcessingRefusedError): `names_exhausted`, `exclusive_activity_running`, `files_writing`, `files_writing_stalled`, `disk_space_insufficient`, `capture_location_unusable`, `method_invalid`, `protocol_data_unreadable`, `no_images`, `no_data`
-- [`ArgumentRefusedError`](#ArgumentRefusedError): `channel_unknown`
-- [`LiveFolderPathRefusedError`](#LiveFolderPathRefusedError): `path_not_found`, `not_a_folder`
-- [`PostProcessingFailedError`](#PostProcessingFailedError): `post_processing_failed`, `post_processing_incomplete`
-- [`SessionClosingError`](#SessionClosingError): `session_closing`
+- [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`names_exhausted`](#reason-names_exhausted), [`exclusive_activity_running`](#reason-exclusive_activity_running), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`capture_location_unusable`](#reason-capture_location_unusable), [`method_invalid`](#reason-method_invalid), [`protocol_data_unreadable`](#reason-protocol_data_unreadable), [`no_images`](#reason-no_images), [`no_data`](#reason-no_data)
+- [`ArgumentRefusedError`](#ArgumentRefusedError): [`channel_unknown`](#reason-channel_unknown)
+- [`LiveFolderPathRefusedError`](#LiveFolderPathRefusedError): [`path_not_found`](#reason-path_not_found), [`not_a_folder`](#reason-not_a_folder)
+- [`PostProcessingFailedError`](#PostProcessingFailedError): [`post_processing_failed`](#reason-post_processing_failed), [`post_processing_incomplete`](#reason-post_processing_incomplete)
+- [`FrameDepthError`](#FrameDepthError): [`frame_depth_exceeded`](#reason-frame_depth_exceeded)
+- [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="PostProcessingAPI.start_count_cells"></a>
 ### `PostProcessingAPI.start_count_cells`
@@ -4542,14 +4461,16 @@ raised. A count has no stop: once started it runs to its end.
 
 - `ArgumentRefusedError`: `'channel_unknown'`, `channel` is not one of this release's channels; nothing was queued. Every other refusal and failure `count_cells` raises, the operation raises.
 - `SessionClosingError`: `'session_closing'`, the session's close is running or has finished; nothing was started.
+- `FrameDepthError`: `'frame_depth_exceeded'`, an image holds a value above the significant bits it states, so it cannot be scaled; a fault in what wrote it; the operation raises it.
 
 **Outcomes by REST status**
 
 The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
-- 409: [`PostProcessingRefusedError`](#PostProcessingRefusedError): `exclusive_activity_running`, `files_writing`, `files_writing_stalled`, `disk_space_insufficient`, `capture_location_unusable`
-- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): `channel_unknown`
-- 503: [`SessionClosingError`](#SessionClosingError): `session_closing`
+- 409: [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`capture_location_unusable`](#reason-capture_location_unusable)
+- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`channel_unknown`](#reason-channel_unknown)
+- 500: [`FrameDepthError`](#FrameDepthError): [`frame_depth_exceeded`](#reason-frame_depth_exceeded)
+- 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="PostProcessingAPI.default_cell_count_method"></a>
 ### `PostProcessingAPI.default_cell_count_method`
@@ -4608,10 +4529,10 @@ Each derived file, the folder they are in, and the outcome in words.
 
 **Outcomes**
 
-- [`PostProcessingRefusedError`](#PostProcessingRefusedError): `exclusive_activity_running`, `files_writing`, `files_writing_stalled`, `disk_space_insufficient`, `capture_location_unusable`, `unreadable`, `no_images`, `no_data`
-- [`LiveFolderPathRefusedError`](#LiveFolderPathRefusedError): `path_not_found`
-- [`PostProcessingFailedError`](#PostProcessingFailedError): `post_processing_failed`, `post_processing_incomplete`
-- [`SessionClosingError`](#SessionClosingError): `session_closing`
+- [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`capture_location_unusable`](#reason-capture_location_unusable), [`unreadable`](#reason-unreadable), [`no_images`](#reason-no_images), [`no_data`](#reason-no_data)
+- [`LiveFolderPathRefusedError`](#LiveFolderPathRefusedError): [`path_not_found`](#reason-path_not_found)
+- [`PostProcessingFailedError`](#PostProcessingFailedError): [`post_processing_failed`](#reason-post_processing_failed), [`post_processing_incomplete`](#reason-post_processing_incomplete)
+- [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="PostProcessingAPI.start_enhance"></a>
 ### `PostProcessingAPI.start_enhance`
@@ -4650,8 +4571,8 @@ it runs to its end.
 
 The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
-- 409: [`PostProcessingRefusedError`](#PostProcessingRefusedError): `exclusive_activity_running`, `files_writing`, `files_writing_stalled`, `disk_space_insufficient`, `capture_location_unusable`
-- 503: [`SessionClosingError`](#SessionClosingError): `session_closing`
+- 409: [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`capture_location_unusable`](#reason-capture_location_unusable)
+- 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="PostProcessingAPI.graph"></a>
 ### `PostProcessingAPI.graph`
@@ -4701,9 +4622,9 @@ The PNG written and the outcome in words.
 
 **Outcomes by REST status**
 
-- 409: [`PostProcessingRefusedError`](#PostProcessingRefusedError): `exclusive_activity_running`, `files_writing`, `files_writing_stalled`, `disk_space_insufficient`, `capture_location_unusable`
-- 422: [`LiveFolderPathRefusedError`](#LiveFolderPathRefusedError): `path_not_found`, `not_a_file`, `wrong_extension`, `not_a_folder`; [`PostProcessingRefusedError`](#PostProcessingRefusedError): `graph_incomplete`, `results_unreadable`, `axis_not_plottable`, `fit_impossible`; [`ArgumentRefusedError`](#ArgumentRefusedError): `not_offered`
-- 500: [`PostProcessingFailedError`](#PostProcessingFailedError): `post_processing_failed`
+- 409: [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`capture_location_unusable`](#reason-capture_location_unusable)
+- 422: [`LiveFolderPathRefusedError`](#LiveFolderPathRefusedError): [`path_not_found`](#reason-path_not_found), [`not_a_file`](#reason-not_a_file), [`wrong_extension`](#reason-wrong_extension), [`not_a_folder`](#reason-not_a_folder); [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`graph_incomplete`](#reason-graph_incomplete), [`results_unreadable`](#reason-results_unreadable), [`axis_not_plottable`](#reason-axis_not_plottable), [`fit_impossible`](#reason-fit_impossible); [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_offered`](#reason-not_offered)
+- 500: [`PostProcessingFailedError`](#PostProcessingFailedError): [`post_processing_failed`](#reason-post_processing_failed)
 
 <a id="PostProcessingAPI.graph_options"></a>
 ### `PostProcessingAPI.graph_options`
@@ -4740,7 +4661,7 @@ filling its choices does not wait behind a build.
 
 **Outcomes by REST status**
 
-- 422: [`LiveFolderPathRefusedError`](#LiveFolderPathRefusedError): `path_not_found`, `not_a_file`; [`PostProcessingRefusedError`](#PostProcessingRefusedError): `results_unreadable`, `axis_not_plottable`
+- 422: [`LiveFolderPathRefusedError`](#LiveFolderPathRefusedError): [`path_not_found`](#reason-path_not_found), [`not_a_file`](#reason-not_a_file); [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`results_unreadable`](#reason-results_unreadable), [`axis_not_plottable`](#reason-axis_not_plottable)
 
 <a id="PostProcessingAPI.load_cell_count_method"></a>
 ### `PostProcessingAPI.load_cell_count_method`
@@ -4770,7 +4691,7 @@ once.
 
 **Outcomes by REST status**
 
-- 422: [`PostProcessingRefusedError`](#PostProcessingRefusedError): `method_unreadable`, `method_invalid`
+- 422: [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`method_unreadable`](#reason-method_unreadable), [`method_invalid`](#reason-method_invalid)
 
 <a id="PostProcessingAPI.preview_cell_count"></a>
 ### `PostProcessingAPI.preview_cell_count`
@@ -4812,11 +4733,13 @@ the image's color, brightened to full, and orange on gray.
 
 - `PostProcessingRefusedError`: `'no_scale'`, the image is counted in pixels and `method` bounds an area or a perimeter, which are in um; `'invalid_setting'`, `pixel_size_um` is not a positive number of um per pixel.
 - `ArgumentRefusedError`: `'out_of_range'`, the image's `significant_bits` is outside 1 to 16, the depths a frame's 16-bit container holds; `'channel_unknown'`, its `channel` is not one of this release's channels.
+- `FrameDepthError`: `'frame_depth_exceeded'`, the image holds a value above the significant bits it states, so it cannot be scaled; a fault in what wrote it.
 
 **Outcomes**
 
-- [`PostProcessingRefusedError`](#PostProcessingRefusedError): `no_scale`, `invalid_setting`
-- [`ArgumentRefusedError`](#ArgumentRefusedError): `out_of_range`, `channel_unknown`
+- [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`no_scale`](#reason-no_scale), [`invalid_setting`](#reason-invalid_setting)
+- [`ArgumentRefusedError`](#ArgumentRefusedError): [`out_of_range`](#reason-out_of_range), [`channel_unknown`](#reason-channel_unknown)
+- [`FrameDepthError`](#FrameDepthError): [`frame_depth_exceeded`](#reason-frame_depth_exceeded)
 
 <a id="PostProcessingAPI.save_cell_count_method"></a>
 ### `PostProcessingAPI.save_cell_count_method`
@@ -4847,8 +4770,8 @@ was.
 
 **Outcomes by REST status**
 
-- 422: [`LiveFolderPathRefusedError`](#LiveFolderPathRefusedError): `not_a_file`, `wrong_extension`, `not_a_folder`; [`PostProcessingRefusedError`](#PostProcessingRefusedError): `method_invalid`
-- 500: [`PostProcessingFailedError`](#PostProcessingFailedError): `post_processing_failed`
+- 422: [`LiveFolderPathRefusedError`](#LiveFolderPathRefusedError): [`not_a_file`](#reason-not_a_file), [`wrong_extension`](#reason-wrong_extension), [`not_a_folder`](#reason-not_a_folder); [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`method_invalid`](#reason-method_invalid)
+- 500: [`PostProcessingFailedError`](#PostProcessingFailedError): [`post_processing_failed`](#reason-post_processing_failed)
 
 <a id="Lumascope"></a>
 ## `lumascope.Lumascope`
@@ -4955,7 +4878,7 @@ carries the old name; the plate it now lives under is answered.
 
 **Outcomes by REST status**
 
-- 422: [`CatalogNameRefusedError`](#CatalogNameRefusedError): `labware_unknown`
+- 422: [`CatalogNameRefusedError`](#CatalogNameRefusedError): [`labware_unknown`](#reason-labware_unknown)
 
 <a id="Lumascope.motion_expected"></a>
 ### `Lumascope.motion_expected`
@@ -4999,7 +4922,7 @@ that fits two objectives is refused, never matched to one.
 
 **Outcomes by REST status**
 
-- 422: [`CatalogNameRefusedError`](#CatalogNameRefusedError): `objective_not_in_catalog`
+- 422: [`CatalogNameRefusedError`](#CatalogNameRefusedError): [`objective_not_in_catalog`](#reason-objective_not_in_catalog)
 
 <a id="Lumascope.simulation"></a>
 ### `Lumascope.simulation`
@@ -5146,7 +5069,7 @@ quantity, so both travel the same path to hardware and to display.
 
 **Outcomes by REST status**
 
-- 500: [`CameraReadFailedError`](#CameraReadFailedError): `camera_read_failed`
+- 500: [`CameraReadFailedError`](#CameraReadFailedError): [`camera_read_failed`](#reason-camera_read_failed)
 
 <a id="CameraAPI.applied_gain_db_for"></a>
 ### `CameraAPI.applied_gain_db_for`
@@ -5175,7 +5098,7 @@ so a camera with a wider range takes it again.
 
 **Outcomes by REST status**
 
-- 500: [`CameraReadFailedError`](#CameraReadFailedError): `camera_read_failed`
+- 500: [`CameraReadFailedError`](#CameraReadFailedError): [`camera_read_failed`](#reason-camera_read_failed)
 
 <a id="CameraAPI.apply"></a>
 ### `CameraAPI.apply`
@@ -5229,10 +5152,10 @@ CameraSettingsInEffect: The gain and the exposure now in effect.
 
 **Outcomes by REST status**
 
-- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `exclusive_activity_running`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): `not_offered`, `missing_key`, `not_read`, `out_of_range`, `gain_range_inverted`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `activity_ended`
-- 500: [`CameraSettingRejected`](#CameraSettingRejected): `camera_no_answer`, `camera_read_failed`, `camera_rejected`; [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
-- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_connected`, `scope_disconnected`
+- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_offered`](#reason-not_offered), [`missing_key`](#reason-missing_key), [`not_read`](#reason-not_read), [`out_of_range`](#reason-out_of_range), [`gain_range_inverted`](#reason-gain_range_inverted); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`activity_ended`](#reason-activity_ended)
+- 500: [`CameraSettingRejected`](#CameraSettingRejected): [`camera_no_answer`](#reason-camera_no_answer), [`camera_read_failed`](#reason-camera_read_failed), [`camera_rejected`](#reason-camera_rejected); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
 
 <a id="CameraAPI.auto_exposure"></a>
 ### `CameraAPI.auto_exposure`
@@ -5343,8 +5266,8 @@ FrameSize: The displayed frame, in pixels, at `size`.
 
 **Outcomes by REST status**
 
-- 422: [`CameraSettingUnsupportedError`](#CameraSettingUnsupportedError): `binning_unsupported`
-- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_connected`
+- 422: [`CameraSettingUnsupportedError`](#CameraSettingUnsupportedError): [`binning_unsupported`](#reason-binning_unsupported)
+- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected)
 
 <a id="CameraAPI.frame_size"></a>
 ### `CameraAPI.frame_size`
@@ -5413,7 +5336,7 @@ the pixel format the mode chose (`pixel_format`).
 
 **Outcomes by REST status**
 
-- 500: [`ConfigurationDefectError`](#ConfigurationDefectError): `scope_not_composed`
+- 500: [`ConfigurationDefectError`](#ConfigurationDefectError): [`scope_not_composed`](#reason-scope_not_composed)
 
 <a id="CameraAPI.line_noise_reduction"></a>
 ### `CameraAPI.line_noise_reduction`
@@ -5456,10 +5379,10 @@ that is the answer.
 
 **Outcomes by REST status**
 
-- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `exclusive_activity_running`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `activity_ended`
-- 500: [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
-- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `scope_disconnected`
+- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`activity_ended`](#reason-activity_ended)
+- 500: [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`scope_disconnected`](#reason-scope_disconnected)
 
 <a id="CameraAPI.pixel_alignment"></a>
 ### `CameraAPI.pixel_alignment`
@@ -5521,8 +5444,8 @@ int: The factor, 1 or more.
 
 **Outcomes by REST status**
 
-- 500: [`CameraReadFailedError`](#CameraReadFailedError): `camera_read_failed`; [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
-- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_connected`, `scope_disconnected`
+- 500: [`CameraReadFailedError`](#CameraReadFailedError): [`camera_read_failed`](#reason-camera_read_failed); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
 
 <a id="CameraAPI.read_black_level"></a>
 ### `CameraAPI.read_black_level`
@@ -5556,8 +5479,8 @@ float | None: The black level; None when the camera reports none.
 
 **Outcomes by REST status**
 
-- 500: [`CameraReadFailedError`](#CameraReadFailedError): `camera_read_failed`; [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
-- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_connected`, `scope_disconnected`
+- 500: [`CameraReadFailedError`](#CameraReadFailedError): [`camera_read_failed`](#reason-camera_read_failed); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
 
 <a id="CameraAPI.read_black_level_range"></a>
 ### `CameraAPI.read_black_level_range`
@@ -5591,8 +5514,8 @@ tuple[float, float] | None: `(minimum, maximum)`; None when the camera has no bl
 
 **Outcomes by REST status**
 
-- 500: [`CameraReadFailedError`](#CameraReadFailedError): `camera_read_failed`; [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
-- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_connected`, `scope_disconnected`
+- 500: [`CameraReadFailedError`](#CameraReadFailedError): [`camera_read_failed`](#reason-camera_read_failed); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
 
 <a id="CameraAPI.read_exposure_ms"></a>
 ### `CameraAPI.read_exposure_ms`
@@ -5619,8 +5542,8 @@ float: The exposure.
 
 **Outcomes by REST status**
 
-- 500: [`CameraReadFailedError`](#CameraReadFailedError): `camera_read_failed`; [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
-- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_connected`, `scope_disconnected`
+- 500: [`CameraReadFailedError`](#CameraReadFailedError): [`camera_read_failed`](#reason-camera_read_failed); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
 
 <a id="CameraAPI.read_frame_rate_fps"></a>
 ### `CameraAPI.read_frame_rate_fps`
@@ -5653,8 +5576,8 @@ float | None: Frames per second; None when the camera reports none.
 
 **Outcomes by REST status**
 
-- 500: [`CameraReadFailedError`](#CameraReadFailedError): `camera_read_failed`; [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
-- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_connected`, `scope_disconnected`
+- 500: [`CameraReadFailedError`](#CameraReadFailedError): [`camera_read_failed`](#reason-camera_read_failed); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
 
 <a id="CameraAPI.read_frame_size"></a>
 ### `CameraAPI.read_frame_size`
@@ -5681,8 +5604,8 @@ FrameSize: The delivered size, in pixels after binning.
 
 **Outcomes by REST status**
 
-- 500: [`CameraReadFailedError`](#CameraReadFailedError): `camera_read_failed`; [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
-- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_connected`, `scope_disconnected`
+- 500: [`CameraReadFailedError`](#CameraReadFailedError): [`camera_read_failed`](#reason-camera_read_failed); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
 
 <a id="CameraAPI.read_gain_db"></a>
 ### `CameraAPI.read_gain_db`
@@ -5709,8 +5632,8 @@ float: The gain.
 
 **Outcomes by REST status**
 
-- 500: [`CameraReadFailedError`](#CameraReadFailedError): `camera_read_failed`; [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
-- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_connected`, `scope_disconnected`
+- 500: [`CameraReadFailedError`](#CameraReadFailedError): [`camera_read_failed`](#reason-camera_read_failed); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
 
 <a id="CameraAPI.read_pixel_format"></a>
 ### `CameraAPI.read_pixel_format`
@@ -5739,8 +5662,8 @@ str: The format.
 
 **Outcomes by REST status**
 
-- 500: [`CameraReadFailedError`](#CameraReadFailedError): `camera_read_failed`; [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
-- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_connected`, `scope_disconnected`
+- 500: [`CameraReadFailedError`](#CameraReadFailedError): [`camera_read_failed`](#reason-camera_read_failed); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
 
 <a id="CameraAPI.set_auto_exposure"></a>
 ### `CameraAPI.set_auto_exposure`
@@ -5773,10 +5696,10 @@ never had, with nothing written.
 
 **Outcomes by REST status**
 
-- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `exclusive_activity_running`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): `not_offered`; [`CameraSettingUnsupportedError`](#CameraSettingUnsupportedError): `auto_exposure_unsupported`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `activity_ended`
-- 500: [`CameraSettingRejected`](#CameraSettingRejected): `camera_rejected`, `camera_no_answer`; [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
-- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_connected`, `scope_disconnected`
+- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_offered`](#reason-not_offered); [`CameraSettingUnsupportedError`](#CameraSettingUnsupportedError): [`auto_exposure_unsupported`](#reason-auto_exposure_unsupported); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`activity_ended`](#reason-activity_ended)
+- 500: [`CameraSettingRejected`](#CameraSettingRejected): [`camera_rejected`](#reason-camera_rejected), [`camera_no_answer`](#reason-camera_no_answer); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
 
 <a id="CameraAPI.set_auto_gain"></a>
 ### `CameraAPI.set_auto_gain`
@@ -5819,10 +5742,10 @@ that channel uses, is `ScopeSession.set_channel_settings`' `auto_gain`.
 
 **Outcomes by REST status**
 
-- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `exclusive_activity_running`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`CameraSettingUnsupportedError`](#CameraSettingUnsupportedError): `auto_gain_unsupported`; [`ArgumentRefusedError`](#ArgumentRefusedError): `not_offered`, `missing_key`, `not_read`, `out_of_range`, `gain_range_inverted`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `activity_ended`
-- 500: [`CameraSettingRejected`](#CameraSettingRejected): `camera_rejected`, `camera_no_answer`, `camera_read_failed`; [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
-- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_connected`, `scope_disconnected`
+- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`CameraSettingUnsupportedError`](#CameraSettingUnsupportedError): [`auto_gain_unsupported`](#reason-auto_gain_unsupported); [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_offered`](#reason-not_offered), [`missing_key`](#reason-missing_key), [`not_read`](#reason-not_read), [`out_of_range`](#reason-out_of_range), [`gain_range_inverted`](#reason-gain_range_inverted); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`activity_ended`](#reason-activity_ended)
+- 500: [`CameraSettingRejected`](#CameraSettingRejected): [`camera_rejected`](#reason-camera_rejected), [`camera_no_answer`](#reason-camera_no_answer), [`camera_read_failed`](#reason-camera_read_failed); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
 
 <a id="CameraAPI.set_binning"></a>
 ### `CameraAPI.set_binning`
@@ -5861,10 +5784,10 @@ The frame the camera delivers.
 
 **Outcomes by REST status**
 
-- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `exclusive_activity_running`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`CameraSettingUnsupportedError`](#CameraSettingUnsupportedError): `binning_unsupported`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `activity_ended`
-- 500: [`CameraSettingRejected`](#CameraSettingRejected): `camera_rejected`, `camera_no_answer`, `camera_read_failed`; [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
-- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_connected`, `scope_disconnected`; [`SessionClosingError`](#SessionClosingError): `session_closing`
+- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`CameraSettingUnsupportedError`](#CameraSettingUnsupportedError): [`binning_unsupported`](#reason-binning_unsupported); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`activity_ended`](#reason-activity_ended)
+- 500: [`CameraSettingRejected`](#CameraSettingRejected): [`camera_rejected`](#reason-camera_rejected), [`camera_no_answer`](#reason-camera_no_answer), [`camera_read_failed`](#reason-camera_read_failed); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected); [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="CameraAPI.set_black_level"></a>
 ### `CameraAPI.set_black_level`
@@ -5903,10 +5826,10 @@ float | None: The black level now in effect, which differs from the request when
 
 **Outcomes by REST status**
 
-- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `exclusive_activity_running`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`CameraSettingUnsupportedError`](#CameraSettingUnsupportedError): `black_level_unsupported`; [`ArgumentRefusedError`](#ArgumentRefusedError): `out_of_range`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `activity_ended`
-- 500: [`CameraSettingRejected`](#CameraSettingRejected): `camera_rejected`, `camera_no_answer`, `camera_read_failed`; [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
-- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_connected`, `scope_disconnected`
+- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`CameraSettingUnsupportedError`](#CameraSettingUnsupportedError): [`black_level_unsupported`](#reason-black_level_unsupported); [`ArgumentRefusedError`](#ArgumentRefusedError): [`out_of_range`](#reason-out_of_range); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`activity_ended`](#reason-activity_ended)
+- 500: [`CameraSettingRejected`](#CameraSettingRejected): [`camera_rejected`](#reason-camera_rejected), [`camera_no_answer`](#reason-camera_no_answer), [`camera_read_failed`](#reason-camera_read_failed); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
 
 <a id="CameraAPI.set_exposure_ms"></a>
 ### `CameraAPI.set_exposure_ms`
@@ -5946,10 +5869,10 @@ float | None: The exposure in milliseconds now in effect, which differs from the
 
 **Outcomes by REST status**
 
-- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `exclusive_activity_running`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): `out_of_range`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `activity_ended`
-- 500: [`CameraSettingRejected`](#CameraSettingRejected): `camera_rejected`, `camera_no_answer`, `camera_read_failed`; [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
-- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_connected`, `scope_disconnected`
+- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`out_of_range`](#reason-out_of_range); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`activity_ended`](#reason-activity_ended)
+- 500: [`CameraSettingRejected`](#CameraSettingRejected): [`camera_rejected`](#reason-camera_rejected), [`camera_no_answer`](#reason-camera_no_answer), [`camera_read_failed`](#reason-camera_read_failed); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
 
 <a id="CameraAPI.set_frame_size"></a>
 ### `CameraAPI.set_frame_size`
@@ -5971,7 +5894,7 @@ not written again.
 A side below the camera's minimum frame or above the scope's maximum
 at the binning held (the sensor, or the model's smaller maximum,
 `capabilities.camera_limits`) is set at that limit, and the call,
-once the frame is saved, reports one `ValueClampedNotice`; an
+once the frame is saved, reports one `'value_clamped'` notice; an
 undeclared end narrows nothing. A side floored only to the camera's
 pixel grid is not told.
 
@@ -5992,10 +5915,10 @@ The frame the camera delivers: the request, clamped to the limits, floored to ev
 
 **Outcomes by REST status**
 
-- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `exclusive_activity_running`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): `out_of_range`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `activity_ended`
-- 500: [`CameraSettingRejected`](#CameraSettingRejected): `camera_rejected`, `camera_no_answer`, `camera_read_failed`; [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
-- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_connected`, `scope_disconnected`; [`SessionClosingError`](#SessionClosingError): `session_closing`
+- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`out_of_range`](#reason-out_of_range); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`activity_ended`](#reason-activity_ended)
+- 500: [`CameraSettingRejected`](#CameraSettingRejected): [`camera_rejected`](#reason-camera_rejected), [`camera_no_answer`](#reason-camera_no_answer), [`camera_read_failed`](#reason-camera_read_failed); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected); [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="CameraAPI.set_gain_db"></a>
 ### `CameraAPI.set_gain_db`
@@ -6022,7 +5945,7 @@ of that channel uses, is its stored setting
 
 A gain past the camera's range now (`setting_limits`) is set at
 the range's end, and the clamp is told once the camera has taken it
-(`ValueClampedNotice`), so the answer is the gain the camera runs.
+(`'value_clamped'`), so the answer is the gain the camera runs.
 
 **Args**
 
@@ -6040,10 +5963,10 @@ float | None: The gain in dB now in effect, which differs from the request when 
 
 **Outcomes by REST status**
 
-- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `exclusive_activity_running`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): `out_of_range`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `activity_ended`
-- 500: [`CameraSettingRejected`](#CameraSettingRejected): `camera_rejected`, `camera_no_answer`, `camera_read_failed`; [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
-- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_connected`, `scope_disconnected`
+- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`out_of_range`](#reason-out_of_range); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`activity_ended`](#reason-activity_ended)
+- 500: [`CameraSettingRejected`](#CameraSettingRejected): [`camera_rejected`](#reason-camera_rejected), [`camera_no_answer`](#reason-camera_no_answer), [`camera_read_failed`](#reason-camera_read_failed); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
 
 <a id="CameraAPI.set_high_conversion_gain"></a>
 ### `CameraAPI.set_high_conversion_gain`
@@ -6075,10 +5998,10 @@ without the mode is its state, and is saved.
 
 **Outcomes by REST status**
 
-- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `exclusive_activity_running`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`CameraSettingUnsupportedError`](#CameraSettingUnsupportedError): `high_conversion_gain_unsupported`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `activity_ended`
-- 500: [`CameraSettingRejected`](#CameraSettingRejected): `camera_rejected`, `camera_no_answer`, `camera_read_failed`; [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
-- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_connected`, `scope_disconnected`; [`SessionClosingError`](#SessionClosingError): `session_closing`
+- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`CameraSettingUnsupportedError`](#CameraSettingUnsupportedError): [`high_conversion_gain_unsupported`](#reason-high_conversion_gain_unsupported); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`activity_ended`](#reason-activity_ended)
+- 500: [`CameraSettingRejected`](#CameraSettingRejected): [`camera_rejected`](#reason-camera_rejected), [`camera_no_answer`](#reason-camera_no_answer), [`camera_read_failed`](#reason-camera_read_failed); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected); [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="CameraAPI.set_image_mode"></a>
 ### `CameraAPI.set_image_mode`
@@ -6111,10 +6034,10 @@ nothing to apply; the mode is saved and bring-up applies it.
 
 **Outcomes by REST status**
 
-- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `exclusive_activity_running`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): `not_offered`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `activity_ended`
-- 500: [`CameraSettingRejected`](#CameraSettingRejected): `camera_rejected`, `camera_no_answer`, `camera_read_failed`; [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
-- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_connected`, `scope_disconnected`; [`SessionClosingError`](#SessionClosingError): `session_closing`
+- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_offered`](#reason-not_offered); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`activity_ended`](#reason-activity_ended)
+- 500: [`CameraSettingRejected`](#CameraSettingRejected): [`camera_rejected`](#reason-camera_rejected), [`camera_no_answer`](#reason-camera_no_answer), [`camera_read_failed`](#reason-camera_read_failed); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected); [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="CameraAPI.set_line_noise_reduction"></a>
 ### `CameraAPI.set_line_noise_reduction`
@@ -6143,10 +6066,10 @@ the camera took it, as `set_high_conversion_gain` is.
 
 **Outcomes by REST status**
 
-- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `exclusive_activity_running`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`CameraSettingUnsupportedError`](#CameraSettingUnsupportedError): `line_noise_reduction_unsupported`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `activity_ended`
-- 500: [`CameraSettingRejected`](#CameraSettingRejected): `camera_rejected`, `camera_no_answer`, `camera_read_failed`; [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
-- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_connected`, `scope_disconnected`; [`SessionClosingError`](#SessionClosingError): `session_closing`
+- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`CameraSettingUnsupportedError`](#CameraSettingUnsupportedError): [`line_noise_reduction_unsupported`](#reason-line_noise_reduction_unsupported); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`activity_ended`](#reason-activity_ended)
+- 500: [`CameraSettingRejected`](#CameraSettingRejected): [`camera_rejected`](#reason-camera_rejected), [`camera_no_answer`](#reason-camera_no_answer), [`camera_read_failed`](#reason-camera_read_failed); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected); [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="CameraAPI.setting_limits"></a>
 ### `CameraAPI.setting_limits`
@@ -6175,7 +6098,7 @@ CameraSettingLimits | None: The range; None with no camera.
 
 **Outcomes by REST status**
 
-- 500: [`CameraReadFailedError`](#CameraReadFailedError): `camera_read_failed`
+- 500: [`CameraReadFailedError`](#CameraReadFailedError): [`camera_read_failed`](#reason-camera_read_failed)
 
 <a id="DiagnosticsAPI"></a>
 ## `lumascope.DiagnosticsAPI`
@@ -6260,8 +6183,8 @@ CameraLink | None: The link, each field None where the camera does not report it
 
 **Outcomes by REST status**
 
-- 500: [`CameraReadFailedError`](#CameraReadFailedError): `camera_read_failed`; [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
-- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `scope_disconnected`
+- 500: [`CameraReadFailedError`](#CameraReadFailedError): [`camera_read_failed`](#reason-camera_read_failed); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`scope_disconnected`](#reason-scope_disconnected)
 
 <a id="DiagnosticsAPI.read_camera_temperatures_degc"></a>
 ### `DiagnosticsAPI.read_camera_temperatures_degc`
@@ -6287,8 +6210,8 @@ dict[str, float] | None: Each sensor's temperature in degC, by the sensor's name
 
 **Outcomes by REST status**
 
-- 500: [`CameraReadFailedError`](#CameraReadFailedError): `camera_read_failed`; [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
-- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `scope_disconnected`
+- 500: [`CameraReadFailedError`](#CameraReadFailedError): [`camera_read_failed`](#reason-camera_read_failed); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`scope_disconnected`](#reason-scope_disconnected)
 
 <a id="DiagnosticsAPI.read_usb_census"></a>
 ### `DiagnosticsAPI.read_usb_census`
@@ -6386,10 +6309,10 @@ channel believed lit asks for the controller.
 
 **Outcomes by REST status**
 
-- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `exclusive_activity_running`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): `channel_unknown`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `activity_ended`
-- 500: [`BoardNoReplyError`](#BoardNoReplyError): `board_no_reply`; [`BoardPortFailedError`](#BoardPortFailedError): `board_port_failed`; [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
-- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_connected`, `scope_disconnected`
+- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`channel_unknown`](#reason-channel_unknown); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`activity_ended`](#reason-activity_ended)
+- 500: [`BoardNoReplyError`](#BoardNoReplyError): [`board_no_reply`](#reason-board_no_reply); [`BoardPortFailedError`](#BoardPortFailedError): [`board_port_failed`](#reason-board_port_failed); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
 
 <a id="IlluminationAPI.led_on"></a>
 ### `IlluminationAPI.led_on`
@@ -6408,7 +6331,7 @@ board's lane, waited for. The board lights at the nearest current its step can
 deliver, and a request above zero but below one step at one step;
 that commanded current, not the request, is what is stored and
 returned. A current above the attached board's maximum is lit at the
-maximum and told once the light has landed (`ValueClampedNotice`).
+maximum and told once the light has landed (`'value_clamped'`).
 0 mA leaves the channel on at 0 mA, which the board treats as off.
 A channel lit for a capture of it is lit at its stored current, once
 it is shown (`ScopeSession.show_channel`), by
@@ -6432,10 +6355,10 @@ The commanded current in mA.
 
 **Outcomes by REST status**
 
-- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `exclusive_activity_running`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): `channel_unknown`, `out_of_range`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_on_this_scope`, `activity_ended`
-- 500: [`BoardNoReplyError`](#BoardNoReplyError): `board_no_reply`; [`BoardPortFailedError`](#BoardPortFailedError): `board_port_failed`; [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
-- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_connected`, `scope_disconnected`
+- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`channel_unknown`](#reason-channel_unknown), [`out_of_range`](#reason-out_of_range); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_on_this_scope`](#reason-not_on_this_scope), [`activity_ended`](#reason-activity_ended)
+- 500: [`BoardNoReplyError`](#BoardNoReplyError): [`board_no_reply`](#reason-board_no_reply); [`BoardPortFailedError`](#BoardPortFailedError): [`board_port_failed`](#reason-board_port_failed); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
 
 <a id="IlluminationAPI.led_states"></a>
 ### `IlluminationAPI.led_states`
@@ -6481,10 +6404,10 @@ nothing is believed lit.
 
 **Outcomes by REST status**
 
-- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `exclusive_activity_running`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `activity_ended`
-- 500: [`BoardNoReplyError`](#BoardNoReplyError): `board_no_reply`; [`BoardPortFailedError`](#BoardPortFailedError): `board_port_failed`; [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
-- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_connected`, `scope_disconnected`
+- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`activity_ended`](#reason-activity_ended)
+- 500: [`BoardNoReplyError`](#BoardNoReplyError): [`board_no_reply`](#reason-board_no_reply); [`BoardPortFailedError`](#BoardPortFailedError): [`board_port_failed`](#reason-board_port_failed); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
 
 <a id="IlluminationAPI.remove_led_listener"></a>
 ### `IlluminationAPI.remove_led_listener`
@@ -6533,10 +6456,10 @@ the addresses they have lit at a positive current.
 
 **Outcomes by REST status**
 
-- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `exclusive_activity_running`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_on_this_scope`, `activity_ended`; [`ArgumentRefusedError`](#ArgumentRefusedError): `led_address_unknown`, `out_of_range`
-- 500: [`BoardNoReplyError`](#BoardNoReplyError): `board_no_reply`; [`BoardPortFailedError`](#BoardPortFailedError): `board_port_failed`; [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
-- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_connected`, `scope_disconnected`
+- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_on_this_scope`](#reason-not_on_this_scope), [`activity_ended`](#reason-activity_ended); [`ArgumentRefusedError`](#ArgumentRefusedError): [`led_address_unknown`](#reason-led_address_unknown), [`out_of_range`](#reason-out_of_range)
+- 500: [`BoardNoReplyError`](#BoardNoReplyError): [`board_no_reply`](#reason-board_no_reply); [`BoardPortFailedError`](#BoardPortFailedError): [`board_port_failed`](#reason-board_port_failed); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
 
 <a id="ImagingAPI"></a>
 ## `lumascope.ImagingAPI`
@@ -6580,7 +6503,7 @@ Call `listener(frame)` with every frame the camera delivers.
 camera's delivery thread and must not block: hand heavy work to a
 thread of your own. Each call has 24 ms. A listener that overruns
 it 30 calls in a row, or raises 30 calls in a row, is removed and
-reported once (`FrameHandlerRemovedError`).
+reported once (`'over_budget'` or `'raised'`).
 
 The record is shared across all listeners, the preview and a
 capture, and is read-only: `frame.image` refuses a write
@@ -6602,7 +6525,7 @@ Adding a listener already added is a no-op: its first name is kept.
 
 **Outcomes**
 
-- [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_connected`
+- [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected)
 
 <a id="ImagingAPI.changes_in_force"></a>
 ### `ImagingAPI.changes_in_force`
@@ -6677,10 +6600,10 @@ no camera connected: nothing is streaming. Dispatched as
 
 **Outcomes by REST status**
 
-- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `exclusive_activity_running`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `activity_ended`
-- 500: [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
-- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `scope_disconnected`
+- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`activity_ended`](#reason-activity_ended)
+- 500: [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`scope_disconnected`](#reason-scope_disconnected)
 
 <a id="ImagingAPI.enable_streaming"></a>
 ### `ImagingAPI.enable_streaming`
@@ -6710,10 +6633,10 @@ lane, waited for up to 30 s, since a start has been measured near
 
 **Outcomes by REST status**
 
-- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `exclusive_activity_running`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `activity_ended`
-- 500: [`CameraStreamStartFailedError`](#CameraStreamStartFailedError): `camera_stream_start_failed`; [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
-- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_connected`, `scope_disconnected`
+- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`activity_ended`](#reason-activity_ended)
+- 500: [`CameraStreamStartFailedError`](#CameraStreamStartFailedError): [`camera_stream_start_failed`](#reason-camera_stream_start_failed); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
 
 <a id="ImagingAPI.judge_frame"></a>
 ### `ImagingAPI.judge_frame`
@@ -6764,7 +6687,7 @@ one its driver declared removed.
 
 **Outcomes by REST status**
 
-- 500: [`CameraReadFailedError`](#CameraReadFailedError): `camera_read_failed`
+- 500: [`CameraReadFailedError`](#CameraReadFailedError): [`camera_read_failed`](#reason-camera_read_failed)
 
 <a id="ImagingAPI.recorded_changes"></a>
 ### `ImagingAPI.recorded_changes`
@@ -6830,7 +6753,7 @@ is `capabilities.camera_max_significant_bits`.
 
 **Outcomes by REST status**
 
-- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_connected`
+- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected)
 
 <a id="MotionAPI"></a>
 ## `lumascope.MotionAPI`
@@ -6999,8 +6922,8 @@ The travel moves are refused against, or `None` if the axis has no configured li
 
 **Outcomes by REST status**
 
-- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): `not_offered`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `axis_absent`
-- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_connected`
+- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_offered`](#reason-not_offered); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent)
+- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected)
 
 <a id="MotionAPI.axis_positions"></a>
 ### `MotionAPI.axis_positions`
@@ -7052,8 +6975,8 @@ to focus on lies below it, so a focus search starts here, and
 
 **Outcomes by REST status**
 
-- 422: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `axis_absent`
-- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_connected`
+- 422: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent)
+- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected)
 
 <a id="MotionAPI.home"></a>
 ### `MotionAPI.home`
@@ -7106,17 +7029,17 @@ runs as that activity's work and takes no claim of its own.
 
 **Outcomes**
 
-- [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `exclusive_activity_running`, `home_in_flight`, `lid_open_before_motion`, `stage_unpowered_before_motion`, `axis_absent`, `activity_ended`, `not_connected`, `monitor_ended`, `scope_disconnected`
-- [`HomingStoppedError`](#HomingStoppedError): `stopped`
-- [`AxisStateUnknownError`](#AxisStateUnknownError): `position_unknown`
-- [`MoveStoppedError`](#MoveStoppedError): `stopped`, `lid_open_mid_move`
-- [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- [`BlockingCallRefusedError`](#BlockingCallRefusedError): `wait_on_ui_thread`, `blocking_on_worker`, `blocking_inline`
-- [`ArgumentRefusedError`](#ArgumentRefusedError): `not_offered`
-- [`HomingFaultError`](#HomingFaultError): `driver_failed`, `board_lost`, `position_unread_after_move`, `lid_open`
-- [`MoveFaultError`](#MoveFaultError): `driver_failed`, `stalled`, `board_lost`, `position_unread_after_move`, `status_unread`, `monitor_ended_mid_move`, `faulted`
-- [`ConfigurationDefectError`](#ConfigurationDefectError): `scope_not_composed`
-- [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
+- [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running), [`home_in_flight`](#reason-home_in_flight), [`lid_open_before_motion`](#reason-lid_open_before_motion), [`stage_unpowered_before_motion`](#reason-stage_unpowered_before_motion), [`axis_absent`](#reason-axis_absent), [`activity_ended`](#reason-activity_ended), [`not_connected`](#reason-not_connected), [`monitor_ended`](#reason-monitor_ended), [`scope_disconnected`](#reason-scope_disconnected)
+- [`HomingStoppedError`](#HomingStoppedError): [`stopped`](#reason-stopped)
+- [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown)
+- [`MoveStoppedError`](#MoveStoppedError): [`stopped`](#reason-stopped), [`lid_open_mid_move`](#reason-lid_open_mid_move)
+- [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread), [`blocking_on_worker`](#reason-blocking_on_worker), [`blocking_inline`](#reason-blocking_inline)
+- [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_offered`](#reason-not_offered)
+- [`HomingFaultError`](#HomingFaultError): [`driver_failed`](#reason-driver_failed), [`board_lost`](#reason-board_lost), [`position_unread_after_move`](#reason-position_unread_after_move), [`lid_open`](#reason-lid_open)
+- [`MoveFaultError`](#MoveFaultError): [`driver_failed`](#reason-driver_failed), [`stalled`](#reason-stalled), [`board_lost`](#reason-board_lost), [`position_unread_after_move`](#reason-position_unread_after_move), [`status_unread`](#reason-status_unread), [`monitor_ended_mid_move`](#reason-monitor_ended_mid_move), [`faulted`](#reason-faulted)
+- [`ConfigurationDefectError`](#ConfigurationDefectError): [`scope_not_composed`](#reason-scope_not_composed)
+- [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
 
 <a id="MotionAPI.start_home"></a>
 ### `MotionAPI.start_home`
@@ -7158,10 +7081,10 @@ a home, and nothing once the home has ended.
 
 The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
-- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `home_in_flight`, `exclusive_activity_running`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): `not_offered`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `axis_absent`, `activity_ended`
-- 500: [`ConfigurationDefectError`](#ConfigurationDefectError): `scope_not_composed`
-- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_connected`, `scope_disconnected`
+- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`home_in_flight`](#reason-home_in_flight), [`exclusive_activity_running`](#reason-exclusive_activity_running); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_offered`](#reason-not_offered); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent), [`activity_ended`](#reason-activity_ended)
+- 500: [`ConfigurationDefectError`](#ConfigurationDefectError): [`scope_not_composed`](#reason-scope_not_composed)
+- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
 
 <a id="MotionAPI.jog_step_um"></a>
 ### `MotionAPI.jog_step_um`
@@ -7192,8 +7115,8 @@ record answers: `jog_z_coarse_um` / `jog_z_fine_um` for Z,
 
 **Outcomes by REST status**
 
-- 409: [`ObjectiveUnknownError`](#ObjectiveUnknownError): `slot_unknown`, `slot_unassigned`, `not_in_catalog`, `none_selected`
-- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): `not_offered`
+- 409: [`ObjectiveUnknownError`](#ObjectiveUnknownError): [`slot_unknown`](#reason-slot_unknown), [`slot_unassigned`](#reason-slot_unassigned), [`not_in_catalog`](#reason-not_in_catalog), [`none_selected`](#reason-none_selected)
+- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_offered`](#reason-not_offered)
 
 <a id="MotionAPI.move_to_plate"></a>
 ### `MotionAPI.move_to_plate`
@@ -7225,16 +7148,16 @@ Move X and Y to `at` on the selected plate, and return once they have arrived.
 
 **Outcomes**
 
-- [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `lid_open_before_motion`, `exclusive_activity_running`, `axis_absent`, `activity_ended`, `not_connected`, `monitor_ended`, `scope_disconnected`
-- [`AxisStateUnknownError`](#AxisStateUnknownError): `position_unknown`
-- [`MoveStoppedError`](#MoveStoppedError): `stopped`, `lid_open_mid_move`, `superseded`
-- [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- [`ArgumentRefusedError`](#ArgumentRefusedError): `plate_frame_axis`, `not_a_number`
-- [`PositionOutOfRangeError`](#PositionOutOfRangeError): `position_out_of_range`
-- [`BlockingCallRefusedError`](#BlockingCallRefusedError): `wait_on_ui_thread`, `blocking_on_worker`, `blocking_inline`
-- [`MoveFaultError`](#MoveFaultError): `driver_failed`, `stalled`, `board_lost`, `position_unread_after_move`, `status_unread`, `monitor_ended_mid_move`, `faulted`
-- [`MotorStopFailedError`](#MotorStopFailedError): `motor_stop_failed`
-- [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
+- [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`lid_open_before_motion`](#reason-lid_open_before_motion), [`exclusive_activity_running`](#reason-exclusive_activity_running), [`axis_absent`](#reason-axis_absent), [`activity_ended`](#reason-activity_ended), [`not_connected`](#reason-not_connected), [`monitor_ended`](#reason-monitor_ended), [`scope_disconnected`](#reason-scope_disconnected)
+- [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown)
+- [`MoveStoppedError`](#MoveStoppedError): [`stopped`](#reason-stopped), [`lid_open_mid_move`](#reason-lid_open_mid_move), [`superseded`](#reason-superseded)
+- [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- [`ArgumentRefusedError`](#ArgumentRefusedError): [`plate_frame_axis`](#reason-plate_frame_axis), [`not_a_number`](#reason-not_a_number)
+- [`PositionOutOfRangeError`](#PositionOutOfRangeError): [`position_out_of_range`](#reason-position_out_of_range)
+- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread), [`blocking_on_worker`](#reason-blocking_on_worker), [`blocking_inline`](#reason-blocking_inline)
+- [`MoveFaultError`](#MoveFaultError): [`driver_failed`](#reason-driver_failed), [`stalled`](#reason-stalled), [`board_lost`](#reason-board_lost), [`position_unread_after_move`](#reason-position_unread_after_move), [`status_unread`](#reason-status_unread), [`monitor_ended_mid_move`](#reason-monitor_ended_mid_move), [`faulted`](#reason-faulted)
+- [`MotorStopFailedError`](#MotorStopFailedError): [`motor_stop_failed`](#reason-motor_stop_failed)
+- [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
 
 <a id="MotionAPI.start_move_to_plate"></a>
 ### `MotionAPI.start_move_to_plate`
@@ -7278,10 +7201,10 @@ One `Operation` for the moves started, done once every one is; its `result()` ra
 
 The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
-- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `lid_open_before_motion`, `exclusive_activity_running`; [`AxisStateUnknownError`](#AxisStateUnknownError): `position_unknown`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): `plate_frame_axis`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `axis_absent`, `activity_ended`; [`PositionOutOfRangeError`](#PositionOutOfRangeError): `position_out_of_range`
-- 500: [`MoveFaultError`](#MoveFaultError): `driver_failed`, `board_lost`; [`MotorStopFailedError`](#MotorStopFailedError): `motor_stop_failed`; [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
-- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_connected`, `monitor_ended`, `scope_disconnected`
+- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`lid_open_before_motion`](#reason-lid_open_before_motion), [`exclusive_activity_running`](#reason-exclusive_activity_running); [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`plate_frame_axis`](#reason-plate_frame_axis); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent), [`activity_ended`](#reason-activity_ended); [`PositionOutOfRangeError`](#PositionOutOfRangeError): [`position_out_of_range`](#reason-position_out_of_range)
+- 500: [`MoveFaultError`](#MoveFaultError): [`driver_failed`](#reason-driver_failed), [`board_lost`](#reason-board_lost); [`MotorStopFailedError`](#MotorStopFailedError): [`motor_stop_failed`](#reason-motor_stop_failed); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`monitor_ended`](#reason-monitor_ended), [`scope_disconnected`](#reason-scope_disconnected)
 
 <a id="MotionAPI.move_to_plate_nearest"></a>
 ### `MotionAPI.move_to_plate_nearest`
@@ -7316,15 +7239,15 @@ The point on the plate the stage went to, in mm; an axis not given is None.
 
 **Outcomes**
 
-- [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `lid_open_before_motion`, `exclusive_activity_running`, `axis_absent`, `activity_ended`, `not_connected`, `monitor_ended`, `scope_disconnected`
-- [`AxisStateUnknownError`](#AxisStateUnknownError): `position_unknown`
-- [`MoveStoppedError`](#MoveStoppedError): `stopped`, `lid_open_mid_move`, `superseded`
-- [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- [`ArgumentRefusedError`](#ArgumentRefusedError): `plate_frame_axis`, `not_a_number`
-- [`BlockingCallRefusedError`](#BlockingCallRefusedError): `wait_on_ui_thread`, `blocking_on_worker`, `blocking_inline`
-- [`MoveFaultError`](#MoveFaultError): `driver_failed`, `stalled`, `board_lost`, `position_unread_after_move`, `status_unread`, `monitor_ended_mid_move`, `faulted`
-- [`MotorStopFailedError`](#MotorStopFailedError): `motor_stop_failed`
-- [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
+- [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`lid_open_before_motion`](#reason-lid_open_before_motion), [`exclusive_activity_running`](#reason-exclusive_activity_running), [`axis_absent`](#reason-axis_absent), [`activity_ended`](#reason-activity_ended), [`not_connected`](#reason-not_connected), [`monitor_ended`](#reason-monitor_ended), [`scope_disconnected`](#reason-scope_disconnected)
+- [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown)
+- [`MoveStoppedError`](#MoveStoppedError): [`stopped`](#reason-stopped), [`lid_open_mid_move`](#reason-lid_open_mid_move), [`superseded`](#reason-superseded)
+- [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- [`ArgumentRefusedError`](#ArgumentRefusedError): [`plate_frame_axis`](#reason-plate_frame_axis), [`not_a_number`](#reason-not_a_number)
+- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread), [`blocking_on_worker`](#reason-blocking_on_worker), [`blocking_inline`](#reason-blocking_inline)
+- [`MoveFaultError`](#MoveFaultError): [`driver_failed`](#reason-driver_failed), [`stalled`](#reason-stalled), [`board_lost`](#reason-board_lost), [`position_unread_after_move`](#reason-position_unread_after_move), [`status_unread`](#reason-status_unread), [`monitor_ended_mid_move`](#reason-monitor_ended_mid_move), [`faulted`](#reason-faulted)
+- [`MotorStopFailedError`](#MotorStopFailedError): [`motor_stop_failed`](#reason-motor_stop_failed)
+- [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
 
 <a id="MotionAPI.start_move_to_plate_nearest"></a>
 ### `MotionAPI.start_move_to_plate_nearest`
@@ -7366,10 +7289,10 @@ One `Operation` for the moves started, done once every one is; its `result()` is
 
 The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
-- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `lid_open_before_motion`, `exclusive_activity_running`; [`AxisStateUnknownError`](#AxisStateUnknownError): `position_unknown`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): `plate_frame_axis`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `axis_absent`, `activity_ended`
-- 500: [`MoveFaultError`](#MoveFaultError): `driver_failed`, `board_lost`; [`MotorStopFailedError`](#MotorStopFailedError): `motor_stop_failed`; [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
-- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_connected`, `monitor_ended`, `scope_disconnected`
+- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`lid_open_before_motion`](#reason-lid_open_before_motion), [`exclusive_activity_running`](#reason-exclusive_activity_running); [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`plate_frame_axis`](#reason-plate_frame_axis); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent), [`activity_ended`](#reason-activity_ended)
+- 500: [`MoveFaultError`](#MoveFaultError): [`driver_failed`](#reason-driver_failed), [`board_lost`](#reason-board_lost); [`MotorStopFailedError`](#MotorStopFailedError): [`motor_stop_failed`](#reason-motor_stop_failed); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`monitor_ended`](#reason-monitor_ended), [`scope_disconnected`](#reason-scope_disconnected)
 
 <a id="MotionAPI.move_to_well"></a>
 ### `MotionAPI.move_to_well`
@@ -7401,16 +7324,16 @@ Move X and Y to the center of `well` on the selected plate, and return once they
 
 **Outcomes**
 
-- [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `lid_open_before_motion`, `exclusive_activity_running`, `axis_absent`, `activity_ended`, `not_connected`, `monitor_ended`, `scope_disconnected`
-- [`AxisStateUnknownError`](#AxisStateUnknownError): `position_unknown`
-- [`MoveStoppedError`](#MoveStoppedError): `stopped`, `lid_open_mid_move`, `superseded`
-- [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- [`ArgumentRefusedError`](#ArgumentRefusedError): `well_unknown`
-- [`PositionOutOfRangeError`](#PositionOutOfRangeError): `position_out_of_range`
-- [`BlockingCallRefusedError`](#BlockingCallRefusedError): `wait_on_ui_thread`, `blocking_on_worker`, `blocking_inline`
-- [`MoveFaultError`](#MoveFaultError): `driver_failed`, `stalled`, `board_lost`, `position_unread_after_move`, `status_unread`, `monitor_ended_mid_move`, `faulted`
-- [`MotorStopFailedError`](#MotorStopFailedError): `motor_stop_failed`
-- [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
+- [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`lid_open_before_motion`](#reason-lid_open_before_motion), [`exclusive_activity_running`](#reason-exclusive_activity_running), [`axis_absent`](#reason-axis_absent), [`activity_ended`](#reason-activity_ended), [`not_connected`](#reason-not_connected), [`monitor_ended`](#reason-monitor_ended), [`scope_disconnected`](#reason-scope_disconnected)
+- [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown)
+- [`MoveStoppedError`](#MoveStoppedError): [`stopped`](#reason-stopped), [`lid_open_mid_move`](#reason-lid_open_mid_move), [`superseded`](#reason-superseded)
+- [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- [`ArgumentRefusedError`](#ArgumentRefusedError): [`well_unknown`](#reason-well_unknown)
+- [`PositionOutOfRangeError`](#PositionOutOfRangeError): [`position_out_of_range`](#reason-position_out_of_range)
+- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread), [`blocking_on_worker`](#reason-blocking_on_worker), [`blocking_inline`](#reason-blocking_inline)
+- [`MoveFaultError`](#MoveFaultError): [`driver_failed`](#reason-driver_failed), [`stalled`](#reason-stalled), [`board_lost`](#reason-board_lost), [`position_unread_after_move`](#reason-position_unread_after_move), [`status_unread`](#reason-status_unread), [`monitor_ended_mid_move`](#reason-monitor_ended_mid_move), [`faulted`](#reason-faulted)
+- [`MotorStopFailedError`](#MotorStopFailedError): [`motor_stop_failed`](#reason-motor_stop_failed)
+- [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
 
 <a id="MotionAPI.start_move_to_well"></a>
 ### `MotionAPI.start_move_to_well`
@@ -7446,10 +7369,10 @@ Otherwise as `start_move_to_plate` for both axes.
 
 The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
-- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `lid_open_before_motion`, `exclusive_activity_running`; [`AxisStateUnknownError`](#AxisStateUnknownError): `position_unknown`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): `well_unknown`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `axis_absent`, `activity_ended`; [`PositionOutOfRangeError`](#PositionOutOfRangeError): `position_out_of_range`
-- 500: [`MoveFaultError`](#MoveFaultError): `driver_failed`, `board_lost`; [`MotorStopFailedError`](#MotorStopFailedError): `motor_stop_failed`; [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
-- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_connected`, `monitor_ended`, `scope_disconnected`
+- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`lid_open_before_motion`](#reason-lid_open_before_motion), [`exclusive_activity_running`](#reason-exclusive_activity_running); [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`well_unknown`](#reason-well_unknown); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent), [`activity_ended`](#reason-activity_ended); [`PositionOutOfRangeError`](#PositionOutOfRangeError): [`position_out_of_range`](#reason-position_out_of_range)
+- 500: [`MoveFaultError`](#MoveFaultError): [`driver_failed`](#reason-driver_failed), [`board_lost`](#reason-board_lost); [`MotorStopFailedError`](#MotorStopFailedError): [`motor_stop_failed`](#reason-motor_stop_failed); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`monitor_ended`](#reason-monitor_ended), [`scope_disconnected`](#reason-scope_disconnected)
 
 <a id="MotionAPI.move_turret"></a>
 ### `MotionAPI.move_turret`
@@ -7482,14 +7405,14 @@ its own.
 
 **Outcomes**
 
-- [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `exclusive_activity_running`, `axis_absent`, `activity_ended`, `not_connected`, `scope_disconnected`
-- [`AxisStateUnknownError`](#AxisStateUnknownError): `position_unknown`
-- [`MoveStoppedError`](#MoveStoppedError): `stopped`, `lid_open_mid_move`, `superseded`
-- [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- [`PositionOutOfRangeError`](#PositionOutOfRangeError): `position_out_of_range`
-- [`BlockingCallRefusedError`](#BlockingCallRefusedError): `wait_on_ui_thread`, `blocking_on_worker`, `blocking_inline`
-- [`MoveFaultError`](#MoveFaultError): `driver_failed`, `stalled`, `board_lost`, `position_unread_after_move`, `status_unread`, `monitor_ended_mid_move`, `faulted`
-- [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
+- [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running), [`axis_absent`](#reason-axis_absent), [`activity_ended`](#reason-activity_ended), [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
+- [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown)
+- [`MoveStoppedError`](#MoveStoppedError): [`stopped`](#reason-stopped), [`lid_open_mid_move`](#reason-lid_open_mid_move), [`superseded`](#reason-superseded)
+- [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- [`PositionOutOfRangeError`](#PositionOutOfRangeError): [`position_out_of_range`](#reason-position_out_of_range)
+- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread), [`blocking_on_worker`](#reason-blocking_on_worker), [`blocking_inline`](#reason-blocking_inline)
+- [`MoveFaultError`](#MoveFaultError): [`driver_failed`](#reason-driver_failed), [`stalled`](#reason-stalled), [`board_lost`](#reason-board_lost), [`position_unread_after_move`](#reason-position_unread_after_move), [`status_unread`](#reason-status_unread), [`monitor_ended_mid_move`](#reason-monitor_ended_mid_move), [`faulted`](#reason-faulted)
+- [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
 
 <a id="MotionAPI.start_move_turret"></a>
 ### `MotionAPI.start_move_turret`
@@ -7524,9 +7447,9 @@ after: a stop asked before the change reached the lane withholds it.
 
 The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
-- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `exclusive_activity_running`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `axis_absent`, `activity_ended`; [`PositionOutOfRangeError`](#PositionOutOfRangeError): `position_out_of_range`
-- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_connected`, `scope_disconnected`
+- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent), [`activity_ended`](#reason-activity_ended); [`PositionOutOfRangeError`](#PositionOutOfRangeError): [`position_out_of_range`](#reason-position_out_of_range)
+- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
 
 <a id="MotionAPI.move_xy"></a>
 ### `MotionAPI.move_xy`
@@ -7565,16 +7488,16 @@ Move X and Y to a place, in um, each that is given, and return once they have ar
 
 **Outcomes**
 
-- [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `lid_open_before_motion`, `exclusive_activity_running`, `axis_absent`, `activity_ended`, `not_connected`, `monitor_ended`, `scope_disconnected`
-- [`AxisStateUnknownError`](#AxisStateUnknownError): `position_unknown`
-- [`MoveStoppedError`](#MoveStoppedError): `stopped`, `lid_open_mid_move`, `superseded`
-- [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- [`ArgumentRefusedError`](#ArgumentRefusedError): `not_a_number`
-- [`PositionOutOfRangeError`](#PositionOutOfRangeError): `position_out_of_range`
-- [`BlockingCallRefusedError`](#BlockingCallRefusedError): `wait_on_ui_thread`, `blocking_on_worker`, `blocking_inline`
-- [`MoveFaultError`](#MoveFaultError): `driver_failed`, `stalled`, `board_lost`, `position_unread_after_move`, `status_unread`, `monitor_ended_mid_move`, `faulted`
-- [`MotorStopFailedError`](#MotorStopFailedError): `motor_stop_failed`
-- [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
+- [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`lid_open_before_motion`](#reason-lid_open_before_motion), [`exclusive_activity_running`](#reason-exclusive_activity_running), [`axis_absent`](#reason-axis_absent), [`activity_ended`](#reason-activity_ended), [`not_connected`](#reason-not_connected), [`monitor_ended`](#reason-monitor_ended), [`scope_disconnected`](#reason-scope_disconnected)
+- [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown)
+- [`MoveStoppedError`](#MoveStoppedError): [`stopped`](#reason-stopped), [`lid_open_mid_move`](#reason-lid_open_mid_move), [`superseded`](#reason-superseded)
+- [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_a_number`](#reason-not_a_number)
+- [`PositionOutOfRangeError`](#PositionOutOfRangeError): [`position_out_of_range`](#reason-position_out_of_range)
+- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread), [`blocking_on_worker`](#reason-blocking_on_worker), [`blocking_inline`](#reason-blocking_inline)
+- [`MoveFaultError`](#MoveFaultError): [`driver_failed`](#reason-driver_failed), [`stalled`](#reason-stalled), [`board_lost`](#reason-board_lost), [`position_unread_after_move`](#reason-position_unread_after_move), [`status_unread`](#reason-status_unread), [`monitor_ended_mid_move`](#reason-monitor_ended_mid_move), [`faulted`](#reason-faulted)
+- [`MotorStopFailedError`](#MotorStopFailedError): [`motor_stop_failed`](#reason-motor_stop_failed)
+- [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
 
 <a id="MotionAPI.start_move_xy"></a>
 ### `MotionAPI.start_move_xy`
@@ -7621,10 +7544,10 @@ One `Operation` for the axes given, done once every one is; its `result()` raise
 
 The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
-- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `lid_open_before_motion`, `exclusive_activity_running`; [`AxisStateUnknownError`](#AxisStateUnknownError): `position_unknown`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `axis_absent`, `activity_ended`; [`PositionOutOfRangeError`](#PositionOutOfRangeError): `position_out_of_range`
-- 500: [`MoveFaultError`](#MoveFaultError): `driver_failed`, `board_lost`; [`MotorStopFailedError`](#MotorStopFailedError): `motor_stop_failed`; [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
-- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_connected`, `monitor_ended`, `scope_disconnected`
+- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`lid_open_before_motion`](#reason-lid_open_before_motion), [`exclusive_activity_running`](#reason-exclusive_activity_running); [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent), [`activity_ended`](#reason-activity_ended); [`PositionOutOfRangeError`](#PositionOutOfRangeError): [`position_out_of_range`](#reason-position_out_of_range)
+- 500: [`MoveFaultError`](#MoveFaultError): [`driver_failed`](#reason-driver_failed), [`board_lost`](#reason-board_lost); [`MotorStopFailedError`](#MotorStopFailedError): [`motor_stop_failed`](#reason-motor_stop_failed); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`monitor_ended`](#reason-monitor_ended), [`scope_disconnected`](#reason-scope_disconnected)
 
 <a id="MotionAPI.move_xy_by"></a>
 ### `MotionAPI.move_xy_by`
@@ -7657,16 +7580,16 @@ Move X and Y by a distance, in um, each that is given, and return once they have
 
 **Outcomes**
 
-- [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `position_unread`, `lid_open_before_motion`, `exclusive_activity_running`, `axis_absent`, `activity_ended`, `not_connected`, `monitor_ended`, `scope_disconnected`
-- [`AxisStateUnknownError`](#AxisStateUnknownError): `position_unknown`
-- [`MoveStoppedError`](#MoveStoppedError): `stopped`, `lid_open_mid_move`, `superseded`
-- [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- [`ArgumentRefusedError`](#ArgumentRefusedError): `not_a_number`
-- [`PositionOutOfRangeError`](#PositionOutOfRangeError): `position_out_of_range`
-- [`BlockingCallRefusedError`](#BlockingCallRefusedError): `wait_on_ui_thread`, `blocking_on_worker`, `blocking_inline`
-- [`MoveFaultError`](#MoveFaultError): `driver_failed`, `stalled`, `board_lost`, `position_unread_after_move`, `status_unread`, `monitor_ended_mid_move`, `faulted`
-- [`MotorStopFailedError`](#MotorStopFailedError): `motor_stop_failed`
-- [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
+- [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`position_unread`](#reason-position_unread), [`lid_open_before_motion`](#reason-lid_open_before_motion), [`exclusive_activity_running`](#reason-exclusive_activity_running), [`axis_absent`](#reason-axis_absent), [`activity_ended`](#reason-activity_ended), [`not_connected`](#reason-not_connected), [`monitor_ended`](#reason-monitor_ended), [`scope_disconnected`](#reason-scope_disconnected)
+- [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown)
+- [`MoveStoppedError`](#MoveStoppedError): [`stopped`](#reason-stopped), [`lid_open_mid_move`](#reason-lid_open_mid_move), [`superseded`](#reason-superseded)
+- [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_a_number`](#reason-not_a_number)
+- [`PositionOutOfRangeError`](#PositionOutOfRangeError): [`position_out_of_range`](#reason-position_out_of_range)
+- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread), [`blocking_on_worker`](#reason-blocking_on_worker), [`blocking_inline`](#reason-blocking_inline)
+- [`MoveFaultError`](#MoveFaultError): [`driver_failed`](#reason-driver_failed), [`stalled`](#reason-stalled), [`board_lost`](#reason-board_lost), [`position_unread_after_move`](#reason-position_unread_after_move), [`status_unread`](#reason-status_unread), [`monitor_ended_mid_move`](#reason-monitor_ended_mid_move), [`faulted`](#reason-faulted)
+- [`MotorStopFailedError`](#MotorStopFailedError): [`motor_stop_failed`](#reason-motor_stop_failed)
+- [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
 
 <a id="MotionAPI.start_move_xy_by"></a>
 ### `MotionAPI.start_move_xy_by`
@@ -7709,10 +7632,10 @@ another, only the last one's operation ends with the motion.
 
 The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
-- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `position_unread`, `lid_open_before_motion`, `exclusive_activity_running`; [`AxisStateUnknownError`](#AxisStateUnknownError): `position_unknown`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `axis_absent`, `activity_ended`; [`PositionOutOfRangeError`](#PositionOutOfRangeError): `position_out_of_range`
-- 500: [`MoveFaultError`](#MoveFaultError): `driver_failed`, `board_lost`; [`MotorStopFailedError`](#MotorStopFailedError): `motor_stop_failed`; [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
-- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_connected`, `monitor_ended`, `scope_disconnected`
+- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`position_unread`](#reason-position_unread), [`lid_open_before_motion`](#reason-lid_open_before_motion), [`exclusive_activity_running`](#reason-exclusive_activity_running); [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent), [`activity_ended`](#reason-activity_ended); [`PositionOutOfRangeError`](#PositionOutOfRangeError): [`position_out_of_range`](#reason-position_out_of_range)
+- 500: [`MoveFaultError`](#MoveFaultError): [`driver_failed`](#reason-driver_failed), [`board_lost`](#reason-board_lost); [`MotorStopFailedError`](#MotorStopFailedError): [`motor_stop_failed`](#reason-motor_stop_failed); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`monitor_ended`](#reason-monitor_ended), [`scope_disconnected`](#reason-scope_disconnected)
 
 <a id="MotionAPI.move_z"></a>
 ### `MotionAPI.move_z`
@@ -7750,15 +7673,15 @@ Move Z to a place, in um, and return once it has arrived.
 
 **Outcomes**
 
-- [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `position_unread`, `exclusive_activity_running`, `axis_absent`, `activity_ended`, `not_connected`, `monitor_ended`, `scope_disconnected`
-- [`AxisStateUnknownError`](#AxisStateUnknownError): `position_unknown`
-- [`MoveStoppedError`](#MoveStoppedError): `stopped`, `lid_open_mid_move`, `superseded`
-- [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- [`ArgumentRefusedError`](#ArgumentRefusedError): `not_a_number`
-- [`PositionOutOfRangeError`](#PositionOutOfRangeError): `position_out_of_range`
-- [`BlockingCallRefusedError`](#BlockingCallRefusedError): `wait_on_ui_thread`, `blocking_on_worker`, `blocking_inline`
-- [`MoveFaultError`](#MoveFaultError): `driver_failed`, `stalled`, `board_lost`, `position_unread_after_move`, `status_unread`, `monitor_ended_mid_move`, `faulted`
-- [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
+- [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`position_unread`](#reason-position_unread), [`exclusive_activity_running`](#reason-exclusive_activity_running), [`axis_absent`](#reason-axis_absent), [`activity_ended`](#reason-activity_ended), [`not_connected`](#reason-not_connected), [`monitor_ended`](#reason-monitor_ended), [`scope_disconnected`](#reason-scope_disconnected)
+- [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown)
+- [`MoveStoppedError`](#MoveStoppedError): [`stopped`](#reason-stopped), [`lid_open_mid_move`](#reason-lid_open_mid_move), [`superseded`](#reason-superseded)
+- [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_a_number`](#reason-not_a_number)
+- [`PositionOutOfRangeError`](#PositionOutOfRangeError): [`position_out_of_range`](#reason-position_out_of_range)
+- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread), [`blocking_on_worker`](#reason-blocking_on_worker), [`blocking_inline`](#reason-blocking_inline)
+- [`MoveFaultError`](#MoveFaultError): [`driver_failed`](#reason-driver_failed), [`stalled`](#reason-stalled), [`board_lost`](#reason-board_lost), [`position_unread_after_move`](#reason-position_unread_after_move), [`status_unread`](#reason-status_unread), [`monitor_ended_mid_move`](#reason-monitor_ended_mid_move), [`faulted`](#reason-faulted)
+- [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
 
 <a id="MotionAPI.start_move_z"></a>
 ### `MotionAPI.start_move_z`
@@ -7804,10 +7727,10 @@ The move's `Operation`. It is done once Z has been set at rest, or given up, and
 
 The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
-- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `position_unread`, `exclusive_activity_running`; [`AxisStateUnknownError`](#AxisStateUnknownError): `position_unknown`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `axis_absent`, `activity_ended`; [`PositionOutOfRangeError`](#PositionOutOfRangeError): `position_out_of_range`
-- 500: [`MoveFaultError`](#MoveFaultError): `driver_failed`, `board_lost`; [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
-- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_connected`, `monitor_ended`, `scope_disconnected`
+- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`position_unread`](#reason-position_unread), [`exclusive_activity_running`](#reason-exclusive_activity_running); [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent), [`activity_ended`](#reason-activity_ended); [`PositionOutOfRangeError`](#PositionOutOfRangeError): [`position_out_of_range`](#reason-position_out_of_range)
+- 500: [`MoveFaultError`](#MoveFaultError): [`driver_failed`](#reason-driver_failed), [`board_lost`](#reason-board_lost); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`monitor_ended`](#reason-monitor_ended), [`scope_disconnected`](#reason-scope_disconnected)
 
 <a id="MotionAPI.move_z_by"></a>
 ### `MotionAPI.move_z_by`
@@ -7839,15 +7762,15 @@ Move Z by a distance, in um, and return once it has arrived.
 
 **Outcomes**
 
-- [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `position_unread`, `exclusive_activity_running`, `axis_absent`, `activity_ended`, `not_connected`, `monitor_ended`, `scope_disconnected`
-- [`AxisStateUnknownError`](#AxisStateUnknownError): `position_unknown`
-- [`MoveStoppedError`](#MoveStoppedError): `stopped`, `lid_open_mid_move`, `superseded`
-- [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- [`ArgumentRefusedError`](#ArgumentRefusedError): `not_a_number`
-- [`PositionOutOfRangeError`](#PositionOutOfRangeError): `position_out_of_range`
-- [`BlockingCallRefusedError`](#BlockingCallRefusedError): `wait_on_ui_thread`, `blocking_on_worker`, `blocking_inline`
-- [`MoveFaultError`](#MoveFaultError): `driver_failed`, `stalled`, `board_lost`, `position_unread_after_move`, `status_unread`, `monitor_ended_mid_move`, `faulted`
-- [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
+- [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`position_unread`](#reason-position_unread), [`exclusive_activity_running`](#reason-exclusive_activity_running), [`axis_absent`](#reason-axis_absent), [`activity_ended`](#reason-activity_ended), [`not_connected`](#reason-not_connected), [`monitor_ended`](#reason-monitor_ended), [`scope_disconnected`](#reason-scope_disconnected)
+- [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown)
+- [`MoveStoppedError`](#MoveStoppedError): [`stopped`](#reason-stopped), [`lid_open_mid_move`](#reason-lid_open_mid_move), [`superseded`](#reason-superseded)
+- [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_a_number`](#reason-not_a_number)
+- [`PositionOutOfRangeError`](#PositionOutOfRangeError): [`position_out_of_range`](#reason-position_out_of_range)
+- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread), [`blocking_on_worker`](#reason-blocking_on_worker), [`blocking_inline`](#reason-blocking_inline)
+- [`MoveFaultError`](#MoveFaultError): [`driver_failed`](#reason-driver_failed), [`stalled`](#reason-stalled), [`board_lost`](#reason-board_lost), [`position_unread_after_move`](#reason-position_unread_after_move), [`status_unread`](#reason-status_unread), [`monitor_ended_mid_move`](#reason-monitor_ended_mid_move), [`faulted`](#reason-faulted)
+- [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
 
 <a id="MotionAPI.start_move_z_by"></a>
 ### `MotionAPI.start_move_z_by`
@@ -7893,10 +7816,10 @@ The move's `Operation`, as `start_move_z`'s.
 
 The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
-- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `position_unread`, `exclusive_activity_running`; [`AxisStateUnknownError`](#AxisStateUnknownError): `position_unknown`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `axis_absent`, `activity_ended`; [`PositionOutOfRangeError`](#PositionOutOfRangeError): `position_out_of_range`
-- 500: [`MoveFaultError`](#MoveFaultError): `driver_failed`, `board_lost`; [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
-- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_connected`, `monitor_ended`, `scope_disconnected`
+- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`position_unread`](#reason-position_unread), [`exclusive_activity_running`](#reason-exclusive_activity_running); [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent), [`activity_ended`](#reason-activity_ended); [`PositionOutOfRangeError`](#PositionOutOfRangeError): [`position_out_of_range`](#reason-position_out_of_range)
+- 500: [`MoveFaultError`](#MoveFaultError): [`driver_failed`](#reason-driver_failed), [`board_lost`](#reason-board_lost); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`monitor_ended`](#reason-monitor_ended), [`scope_disconnected`](#reason-scope_disconnected)
 
 <a id="MotionAPI.positions_to_keep"></a>
 ### `MotionAPI.positions_to_keep`
@@ -7943,9 +7866,9 @@ dict[StageAxis, float]: Axis to its position, in the order asked.
 
 **Outcomes by REST status**
 
-- 409: [`AxisMovingError`](#AxisMovingError): `axis_moving`; [`AxisStateUnknownError`](#AxisStateUnknownError): `position_unknown`
-- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): `not_offered`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `axis_absent`
-- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `scope_disconnected`, `not_connected`
+- 409: [`AxisMovingError`](#AxisMovingError): [`axis_moving`](#reason-axis_moving); [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown)
+- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_offered`](#reason-not_offered); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent)
+- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`scope_disconnected`](#reason-scope_disconnected), [`not_connected`](#reason-not_connected)
 
 <a id="MotionAPI.read_interlocks"></a>
 ### `MotionAPI.read_interlocks`
@@ -7980,8 +7903,8 @@ frozenset[Interlock]: The open interlocks.
 
 **Outcomes by REST status**
 
-- 500: [`BoardNoReplyError`](#BoardNoReplyError): `board_no_reply`; [`BoardPortFailedError`](#BoardPortFailedError): `board_port_failed`; [`BoardReplyUnreadableError`](#BoardReplyUnreadableError): `board_reply_unreadable`; [`BoardReportedError`](#BoardReportedError): `board_reported_error`
-- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `scope_disconnected`, `not_connected`
+- 500: [`BoardNoReplyError`](#BoardNoReplyError): [`board_no_reply`](#reason-board_no_reply); [`BoardPortFailedError`](#BoardPortFailedError): [`board_port_failed`](#reason-board_port_failed); [`BoardReplyUnreadableError`](#BoardReplyUnreadableError): [`board_reply_unreadable`](#reason-board_reply_unreadable); [`BoardReportedError`](#BoardReportedError): [`board_reported_error`](#reason-board_reported_error)
+- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`scope_disconnected`](#reason-scope_disconnected), [`not_connected`](#reason-not_connected)
 
 <a id="MotionAPI.remove_position_listener"></a>
 ### `MotionAPI.remove_position_listener`
@@ -8053,8 +7976,8 @@ refuses or clamps a move.
 
 **Outcomes by REST status**
 
-- 422: [`CatalogNameRefusedError`](#CatalogNameRefusedError): `objective_not_in_catalog`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `axis_absent`
-- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_connected`
+- 422: [`CatalogNameRefusedError`](#CatalogNameRefusedError): [`objective_not_in_catalog`](#reason-objective_not_in_catalog); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent)
+- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected)
 
 <a id="MotionAPI.set_precision_mode"></a>
 ### `MotionAPI.set_precision_mode`
@@ -8084,10 +8007,10 @@ other axes keep the threshold their controller gives them.
 
 **Outcomes by REST status**
 
-- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `exclusive_activity_running`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `axis_absent`, `activity_ended`
-- 500: [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
-- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_connected`, `scope_disconnected`
+- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent), [`activity_ended`](#reason-activity_ended)
+- 500: [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
 
 <a id="MotionAPI.start_center_on"></a>
 ### `MotionAPI.start_center_on`
@@ -8142,10 +8065,10 @@ One `Operation` for the moves started, as `start_move_xy_by`'s.
 
 The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
-- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `position_unread`, `lid_open_before_motion`, `exclusive_activity_running`; [`AxisMovingError`](#AxisMovingError): `axis_moving`; [`AxisStateUnknownError`](#AxisStateUnknownError): `position_unknown`; [`ObjectiveUnknownError`](#ObjectiveUnknownError): `slot_unknown`, `slot_unassigned`, `not_in_catalog`, `none_selected`; [`PixelSizeUnknownError`](#PixelSizeUnknownError): `binning_unread`, `frame_size_unread`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): `out_of_range`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `axis_absent`, `activity_ended`; [`PixelSizeUnknownError`](#PixelSizeUnknownError): `optics_undeclared`; [`PositionOutOfRangeError`](#PositionOutOfRangeError): `position_out_of_range`
-- 500: [`MoveFaultError`](#MoveFaultError): `driver_failed`, `board_lost`; [`MotorStopFailedError`](#MotorStopFailedError): `motor_stop_failed`; [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
-- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_connected`, `monitor_ended`, `scope_disconnected`
+- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`position_unread`](#reason-position_unread), [`lid_open_before_motion`](#reason-lid_open_before_motion), [`exclusive_activity_running`](#reason-exclusive_activity_running); [`AxisMovingError`](#AxisMovingError): [`axis_moving`](#reason-axis_moving); [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown); [`ObjectiveUnknownError`](#ObjectiveUnknownError): [`slot_unknown`](#reason-slot_unknown), [`slot_unassigned`](#reason-slot_unassigned), [`not_in_catalog`](#reason-not_in_catalog), [`none_selected`](#reason-none_selected); [`PixelSizeUnknownError`](#PixelSizeUnknownError): [`binning_unread`](#reason-binning_unread), [`frame_size_unread`](#reason-frame_size_unread); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`out_of_range`](#reason-out_of_range); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent), [`activity_ended`](#reason-activity_ended); [`PixelSizeUnknownError`](#PixelSizeUnknownError): [`optics_undeclared`](#reason-optics_undeclared); [`PositionOutOfRangeError`](#PositionOutOfRangeError): [`position_out_of_range`](#reason-position_out_of_range)
+- 500: [`MoveFaultError`](#MoveFaultError): [`driver_failed`](#reason-driver_failed), [`board_lost`](#reason-board_lost); [`MotorStopFailedError`](#MotorStopFailedError): [`motor_stop_failed`](#reason-motor_stop_failed); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`monitor_ended`](#reason-monitor_ended), [`scope_disconnected`](#reason-scope_disconnected)
 
 <a id="MotionAPI.start_jog"></a>
 ### `MotionAPI.start_jog`
@@ -8191,10 +8114,10 @@ The move's `Operation`, as `start_move_z_by`'s.
 
 The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
-- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `position_unread`, `lid_open_before_motion`, `exclusive_activity_running`; [`AxisStateUnknownError`](#AxisStateUnknownError): `position_unknown`; [`ObjectiveUnknownError`](#ObjectiveUnknownError): `slot_unknown`, `slot_unassigned`, `not_in_catalog`, `none_selected`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): `not_offered`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `axis_absent`, `activity_ended`; [`PositionOutOfRangeError`](#PositionOutOfRangeError): `position_out_of_range`
-- 500: [`MoveFaultError`](#MoveFaultError): `driver_failed`, `board_lost`; [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
-- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_connected`, `monitor_ended`, `scope_disconnected`
+- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`position_unread`](#reason-position_unread), [`lid_open_before_motion`](#reason-lid_open_before_motion), [`exclusive_activity_running`](#reason-exclusive_activity_running); [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown); [`ObjectiveUnknownError`](#ObjectiveUnknownError): [`slot_unknown`](#reason-slot_unknown), [`slot_unassigned`](#reason-slot_unassigned), [`not_in_catalog`](#reason-not_in_catalog), [`none_selected`](#reason-none_selected); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_offered`](#reason-not_offered); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent), [`activity_ended`](#reason-activity_ended); [`PositionOutOfRangeError`](#PositionOutOfRangeError): [`position_out_of_range`](#reason-position_out_of_range)
+- 500: [`MoveFaultError`](#MoveFaultError): [`driver_failed`](#reason-driver_failed), [`board_lost`](#reason-board_lost); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`monitor_ended`](#reason-monitor_ended), [`scope_disconnected`](#reason-scope_disconnected)
 
 <a id="MotionAPI.stop_motion"></a>
 ### `MotionAPI.stop_motion`
@@ -8226,10 +8149,10 @@ itself is refused or fails: its press listeners are told first.
 
 **Outcomes by REST status**
 
-- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `home_not_stoppable`
-- 422: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `axis_absent`
-- 500: [`MotorStopFailedError`](#MotorStopFailedError): `motor_stop_failed`
-- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_connected`
+- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`home_not_stoppable`](#reason-home_not_stoppable)
+- 422: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent)
+- 500: [`MotorStopFailedError`](#MotorStopFailedError): [`motor_stop_failed`](#reason-motor_stop_failed)
+- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected)
 
 <a id="MotionAPI.target_positions"></a>
 ### `MotionAPI.target_positions`
@@ -8329,11 +8252,11 @@ monitor sets; no serial I/O from the calling thread.
 
 **Outcomes**
 
-- [`MoveStoppedError`](#MoveStoppedError): `stopped`, `superseded`
-- [`MoveWaitExpiredError`](#MoveWaitExpiredError): `still_moving`
-- [`ArgumentRefusedError`](#ArgumentRefusedError): `not_a_number`, `out_of_range`
-- [`BlockingCallRefusedError`](#BlockingCallRefusedError): `wait_on_ui_thread`
-- [`MoveFaultError`](#MoveFaultError): `stalled`, `board_lost`, `position_unread_after_move`, `status_unread`, `monitor_ended_mid_move`, `faulted`
+- [`MoveStoppedError`](#MoveStoppedError): [`stopped`](#reason-stopped), [`superseded`](#reason-superseded)
+- [`MoveWaitExpiredError`](#MoveWaitExpiredError): [`still_moving`](#reason-still_moving)
+- [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_a_number`](#reason-not_a_number), [`out_of_range`](#reason-out_of_range)
+- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread)
+- [`MoveFaultError`](#MoveFaultError): [`stalled`](#reason-stalled), [`board_lost`](#reason-board_lost), [`position_unread_after_move`](#reason-position_unread_after_move), [`status_unread`](#reason-status_unread), [`monitor_ended_mid_move`](#reason-monitor_ended_mid_move), [`faulted`](#reason-faulted)
 
 <a id="RuntimeState"></a>
 ## `lumascope.RuntimeState`
@@ -8396,10 +8319,10 @@ StageDistance: Positive `dx_um` for a point right of center, positive `dy_um` fo
 
 **Outcomes by REST status**
 
-- 409: [`ObjectiveUnknownError`](#ObjectiveUnknownError): `slot_unknown`, `slot_unassigned`, `not_in_catalog`, `none_selected`; [`PixelSizeUnknownError`](#PixelSizeUnknownError): `binning_unread`, `frame_size_unread`
-- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): `out_of_range`; [`PixelSizeUnknownError`](#PixelSizeUnknownError): `optics_undeclared`
-- 500: [`ConfigurationDefectError`](#ConfigurationDefectError): `scope_not_composed`
-- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_connected`, `scope_disconnected`
+- 409: [`ObjectiveUnknownError`](#ObjectiveUnknownError): [`slot_unknown`](#reason-slot_unknown), [`slot_unassigned`](#reason-slot_unassigned), [`not_in_catalog`](#reason-not_in_catalog), [`none_selected`](#reason-none_selected); [`PixelSizeUnknownError`](#PixelSizeUnknownError): [`binning_unread`](#reason-binning_unread), [`frame_size_unread`](#reason-frame_size_unread)
+- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`out_of_range`](#reason-out_of_range); [`PixelSizeUnknownError`](#PixelSizeUnknownError): [`optics_undeclared`](#reason-optics_undeclared)
+- 500: [`ConfigurationDefectError`](#ConfigurationDefectError): [`scope_not_composed`](#reason-scope_not_composed)
+- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
 
 <a id="RuntimeState.frame_point_plate"></a>
 ### `RuntimeState.frame_point_plate`
@@ -8442,8 +8365,8 @@ The `PlateLocation`, in mm, `z_um` None; or the first reason it is unknown, in t
 
 **Outcomes by REST status**
 
-- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): `out_of_range`; [`CatalogNameRefusedError`](#CatalogNameRefusedError): `labware_unknown`
-- 500: [`ConfigurationDefectError`](#ConfigurationDefectError): `scope_not_composed`
+- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`out_of_range`](#reason-out_of_range); [`CatalogNameRefusedError`](#CatalogNameRefusedError): [`labware_unknown`](#reason-labware_unknown)
+- 500: [`ConfigurationDefectError`](#ConfigurationDefectError): [`scope_not_composed`](#reason-scope_not_composed)
 
 <a id="RuntimeState.optics_status"></a>
 ### `RuntimeState.optics_status`
@@ -8472,7 +8395,7 @@ OpticsStatus: Each value, or its refusal.
 
 **Outcomes by REST status**
 
-- 500: [`ConfigurationDefectError`](#ConfigurationDefectError): `scope_not_composed`
+- 500: [`ConfigurationDefectError`](#ConfigurationDefectError): [`scope_not_composed`](#reason-scope_not_composed)
 
 <a id="RuntimeState.pixel_size_um"></a>
 ### `RuntimeState.pixel_size_um`
@@ -8498,10 +8421,10 @@ A display reads it as a state through `optics_status`.
 
 **Outcomes by REST status**
 
-- 409: [`ObjectiveUnknownError`](#ObjectiveUnknownError): `slot_unknown`, `slot_unassigned`, `not_in_catalog`, `none_selected`; [`PixelSizeUnknownError`](#PixelSizeUnknownError): `binning_unread`
-- 422: [`PixelSizeUnknownError`](#PixelSizeUnknownError): `optics_undeclared`
-- 500: [`ConfigurationDefectError`](#ConfigurationDefectError): `scope_not_composed`
-- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_connected`, `scope_disconnected`
+- 409: [`ObjectiveUnknownError`](#ObjectiveUnknownError): [`slot_unknown`](#reason-slot_unknown), [`slot_unassigned`](#reason-slot_unassigned), [`not_in_catalog`](#reason-not_in_catalog), [`none_selected`](#reason-none_selected); [`PixelSizeUnknownError`](#PixelSizeUnknownError): [`binning_unread`](#reason-binning_unread)
+- 422: [`PixelSizeUnknownError`](#PixelSizeUnknownError): [`optics_undeclared`](#reason-optics_undeclared)
+- 500: [`ConfigurationDefectError`](#ConfigurationDefectError): [`scope_not_composed`](#reason-scope_not_composed)
+- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
 
 <a id="RuntimeState.plate_to_stage"></a>
 ### `RuntimeState.plate_to_stage`
@@ -8540,8 +8463,8 @@ move to it is refused.
 
 **Outcomes by REST status**
 
-- 422: [`CatalogNameRefusedError`](#CatalogNameRefusedError): `labware_unknown`
-- 500: [`ConfigurationDefectError`](#ConfigurationDefectError): `scope_not_composed`
+- 422: [`CatalogNameRefusedError`](#CatalogNameRefusedError): [`labware_unknown`](#reason-labware_unknown)
+- 500: [`ConfigurationDefectError`](#ConfigurationDefectError): [`scope_not_composed`](#reason-scope_not_composed)
 
 <a id="RuntimeState.stage_offset"></a>
 ### `RuntimeState.stage_offset`
@@ -8567,7 +8490,7 @@ Where the plate is mounted on the stage, in um.
 
 **Outcomes by REST status**
 
-- 500: [`ConfigurationDefectError`](#ConfigurationDefectError): `scope_not_composed`
+- 500: [`ConfigurationDefectError`](#ConfigurationDefectError): [`scope_not_composed`](#reason-scope_not_composed)
 
 <a id="RuntimeState.stage_to_plate"></a>
 ### `RuntimeState.stage_to_plate`
@@ -8607,8 +8530,8 @@ as it is, moving X and Y and leaving Z where it is.
 
 **Outcomes by REST status**
 
-- 422: [`CatalogNameRefusedError`](#CatalogNameRefusedError): `labware_unknown`
-- 500: [`ConfigurationDefectError`](#ConfigurationDefectError): `scope_not_composed`
+- 422: [`CatalogNameRefusedError`](#CatalogNameRefusedError): [`labware_unknown`](#reason-labware_unknown)
+- 500: [`ConfigurationDefectError`](#ConfigurationDefectError): [`scope_not_composed`](#reason-scope_not_composed)
 
 <a id="SimulationAPI"></a>
 ## `lumascope.SimulationAPI`
@@ -8681,9 +8604,9 @@ model.
 
 **Outcomes by REST status**
 
-- 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): `needs_simulated_scope`, `fault_unknown`, `not_injectable_on_board`
-- 503: [`SessionClosingError`](#SessionClosingError): `session_closing`
+- 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`needs_simulated_scope`](#reason-needs_simulated_scope), [`fault_unknown`](#reason-fault_unknown), [`not_injectable_on_board`](#reason-not_injectable_on_board)
+- 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="SimulationAPI.bind_camera_usb_driver"></a>
 ### `SimulationAPI.bind_camera_usb_driver`
@@ -8723,9 +8646,9 @@ checked at the next connect.
 
 **Outcomes by REST status**
 
-- 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): `needs_simulated_scope`, `fault_unknown`, `not_injectable_on_board`
-- 503: [`SessionClosingError`](#SessionClosingError): `session_closing`
+- 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`needs_simulated_scope`](#reason-needs_simulated_scope), [`fault_unknown`](#reason-fault_unknown), [`not_injectable_on_board`](#reason-not_injectable_on_board)
+- 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="SimulationAPI.clear"></a>
 ### `SimulationAPI.clear`
@@ -8751,9 +8674,9 @@ reboot under way are not undone, as on a real scope.
 
 **Outcomes by REST status**
 
-- 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): `needs_simulated_scope`
-- 503: [`SessionClosingError`](#SessionClosingError): `session_closing`
+- 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`needs_simulated_scope`](#reason-needs_simulated_scope)
+- 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="SimulationAPI.delay_delivery"></a>
 ### `SimulationAPI.delay_delivery`
@@ -8786,9 +8709,9 @@ are stored at once.
 
 **Outcomes by REST status**
 
-- 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): `needs_simulated_scope`, `fault_bound`, `not_injectable_on_board`
-- 503: [`SessionClosingError`](#SessionClosingError): `session_closing`
+- 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`needs_simulated_scope`](#reason-needs_simulated_scope), [`fault_bound`](#reason-fault_bound), [`not_injectable_on_board`](#reason-not_injectable_on_board)
+- 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="SimulationAPI.delay_reply"></a>
 ### `SimulationAPI.delay_reply`
@@ -8816,9 +8739,9 @@ board did what it was told, and the host was not told so.
 
 **Outcomes by REST status**
 
-- 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): `needs_simulated_scope`, `not_offered`, `fault_unknown`, `fault_bound`, `not_injectable_on_board`
-- 503: [`SessionClosingError`](#SessionClosingError): `session_closing`
+- 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`needs_simulated_scope`](#reason-needs_simulated_scope), [`not_offered`](#reason-not_offered), [`fault_unknown`](#reason-fault_unknown), [`fault_bound`](#reason-fault_bound), [`not_injectable_on_board`](#reason-not_injectable_on_board)
+- 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="SimulationAPI.drop_replies"></a>
 ### `SimulationAPI.drop_replies`
@@ -8855,9 +8778,9 @@ answer never reaches the host, use `delay_reply` past the driver's wait.
 
 **Outcomes by REST status**
 
-- 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): `needs_simulated_scope`, `not_offered`, `fault_unknown`, `fault_bound`, `argument_not_on_board`, `not_injectable_on_board`
-- 503: [`SessionClosingError`](#SessionClosingError): `session_closing`
+- 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`needs_simulated_scope`](#reason-needs_simulated_scope), [`not_offered`](#reason-not_offered), [`fault_unknown`](#reason-fault_unknown), [`fault_bound`](#reason-fault_bound), [`argument_not_on_board`](#reason-argument_not_on_board), [`not_injectable_on_board`](#reason-not_injectable_on_board)
+- 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="SimulationAPI.exposed_under"></a>
 ### `SimulationAPI.exposed_under`
@@ -8887,7 +8810,7 @@ made under, never by its pixels or by the gate's own answer.
 
 **Outcomes**
 
-- [`ArgumentRefusedError`](#ArgumentRefusedError): `needs_simulated_scope`, `not_injectable_on_board`, `exposure_not_recorded`
+- [`ArgumentRefusedError`](#ArgumentRefusedError): [`needs_simulated_scope`](#reason-needs_simulated_scope), [`not_injectable_on_board`](#reason-not_injectable_on_board), [`exposure_not_recorded`](#reason-exposure_not_recorded)
 
 <a id="SimulationAPI.fail_home"></a>
 ### `SimulationAPI.fail_home`
@@ -8912,9 +8835,9 @@ Route: `POST /api/v1/scope/simulation/fail_home`.
 
 **Outcomes by REST status**
 
-- 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): `not_offered`, `needs_simulated_scope`, `fault_unknown`, `not_injectable_on_board`, `argument_not_on_board`
-- 503: [`SessionClosingError`](#SessionClosingError): `session_closing`
+- 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_offered`](#reason-not_offered), [`needs_simulated_scope`](#reason-needs_simulated_scope), [`fault_unknown`](#reason-fault_unknown), [`not_injectable_on_board`](#reason-not_injectable_on_board), [`argument_not_on_board`](#reason-argument_not_on_board)
+- 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="SimulationAPI.hold_axis"></a>
 ### `SimulationAPI.hold_axis`
@@ -8949,9 +8872,9 @@ An operation done once the move has halted at the hold, for a caller acting on a
 
 The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
-- 409: [`HoldEndedError`](#HoldEndedError): `stopped`, `superseded`, `homed`, `released`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): `not_offered`, `needs_simulated_scope`, `fault_bound`, `fault_unknown`, `not_injectable_on_board`
-- 503: [`SessionClosingError`](#SessionClosingError): `session_closing`
+- 409: [`HoldEndedError`](#HoldEndedError): [`stopped`](#reason-stopped), [`superseded`](#reason-superseded), [`homed`](#reason-homed), [`released`](#reason-released); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_offered`](#reason-not_offered), [`needs_simulated_scope`](#reason-needs_simulated_scope), [`fault_bound`](#reason-fault_bound), [`fault_unknown`](#reason-fault_unknown), [`not_injectable_on_board`](#reason-not_injectable_on_board)
+- 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="SimulationAPI.injected"></a>
 ### `SimulationAPI.injected`
@@ -8973,7 +8896,7 @@ A one-shot fault stays listed after it has taken its command.
 
 **Outcomes by REST status**
 
-- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): `needs_simulated_scope`
+- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`needs_simulated_scope`](#reason-needs_simulated_scope)
 
 <a id="SimulationAPI.interlock"></a>
 ### `SimulationAPI.interlock`
@@ -9000,9 +8923,9 @@ The stage's interlock inputs read as given, until `clear`.
 
 **Outcomes by REST status**
 
-- 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): `needs_simulated_scope`, `fault_unknown`, `not_injectable_on_board`
-- 503: [`SessionClosingError`](#SessionClosingError): `session_closing`
+- 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`needs_simulated_scope`](#reason-needs_simulated_scope), [`fault_unknown`](#reason-fault_unknown), [`not_injectable_on_board`](#reason-not_injectable_on_board)
+- 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="SimulationAPI.light_outside"></a>
 ### `SimulationAPI.light_outside`
@@ -9034,9 +8957,9 @@ validity record nothing. `exposed_under` names it in each frame's
 
 **Outcomes by REST status**
 
-- 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): `needs_simulated_scope`, `fault_unknown`, `fault_bound`, `not_injectable_on_board`
-- 503: [`SessionClosingError`](#SessionClosingError): `session_closing`
+- 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`needs_simulated_scope`](#reason-needs_simulated_scope), [`fault_unknown`](#reason-fault_unknown), [`fault_bound`](#reason-fault_bound), [`not_injectable_on_board`](#reason-not_injectable_on_board)
+- 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="SimulationAPI.reboot"></a>
 ### `SimulationAPI.reboot`
@@ -9064,9 +8987,9 @@ again once it has booted.
 
 **Outcomes by REST status**
 
-- 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): `needs_simulated_scope`, `not_offered`, `fault_unknown`, `fault_bound`, `not_injectable_on_board`
-- 503: [`SessionClosingError`](#SessionClosingError): `session_closing`
+- 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`needs_simulated_scope`](#reason-needs_simulated_scope), [`not_offered`](#reason-not_offered), [`fault_unknown`](#reason-fault_unknown), [`fault_bound`](#reason-fault_bound), [`not_injectable_on_board`](#reason-not_injectable_on_board)
+- 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="SimulationAPI.refuse_camera_read"></a>
 ### `SimulationAPI.refuse_camera_read`
@@ -9104,9 +9027,9 @@ first good read after a connect, since it keeps the format it read.
 
 **Outcomes by REST status**
 
-- 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): `needs_simulated_scope`, `not_offered`, `fault_bound`, `not_injectable_on_board`
-- 503: [`SessionClosingError`](#SessionClosingError): `session_closing`
+- 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`needs_simulated_scope`](#reason-needs_simulated_scope), [`not_offered`](#reason-not_offered), [`fault_bound`](#reason-fault_bound), [`not_injectable_on_board`](#reason-not_injectable_on_board)
+- 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="SimulationAPI.refuse_camera_write"></a>
 ### `SimulationAPI.refuse_camera_write`
@@ -9128,7 +9051,7 @@ The camera's next `count` writes of `node` answer `answer`.
 **Args**
 
 - `node`: The setting written: `'gain'`, `'exposure'`, `'auto_exposure'`, `'frame_size'`, `'binning'`, `'pixel_format'`, `'black_level'`, `'auto_gain'`, or `'auto_gain_once'`.
-- `answer`: What the node write answers: `'raise'` (`CameraWriteFailedError`, the driver's failed node write); `'removed'` (the same, with the camera gone from the bus during the write; it stays removed for the session, as after `remove_camera`); `'no_answer'` (`CameraNoAnswerError`: the write timed out, and the camera stays on the bus). Each moves nothing. Or `'unreported'`: the write is made and answers nothing, as a driver's whose read-back failed after the write took (not for `'frame_size'`, whose write answers the window it delivers).
+- `answer`: What the node write answers: `'raise'` (the driver's failed node write, `CameraSettingRejected` `'camera_rejected'` to the caller); `'removed'` (the same, with the camera gone from the bus during the write; it stays removed for the session, as after `remove_camera`); `'no_answer'` (the write timed out, `'camera_no_answer'`, and the camera stays on the bus). Each moves nothing. Or `'unreported'`: the write is made and answers nothing, as a driver's whose read-back failed after the write took (not for `'frame_size'`, whose write answers the window it delivers).
 - `count`: How many writes in a row meet it, 1 or more: the API sends a write the camera did not answer once more, so a second unanswered write takes 2.
 
 **Raises**
@@ -9137,9 +9060,9 @@ The camera's next `count` writes of `node` answer `answer`.
 
 **Outcomes by REST status**
 
-- 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): `needs_simulated_scope`, `not_offered`, `fault_bound`, `not_injectable_on_board`
-- 503: [`SessionClosingError`](#SessionClosingError): `session_closing`
+- 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`needs_simulated_scope`](#reason-needs_simulated_scope), [`not_offered`](#reason-not_offered), [`fault_bound`](#reason-fault_bound), [`not_injectable_on_board`](#reason-not_injectable_on_board)
+- 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="SimulationAPI.refuse_led_write"></a>
 ### `SimulationAPI.refuse_led_write`
@@ -9167,9 +9090,9 @@ for the next command.
 
 **Outcomes by REST status**
 
-- 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): `needs_simulated_scope`, `fault_unknown`, `fault_bound`, `not_injectable_on_board`
-- 503: [`SessionClosingError`](#SessionClosingError): `session_closing`
+- 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`needs_simulated_scope`](#reason-needs_simulated_scope), [`fault_unknown`](#reason-fault_unknown), [`fault_bound`](#reason-fault_bound), [`not_injectable_on_board`](#reason-not_injectable_on_board)
+- 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="SimulationAPI.refuse_stream_start"></a>
 ### `SimulationAPI.refuse_stream_start`
@@ -9198,9 +9121,9 @@ is told once by the stream check, the write itself unrefused.
 
 **Outcomes by REST status**
 
-- 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): `needs_simulated_scope`, `fault_bound`
-- 503: [`SessionClosingError`](#SessionClosingError): `session_closing`
+- 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`needs_simulated_scope`](#reason-needs_simulated_scope), [`fault_bound`](#reason-fault_bound)
+- 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="SimulationAPI.remove_camera"></a>
 ### `SimulationAPI.remove_camera`
@@ -9223,9 +9146,9 @@ as nothing brings back a removed real camera but a new session.
 
 **Outcomes by REST status**
 
-- 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): `needs_simulated_scope`, `fault_unknown`
-- 503: [`SessionClosingError`](#SessionClosingError): `session_closing`
+- 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`needs_simulated_scope`](#reason-needs_simulated_scope), [`fault_unknown`](#reason-fault_unknown)
+- 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="SimulationAPI.replug"></a>
 ### `SimulationAPI.replug`
@@ -9255,9 +9178,9 @@ and every command after that `'not_connected'`.
 
 **Outcomes by REST status**
 
-- 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): `needs_simulated_scope`, `not_offered`, `fault_unknown`, `not_injectable_on_board`
-- 503: [`SessionClosingError`](#SessionClosingError): `session_closing`
+- 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`needs_simulated_scope`](#reason-needs_simulated_scope), [`not_offered`](#reason-not_offered), [`fault_unknown`](#reason-fault_unknown), [`not_injectable_on_board`](#reason-not_injectable_on_board)
+- 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="SimulationAPI.silence"></a>
 ### `SimulationAPI.silence`
@@ -9281,9 +9204,9 @@ The board answers no command from now on, until `unsilence`.
 
 **Outcomes by REST status**
 
-- 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): `needs_simulated_scope`, `not_offered`, `fault_unknown`, `not_injectable_on_board`
-- 503: [`SessionClosingError`](#SessionClosingError): `session_closing`
+- 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`needs_simulated_scope`](#reason-needs_simulated_scope), [`not_offered`](#reason-not_offered), [`fault_unknown`](#reason-fault_unknown), [`not_injectable_on_board`](#reason-not_injectable_on_board)
+- 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="SimulationAPI.slow_next_stop"></a>
 ### `SimulationAPI.slow_next_stop`
@@ -9312,9 +9235,9 @@ stop that no stop has met yet.
 
 **Outcomes by REST status**
 
-- 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): `needs_simulated_scope`, `fault_bound`, `not_injectable_on_board`
-- 503: [`SessionClosingError`](#SessionClosingError): `session_closing`
+- 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`needs_simulated_scope`](#reason-needs_simulated_scope), [`fault_bound`](#reason-fault_bound), [`not_injectable_on_board`](#reason-not_injectable_on_board)
+- 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="SimulationAPI.stall_stream"></a>
 ### `SimulationAPI.stall_stream`
@@ -9339,9 +9262,9 @@ The camera's stream delivers no frame for a while, staying connected and grabbin
 
 **Outcomes by REST status**
 
-- 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): `needs_simulated_scope`, `fault_bound`, `not_injectable_on_board`
-- 503: [`SessionClosingError`](#SessionClosingError): `session_closing`
+- 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`needs_simulated_scope`](#reason-needs_simulated_scope), [`fault_bound`](#reason-fault_bound), [`not_injectable_on_board`](#reason-not_injectable_on_board)
+- 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="SimulationAPI.unplug"></a>
 ### `SimulationAPI.unplug`
@@ -9365,9 +9288,9 @@ The board's cable is pulled: its port fails from the next command.
 
 **Outcomes by REST status**
 
-- 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): `needs_simulated_scope`, `not_offered`, `fault_unknown`, `not_injectable_on_board`
-- 503: [`SessionClosingError`](#SessionClosingError): `session_closing`
+- 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`needs_simulated_scope`](#reason-needs_simulated_scope), [`not_offered`](#reason-not_offered), [`fault_unknown`](#reason-fault_unknown), [`not_injectable_on_board`](#reason-not_injectable_on_board)
+- 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="SimulationAPI.unsilence"></a>
 ### `SimulationAPI.unsilence`
@@ -9391,9 +9314,9 @@ The board answers again after `silence`.
 
 **Outcomes by REST status**
 
-- 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): `needs_simulated_scope`, `not_offered`, `fault_unknown`, `not_injectable_on_board`
-- 503: [`SessionClosingError`](#SessionClosingError): `session_closing`
+- 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`needs_simulated_scope`](#reason-needs_simulated_scope), [`not_offered`](#reason-not_offered), [`fault_unknown`](#reason-fault_unknown), [`not_injectable_on_board`](#reason-not_injectable_on_board)
+- 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="SimulationAPI.withhold_chunk"></a>
 ### `SimulationAPI.withhold_chunk`
@@ -9422,9 +9345,9 @@ the frame is delivered, and only that one fact of it is missing.
 
 **Outcomes by REST status**
 
-- 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): `not_offered`, `needs_simulated_scope`, `fault_bound`, `not_injectable_on_board`
-- 503: [`SessionClosingError`](#SessionClosingError): `session_closing`
+- 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_offered`](#reason-not_offered), [`needs_simulated_scope`](#reason-needs_simulated_scope), [`fault_bound`](#reason-fault_bound), [`not_injectable_on_board`](#reason-not_injectable_on_board)
+- 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="AppliedAutoGain"></a>
 ## `lumascope.AppliedAutoGain`
@@ -10648,7 +10571,7 @@ diameter.
 
 **Outcomes**
 
-- [`ArgumentRefusedError`](#ArgumentRefusedError): `not_a_number`
+- [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_a_number`](#reason-not_a_number)
 
 <a id="Labware.well_position"></a>
 ### `Labware.well_position`
@@ -10672,7 +10595,7 @@ The center of the well in column `i` and row `j`, in mm from the plate's top-lef
 
 **Outcomes**
 
-- [`ArgumentRefusedError`](#ArgumentRefusedError): `well_unknown`
+- [`ArgumentRefusedError`](#ArgumentRefusedError): [`well_unknown`](#reason-well_unknown)
 
 <a id="Labware.well_size_mm"></a>
 ### `Labware.well_size_mm`
@@ -10794,8 +10717,8 @@ Add a listener on every frame the camera delivers.
 
 **Outcomes**
 
-- [`PluginRegistrationError`](#PluginRegistrationError): `name_taken`
-- [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_connected`
+- [`PluginRegistrationError`](#PluginRegistrationError): [`name_taken`](#reason-name_taken)
+- [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected)
 
 <a id="LiveWork"></a>
 ## `lumascope.LiveWork`
@@ -11042,9 +10965,9 @@ What the operation raised, waiting up to `timeout` for it; None when it ended wi
 
 **Outcomes**
 
-- [`OperationWaitExpiredError`](#OperationWaitExpiredError): `still_running`
-- [`ArgumentRefusedError`](#ArgumentRefusedError): `not_a_number`, `out_of_range`
-- [`BlockingCallRefusedError`](#BlockingCallRefusedError): `wait_on_ui_thread`
+- [`OperationWaitExpiredError`](#OperationWaitExpiredError): [`still_running`](#reason-still_running)
+- [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_a_number`](#reason-not_a_number), [`out_of_range`](#reason-out_of_range)
+- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread)
 
 <a id="Operation.progress"></a>
 ### `Operation.progress`
@@ -11084,9 +11007,9 @@ member's `Returns:` names.
 
 **Outcomes**
 
-- [`OperationWaitExpiredError`](#OperationWaitExpiredError): `still_running`
-- [`ArgumentRefusedError`](#ArgumentRefusedError): `not_a_number`, `out_of_range`
-- [`BlockingCallRefusedError`](#BlockingCallRefusedError): `wait_on_ui_thread`
+- [`OperationWaitExpiredError`](#OperationWaitExpiredError): [`still_running`](#reason-still_running)
+- [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_a_number`](#reason-not_a_number), [`out_of_range`](#reason-out_of_range)
+- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread)
 
 <a id="Operation.stop"></a>
 ### `Operation.stop`
@@ -11108,8 +11031,8 @@ still): a stop that arrives late never touches another operation.
 
 **Outcomes**
 
-- [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `home_not_stoppable`, `axis_absent`, `not_connected`
-- [`MotorStopFailedError`](#MotorStopFailedError): `motor_stop_failed`
+- [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`home_not_stoppable`](#reason-home_not_stoppable), [`axis_absent`](#reason-axis_absent), [`not_connected`](#reason-not_connected)
+- [`MotorStopFailedError`](#MotorStopFailedError): [`motor_stop_failed`](#reason-motor_stop_failed)
 
 <a id="OpticsStatus"></a>
 ## `lumascope.OpticsStatus`
@@ -11384,7 +11307,7 @@ Register a processor of saved files.
 
 **Outcomes**
 
-- [`PluginRegistrationError`](#PluginRegistrationError): `name_taken`
+- [`PluginRegistrationError`](#PluginRegistrationError): [`name_taken`](#reason-name_taken)
 
 <a id="ProcessorResult"></a>
 ## `lumascope.ProcessorResult`
@@ -11699,22 +11622,22 @@ A run that ends any way returns its outcome, a stopped one included.
 
 **Outcomes**
 
-- [`AxisMovingError`](#AxisMovingError): `axis_moving`
-- [`ObjectiveUnknownError`](#ObjectiveUnknownError): `slot_unknown`, `slot_unassigned`, `not_in_catalog`, `none_selected`
-- [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `already_running`, `autofocus_running`, `camera_not_delivering`, `camera_not_streaming`, `camera_range_unread`, `capture_location_unusable`, `disk_space_insufficient`, `exclusive_activity_running`, `files_writing`, `files_writing_stalled`, `frame_size_unknown`, `lid_open_before_motion`, `no_room_above_the_floor`, `objective_not_mounted`, `position_unknown`, `post_processing_running`, `recording_active`, `stage_unpowered_before_motion`, `turret_objectives_unassigned`, `turret_slot_ambiguous`, `turret_slot_reassigned`, `channel_unknown`, `empty_protocol`, `not_on_this_scope`, `objectives_require_turret`, `positions_outside_travel`, `positions_unreachable`, `sequence_name_invalid`, `step_position_missing`, `validation_failed`, `not_connected`
-- [`RunWaitExpiredError`](#RunWaitExpiredError): `still_running`
-- [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `exclusive_activity_running`, `activity_ended`, `not_connected`, `scope_disconnected`
-- [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- [`ArgumentRefusedError`](#ArgumentRefusedError): `not_a_number`, `out_of_range`, `channel_unknown`, `no_channel_selected`
-- [`BlockingCallRefusedError`](#BlockingCallRefusedError): `wait_on_ui_thread`, `blocking_on_worker`, `blocking_inline`
-- [`RunCheckFailedError`](#RunCheckFailedError): `validation_crashed`
-- [`CameraReadFailedError`](#CameraReadFailedError): `camera_read_failed`
-- [`BoardNoReplyError`](#BoardNoReplyError): `board_no_reply`
-- [`BoardPortFailedError`](#BoardPortFailedError): `board_port_failed`
-- [`BoardReplyUnreadableError`](#BoardReplyUnreadableError): `board_reply_unreadable`
-- [`BoardReportedError`](#BoardReportedError): `board_reported_error`
-- [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
-- [`SessionClosingError`](#SessionClosingError): `session_closing`
+- [`AxisMovingError`](#AxisMovingError): [`axis_moving`](#reason-axis_moving)
+- [`ObjectiveUnknownError`](#ObjectiveUnknownError): [`slot_unknown`](#reason-slot_unknown), [`slot_unassigned`](#reason-slot_unassigned), [`not_in_catalog`](#reason-not_in_catalog), [`none_selected`](#reason-none_selected)
+- [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`already_running`](#reason-already_running), [`autofocus_running`](#reason-autofocus_running), [`camera_not_delivering`](#reason-camera_not_delivering), [`camera_not_streaming`](#reason-camera_not_streaming), [`camera_range_unread`](#reason-camera_range_unread), [`capture_location_unusable`](#reason-capture_location_unusable), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`exclusive_activity_running`](#reason-exclusive_activity_running), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`frame_size_unknown`](#reason-frame_size_unknown), [`lid_open_before_motion`](#reason-lid_open_before_motion), [`no_room_above_the_floor`](#reason-no_room_above_the_floor), [`objective_not_mounted`](#reason-objective_not_mounted), [`position_unknown`](#reason-position_unknown), [`post_processing_running`](#reason-post_processing_running), [`recording_active`](#reason-recording_active), [`stage_unpowered_before_motion`](#reason-stage_unpowered_before_motion), [`turret_objectives_unassigned`](#reason-turret_objectives_unassigned), [`turret_slot_ambiguous`](#reason-turret_slot_ambiguous), [`turret_slot_reassigned`](#reason-turret_slot_reassigned), [`channel_unknown`](#reason-channel_unknown), [`empty_protocol`](#reason-empty_protocol), [`not_on_this_scope`](#reason-not_on_this_scope), [`objectives_require_turret`](#reason-objectives_require_turret), [`positions_outside_travel`](#reason-positions_outside_travel), [`positions_unreachable`](#reason-positions_unreachable), [`sequence_name_invalid`](#reason-sequence_name_invalid), [`step_position_missing`](#reason-step_position_missing), [`validation_failed`](#reason-validation_failed), [`not_connected`](#reason-not_connected)
+- [`RunWaitExpiredError`](#RunWaitExpiredError): [`still_running`](#reason-still_running)
+- [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running), [`activity_ended`](#reason-activity_ended), [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
+- [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_a_number`](#reason-not_a_number), [`out_of_range`](#reason-out_of_range), [`channel_unknown`](#reason-channel_unknown), [`no_channel_selected`](#reason-no_channel_selected)
+- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread), [`blocking_on_worker`](#reason-blocking_on_worker), [`blocking_inline`](#reason-blocking_inline)
+- [`RunCheckFailedError`](#RunCheckFailedError): [`validation_crashed`](#reason-validation_crashed)
+- [`CameraReadFailedError`](#CameraReadFailedError): [`camera_read_failed`](#reason-camera_read_failed)
+- [`BoardNoReplyError`](#BoardNoReplyError): [`board_no_reply`](#reason-board_no_reply)
+- [`BoardPortFailedError`](#BoardPortFailedError): [`board_port_failed`](#reason-board_port_failed)
+- [`BoardReplyUnreadableError`](#BoardReplyUnreadableError): [`board_reply_unreadable`](#reason-board_reply_unreadable)
+- [`BoardReportedError`](#BoardReportedError): [`board_reported_error`](#reason-board_reported_error)
+- [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="ProtocolRunner.run_autofocus_all_steps"></a>
 ### `ProtocolRunner.run_autofocus_all_steps`
@@ -11757,20 +11680,20 @@ A run that ends any way returns its outcome, a stopped one included.
 
 **Outcomes**
 
-- [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `already_running`, `autofocus_running`, `camera_not_delivering`, `camera_not_streaming`, `camera_range_unread`, `capture_location_unusable`, `disk_space_insufficient`, `exclusive_activity_running`, `files_writing`, `files_writing_stalled`, `frame_size_unknown`, `lid_open_before_motion`, `objective_not_mounted`, `position_unknown`, `post_processing_running`, `recording_active`, `stage_unpowered_before_motion`, `turret_objectives_unassigned`, `turret_slot_ambiguous`, `turret_slot_reassigned`, `channel_unknown`, `empty_protocol`, `not_on_this_scope`, `objectives_require_turret`, `positions_outside_travel`, `positions_unreachable`, `sequence_name_invalid`, `step_position_missing`, `validation_failed`, `not_connected`
-- [`RunWaitExpiredError`](#RunWaitExpiredError): `still_running`
-- [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `exclusive_activity_running`, `activity_ended`, `not_connected`, `scope_disconnected`
-- [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- [`ArgumentRefusedError`](#ArgumentRefusedError): `not_a_number`, `out_of_range`
-- [`BlockingCallRefusedError`](#BlockingCallRefusedError): `wait_on_ui_thread`, `blocking_on_worker`, `blocking_inline`
-- [`RunCheckFailedError`](#RunCheckFailedError): `validation_crashed`
-- [`CameraReadFailedError`](#CameraReadFailedError): `camera_read_failed`
-- [`BoardNoReplyError`](#BoardNoReplyError): `board_no_reply`
-- [`BoardPortFailedError`](#BoardPortFailedError): `board_port_failed`
-- [`BoardReplyUnreadableError`](#BoardReplyUnreadableError): `board_reply_unreadable`
-- [`BoardReportedError`](#BoardReportedError): `board_reported_error`
-- [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
-- [`SessionClosingError`](#SessionClosingError): `session_closing`
+- [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`already_running`](#reason-already_running), [`autofocus_running`](#reason-autofocus_running), [`camera_not_delivering`](#reason-camera_not_delivering), [`camera_not_streaming`](#reason-camera_not_streaming), [`camera_range_unread`](#reason-camera_range_unread), [`capture_location_unusable`](#reason-capture_location_unusable), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`exclusive_activity_running`](#reason-exclusive_activity_running), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`frame_size_unknown`](#reason-frame_size_unknown), [`lid_open_before_motion`](#reason-lid_open_before_motion), [`objective_not_mounted`](#reason-objective_not_mounted), [`position_unknown`](#reason-position_unknown), [`post_processing_running`](#reason-post_processing_running), [`recording_active`](#reason-recording_active), [`stage_unpowered_before_motion`](#reason-stage_unpowered_before_motion), [`turret_objectives_unassigned`](#reason-turret_objectives_unassigned), [`turret_slot_ambiguous`](#reason-turret_slot_ambiguous), [`turret_slot_reassigned`](#reason-turret_slot_reassigned), [`channel_unknown`](#reason-channel_unknown), [`empty_protocol`](#reason-empty_protocol), [`not_on_this_scope`](#reason-not_on_this_scope), [`objectives_require_turret`](#reason-objectives_require_turret), [`positions_outside_travel`](#reason-positions_outside_travel), [`positions_unreachable`](#reason-positions_unreachable), [`sequence_name_invalid`](#reason-sequence_name_invalid), [`step_position_missing`](#reason-step_position_missing), [`validation_failed`](#reason-validation_failed), [`not_connected`](#reason-not_connected)
+- [`RunWaitExpiredError`](#RunWaitExpiredError): [`still_running`](#reason-still_running)
+- [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running), [`activity_ended`](#reason-activity_ended), [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
+- [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_a_number`](#reason-not_a_number), [`out_of_range`](#reason-out_of_range)
+- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread), [`blocking_on_worker`](#reason-blocking_on_worker), [`blocking_inline`](#reason-blocking_inline)
+- [`RunCheckFailedError`](#RunCheckFailedError): [`validation_crashed`](#reason-validation_crashed)
+- [`CameraReadFailedError`](#CameraReadFailedError): [`camera_read_failed`](#reason-camera_read_failed)
+- [`BoardNoReplyError`](#BoardNoReplyError): [`board_no_reply`](#reason-board_no_reply)
+- [`BoardPortFailedError`](#BoardPortFailedError): [`board_port_failed`](#reason-board_port_failed)
+- [`BoardReplyUnreadableError`](#BoardReplyUnreadableError): [`board_reply_unreadable`](#reason-board_reply_unreadable)
+- [`BoardReportedError`](#BoardReportedError): [`board_reported_error`](#reason-board_reported_error)
+- [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="ProtocolRunner.run_composite"></a>
 ### `ProtocolRunner.run_composite`
@@ -11838,23 +11761,23 @@ The run's RunOutcome: `artifact_path` the merged composite, `status` 'completed'
 
 **Outcomes**
 
-- [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `already_running`, `autofocus_running`, `camera_not_delivering`, `camera_not_streaming`, `camera_range_unread`, `capture_location_unusable`, `disk_space_insufficient`, `exclusive_activity_running`, `files_writing`, `files_writing_stalled`, `frame_size_unknown`, `lid_open_before_motion`, `objective_not_mounted`, `position_unknown`, `post_processing_running`, `recording_active`, `stage_unpowered_before_motion`, `turret_objectives_unassigned`, `turret_slot_ambiguous`, `turret_slot_reassigned`, `composite_needs_two_channels`, `composite_two_transmitted_channels`, `composite_video_channel`, `channel_unknown`, `empty_protocol`, `not_on_this_scope`, `objectives_require_turret`, `positions_outside_travel`, `positions_unreachable`, `sequence_name_invalid`, `step_position_missing`, `validation_failed`, `not_connected`
-- [`AxisMovingError`](#AxisMovingError): `axis_moving`
-- [`ObjectiveUnknownError`](#ObjectiveUnknownError): `slot_unknown`, `slot_unassigned`, `not_in_catalog`, `none_selected`
-- [`RunWaitExpiredError`](#RunWaitExpiredError): `still_running`
-- [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `exclusive_activity_running`, `activity_ended`, `not_connected`, `scope_disconnected`
-- [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- [`BlockingCallRefusedError`](#BlockingCallRefusedError): `wait_on_ui_thread`, `blocking_on_worker`, `blocking_inline`
-- [`ArgumentRefusedError`](#ArgumentRefusedError): `not_a_number`, `out_of_range`
-- [`RunCheckFailedError`](#RunCheckFailedError): `validation_crashed`
-- [`CameraReadFailedError`](#CameraReadFailedError): `camera_read_failed`
-- [`BoardNoReplyError`](#BoardNoReplyError): `board_no_reply`
-- [`BoardPortFailedError`](#BoardPortFailedError): `board_port_failed`
-- [`BoardReplyUnreadableError`](#BoardReplyUnreadableError): `board_reply_unreadable`
-- [`BoardReportedError`](#BoardReportedError): `board_reported_error`
-- [`CompositeFailedError`](#CompositeFailedError): `run_not_completed`, `no_run_dir`, `no_composite_config`, `merge_failed`, `merge_error`, `merge_not_started`, `cleanup_error`
-- [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
-- [`SessionClosingError`](#SessionClosingError): `session_closing`
+- [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`already_running`](#reason-already_running), [`autofocus_running`](#reason-autofocus_running), [`camera_not_delivering`](#reason-camera_not_delivering), [`camera_not_streaming`](#reason-camera_not_streaming), [`camera_range_unread`](#reason-camera_range_unread), [`capture_location_unusable`](#reason-capture_location_unusable), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`exclusive_activity_running`](#reason-exclusive_activity_running), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`frame_size_unknown`](#reason-frame_size_unknown), [`lid_open_before_motion`](#reason-lid_open_before_motion), [`objective_not_mounted`](#reason-objective_not_mounted), [`position_unknown`](#reason-position_unknown), [`post_processing_running`](#reason-post_processing_running), [`recording_active`](#reason-recording_active), [`stage_unpowered_before_motion`](#reason-stage_unpowered_before_motion), [`turret_objectives_unassigned`](#reason-turret_objectives_unassigned), [`turret_slot_ambiguous`](#reason-turret_slot_ambiguous), [`turret_slot_reassigned`](#reason-turret_slot_reassigned), [`composite_needs_two_channels`](#reason-composite_needs_two_channels), [`composite_two_transmitted_channels`](#reason-composite_two_transmitted_channels), [`composite_video_channel`](#reason-composite_video_channel), [`channel_unknown`](#reason-channel_unknown), [`empty_protocol`](#reason-empty_protocol), [`not_on_this_scope`](#reason-not_on_this_scope), [`objectives_require_turret`](#reason-objectives_require_turret), [`positions_outside_travel`](#reason-positions_outside_travel), [`positions_unreachable`](#reason-positions_unreachable), [`sequence_name_invalid`](#reason-sequence_name_invalid), [`step_position_missing`](#reason-step_position_missing), [`validation_failed`](#reason-validation_failed), [`not_connected`](#reason-not_connected)
+- [`AxisMovingError`](#AxisMovingError): [`axis_moving`](#reason-axis_moving)
+- [`ObjectiveUnknownError`](#ObjectiveUnknownError): [`slot_unknown`](#reason-slot_unknown), [`slot_unassigned`](#reason-slot_unassigned), [`not_in_catalog`](#reason-not_in_catalog), [`none_selected`](#reason-none_selected)
+- [`RunWaitExpiredError`](#RunWaitExpiredError): [`still_running`](#reason-still_running)
+- [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running), [`activity_ended`](#reason-activity_ended), [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
+- [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread), [`blocking_on_worker`](#reason-blocking_on_worker), [`blocking_inline`](#reason-blocking_inline)
+- [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_a_number`](#reason-not_a_number), [`out_of_range`](#reason-out_of_range)
+- [`RunCheckFailedError`](#RunCheckFailedError): [`validation_crashed`](#reason-validation_crashed)
+- [`CameraReadFailedError`](#CameraReadFailedError): [`camera_read_failed`](#reason-camera_read_failed)
+- [`BoardNoReplyError`](#BoardNoReplyError): [`board_no_reply`](#reason-board_no_reply)
+- [`BoardPortFailedError`](#BoardPortFailedError): [`board_port_failed`](#reason-board_port_failed)
+- [`BoardReplyUnreadableError`](#BoardReplyUnreadableError): [`board_reply_unreadable`](#reason-board_reply_unreadable)
+- [`BoardReportedError`](#BoardReportedError): [`board_reported_error`](#reason-board_reported_error)
+- [`CompositeFailedError`](#CompositeFailedError): [`run_not_completed`](#reason-run_not_completed), [`no_run_dir`](#reason-no_run_dir), [`no_composite_config`](#reason-no_composite_config), [`merge_failed`](#reason-merge_failed), [`merge_error`](#reason-merge_error), [`merge_not_started`](#reason-merge_not_started), [`cleanup_error`](#reason-cleanup_error)
+- [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="ProtocolRunner.run_protocol"></a>
 ### `ProtocolRunner.run_protocol`
@@ -11903,20 +11826,20 @@ A run that ends any way returns its outcome, a stopped one included.
 
 **Outcomes**
 
-- [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `already_running`, `autofocus_running`, `camera_not_delivering`, `camera_not_streaming`, `camera_range_unread`, `capture_location_unusable`, `disk_space_insufficient`, `exclusive_activity_running`, `files_writing`, `files_writing_stalled`, `frame_size_unknown`, `lid_open_before_motion`, `objective_not_mounted`, `position_unknown`, `post_processing_running`, `recording_active`, `stage_unpowered_before_motion`, `turret_objectives_unassigned`, `turret_slot_ambiguous`, `turret_slot_reassigned`, `channel_unknown`, `empty_protocol`, `not_on_this_scope`, `objectives_require_turret`, `positions_outside_travel`, `positions_unreachable`, `sequence_name_invalid`, `step_position_missing`, `validation_failed`, `not_connected`
-- [`RunWaitExpiredError`](#RunWaitExpiredError): `still_running`
-- [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `exclusive_activity_running`, `activity_ended`, `not_connected`, `scope_disconnected`
-- [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- [`ArgumentRefusedError`](#ArgumentRefusedError): `not_a_number`, `out_of_range`
-- [`BlockingCallRefusedError`](#BlockingCallRefusedError): `wait_on_ui_thread`, `blocking_on_worker`, `blocking_inline`
-- [`RunCheckFailedError`](#RunCheckFailedError): `validation_crashed`
-- [`CameraReadFailedError`](#CameraReadFailedError): `camera_read_failed`
-- [`BoardNoReplyError`](#BoardNoReplyError): `board_no_reply`
-- [`BoardPortFailedError`](#BoardPortFailedError): `board_port_failed`
-- [`BoardReplyUnreadableError`](#BoardReplyUnreadableError): `board_reply_unreadable`
-- [`BoardReportedError`](#BoardReportedError): `board_reported_error`
-- [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
-- [`SessionClosingError`](#SessionClosingError): `session_closing`
+- [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`already_running`](#reason-already_running), [`autofocus_running`](#reason-autofocus_running), [`camera_not_delivering`](#reason-camera_not_delivering), [`camera_not_streaming`](#reason-camera_not_streaming), [`camera_range_unread`](#reason-camera_range_unread), [`capture_location_unusable`](#reason-capture_location_unusable), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`exclusive_activity_running`](#reason-exclusive_activity_running), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`frame_size_unknown`](#reason-frame_size_unknown), [`lid_open_before_motion`](#reason-lid_open_before_motion), [`objective_not_mounted`](#reason-objective_not_mounted), [`position_unknown`](#reason-position_unknown), [`post_processing_running`](#reason-post_processing_running), [`recording_active`](#reason-recording_active), [`stage_unpowered_before_motion`](#reason-stage_unpowered_before_motion), [`turret_objectives_unassigned`](#reason-turret_objectives_unassigned), [`turret_slot_ambiguous`](#reason-turret_slot_ambiguous), [`turret_slot_reassigned`](#reason-turret_slot_reassigned), [`channel_unknown`](#reason-channel_unknown), [`empty_protocol`](#reason-empty_protocol), [`not_on_this_scope`](#reason-not_on_this_scope), [`objectives_require_turret`](#reason-objectives_require_turret), [`positions_outside_travel`](#reason-positions_outside_travel), [`positions_unreachable`](#reason-positions_unreachable), [`sequence_name_invalid`](#reason-sequence_name_invalid), [`step_position_missing`](#reason-step_position_missing), [`validation_failed`](#reason-validation_failed), [`not_connected`](#reason-not_connected)
+- [`RunWaitExpiredError`](#RunWaitExpiredError): [`still_running`](#reason-still_running)
+- [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running), [`activity_ended`](#reason-activity_ended), [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
+- [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_a_number`](#reason-not_a_number), [`out_of_range`](#reason-out_of_range)
+- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread), [`blocking_on_worker`](#reason-blocking_on_worker), [`blocking_inline`](#reason-blocking_inline)
+- [`RunCheckFailedError`](#RunCheckFailedError): [`validation_crashed`](#reason-validation_crashed)
+- [`CameraReadFailedError`](#CameraReadFailedError): [`camera_read_failed`](#reason-camera_read_failed)
+- [`BoardNoReplyError`](#BoardNoReplyError): [`board_no_reply`](#reason-board_no_reply)
+- [`BoardPortFailedError`](#BoardPortFailedError): [`board_port_failed`](#reason-board_port_failed)
+- [`BoardReplyUnreadableError`](#BoardReplyUnreadableError): [`board_reply_unreadable`](#reason-board_reply_unreadable)
+- [`BoardReportedError`](#BoardReportedError): [`board_reported_error`](#reason-board_reported_error)
+- [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="ProtocolRunner.run_single_scan"></a>
 ### `ProtocolRunner.run_single_scan`
@@ -11967,20 +11890,20 @@ A run that ends any way returns its outcome, a stopped one included.
 
 **Outcomes**
 
-- [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `already_running`, `autofocus_running`, `camera_not_delivering`, `camera_not_streaming`, `camera_range_unread`, `capture_location_unusable`, `disk_space_insufficient`, `exclusive_activity_running`, `files_writing`, `files_writing_stalled`, `frame_size_unknown`, `lid_open_before_motion`, `objective_not_mounted`, `position_unknown`, `post_processing_running`, `recording_active`, `stage_unpowered_before_motion`, `turret_objectives_unassigned`, `turret_slot_ambiguous`, `turret_slot_reassigned`, `channel_unknown`, `empty_protocol`, `not_on_this_scope`, `objectives_require_turret`, `positions_outside_travel`, `positions_unreachable`, `sequence_name_invalid`, `step_position_missing`, `validation_failed`, `not_connected`
-- [`RunWaitExpiredError`](#RunWaitExpiredError): `still_running`
-- [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `exclusive_activity_running`, `activity_ended`, `not_connected`, `scope_disconnected`
-- [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- [`ArgumentRefusedError`](#ArgumentRefusedError): `not_a_number`, `out_of_range`
-- [`BlockingCallRefusedError`](#BlockingCallRefusedError): `wait_on_ui_thread`, `blocking_on_worker`, `blocking_inline`
-- [`RunCheckFailedError`](#RunCheckFailedError): `validation_crashed`
-- [`CameraReadFailedError`](#CameraReadFailedError): `camera_read_failed`
-- [`BoardNoReplyError`](#BoardNoReplyError): `board_no_reply`
-- [`BoardPortFailedError`](#BoardPortFailedError): `board_port_failed`
-- [`BoardReplyUnreadableError`](#BoardReplyUnreadableError): `board_reply_unreadable`
-- [`BoardReportedError`](#BoardReportedError): `board_reported_error`
-- [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
-- [`SessionClosingError`](#SessionClosingError): `session_closing`
+- [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`already_running`](#reason-already_running), [`autofocus_running`](#reason-autofocus_running), [`camera_not_delivering`](#reason-camera_not_delivering), [`camera_not_streaming`](#reason-camera_not_streaming), [`camera_range_unread`](#reason-camera_range_unread), [`capture_location_unusable`](#reason-capture_location_unusable), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`exclusive_activity_running`](#reason-exclusive_activity_running), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`frame_size_unknown`](#reason-frame_size_unknown), [`lid_open_before_motion`](#reason-lid_open_before_motion), [`objective_not_mounted`](#reason-objective_not_mounted), [`position_unknown`](#reason-position_unknown), [`post_processing_running`](#reason-post_processing_running), [`recording_active`](#reason-recording_active), [`stage_unpowered_before_motion`](#reason-stage_unpowered_before_motion), [`turret_objectives_unassigned`](#reason-turret_objectives_unassigned), [`turret_slot_ambiguous`](#reason-turret_slot_ambiguous), [`turret_slot_reassigned`](#reason-turret_slot_reassigned), [`channel_unknown`](#reason-channel_unknown), [`empty_protocol`](#reason-empty_protocol), [`not_on_this_scope`](#reason-not_on_this_scope), [`objectives_require_turret`](#reason-objectives_require_turret), [`positions_outside_travel`](#reason-positions_outside_travel), [`positions_unreachable`](#reason-positions_unreachable), [`sequence_name_invalid`](#reason-sequence_name_invalid), [`step_position_missing`](#reason-step_position_missing), [`validation_failed`](#reason-validation_failed), [`not_connected`](#reason-not_connected)
+- [`RunWaitExpiredError`](#RunWaitExpiredError): [`still_running`](#reason-still_running)
+- [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running), [`activity_ended`](#reason-activity_ended), [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
+- [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_a_number`](#reason-not_a_number), [`out_of_range`](#reason-out_of_range)
+- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread), [`blocking_on_worker`](#reason-blocking_on_worker), [`blocking_inline`](#reason-blocking_inline)
+- [`RunCheckFailedError`](#RunCheckFailedError): [`validation_crashed`](#reason-validation_crashed)
+- [`CameraReadFailedError`](#CameraReadFailedError): [`camera_read_failed`](#reason-camera_read_failed)
+- [`BoardNoReplyError`](#BoardNoReplyError): [`board_no_reply`](#reason-board_no_reply)
+- [`BoardPortFailedError`](#BoardPortFailedError): [`board_port_failed`](#reason-board_port_failed)
+- [`BoardReplyUnreadableError`](#BoardReplyUnreadableError): [`board_reply_unreadable`](#reason-board_reply_unreadable)
+- [`BoardReportedError`](#BoardReportedError): [`board_reported_error`](#reason-board_reported_error)
+- [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="ProtocolRunner.run_zstack"></a>
 ### `ProtocolRunner.run_zstack`
@@ -12033,22 +11956,22 @@ A run that ends any way returns its outcome, a stopped one included.
 
 **Outcomes**
 
-- [`AxisMovingError`](#AxisMovingError): `axis_moving`
-- [`ObjectiveUnknownError`](#ObjectiveUnknownError): `slot_unknown`, `slot_unassigned`, `not_in_catalog`, `none_selected`
-- [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `already_running`, `autofocus_running`, `camera_not_delivering`, `camera_not_streaming`, `camera_range_unread`, `capture_location_unusable`, `disk_space_insufficient`, `exclusive_activity_running`, `files_writing`, `files_writing_stalled`, `frame_size_unknown`, `lid_open_before_motion`, `objective_not_mounted`, `position_unknown`, `post_processing_running`, `recording_active`, `stage_unpowered_before_motion`, `turret_objectives_unassigned`, `turret_slot_ambiguous`, `turret_slot_reassigned`, `zstack_not_configured`, `zslices_outside_travel`, `channel_unknown`, `empty_protocol`, `not_on_this_scope`, `objectives_require_turret`, `positions_outside_travel`, `positions_unreachable`, `sequence_name_invalid`, `step_position_missing`, `validation_failed`, `not_connected`
-- [`RunWaitExpiredError`](#RunWaitExpiredError): `still_running`
-- [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `exclusive_activity_running`, `activity_ended`, `not_connected`, `scope_disconnected`
-- [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- [`ArgumentRefusedError`](#ArgumentRefusedError): `not_a_number`, `out_of_range`, `channel_unknown`, `no_channel_selected`
-- [`BlockingCallRefusedError`](#BlockingCallRefusedError): `wait_on_ui_thread`, `blocking_on_worker`, `blocking_inline`
-- [`RunCheckFailedError`](#RunCheckFailedError): `validation_crashed`
-- [`CameraReadFailedError`](#CameraReadFailedError): `camera_read_failed`
-- [`BoardNoReplyError`](#BoardNoReplyError): `board_no_reply`
-- [`BoardPortFailedError`](#BoardPortFailedError): `board_port_failed`
-- [`BoardReplyUnreadableError`](#BoardReplyUnreadableError): `board_reply_unreadable`
-- [`BoardReportedError`](#BoardReportedError): `board_reported_error`
-- [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
-- [`SessionClosingError`](#SessionClosingError): `session_closing`
+- [`AxisMovingError`](#AxisMovingError): [`axis_moving`](#reason-axis_moving)
+- [`ObjectiveUnknownError`](#ObjectiveUnknownError): [`slot_unknown`](#reason-slot_unknown), [`slot_unassigned`](#reason-slot_unassigned), [`not_in_catalog`](#reason-not_in_catalog), [`none_selected`](#reason-none_selected)
+- [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`already_running`](#reason-already_running), [`autofocus_running`](#reason-autofocus_running), [`camera_not_delivering`](#reason-camera_not_delivering), [`camera_not_streaming`](#reason-camera_not_streaming), [`camera_range_unread`](#reason-camera_range_unread), [`capture_location_unusable`](#reason-capture_location_unusable), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`exclusive_activity_running`](#reason-exclusive_activity_running), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`frame_size_unknown`](#reason-frame_size_unknown), [`lid_open_before_motion`](#reason-lid_open_before_motion), [`objective_not_mounted`](#reason-objective_not_mounted), [`position_unknown`](#reason-position_unknown), [`post_processing_running`](#reason-post_processing_running), [`recording_active`](#reason-recording_active), [`stage_unpowered_before_motion`](#reason-stage_unpowered_before_motion), [`turret_objectives_unassigned`](#reason-turret_objectives_unassigned), [`turret_slot_ambiguous`](#reason-turret_slot_ambiguous), [`turret_slot_reassigned`](#reason-turret_slot_reassigned), [`zstack_not_configured`](#reason-zstack_not_configured), [`zslices_outside_travel`](#reason-zslices_outside_travel), [`channel_unknown`](#reason-channel_unknown), [`empty_protocol`](#reason-empty_protocol), [`not_on_this_scope`](#reason-not_on_this_scope), [`objectives_require_turret`](#reason-objectives_require_turret), [`positions_outside_travel`](#reason-positions_outside_travel), [`positions_unreachable`](#reason-positions_unreachable), [`sequence_name_invalid`](#reason-sequence_name_invalid), [`step_position_missing`](#reason-step_position_missing), [`validation_failed`](#reason-validation_failed), [`not_connected`](#reason-not_connected)
+- [`RunWaitExpiredError`](#RunWaitExpiredError): [`still_running`](#reason-still_running)
+- [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running), [`activity_ended`](#reason-activity_ended), [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
+- [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_a_number`](#reason-not_a_number), [`out_of_range`](#reason-out_of_range), [`channel_unknown`](#reason-channel_unknown), [`no_channel_selected`](#reason-no_channel_selected)
+- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread), [`blocking_on_worker`](#reason-blocking_on_worker), [`blocking_inline`](#reason-blocking_inline)
+- [`RunCheckFailedError`](#RunCheckFailedError): [`validation_crashed`](#reason-validation_crashed)
+- [`CameraReadFailedError`](#CameraReadFailedError): [`camera_read_failed`](#reason-camera_read_failed)
+- [`BoardNoReplyError`](#BoardNoReplyError): [`board_no_reply`](#reason-board_no_reply)
+- [`BoardPortFailedError`](#BoardPortFailedError): [`board_port_failed`](#reason-board_port_failed)
+- [`BoardReplyUnreadableError`](#BoardReplyUnreadableError): [`board_reply_unreadable`](#reason-board_reply_unreadable)
+- [`BoardReportedError`](#BoardReportedError): [`board_reported_error`](#reason-board_reported_error)
+- [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="ProtocolRunner.start_autofocus"></a>
 ### `ProtocolRunner.start_autofocus`
@@ -12096,7 +12019,7 @@ runs, which it must do anyway for the measurements to be comparable.
 **Args**
 
 - `channel`: Which channel to focus on ('BF', 'Ex488', ...).
-- `from_the_floor`: Find focus: search from the floor focus (where the optics focus on the stage floor, `floor_focus_z_um`) up to the objective's safe maximum Z (`safe_max_z_um`) at the objective's autofocus half-range, whatever Z the stage stands at, then autofocus at the best of that sweep. No move it chooses goes above the safe maximum; a final pass scoring highest there fails (`AutofocusFailedError` `'best_at_safe_max'`), and the stage goes back to where the run found it. False autofocuses about the Z the stage stands at.
+- `from_the_floor`: Find focus: search from the floor focus (where the optics focus on the stage floor, `floor_focus_z_um`) up to the objective's safe maximum Z (`safe_max_z_um`) at the objective's autofocus half-range, whatever Z the stage stands at, then autofocus at the best of that sweep. No move it chooses goes above the safe maximum; a final pass scoring highest there fails (`'best_at_safe_max'`), and the stage goes back to where the run found it. False autofocuses about the Z the stage stands at.
 - `save_characterization_data`: Whether to write the per-position focus scores this sweep measured. Off by default: a caller that does not ask for data gets no folder. When on, the run's outcome names the file once it was written (autofocus_data_path), which is the only way a headless caller can tell a delivered file from a requested one.
 - `sequence_name`: The name of the protocol file the run saves in its folder ('.tsv' added): a name, not a path.
 - `parent_dir`: Where characterization data goes. Defaults to 'Autofocus Characterization' under the live folder, where LumaViewPro's window puts it too. Unused when no data is saved: that run writes nowhere, so where it would have written cannot refuse it.
@@ -12125,10 +12048,10 @@ The run's operation, to wait on or to ignore; its result() is the run's outcome.
 
 The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
-- 409: [`AxisMovingError`](#AxisMovingError): `axis_moving`; [`ObjectiveUnknownError`](#ObjectiveUnknownError): `slot_unknown`, `slot_unassigned`, `not_in_catalog`, `none_selected`; [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `already_running`, `autofocus_running`, `camera_not_delivering`, `camera_not_streaming`, `camera_range_unread`, `capture_location_unusable`, `disk_space_insufficient`, `exclusive_activity_running`, `files_writing`, `files_writing_stalled`, `frame_size_unknown`, `lid_open_before_motion`, `no_room_above_the_floor`, `objective_not_mounted`, `position_unknown`, `post_processing_running`, `recording_active`, `stage_unpowered_before_motion`, `turret_objectives_unassigned`, `turret_slot_ambiguous`, `turret_slot_reassigned`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `exclusive_activity_running`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): `channel_unknown`, `no_channel_selected`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `activity_ended`; [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `channel_unknown`, `empty_protocol`, `not_on_this_scope`, `objectives_require_turret`, `positions_outside_travel`, `positions_unreachable`, `sequence_name_invalid`, `step_position_missing`, `validation_failed`
-- 500: [`RunCheckFailedError`](#RunCheckFailedError): `validation_crashed`; [`CameraReadFailedError`](#CameraReadFailedError): `camera_read_failed`; [`BoardNoReplyError`](#BoardNoReplyError): `board_no_reply`; [`BoardPortFailedError`](#BoardPortFailedError): `board_port_failed`; [`BoardReplyUnreadableError`](#BoardReplyUnreadableError): `board_reply_unreadable`; [`BoardReportedError`](#BoardReportedError): `board_reported_error`; [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
-- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_connected`, `scope_disconnected`; [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `not_connected`; [`SessionClosingError`](#SessionClosingError): `session_closing`
+- 409: [`AxisMovingError`](#AxisMovingError): [`axis_moving`](#reason-axis_moving); [`ObjectiveUnknownError`](#ObjectiveUnknownError): [`slot_unknown`](#reason-slot_unknown), [`slot_unassigned`](#reason-slot_unassigned), [`not_in_catalog`](#reason-not_in_catalog), [`none_selected`](#reason-none_selected); [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`already_running`](#reason-already_running), [`autofocus_running`](#reason-autofocus_running), [`camera_not_delivering`](#reason-camera_not_delivering), [`camera_not_streaming`](#reason-camera_not_streaming), [`camera_range_unread`](#reason-camera_range_unread), [`capture_location_unusable`](#reason-capture_location_unusable), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`exclusive_activity_running`](#reason-exclusive_activity_running), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`frame_size_unknown`](#reason-frame_size_unknown), [`lid_open_before_motion`](#reason-lid_open_before_motion), [`no_room_above_the_floor`](#reason-no_room_above_the_floor), [`objective_not_mounted`](#reason-objective_not_mounted), [`position_unknown`](#reason-position_unknown), [`post_processing_running`](#reason-post_processing_running), [`recording_active`](#reason-recording_active), [`stage_unpowered_before_motion`](#reason-stage_unpowered_before_motion), [`turret_objectives_unassigned`](#reason-turret_objectives_unassigned), [`turret_slot_ambiguous`](#reason-turret_slot_ambiguous), [`turret_slot_reassigned`](#reason-turret_slot_reassigned); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`channel_unknown`](#reason-channel_unknown), [`no_channel_selected`](#reason-no_channel_selected); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`activity_ended`](#reason-activity_ended); [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`channel_unknown`](#reason-channel_unknown), [`empty_protocol`](#reason-empty_protocol), [`not_on_this_scope`](#reason-not_on_this_scope), [`objectives_require_turret`](#reason-objectives_require_turret), [`positions_outside_travel`](#reason-positions_outside_travel), [`positions_unreachable`](#reason-positions_unreachable), [`sequence_name_invalid`](#reason-sequence_name_invalid), [`step_position_missing`](#reason-step_position_missing), [`validation_failed`](#reason-validation_failed)
+- 500: [`RunCheckFailedError`](#RunCheckFailedError): [`validation_crashed`](#reason-validation_crashed); [`CameraReadFailedError`](#CameraReadFailedError): [`camera_read_failed`](#reason-camera_read_failed); [`BoardNoReplyError`](#BoardNoReplyError): [`board_no_reply`](#reason-board_no_reply); [`BoardPortFailedError`](#BoardPortFailedError): [`board_port_failed`](#reason-board_port_failed); [`BoardReplyUnreadableError`](#BoardReplyUnreadableError): [`board_reply_unreadable`](#reason-board_reply_unreadable); [`BoardReportedError`](#BoardReportedError): [`board_reported_error`](#reason-board_reported_error); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected); [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`not_connected`](#reason-not_connected); [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="ProtocolRunner.start_autofocus_all_steps"></a>
 ### `ProtocolRunner.start_autofocus_all_steps`
@@ -12186,10 +12109,10 @@ The run's operation, to wait on or to ignore; its result() is the run's outcome.
 
 The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
-- 409: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `already_running`, `autofocus_running`, `camera_not_delivering`, `camera_not_streaming`, `camera_range_unread`, `capture_location_unusable`, `disk_space_insufficient`, `exclusive_activity_running`, `files_writing`, `files_writing_stalled`, `frame_size_unknown`, `lid_open_before_motion`, `objective_not_mounted`, `position_unknown`, `post_processing_running`, `recording_active`, `stage_unpowered_before_motion`, `turret_objectives_unassigned`, `turret_slot_ambiguous`, `turret_slot_reassigned`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `exclusive_activity_running`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `channel_unknown`, `empty_protocol`, `not_on_this_scope`, `objectives_require_turret`, `positions_outside_travel`, `positions_unreachable`, `sequence_name_invalid`, `step_position_missing`, `validation_failed`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `activity_ended`
-- 500: [`RunCheckFailedError`](#RunCheckFailedError): `validation_crashed`; [`CameraReadFailedError`](#CameraReadFailedError): `camera_read_failed`; [`BoardNoReplyError`](#BoardNoReplyError): `board_no_reply`; [`BoardPortFailedError`](#BoardPortFailedError): `board_port_failed`; [`BoardReplyUnreadableError`](#BoardReplyUnreadableError): `board_reply_unreadable`; [`BoardReportedError`](#BoardReportedError): `board_reported_error`; [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
-- 503: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `not_connected`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_connected`, `scope_disconnected`; [`SessionClosingError`](#SessionClosingError): `session_closing`
+- 409: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`already_running`](#reason-already_running), [`autofocus_running`](#reason-autofocus_running), [`camera_not_delivering`](#reason-camera_not_delivering), [`camera_not_streaming`](#reason-camera_not_streaming), [`camera_range_unread`](#reason-camera_range_unread), [`capture_location_unusable`](#reason-capture_location_unusable), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`exclusive_activity_running`](#reason-exclusive_activity_running), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`frame_size_unknown`](#reason-frame_size_unknown), [`lid_open_before_motion`](#reason-lid_open_before_motion), [`objective_not_mounted`](#reason-objective_not_mounted), [`position_unknown`](#reason-position_unknown), [`post_processing_running`](#reason-post_processing_running), [`recording_active`](#reason-recording_active), [`stage_unpowered_before_motion`](#reason-stage_unpowered_before_motion), [`turret_objectives_unassigned`](#reason-turret_objectives_unassigned), [`turret_slot_ambiguous`](#reason-turret_slot_ambiguous), [`turret_slot_reassigned`](#reason-turret_slot_reassigned); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`channel_unknown`](#reason-channel_unknown), [`empty_protocol`](#reason-empty_protocol), [`not_on_this_scope`](#reason-not_on_this_scope), [`objectives_require_turret`](#reason-objectives_require_turret), [`positions_outside_travel`](#reason-positions_outside_travel), [`positions_unreachable`](#reason-positions_unreachable), [`sequence_name_invalid`](#reason-sequence_name_invalid), [`step_position_missing`](#reason-step_position_missing), [`validation_failed`](#reason-validation_failed); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`activity_ended`](#reason-activity_ended)
+- 500: [`RunCheckFailedError`](#RunCheckFailedError): [`validation_crashed`](#reason-validation_crashed); [`CameraReadFailedError`](#CameraReadFailedError): [`camera_read_failed`](#reason-camera_read_failed); [`BoardNoReplyError`](#BoardNoReplyError): [`board_no_reply`](#reason-board_no_reply); [`BoardPortFailedError`](#BoardPortFailedError): [`board_port_failed`](#reason-board_port_failed); [`BoardReplyUnreadableError`](#BoardReplyUnreadableError): [`board_reply_unreadable`](#reason-board_reply_unreadable); [`BoardReportedError`](#BoardReportedError): [`board_reported_error`](#reason-board_reported_error); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- 503: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`not_connected`](#reason-not_connected); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected); [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="ProtocolRunner.start_composite"></a>
 ### `ProtocolRunner.start_composite`
@@ -12240,10 +12163,10 @@ The run's operation, to wait on or to ignore; its result() is the run's outcome.
 
 The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
-- 409: [`AxisMovingError`](#AxisMovingError): `axis_moving`; [`ObjectiveUnknownError`](#ObjectiveUnknownError): `slot_unknown`, `slot_unassigned`, `not_in_catalog`, `none_selected`; [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `already_running`, `autofocus_running`, `camera_not_delivering`, `camera_not_streaming`, `camera_range_unread`, `capture_location_unusable`, `disk_space_insufficient`, `exclusive_activity_running`, `files_writing`, `files_writing_stalled`, `frame_size_unknown`, `lid_open_before_motion`, `objective_not_mounted`, `position_unknown`, `post_processing_running`, `recording_active`, `stage_unpowered_before_motion`, `turret_objectives_unassigned`, `turret_slot_ambiguous`, `turret_slot_reassigned`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `exclusive_activity_running`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `composite_needs_two_channels`, `composite_two_transmitted_channels`, `composite_video_channel`, `channel_unknown`, `empty_protocol`, `not_on_this_scope`, `objectives_require_turret`, `positions_outside_travel`, `positions_unreachable`, `sequence_name_invalid`, `step_position_missing`, `validation_failed`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `activity_ended`
-- 500: [`RunCheckFailedError`](#RunCheckFailedError): `validation_crashed`; [`CameraReadFailedError`](#CameraReadFailedError): `camera_read_failed`; [`BoardNoReplyError`](#BoardNoReplyError): `board_no_reply`; [`BoardPortFailedError`](#BoardPortFailedError): `board_port_failed`; [`BoardReplyUnreadableError`](#BoardReplyUnreadableError): `board_reply_unreadable`; [`BoardReportedError`](#BoardReportedError): `board_reported_error`; [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
-- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_connected`, `scope_disconnected`; [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `not_connected`; [`SessionClosingError`](#SessionClosingError): `session_closing`
+- 409: [`AxisMovingError`](#AxisMovingError): [`axis_moving`](#reason-axis_moving); [`ObjectiveUnknownError`](#ObjectiveUnknownError): [`slot_unknown`](#reason-slot_unknown), [`slot_unassigned`](#reason-slot_unassigned), [`not_in_catalog`](#reason-not_in_catalog), [`none_selected`](#reason-none_selected); [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`already_running`](#reason-already_running), [`autofocus_running`](#reason-autofocus_running), [`camera_not_delivering`](#reason-camera_not_delivering), [`camera_not_streaming`](#reason-camera_not_streaming), [`camera_range_unread`](#reason-camera_range_unread), [`capture_location_unusable`](#reason-capture_location_unusable), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`exclusive_activity_running`](#reason-exclusive_activity_running), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`frame_size_unknown`](#reason-frame_size_unknown), [`lid_open_before_motion`](#reason-lid_open_before_motion), [`objective_not_mounted`](#reason-objective_not_mounted), [`position_unknown`](#reason-position_unknown), [`post_processing_running`](#reason-post_processing_running), [`recording_active`](#reason-recording_active), [`stage_unpowered_before_motion`](#reason-stage_unpowered_before_motion), [`turret_objectives_unassigned`](#reason-turret_objectives_unassigned), [`turret_slot_ambiguous`](#reason-turret_slot_ambiguous), [`turret_slot_reassigned`](#reason-turret_slot_reassigned); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`composite_needs_two_channels`](#reason-composite_needs_two_channels), [`composite_two_transmitted_channels`](#reason-composite_two_transmitted_channels), [`composite_video_channel`](#reason-composite_video_channel), [`channel_unknown`](#reason-channel_unknown), [`empty_protocol`](#reason-empty_protocol), [`not_on_this_scope`](#reason-not_on_this_scope), [`objectives_require_turret`](#reason-objectives_require_turret), [`positions_outside_travel`](#reason-positions_outside_travel), [`positions_unreachable`](#reason-positions_unreachable), [`sequence_name_invalid`](#reason-sequence_name_invalid), [`step_position_missing`](#reason-step_position_missing), [`validation_failed`](#reason-validation_failed); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`activity_ended`](#reason-activity_ended)
+- 500: [`RunCheckFailedError`](#RunCheckFailedError): [`validation_crashed`](#reason-validation_crashed); [`CameraReadFailedError`](#CameraReadFailedError): [`camera_read_failed`](#reason-camera_read_failed); [`BoardNoReplyError`](#BoardNoReplyError): [`board_no_reply`](#reason-board_no_reply); [`BoardPortFailedError`](#BoardPortFailedError): [`board_port_failed`](#reason-board_port_failed); [`BoardReplyUnreadableError`](#BoardReplyUnreadableError): [`board_reply_unreadable`](#reason-board_reply_unreadable); [`BoardReportedError`](#BoardReportedError): [`board_reported_error`](#reason-board_reported_error); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected); [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`not_connected`](#reason-not_connected); [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="ProtocolRunner.start_protocol"></a>
 ### `ProtocolRunner.start_protocol`
@@ -12292,10 +12215,10 @@ The run's operation. Its result() is the run's outcome -- the status, reason, ti
 
 The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
-- 409: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `already_running`, `autofocus_running`, `camera_not_delivering`, `camera_not_streaming`, `camera_range_unread`, `capture_location_unusable`, `disk_space_insufficient`, `exclusive_activity_running`, `files_writing`, `files_writing_stalled`, `frame_size_unknown`, `lid_open_before_motion`, `objective_not_mounted`, `position_unknown`, `post_processing_running`, `recording_active`, `stage_unpowered_before_motion`, `turret_objectives_unassigned`, `turret_slot_ambiguous`, `turret_slot_reassigned`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `exclusive_activity_running`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `channel_unknown`, `empty_protocol`, `not_on_this_scope`, `objectives_require_turret`, `positions_outside_travel`, `positions_unreachable`, `sequence_name_invalid`, `step_position_missing`, `validation_failed`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `activity_ended`
-- 500: [`RunCheckFailedError`](#RunCheckFailedError): `validation_crashed`; [`CameraReadFailedError`](#CameraReadFailedError): `camera_read_failed`; [`BoardNoReplyError`](#BoardNoReplyError): `board_no_reply`; [`BoardPortFailedError`](#BoardPortFailedError): `board_port_failed`; [`BoardReplyUnreadableError`](#BoardReplyUnreadableError): `board_reply_unreadable`; [`BoardReportedError`](#BoardReportedError): `board_reported_error`; [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
-- 503: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `not_connected`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_connected`, `scope_disconnected`; [`SessionClosingError`](#SessionClosingError): `session_closing`
+- 409: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`already_running`](#reason-already_running), [`autofocus_running`](#reason-autofocus_running), [`camera_not_delivering`](#reason-camera_not_delivering), [`camera_not_streaming`](#reason-camera_not_streaming), [`camera_range_unread`](#reason-camera_range_unread), [`capture_location_unusable`](#reason-capture_location_unusable), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`exclusive_activity_running`](#reason-exclusive_activity_running), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`frame_size_unknown`](#reason-frame_size_unknown), [`lid_open_before_motion`](#reason-lid_open_before_motion), [`objective_not_mounted`](#reason-objective_not_mounted), [`position_unknown`](#reason-position_unknown), [`post_processing_running`](#reason-post_processing_running), [`recording_active`](#reason-recording_active), [`stage_unpowered_before_motion`](#reason-stage_unpowered_before_motion), [`turret_objectives_unassigned`](#reason-turret_objectives_unassigned), [`turret_slot_ambiguous`](#reason-turret_slot_ambiguous), [`turret_slot_reassigned`](#reason-turret_slot_reassigned); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`channel_unknown`](#reason-channel_unknown), [`empty_protocol`](#reason-empty_protocol), [`not_on_this_scope`](#reason-not_on_this_scope), [`objectives_require_turret`](#reason-objectives_require_turret), [`positions_outside_travel`](#reason-positions_outside_travel), [`positions_unreachable`](#reason-positions_unreachable), [`sequence_name_invalid`](#reason-sequence_name_invalid), [`step_position_missing`](#reason-step_position_missing), [`validation_failed`](#reason-validation_failed); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`activity_ended`](#reason-activity_ended)
+- 500: [`RunCheckFailedError`](#RunCheckFailedError): [`validation_crashed`](#reason-validation_crashed); [`CameraReadFailedError`](#CameraReadFailedError): [`camera_read_failed`](#reason-camera_read_failed); [`BoardNoReplyError`](#BoardNoReplyError): [`board_no_reply`](#reason-board_no_reply); [`BoardPortFailedError`](#BoardPortFailedError): [`board_port_failed`](#reason-board_port_failed); [`BoardReplyUnreadableError`](#BoardReplyUnreadableError): [`board_reply_unreadable`](#reason-board_reply_unreadable); [`BoardReportedError`](#BoardReportedError): [`board_reported_error`](#reason-board_reported_error); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- 503: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`not_connected`](#reason-not_connected); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected); [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="ProtocolRunner.start_single_scan"></a>
 ### `ProtocolRunner.start_single_scan`
@@ -12347,10 +12270,10 @@ The run's operation. Its result() is the run's outcome -- the status, reason, ti
 
 The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
-- 409: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `already_running`, `autofocus_running`, `camera_not_delivering`, `camera_not_streaming`, `camera_range_unread`, `capture_location_unusable`, `disk_space_insufficient`, `exclusive_activity_running`, `files_writing`, `files_writing_stalled`, `frame_size_unknown`, `lid_open_before_motion`, `objective_not_mounted`, `position_unknown`, `post_processing_running`, `recording_active`, `stage_unpowered_before_motion`, `turret_objectives_unassigned`, `turret_slot_ambiguous`, `turret_slot_reassigned`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `exclusive_activity_running`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `positions_outside_travel`, `channel_unknown`, `empty_protocol`, `not_on_this_scope`, `objectives_require_turret`, `positions_unreachable`, `sequence_name_invalid`, `step_position_missing`, `validation_failed`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `activity_ended`
-- 500: [`RunCheckFailedError`](#RunCheckFailedError): `validation_crashed`; [`CameraReadFailedError`](#CameraReadFailedError): `camera_read_failed`; [`BoardNoReplyError`](#BoardNoReplyError): `board_no_reply`; [`BoardPortFailedError`](#BoardPortFailedError): `board_port_failed`; [`BoardReplyUnreadableError`](#BoardReplyUnreadableError): `board_reply_unreadable`; [`BoardReportedError`](#BoardReportedError): `board_reported_error`; [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
-- 503: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `not_connected`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_connected`, `scope_disconnected`; [`SessionClosingError`](#SessionClosingError): `session_closing`
+- 409: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`already_running`](#reason-already_running), [`autofocus_running`](#reason-autofocus_running), [`camera_not_delivering`](#reason-camera_not_delivering), [`camera_not_streaming`](#reason-camera_not_streaming), [`camera_range_unread`](#reason-camera_range_unread), [`capture_location_unusable`](#reason-capture_location_unusable), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`exclusive_activity_running`](#reason-exclusive_activity_running), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`frame_size_unknown`](#reason-frame_size_unknown), [`lid_open_before_motion`](#reason-lid_open_before_motion), [`objective_not_mounted`](#reason-objective_not_mounted), [`position_unknown`](#reason-position_unknown), [`post_processing_running`](#reason-post_processing_running), [`recording_active`](#reason-recording_active), [`stage_unpowered_before_motion`](#reason-stage_unpowered_before_motion), [`turret_objectives_unassigned`](#reason-turret_objectives_unassigned), [`turret_slot_ambiguous`](#reason-turret_slot_ambiguous), [`turret_slot_reassigned`](#reason-turret_slot_reassigned); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`positions_outside_travel`](#reason-positions_outside_travel), [`channel_unknown`](#reason-channel_unknown), [`empty_protocol`](#reason-empty_protocol), [`not_on_this_scope`](#reason-not_on_this_scope), [`objectives_require_turret`](#reason-objectives_require_turret), [`positions_unreachable`](#reason-positions_unreachable), [`sequence_name_invalid`](#reason-sequence_name_invalid), [`step_position_missing`](#reason-step_position_missing), [`validation_failed`](#reason-validation_failed); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`activity_ended`](#reason-activity_ended)
+- 500: [`RunCheckFailedError`](#RunCheckFailedError): [`validation_crashed`](#reason-validation_crashed); [`CameraReadFailedError`](#CameraReadFailedError): [`camera_read_failed`](#reason-camera_read_failed); [`BoardNoReplyError`](#BoardNoReplyError): [`board_no_reply`](#reason-board_no_reply); [`BoardPortFailedError`](#BoardPortFailedError): [`board_port_failed`](#reason-board_port_failed); [`BoardReplyUnreadableError`](#BoardReplyUnreadableError): [`board_reply_unreadable`](#reason-board_reply_unreadable); [`BoardReportedError`](#BoardReportedError): [`board_reported_error`](#reason-board_reported_error); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- 503: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`not_connected`](#reason-not_connected); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected); [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="ProtocolRunner.start_zstack"></a>
 ### `ProtocolRunner.start_zstack`
@@ -12422,10 +12345,10 @@ The run's operation, to wait on or to ignore; its result() is the run's outcome.
 
 The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
-- 409: [`AxisMovingError`](#AxisMovingError): `axis_moving`; [`ObjectiveUnknownError`](#ObjectiveUnknownError): `slot_unknown`, `slot_unassigned`, `not_in_catalog`, `none_selected`; [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `already_running`, `autofocus_running`, `camera_not_delivering`, `camera_not_streaming`, `camera_range_unread`, `capture_location_unusable`, `disk_space_insufficient`, `exclusive_activity_running`, `files_writing`, `files_writing_stalled`, `frame_size_unknown`, `lid_open_before_motion`, `objective_not_mounted`, `position_unknown`, `post_processing_running`, `recording_active`, `stage_unpowered_before_motion`, `turret_objectives_unassigned`, `turret_slot_ambiguous`, `turret_slot_reassigned`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `exclusive_activity_running`; [`ControlSessionRefusedError`](#ControlSessionRefusedError): `control_session_held`
-- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): `channel_unknown`, `no_channel_selected`; [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `zstack_not_configured`, `zslices_outside_travel`, `channel_unknown`, `empty_protocol`, `not_on_this_scope`, `objectives_require_turret`, `positions_outside_travel`, `positions_unreachable`, `sequence_name_invalid`, `step_position_missing`, `validation_failed`; [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `activity_ended`
-- 500: [`RunCheckFailedError`](#RunCheckFailedError): `validation_crashed`; [`CameraReadFailedError`](#CameraReadFailedError): `camera_read_failed`; [`BoardNoReplyError`](#BoardNoReplyError): `board_no_reply`; [`BoardPortFailedError`](#BoardPortFailedError): `board_port_failed`; [`BoardReplyUnreadableError`](#BoardReplyUnreadableError): `board_reply_unreadable`; [`BoardReportedError`](#BoardReportedError): `board_reported_error`; [`LaneCallStillRunningError`](#LaneCallStillRunningError): `call_overran`, `lane_closed`
-- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_connected`, `scope_disconnected`; [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): `not_connected`; [`SessionClosingError`](#SessionClosingError): `session_closing`
+- 409: [`AxisMovingError`](#AxisMovingError): [`axis_moving`](#reason-axis_moving); [`ObjectiveUnknownError`](#ObjectiveUnknownError): [`slot_unknown`](#reason-slot_unknown), [`slot_unassigned`](#reason-slot_unassigned), [`not_in_catalog`](#reason-not_in_catalog), [`none_selected`](#reason-none_selected); [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`already_running`](#reason-already_running), [`autofocus_running`](#reason-autofocus_running), [`camera_not_delivering`](#reason-camera_not_delivering), [`camera_not_streaming`](#reason-camera_not_streaming), [`camera_range_unread`](#reason-camera_range_unread), [`capture_location_unusable`](#reason-capture_location_unusable), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`exclusive_activity_running`](#reason-exclusive_activity_running), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`frame_size_unknown`](#reason-frame_size_unknown), [`lid_open_before_motion`](#reason-lid_open_before_motion), [`objective_not_mounted`](#reason-objective_not_mounted), [`position_unknown`](#reason-position_unknown), [`post_processing_running`](#reason-post_processing_running), [`recording_active`](#reason-recording_active), [`stage_unpowered_before_motion`](#reason-stage_unpowered_before_motion), [`turret_objectives_unassigned`](#reason-turret_objectives_unassigned), [`turret_slot_ambiguous`](#reason-turret_slot_ambiguous), [`turret_slot_reassigned`](#reason-turret_slot_reassigned); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`channel_unknown`](#reason-channel_unknown), [`no_channel_selected`](#reason-no_channel_selected); [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`zstack_not_configured`](#reason-zstack_not_configured), [`zslices_outside_travel`](#reason-zslices_outside_travel), [`channel_unknown`](#reason-channel_unknown), [`empty_protocol`](#reason-empty_protocol), [`not_on_this_scope`](#reason-not_on_this_scope), [`objectives_require_turret`](#reason-objectives_require_turret), [`positions_outside_travel`](#reason-positions_outside_travel), [`positions_unreachable`](#reason-positions_unreachable), [`sequence_name_invalid`](#reason-sequence_name_invalid), [`step_position_missing`](#reason-step_position_missing), [`validation_failed`](#reason-validation_failed); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`activity_ended`](#reason-activity_ended)
+- 500: [`RunCheckFailedError`](#RunCheckFailedError): [`validation_crashed`](#reason-validation_crashed); [`CameraReadFailedError`](#CameraReadFailedError): [`camera_read_failed`](#reason-camera_read_failed); [`BoardNoReplyError`](#BoardNoReplyError): [`board_no_reply`](#reason-board_no_reply); [`BoardPortFailedError`](#BoardPortFailedError): [`board_port_failed`](#reason-board_port_failed); [`BoardReplyUnreadableError`](#BoardReplyUnreadableError): [`board_reply_unreadable`](#reason-board_reply_unreadable); [`BoardReportedError`](#BoardReportedError): [`board_reported_error`](#reason-board_reported_error); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected); [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`not_connected`](#reason-not_connected); [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="ProtocolSizeAdvisory"></a>
 ## `lumascope.ProtocolSizeAdvisory`
@@ -12487,7 +12410,7 @@ What a manual recording's operation answers once it is done.
 **Fields**
 
 - <a id="RecordingFinished.end_reason"></a>`end_reason`: `RecordingEndReason | None` -- Why the recording stopped taking frames, the manifest's `end_reason`; None when the recording never got as far as recording.
-- <a id="RecordingFinished.files"></a>`files`: `tuple[Path, ...]` -- Every file the recording wrote: its frames' TIFFs in frame order, or its MP4, then its manifest, then its hyperstack. A file not written is not named: a manifest or a hyperstack that failed is told on its own; an MP4 whose close failed is named, as it is the only copy of what was captured. Empty when nothing was written, or when the finish failed before the recording's result was read (`RecordingFinalizeError`). After a discard (`ScopeSession.discard_pending_video`) a frame that was being written as it was asked, one per writer at most, may be on disk and not named here.
+- <a id="RecordingFinished.files"></a>`files`: `tuple[Path, ...]` -- Every file the recording wrote: its frames' TIFFs in frame order, or its MP4, then its manifest, then its hyperstack. A file not written is not named: a manifest or a hyperstack that failed is told on its own; an MP4 whose close failed is named, as it is the only copy of what was captured. Empty when nothing was written, or when the finish failed before the recording's result was read (`'recording_finalize_failed'`). After a discard (`ScopeSession.discard_pending_video`) a frame that was being written as it was asked, one per writer at most, may be on disk and not named here.
 - <a id="RecordingFinished.save_wait_s"></a>`save_wait_s`: `float | None` -- Seconds saving ran on after the recording ended; None when its backlog was discarded or it has no measured result.
 
 <a id="Remedy"></a>
@@ -12835,7 +12758,7 @@ True to the call that closed the session this way. False when this call closed n
 
 **Outcomes**
 
-- [`ScopeDisconnectError`](#ScopeDisconnectError): `disconnect_failed`
+- [`ScopeDisconnectError`](#ScopeDisconnectError): [`disconnect_failed`](#reason-disconnect_failed)
 
 <a id="Server.reach"></a>
 ### `Server.reach`
@@ -13082,7 +13005,7 @@ The slider positions that show two sizes.
 
 **Outcomes**
 
-- [`ArgumentRefusedError`](#ArgumentRefusedError): `wrong_kind`, `not_a_number`
+- [`ArgumentRefusedError`](#ArgumentRefusedError): [`wrong_kind`](#reason-wrong_kind), [`not_a_number`](#reason-not_a_number)
 
 <a id="SizeSliderStops.size_at"></a>
 ### `SizeSliderStops.size_at`
@@ -13105,7 +13028,7 @@ The sizes a slider's two positions stand for.
 
 **Outcomes**
 
-- [`ArgumentRefusedError`](#ArgumentRefusedError): `wrong_kind`, `not_a_number`
+- [`ArgumentRefusedError`](#ArgumentRefusedError): [`wrong_kind`](#reason-wrong_kind), [`not_a_number`](#reason-not_a_number)
 
 <a id="SkippedBuild"></a>
 ## `lumascope.SkippedBuild`
@@ -13128,7 +13051,7 @@ Held in: [`Status.slow_camera_stop`](#Status.slow_camera_stop).
 
 The camera's slowest stop this session, told because it outlasted every exposure the camera takes.
 
-The stream check tells it once a session as `CameraStopStalledNotice`,
+The stream check tells it once a session as `'camera_stop_stalled'`,
 the first time the driver's longest stop outlasts the camera's maximum
 exposure by 5 s.
 
@@ -13201,8 +13124,8 @@ can describe slightly different moments: an axis can read HOMING in
 - <a id="Status.live_work"></a>`live_work`: `LiveWork` -- Everything the session is still doing (`ScopeSession.live_work`).
 - <a id="Status.lock"></a>`lock`: `ControlsLock` -- Which of a person's controls the Session locks, and why (`ScopeSession.controls_lock`): its editing policy, not a refusal.
 - <a id="Status.run_refused"></a>`run_refused`: `ProtocolRunRefusedError | None` -- The refusal a run's start would give now for the scope's state alone, None when the state refuses none. None does not promise a run starts: the protocol, an axis's position, the camera feed and the interlocks are judged when the run is asked.
-- <a id="Status.simulator_tier"></a>`simulator_tier`: `SimulatorTier | None` -- The tier the simulated scope runs on: the `simulator_tier` setting's, or `fast` where this computer has no MicroPython runtime for it, told then as `SimulatorTierFallbackNotice`. None on a real scope.
-- <a id="Status.slow_camera_stop"></a>`slow_camera_stop`: `SlowCameraStop | None` -- The camera's slow stop (`SlowCameraStop`): the first stop this session that outlasted the camera's maximum exposure by 5 s, told then as `CameraStopStalledNotice`. None until one is told.
+- <a id="Status.simulator_tier"></a>`simulator_tier`: `SimulatorTier | None` -- The tier the simulated scope runs on: the `simulator_tier` setting's, or `fast` where this computer has no MicroPython runtime for it, told then as `'simulator_tier_fallback'`. None on a real scope.
+- <a id="Status.slow_camera_stop"></a>`slow_camera_stop`: `SlowCameraStop | None` -- The camera's slow stop (`SlowCameraStop`): the first stop this session that outlasted the camera's maximum exposure by 5 s, told then as `'camera_stop_stalled'`. None until one is told.
 - <a id="Status.something_to_stop"></a>`something_to_stop`: `bool` -- Whether a press of STOP has anything to stop (`ScopeSession.something_to_stop`). A `status` event's is as of its run-state edge, as its `axes` are; to follow moves, watch the position and turret events.
 - <a id="Status.turret"></a>`turret`: `TurretStatus | None` -- The turret's state and slot (`MotionAPI.turret_status`), None on a scope with no turret; `moving` or `homing` while it turns.
 
@@ -13460,7 +13383,7 @@ Add a widget at a mount point.
 
 **Outcomes**
 
-- [`PluginRegistrationError`](#PluginRegistrationError): `name_taken`
+- [`PluginRegistrationError`](#PluginRegistrationError): [`name_taken`](#reason-name_taken)
 
 <a id="UiDispatcher"></a>
 ## `lumascope.UiDispatcher`
@@ -13483,10 +13406,12 @@ do would never return, and a run's waits refuse it.
 <a id="UnfitArgument"></a>
 ## `lumascope.UnfitArgument`
 
-A record ([`to_dict()`](#to_dict)).  
-Held in: [`ServerRefusedError.errors`](#ServerRefusedError.errors).
+A record ([`to_dict()`](#to_dict)).
 
 One argument of a request that does not fit its member, as the request reader found it.
+
+A request refused `'invalid_request'` carries one for each such
+argument, its problem's `errors`.
 
 **Fields**
 
@@ -13700,8 +13625,8 @@ never from a header naming another.
 
 **Outcomes**
 
-- [`ConfigurationDefectError`](#ConfigurationDefectError): `route_shadowed`
-- [`RestServerNotStartedError`](#RestServerNotStartedError): `rest_server_not_started`
+- [`ConfigurationDefectError`](#ConfigurationDefectError): [`route_shadowed`](#reason-route_shadowed)
+- [`RestServerNotStartedError`](#RestServerNotStartedError): [`rest_server_not_started`](#reason-rest_server_not_started)
 
 <a id="build_server"></a>
 ## `lumascope.build_server`
@@ -13737,7 +13662,7 @@ Server: The server, not yet serving: its `run()` serves it, its `close()` closes
 
 **Outcomes**
 
-- [`RestServerNotStartedError`](#RestServerNotStartedError): `rest_server_not_started`
+- [`RestServerNotStartedError`](#RestServerNotStartedError): [`rest_server_not_started`](#reason-rest_server_not_started)
 
 <a id="configure_logging"></a>
 ## `lumascope.configure_logging`
@@ -13769,7 +13694,7 @@ any library's do.
 
 **Outcomes**
 
-- [`LoggingConfigurationRefusedError`](#LoggingConfigurationRefusedError): `logging_configured_otherwise`
+- [`LoggingConfigurationRefusedError`](#LoggingConfigurationRefusedError): [`logging_configured_otherwise`](#reason-logging_configured_otherwise)
 
 <a id="outcome_of"></a>
 ## `lumascope.outcome_of`
@@ -14501,7 +14426,7 @@ and nothing else.
 
 - `completed` -- the run reached its end with every capture it was asked for.
 - `stopped` -- the run's own stop ended it: its `Operation.stop()`, whoever called it.
-- `stage_stopped` -- the stage was told to stop while the run was live, or a stop cut a move the run made (`RunEndedByStopNotice`).
+- `stage_stopped` -- the stage was told to stop while the run was live, or a stop cut a move the run made.
 - `shutdown` -- the session closed while the run was live.
 - `captures_failed` -- the run reached its end without every capture it was asked for.
 - `start_failed` -- the run's setup raised a fault of no other reason after the run was committed.
@@ -14788,7 +14713,7 @@ file name and derivation record carry the value lower-cased
 
 ## Outcomes
 
-Every outcome class: its kind, its reasons, whether the same request could succeed later (each reason's cause), and the HTTP status REST answers it with. A notice no member's **Raises** names is only reported: it is never an answer, so it has no status.
+Every outcome a caller can catch by its class: its kind, its reasons, whether the same request could succeed later (each reason's cause), and the HTTP status REST answers it with. An outcome no member raises to its caller is only reported: a listener is handed it as a `Notification` carrying its reason and title, never as its class, so it has no class here and no status; its reasons are rows of [Every reason](#every-reason) with the rest.
 
 <a id="LumascopeError"></a>
 ### `lumascope.LumascopeError`
@@ -14848,7 +14773,7 @@ replaces were, so a caller catching a bad argument keeps working.
   - `'not_a_number'` -- a number was needed and the value is not a finite one: NaN, an infinity, a `bool` or not a number at all. Every comparison with NaN is False, so a range check alone passes it.
   - `'plate_frame_axis'` -- a plate coordinate for an axis the plate frame does not define (`offered`: X and Y).
   - `'well_unknown'` -- a well label the selected plate (`labware_id`) does not have.
-  - `'out_of_range'` -- a number outside the fixed rule its member holds it to (`takes`, in words: `'at least 0'`, a whole number of at least 1, `'from 0 to 100'`), with `limits` where the rule includes both its ends. A value past the attached hardware's limit is clamped to it and told (`ValueClampedNotice`), not refused.
+  - `'out_of_range'` -- a number outside the fixed rule its member holds it to (`takes`, in words: `'at least 0'`, a whole number of at least 1, `'from 0 to 100'`), with `limits` where the rule includes both its ends. A value past the attached hardware's limit is clamped to it and told (`'value_clamped'`), not refused.
   - `'channel_unknown'` -- the name is not one of this release's channels (`offered`, the catalog). Names are exact: `'bf'` is not `'BF'`. A channel this model lacks is a name, and is refused as absent hardware, not here.
   - `'no_channel_selected'` -- the member needs a channel and was given None (`offered`, the catalog).
   - `'led_address_unknown'` -- an LED address that is not one of the attached LED board's addresses (`offered`). A `bool` is not an address.
@@ -14950,123 +14875,6 @@ checks of its own fields as it is built, and raises this for a field.
 
 Reason `wrong_argument_type`: cause request, REST 422.
 
-<a id="AutoGainNotSettledError"></a>
-### `lumascope.AutoGainNotSettledError`
-
-A fault; bases `Fault`, `CaptureError`.
-
-Auto-gain locked with no usable exposure or gain from the camera.
-
-The previous settings were kept, so a capture taken with it had no
-exposure check.
-
-Reason `auto_gain_not_settled`: no cause, REST 500.
-
-<a id="AutofocusAborted"></a>
-### `lumascope.AutofocusAborted`
-
-A subject: never raised itself; bases `Exception`.
-
-An autofocus sweep cut short before it chose a focus.
-
-`except AutofocusAborted` catches every way a sweep is cut short; the
-child raised says which, and its kind with it.
-
-<a id="AutofocusFailedError"></a>
-### `lumascope.AutofocusFailedError`
-
-A fault; bases `Fault`, `CaptureError`.
-
-An autofocus sweep chose no focus; the stage goes back to where it started.
-
-**Attributes**
-
-- `reason`: `'no_focus_scores'` -- the sweep got no usable focus score (one finite and above zero): none at the end of a pass so far, so nothing aims the next one, or none in the final pass, whose points alone place the focus. A curve's shape is never refused. `'travel_exhausted'` -- a window the sweep reached after it moved the stage reaches past Z's travel; refused before the stage moves there. `'best_at_safe_max'` -- a Find focus run's final pass scored highest at the objective's safe maximum Z, so it found no focus below that height: a focus above it, a curve still climbing and an empty field's noise score alike there. `'unexpected_error'` -- the sweep raised; its cause is chained.
-
-Reasons `best_at_safe_max`, `no_focus_scores`, `travel_exhausted`, `unexpected_error`: no cause, REST 500.
-
-<a id="AutofocusLedsHeldError"></a>
-### `lumascope.AutofocusLedsHeldError`
-
-A refusal; bases `Refusal`, `AutofocusAborted`.
-
-The sweep's run is live, but another lease on top of the run's holds the LEDs.
-
-Without them the sweep would scan an unlit field and commit a wrong Z,
-so it does not start. The run goes on and captures at its fallback Z.
-
-**Attributes**
-
-- `reason`: `'leds_held'`.
-- `holder`: The purpose of the lease that holds the LEDs.
-
-Reason `leds_held`: cause state, REST 409.
-
-<a id="AutofocusOutOfTravelError"></a>
-### `lumascope.AutofocusOutOfTravelError`
-
-A refusal; bases `Refusal`, `CaptureError`.
-
-An autofocus whose first window reaches past Z's travel, refused before the stage moves.
-
-The window is centered on where Z stands, so the same autofocus started
-further from the travel limit runs. A window the sweep reaches later,
-after the stage has moved, is `AutofocusFailedError('travel_exhausted')`.
-
-**Attributes**
-
-- `reason`: `'out_of_travel'`.
-
-Reason `out_of_travel`: cause state, REST 409.
-
-<a id="AutofocusRunEnded"></a>
-### `lumascope.AutofocusRunEnded`
-
-A quiet outcome; bases `Quiet`, `AutofocusAborted`.
-
-The run a sweep belongs to had ended when the sweep went to take its LEDs.
-
-Recorded, never shown: whatever holds the LEDs now is not that run, and
-the run's own end is the report.
-
-**Attributes**
-
-- `reason`: `'sweep_run_ended'`.
-
-Reason `sweep_run_ended`: cause state, REST 409.
-
-<a id="AutofocusStopped"></a>
-### `lumascope.AutofocusStopped`
-
-A quiet outcome; bases `Quiet`, `AutofocusAborted`.
-
-The sweep was stopped by its caller: a Stop, the run's cleanup, the app closing.
-
-Recorded, never shown: the run's own end is the report.
-
-**Attributes**
-
-- `reason`: `'sweep_stopped'`.
-
-Reason `sweep_stopped`: cause state, REST 409.
-
-<a id="AutofocusZNotRestoredError"></a>
-### `lumascope.AutofocusZNotRestoredError`
-
-A fault; bases `Fault`, `CaptureError`.
-
-Autofocus stopped without a result and could not put a known Z back.
-
-The restore's target was refused, so Z is known, where the sweep parked
-it. A restore on a lost Z is not this: the fault that lost Z is told
-where it was found, and the run ends on the lost position.
-
-**Attributes**
-
-- `reason`: `'z_left_at_search_position'`.
-
-Reason `z_left_at_search_position`: no cause, REST 500.
-
 <a id="AxisMovingError"></a>
 ### `lumascope.AxisMovingError`
 
@@ -15131,19 +14939,6 @@ axes beside the words, as a run's `ProtocolRunRefusedError` does.
 - <a id="AxisStateUnknownError.axes_without_position"></a>`axes_without_position`: `dict[Axis, AxisState]` -- Every refused axis, mapped to its `AxisState`, in the scope's axis order; never empty.
 
 Reason `position_unknown`: cause state, REST 409.
-
-<a id="BinningSubstitutedNotice"></a>
-### `lumascope.BinningSubstitutedNotice`
-
-A notice; bases `Notice`, `Exception`.
-
-The saved binning is one this camera does not offer; bring-up ran at the camera's.
-
-The camera's binning is stored in the saved value's place: the binning
-is half of the frame's geometry, and the store holds the pair the
-camera delivered.
-
-Reason `binning_substituted`: no cause, reported, never an answer.
 
 <a id="BlockingCallRefusedError"></a>
 ### `lumascope.BlockingCallRefusedError`
@@ -15215,40 +15010,6 @@ complete: the board heard the command and said no.
 
 Reason `board_reported_error`: no cause, REST 500.
 
-<a id="BringUpError"></a>
-### `lumascope.BringUpError`
-
-A subject: never raised itself; bases `Exception`.
-
-A part of the scope did not come up as it should have; the rest of the scope runs.
-
-Reported, never raised: bring-up goes on without the part, and the
-person is told once what is missing and what to do about it. The record
-of the bring-up (`ScopeSession.bring_up_record`) keeps the fact for a
-client that asks later. The subject its children share, each a fault
-naming what did not come up; never built itself.
-
-**Attributes**
-
-- `reason`: The machine-readable code a client branches on, the child's.
-
-<a id="CameraConfigNotAppliedNotice"></a>
-### `lumascope.CameraConfigNotAppliedNotice`
-
-A notice; bases `Notice`, `Exception`.
-
-The camera came up without some of its connect-time configuration.
-
-Each step of the configuration is tried whatever an earlier one did, so
-the camera runs with the rest applied; the ones it did not take are
-named, the image orientation among them when it is one.
-
-**Attributes**
-
-- `not_applied`: The configuration steps the camera did not take, by name.
-
-Reason `camera_config_not_applied`: no cause, reported, never an answer.
-
 <a id="CameraDriverRepairFailedError"></a>
 ### `lumascope.CameraDriverRepairFailedError`
 
@@ -15288,96 +15049,6 @@ question whether to install Etaluma's driver, and a binding that needs it.
 | `repair_needs_installed_build` | request | 422 |
 | `repair_needs_windows` | request | 422 |
 
-<a id="CameraDriverRepairedNotice"></a>
-### `lumascope.CameraDriverRepairedNotice`
-
-A notice; bases `Notice`, `Exception`.
-
-Repair bound the Lumascope Classic to LumaViewPro's driver; the camera connects at the next start.
-
-Reason `camera_driver_repaired`: no cause, reported, never an answer.
-
-<a id="CameraFeatureAbsentNotice"></a>
-### `lumascope.CameraFeatureAbsentNotice`
-
-A notice; bases `Notice`, `Exception`.
-
-A camera feature saved on that this camera does not have; it is now saved off.
-
-A camera without high conversion gain or line-noise reduction is at its
-standard setting, which is known, so that setting is stored in the saved
-value's place, as a substituted binning is.
-
-**Attributes**
-
-- `feature`: The feature, in words (`'high conversion gain'`).
-
-Reason `camera_feature_absent`: no cause, reported, never an answer.
-
-<a id="CameraFirmwareMissingError"></a>
-### `lumascope.CameraFirmwareMissingError`
-
-A fault; bases `Fault`, `Exception`.
-
-The firmware file the camera's driver uploads is not in the installation.
-
-The installation is at fault, not the hardware or its cable, so this is
-not a `HardwareError`. The words name each place the driver looked.
-
-Reason `camera_firmware_missing`: no cause, REST 500.
-
-<a id="CameraNoAnswerError"></a>
-### `lumascope.CameraNoAnswerError`
-
-A fault; bases `Fault`, `HardwareError`.
-
-The camera did not answer a write of one of its settings in time.
-
-An SDK or USB timeout on the access that decides whether the write
-happened. The camera is still on the bus and may answer the same write
-sent again; whether this one was applied is not known.
-
-Reason `camera_no_answer`: no cause, REST 500.
-
-<a id="CameraNodeNotReadableError"></a>
-### `lumascope.CameraNodeNotReadableError`
-
-A refusal; bases `Refusal`, `Exception`.
-
-A camera setting asked for by name is a node the camera has that holds no value to read.
-
-Declined before the value is asked: the camera's node is not a value
-node, so nothing broke and a read of it, as sent, never answers.
-
-**Attributes**
-
-- `reason`: The kind of node. `'command'` -- a command, which is executed, never read. `'category'` -- a category, which groups other nodes. `'register'` -- a raw register block, read as bytes, not as a value. `'port'` -- the port the nodes are read through. `'enum_entry'` -- one entry of an enumeration; read the enumeration for its value. `'not_readable_now'` -- a value node the camera does not offer for reading in its present state, as when another setting disables it; it may answer later.
-- `name`: The node's name, as asked.
-- `node_map`: The map it was asked on.
-
-| Reason | Cause | REST status |
-|---|---|---|
-| `category` | request | 422 |
-| `command` | request | 422 |
-| `enum_entry` | request | 422 |
-| `not_readable_now` | state | 409 |
-| `port` | request | 422 |
-| `register` | request | 422 |
-
-<a id="CameraNotAvailableError"></a>
-### `lumascope.CameraNotAvailableError`
-
-A fault; bases `Fault`, `BringUpError`.
-
-The camera did not come up; the heading and the advice follow the cause.
-
-**Attributes**
-
-- `reason`: `'port_in_use'` -- the part was found and its port could not be opened, most often because another program holds it. `'not_detected'` -- no driver found the part on USB. These two are the hardware registry's own causes, the LED board's too. `'camera_driver_unavailable'` -- no camera was found, and a camera driver this scope could be using did not load on this installation. `'camera_firmware_missing'` -- the firmware file a Classic's driver uploads to the camera is not installed. `'camera_driver_unusable'` -- Windows has a Classic on no driver, on a package not LumaViewPro's, or on LumaViewPro's and did not start it (a problem code). `'camera_running_lumaview_firmware'` -- a Classic is still running the firmware LumaView loaded into it, until it is power-cycled. `'camera_not_initialized'` -- the camera was found and could not be opened, one another application holds included, or did not come up for any other hardware cause before its open. `'camera_setup_failed'` -- the camera was found and opened, and setting it up failed; no cable or other program explains that. `'camera_bring_up_failed'` -- LumaViewPro's own code failed while bringing the camera up; nothing says the camera is at fault.
-- `remedy`: Repair (`'repair_camera_driver'`) for a `'camera_driver_unusable'` camera the Session can repair: an installed Windows build carrying the Classic driver package; None otherwise.
-
-Reasons `camera_bring_up_failed`, `camera_driver_unavailable`, `camera_driver_unusable`, `camera_firmware_missing`, `camera_not_initialized`, `camera_running_lumaview_firmware`, `camera_setup_failed`, `not_detected`, `port_in_use`: no cause, REST 500.
-
 <a id="CameraReadFailedError"></a>
 ### `lumascope.CameraReadFailedError`
 
@@ -15389,21 +15060,6 @@ The words carry the SDK's own text, for the log; the person reads its
 type's sentence of what failed and what to do.
 
 Reason `camera_read_failed`: no cause, REST 500.
-
-<a id="CameraRunningLumaViewFirmwareError"></a>
-### `lumascope.CameraRunningLumaViewFirmwareError`
-
-A fault; bases `Fault`, `HardwareError`.
-
-The Lumascope Classic is still running the firmware LumaView loaded into it.
-
-The FX2 keeps RAM-loaded firmware while it has power, so a scope LumaView
-ran last answers under LumaView's identity (`04B4:1004`), neither its
-bootloader's nor LumaViewPro's firmware's, until it is power-cycled.
-LumaViewPro never drives it: on Windows it is on LumaView's driver, and
-LumaView may still hold it. The message names the device found.
-
-Reason `camera_running_lumaview_firmware`: no cause, REST 500.
 
 <a id="CameraSettingRejected"></a>
 ### `lumascope.CameraSettingRejected`
@@ -15419,8 +15075,8 @@ as `HardwareCommandRefusedError('not_connected')`. Success is observed by receiv
 applied/delivered value, failure by this raise, so a caller cannot
 record a rejected apply as applied by forgetting to check a return code.
 
-A driver's `CameraWriteFailedError` reaches a caller as this,
-`'camera_rejected'`, chained from it.
+A driver's failed node write reaches a caller as this,
+`'camera_rejected'`, chained from the driver's fault.
 
 A fault, not a refusal: the camera did not take a value it should
 have, and the words say so. They are written for the person, so the
@@ -15465,61 +15121,6 @@ for a caller that treats it as the bad argument it is.
 
 Reasons `auto_exposure_unsupported`, `auto_gain_unsupported`, `binning_unsupported`, `black_level_unsupported`, `camera_node_unsupported`, `high_conversion_gain_unsupported`, `line_noise_reduction_unsupported`: cause request, REST 422.
 
-<a id="CameraSetupFailedError"></a>
-### `lumascope.CameraSetupFailedError`
-
-A fault; bases `Fault`, `HardwareError`.
-
-The camera was found and opened, and setting it up failed. The words
-name the step and the library's error.
-
-Reason `camera_setup_failed`: no cause, REST 500.
-
-<a id="CameraStopStalledNotice"></a>
-### `lumascope.CameraStopStalledNotice`
-
-A notice; bases `Notice`, `Exception`.
-
-The camera took far longer to stop streaming than any exposure explains.
-
-Told once a session, by the imaging API's stream check, the first time
-the session's longest stop of the camera outlasts its maximum exposure
-by the check's margin, and kept on
-`Status.slow_camera_stop` for a client that was not listening. The
-change that stopped the camera completed; every frame-size, binning or
-pixel-format change stops it again, and on a camera that stalls once each
-may take as long. The words name no cause: the driver measured only how
-long the stop took.
-
-**Attributes**
-
-- `stop`: The stop told (`SlowCameraStop`): how long it took, and whether the camera is reset when LumaViewPro connects to it, which decides what the words say clears it.
-
-Reason `camera_stop_stalled`: no cause, reported, never an answer.
-
-<a id="CameraStreamStalledError"></a>
-### `lumascope.CameraStreamStalledError`
-
-A fault; bases `Fault`, `CaptureError`.
-
-The camera stopped delivering frames while it was not known to be removed.
-
-A camera's link or grab loop can stall without the device being removed:
-it reports itself connected and grabbing, and no frame arrives. Nothing
-is waiting on the stream when that happens, so the imaging API reports it
-when its stream check sees the frame count stand still for ten times the
-longest exposure the camera may be using (the sensor's maximum while the
-exposure is unknown), and never less than 5 s. A pulled cable meets the same
-check first when its driver reports the removal later than that (the IDS
-SDK reports it seconds after the pull), so the words never say the camera
-is still connected.
-
-**Attributes**
-
-- `seconds`: How long no new frame had arrived when the stall was seen.
-
-Reason `camera_stream_stalled`: no cause, REST 500.
-
 <a id="CameraStreamStartFailedError"></a>
 ### `lumascope.CameraStreamStartFailedError`
 
@@ -15529,22 +15130,6 @@ The stream's own set-up on an opened camera failed. The words carry
 the library's text.
 
 Reason `camera_stream_start_failed`: no cause, REST 500.
-
-<a id="CameraUsbDriverUnusableError"></a>
-### `lumascope.CameraUsbDriverUnusableError`
-
-A fault; bases `Fault`, `HardwareError`.
-
-The camera's USB device is not on LumaViewPro's driver, started by Windows.
-
-Windows binds each of the Lumascope Classic's two USB identities to a
-driver on its own; a device with none, on another package, or on ours
-and not started (a problem code) is refused however it is cabled, so a
-package installed later that takes an identity is caught here and taken
-back by Repair. The words name the device, the driver it is bound to,
-and Windows' problem code.
-
-Reason `camera_usb_driver_unusable`: no cause, REST 500.
 
 <a id="CameraUsbLookupFailedError"></a>
 ### `lumascope.CameraUsbLookupFailedError`
@@ -15557,40 +15142,6 @@ Not an absence: the lookup did not complete, so whether the device is
 there is not known. The words name the call and its error code.
 
 Reason `camera_usb_lookup_failed`: no cause, REST 500.
-
-<a id="CameraUsbNotFoundError"></a>
-### `lumascope.CameraUsbNotFoundError`
-
-A fault; bases `Fault`, `HardwareError`.
-
-No USB device the camera driver can stream from answers to its identity.
-
-On Windows: none bound to WinUSB, which is what the stream opens.
-The words carry the identity and the system's own text.
-
-Reason `camera_usb_not_found`: no cause, REST 500.
-
-<a id="CameraUsbOpenFailedError"></a>
-### `lumascope.CameraUsbOpenFailedError`
-
-A fault; bases `Fault`, `HardwareError`.
-
-The camera's USB device was found and could not be opened or set up
-for streaming. The words name the call and its error code.
-
-Reason `camera_usb_open_failed`: no cause, REST 500.
-
-<a id="CameraWriteFailedError"></a>
-### `lumascope.CameraWriteFailedError`
-
-A fault; bases `Fault`, `HardwareError`.
-
-The camera refused or did not take a write of one of its settings.
-
-The words carry the SDK's own text, for the log; the person reads its
-type's sentence of what failed and what to do.
-
-Reason `camera_write_failed`: no cause, REST 500.
 
 <a id="CaptureError"></a>
 ### `lumascope.CaptureError`
@@ -15639,32 +15190,6 @@ not be read; a camera that is not there is refused instead
 
 Reasons `chunk_rejected`, `deadline_expired`, `no_frame`, `no_fresh_frame`, `record_read_failed`, `unknown_save_encoding`: no cause, REST 500.
 
-<a id="CaptureLocationError"></a>
-### `lumascope.CaptureLocationError`
-
-A refusal; bases `Refusal`, `Exception`.
-
-The capture location cannot hold a new output directory.
-
-The location's state, not the request: a drive is plugged back in, a
-folder made writable, old captures moved away, and the same capture
-may then succeed.
-
-**Attributes**
-
-- `reason`: `'capture_location_unusable'` -- the location is missing, is not a folder, or refused the new directory; `'names_exhausted'` -- the name and every numbered variant are taken.
-
-Reasons `capture_location_unusable`, `names_exhausted`: cause state, REST 409.
-
-<a id="CapturePositionNotRecordedNotice"></a>
-### `lumascope.CapturePositionNotRecordedNotice`
-
-A notice; bases `Notice`, `Exception`.
-
-A still was saved, without its well or position, because X or Y is unknown.
-
-Reason `position_not_recorded`: no cause, reported, never an answer.
-
 <a id="CatalogNameRefusedError"></a>
 ### `lumascope.CatalogNameRefusedError`
 
@@ -15699,78 +15224,6 @@ same fact for a protocol's steps; `argument` is on this type only.
 - <a id="CatalogNameRefusedError.offered"></a>`offered`: `tuple[str, ...]` -- The catalog's keys, in the catalog's order.
 
 Reasons `labware_unknown`, `model_unknown`, `objective_not_in_catalog`: cause request, REST 422.
-
-<a id="CellCountScaleDroppedNotice"></a>
-### `lumascope.CellCountScaleDroppedNotice`
-
-A notice; bases `Notice`, `Exception`.
-
-A method file saved before the count read each image's own scale.
-
-Every such file carries the old default of 1.0 pixels per um, which
-described no image, so the load drops it and the count measures each
-image at its own scale. A person who meant 1.0 types it again.
-
-Reason `cell_count_scale_dropped`: no cause, reported, never an answer.
-
-<a id="ChannelBlockSupersededNotice"></a>
-### `lumascope.ChannelBlockSupersededNotice`
-
-A notice; bases `Notice`, `Exception`.
-
-The motor board carries the old Layers block, which is no longer read.
-
-The unit's channels and filterset are its model's. A board's own channels
-are its `Channels` block, beside its `Filterset`.
-
-Reason `channel_block_superseded`: no cause, reported, never an answer.
-
-<a id="ChannelBlockUnusableNotice"></a>
-### `lumascope.ChannelBlockUnusableNotice`
-
-A notice; bases `Notice`, `Exception`.
-
-The motor board's Channels block cannot be used, so the scope has no channels.
-
-The block describes one filter assembly, so a block that contradicts
-itself is not read in part: no row can be trusted over another.
-
-Reason `channel_block_unusable`: no cause, reported, never an answer.
-
-<a id="ChannelRowsSkippedNotice"></a>
-### `lumascope.ChannelRowsSkippedNotice`
-
-A notice; bases `Notice`, `Exception`.
-
-Rows of the motor board's Channels block that could not be read; the rest are the scope's.
-
-One notice names every skipped row, as one load's replaced settings are
-one notice.
-
-**Attributes**
-
-- `skipped`: Each skipped row's key and why it was not read.
-
-Reason `channel_rows_skipped`: no cause, reported, never an answer.
-
-<a id="ChannelSettingCappedNotice"></a>
-### `lumascope.ChannelSettingCappedNotice`
-
-A notice; bases `Notice`, `Exception`.
-
-Saved channel gains, exposures or currents outside this scope's range; each runs at the limit.
-
-The saved value is the person's intent and is kept: a camera or an LED
-board that can reach it applies it again. One notice names every capped channel value
-one bring-up found, as `StoredSettingReplacedNotice` names every
-replaced one, since the notification center shows one notice of a kind
-at a time.
-
-**Attributes**
-
-- `capped`: `(channel, setting, stored, applied)` for each capped value: the channel, `'gain_db'`, `'exposure_ms'` or `'illumination_ma'`, the saved value and the limit it runs at, the camera's or the LED board's.
-
-Reason `channel_setting_capped`: no cause, reported, never an answer.
 
 <a id="ClaimStillLentError"></a>
 ### `lumascope.ClaimStillLentError`
@@ -15822,23 +15275,6 @@ The application's configuration or settings.
 
 Its children's words are written for the person unless a child says
 otherwise.
-
-<a id="ConfigReadError"></a>
-### `lumascope.ConfigReadError`
-
-A fault; bases `Fault`, `HardwareError`.
-
-The board's per-unit config could not be READ (no answer, or an
-unparseable payload), or a value in it is not one the field can hold
-(an optics value that is not a number).
-
-Distinct from a board that answers with an empty or minimal config:
-after a failed read the per-unit values may exist on the board but
-are unavailable, so consumers that would trust "no per-unit value
-present" need to know the difference or they silently serve another
-source's answer for a unit that has its own.
-
-Reason `config_unread`: no cause, REST 500.
 
 <a id="ConfigurationDefectError"></a>
 ### `lumascope.ConfigurationDefectError`
@@ -15931,26 +15367,6 @@ holder or stop it. Nothing was committed.
 
 Reason `exclusive_activity_running`: cause state, REST 409.
 
-<a id="DriverDeclinedError"></a>
-### `lumascope.DriverDeclinedError`
-
-A fault; bases `Fault`, `RuntimeError`.
-
-A driver found, when tried, that this installation cannot run it.
-
-Raised by the driver's constructor when what it runs on is decided at
-its first use, not at import (the FX2's bundled USB library, loaded at
-the first reach for a Classic). The auto path records it as it records
-a driver declined at import, and neither counts the driver as tried nor
-its refusal as the last error, so a fallback reads the same whenever the
-decline was found.
-
-**Attributes**
-
-- `declined`: The driver, why it did not load, and the words for a person.
-
-Reason `driver_declined`: no cause, REST 500.
-
 <a id="DriverNotLiveError"></a>
 ### `lumascope.DriverNotLiveError`
 
@@ -15959,61 +15375,6 @@ A fault; bases `Fault`, `RuntimeError`.
 A driver selected by name constructed, but its hardware is not live.
 
 Reason `driver_not_live`: no cause, REST 500.
-
-<a id="DuplicateCaptureFilenamesNotice"></a>
-### `lumascope.DuplicateCaptureFilenamesNotice`
-
-A notice; bases `Notice`, `Exception`.
-
-A loaded protocol has steps that would save to the same file name.
-
-The file still loads, so the steps can be renamed in the app; the run is
-refused at start until each step's file name is unique.
-
-Reason `duplicate_capture_filenames`: no cause, reported, never an answer.
-
-<a id="ExposureAtMaximumNotice"></a>
-### `lumascope.ExposureAtMaximumNotice`
-
-A notice; bases `Notice`, `Exception`.
-
-Auto-gain reached its exposure ceiling and its gain limit, and the
-scene was still too dark.
-
-The setting keeps the ceiling; the person can add light or raise either
-limit.
-
-Reason `exposure_at_maximum`: no cause, reported, never an answer.
-
-<a id="ExposureAtMinimumNotice"></a>
-### `lumascope.ExposureAtMinimumNotice`
-
-A notice; bases `Notice`, `Exception`.
-
-Auto-gain settled at or below the channel's usable exposure floor.
-
-The setting keeps the floor, since it cannot hold the raw value.
-
-Reason `exposure_at_minimum`: no cause, reported, never an answer.
-
-<a id="FalsifyingChangeInFlightError"></a>
-### `lumascope.FalsifyingChangeInFlightError`
-
-A refusal; bases `Refusal`, `Exception`.
-
-A recording was asked for while a write that would falsify it runs.
-
-Raised by `try_claim(WorkKind.RECORDING)`. A recording writes nothing to a
-lane, so unlike a run it does not queue behind a turret or frame change
-already under way: started then, its first frames would record the
-change and its file would claim the settings it read before it. The
-change ends, and the same start may then succeed.
-
-**Attributes**
-
-- `reason`: `'falsifying_change_in_flight'`.
-
-Reason `falsifying_change_in_flight`: cause state, REST 409.
 
 <a id="Fault"></a>
 ### `lumascope.Fault`
@@ -16047,57 +15408,6 @@ would be data loss for nothing.
 
 Reason `file_writer_not_stuck`: cause state, REST 409.
 
-<a id="FileWriterReplacedError"></a>
-### `lumascope.FileWriterReplacedError`
-
-A fault; bases `Fault`, `CaptureError`.
-
-The file writer was replaced while this write ran, and nobody waits for it now.
-
-Given to whoever waited on the write that held the file writer when its
-recovery replaced it. The stuck write may still finish and leave its
-file; nothing will say when.
-
-Reason `file_writer_replaced`: no cause, REST 500.
-
-<a id="FileWriterStalledError"></a>
-### `lumascope.FileWriterStalledError`
-
-A fault; bases `Fault`, `CaptureError`.
-
-A finished run's file writer stopped making progress on one of its files.
-
-Nobody is waiting on a run's files once it has ended, so the run engine
-reports the stall when it sees it, offering the recovery that answers it.
-The run refusal for the same stall makes the same offer: the sentences
-and the remedy below are the one wording of both.
-
-**Attributes**
-
-- `remedy`: Recovering the file writer, which gives up on the unsaved images.
-
-Reason `file_writer_stalled`: no cause, REST 500.
-
-<a id="FocusKeptNotice"></a>
-### `lumascope.FocusKeptNotice`
-
-A notice; bases `Notice`, `Exception`.
-
-An Autofocus All Steps scan ended before it finished: how many steps keep the focus it found.
-
-Told once, by the run's focus write, when the scan was stopped or
-failed partway. Each step whose autofocus found a focus keeps it; a step
-not reached, or whose autofocus found nothing, keeps its Z. A scan whose
-write was refused because the protocol's steps changed is told that
-refusal instead ('Focus Not Saved').
-
-**Attributes**
-
-- `focused`: The steps that keep a focus the scan found, a z-stack's slices each counted.
-- `steps`: The protocol's steps.
-
-Reason `focus_kept`: no cause, reported, never an answer.
-
 <a id="FocusNotSavedError"></a>
 ### `lumascope.FocusNotSavedError`
 
@@ -16115,28 +15425,6 @@ stored placeholder is what sent every such channel to one fixed height.
 - `channel`: The channel asked about.
 
 Reason `focus_not_saved`: cause state, REST 409.
-
-<a id="FocusNotWrittenError"></a>
-### `lumascope.FocusNotWrittenError`
-
-A refusal; bases `Refusal`, `ProtocolError`.
-
-The focus a scan found was not written, because the protocol's steps changed under it.
-
-Reported when an autofocus scan of a protocol's steps ends and the
-protocol it writes its focus into no longer has the steps the scan
-focused: a different number of them, or a step at a different position,
-channel or objective. Each focused Z belongs to the
-step it was found at, so writing it into a different step would give that
-step a focus nobody measured. The protocol is left unchanged; scanning
-again focuses the steps it has now.
-
-**Attributes**
-
-- `reason`: `'focus_not_written'`.
-- `difference`: What no longer matches, in the words the person reads.
-
-Reason `focus_not_written`: cause state, REST 409.
 
 <a id="FrameDepthError"></a>
 ### `lumascope.FrameDepthError`
@@ -16159,39 +15447,6 @@ over-range frame to white instead.
 - `significant_bits`: The declared depth it exceeded.
 
 Reason `frame_depth_exceeded`: no cause, REST 500.
-
-<a id="FrameHandlerRemovedError"></a>
-### `lumascope.FrameHandlerRemovedError`
-
-A refusal; bases `Refusal`, `Exception`.
-
-The API stopped calling a frame handler that kept failing or kept running too long.
-
-Nothing raises it: the frame thread that removes the handler has no
-caller to raise to, so it is built to be reported. A refusal -- the API
-declining to go on calling the handler, which the plugin's author can fix
--- so it is shown as a warning and logged without a traceback.
-
-**Attributes**
-
-- `name`: The handler's display name.
-- `reason`: `'over_budget'` -- it ran past the per-frame budget for the drop count of frames in a row; `'raised'` -- it raised for the drop count of frames in a row, the first of them named in the words.
-
-Reasons `over_budget`, `raised`: cause state, REST 409.
-
-<a id="FrameRefittedNotice"></a>
-### `lumascope.FrameRefittedNotice`
-
-A notice; bases `Notice`, `Exception`.
-
-The saved frame is not one this scope delivers; bring-up ran the frame the API gives.
-
-That frame is the saved one floored to the camera's alignment, raised to
-its minimum and capped at the scope's maximum, as a binning change
-derives one. It is stored in the saved frame's place, as the
-substituted binning is, so the next bring-up has nothing to refit.
-
-Reason `frame_refitted`: no cause, reported, never an answer.
 
 <a id="HardwareCommandRefusedError"></a>
 ### `lumascope.HardwareCommandRefusedError`
@@ -16364,50 +15619,6 @@ had moved.
 
 Reason `stopped`: cause state, REST 409.
 
-<a id="HyperstackNotBuiltError"></a>
-### `lumascope.HyperstackNotBuiltError`
-
-A fault; bases `Fault`, `CaptureError`.
-
-The hyperstack builder did not build a recording's frames into one file.
-
-Raised by the manual recording's finish when the builder answers
-status=False, raises `InputFramesUnusableError` because a frame
-cannot be read or cannot share the stack, or cannot write the stack's
-file: the frames are on disk as recorded.
-The builder's own sentence rides in `message` so the notification the
-user sees says why, in the builder's words, rather than telling them to
-read a log.
-
-Its reasons are its own, not the input refusal's it may follow: that one
-refuses a build asked of frames it cannot use, this one is the recording
-failing to get its stack.
-
-**Attributes**
-
-- `message`: The builder's one-paragraph reason, user-facing.
-- `reason`: `'builder_declined'` -- the builder answered status=False; `'unreadable_input_frame'` -- a frame could not be read; `'input_frames_not_one_size'` -- the frames are not all one size; `'mixed_input_pixel_types'` -- frames of different pixel types cannot share one stack; `'hyperstack_not_written'` -- the disk refused the stack's file.
-
-Reasons `builder_declined`, `hyperstack_not_written`, `input_frames_not_one_size`, `mixed_input_pixel_types`, `unreadable_input_frame`: no cause, REST 500.
-
-<a id="HyperstacksSavedNotice"></a>
-### `lumascope.HyperstacksSavedNotice`
-
-A notice; bases `Notice`, `Exception`.
-
-A run's hyperstacks were built: how many and where, or what was degraded.
-
-Reason `hyperstacks_saved`: no cause, reported, never an answer.
-
-<a id="HyperstacksSavingNotice"></a>
-### `lumascope.HyperstacksSavingNotice`
-
-A notice; bases `Notice`, `Exception`.
-
-A run's hyperstacks are being built, which can take minutes.
-
-Reason `hyperstacks_saving`: no cause, reported, never an answer.
-
 <a id="ImageSaveError"></a>
 ### `lumascope.ImageSaveError`
 
@@ -16425,28 +15636,6 @@ is not this and propagates as itself.
 - `file_loc`: The path the image was to be written to.
 
 Reason `image_save_failed`: no cause, REST 500.
-
-<a id="InputFramesUnusableError"></a>
-### `lumascope.InputFramesUnusableError`
-
-A refusal; bases `Refusal`, `CaptureError`, `ValueError`.
-
-Frames handed to an image operation cannot be used, naming each frame.
-
-Raised by the image reader for a frame that is missing or will not
-decode, by the canvas check for frames of different sizes, and by the
-hyperstack builder for frames whose pixel types cannot share one stack.
-A post-processing build answers it as the one group's failure and goes
-on with the others, so a damaged frame costs its group, not the run's
-other outputs. A `ValueError`, so a caller that skips a frame it
-cannot read keeps doing so.
-
-**Attributes**
-
-- `reason`: `'unreadable'` -- a frame is missing or will not decode; `'geometry'` -- the frames are not all one size; `'mixed_pixel_types'` -- the frames' pixel types cannot share one output.
-- `detail`: What is wrong with the one frame, without naming it ("Permission denied"), for a build that names its frames itself; None when the message alone says it.
-
-Reasons `geometry`, `mixed_pixel_types`, `unreadable`: cause request, REST 422.
 
 <a id="InstallationFileError"></a>
 ### `lumascope.InstallationFileError`
@@ -16475,26 +15664,6 @@ is reinstalled or restored.
 
 Reason `installation_file_unusable`: no cause, REST 500.
 
-<a id="KeepAwakeNotHeldNotice"></a>
-### `lumascope.KeepAwakeNotHeldNotice`
-
-A notice; bases `Notice`, `Exception`.
-
-This computer may go to sleep while LumaViewPro is open.
-
-A session is open -- whatever it is doing, a run, a recording, or nothing
-between runs -- and the operating system's request to stay awake could
-not be taken, or a hold it granted ended. LumaViewPro goes on: a
-computer that might sleep is told, never turned into a session that
-cannot start. Told at most once per session and reason.
-
-**Attributes**
-
-- `reason`: `'keep_awake_unsupported'` -- this host has no way to take the request (a platform LVP has no backend for, a Linux without `systemd-inhibit`); `'keep_awake_refused'` -- the operating system declined it, or a hold it had granted ended by itself.
-- `detail`: The operating system's own words.
-
-Reasons `keep_awake_refused`, `keep_awake_unsupported`: no cause, reported, never an answer.
-
 <a id="LaneCallStillRunningError"></a>
 ### `lumascope.LaneCallStillRunningError`
 
@@ -16513,50 +15682,6 @@ means only that the caller's own wait ran out.
 - `timeout_s`: The bound that ran out, for `'call_overran'`; None otherwise.
 
 Reasons `call_overran`, `lane_closed`: no cause, REST 500.
-
-<a id="LedBoardUnavailableError"></a>
-### `lumascope.LedBoardUnavailableError`
-
-A fault; bases `Fault`, `BringUpError`.
-
-The LED board did not come up on a scope whose other parts did.
-
-Said once at bring-up rather than once per failed illumination command:
-without it the first symptom is a sample under a dark objective and
-controls that appear to do nothing. The advice follows the cause.
-
-**Attributes**
-
-- `reason`: The hardware registry's cause, `'not_detected'` and `'port_in_use'` as `CameraNotAvailableError` explains them, or: `'not_responding'` -- the board's port opened and the board answered nothing. `'connect_failed'` -- the board's driver raised while connecting. `'no_driver'` -- no real LED board driver is registered on this installation. Or, not the registry's: `'led_driver_unavailable'` -- no LED board was found, and an LED driver this scope could be using did not load on this installation.
-
-Reasons `connect_failed`, `led_driver_unavailable`, `no_driver`, `not_detected`, `not_responding`, `port_in_use`: no cause, REST 500.
-
-<a id="LedFirmwareWedgedError"></a>
-### `lumascope.LedFirmwareWedgedError`
-
-A fault; bases `Fault`, `HardwareError`.
-
-The LED controller's firmware is stuck and did not recover on a soft reset.
-
-Only a power cycle brings it back, and its words say so.
-
-Reason `led_firmware_wedged`: no cause, REST 500.
-
-<a id="LedSafetyOffNotTakenError"></a>
-### `lumascope.LedSafetyOffNotTakenError`
-
-A fault; bases `Fault`, `BringUpError`.
-
-The LED board connected but did not confirm the LEDs-off sent on connect.
-
-Sample safety: firmware before the confirmation existed can leave channels
-on, photobleaching whatever is on the stage.
-
-**Attributes**
-
-- `reason`: `'safety_off_failed'`.
-
-Reason `safety_off_failed`: no cause, REST 500.
 
 <a id="LiveFolderFileNotWrittenError"></a>
 ### `lumascope.LiveFolderFileNotWrittenError`
@@ -16626,83 +15751,6 @@ already has is no refusal.
 - `asked`: What the refused call asked for, in the same words.
 
 Reason `logging_configured_otherwise`: cause restart, REST 503.
-
-<a id="LowSystemResourcesNotice"></a>
-### `lumascope.LowSystemResourcesNotice`
-
-A notice; bases `Notice`, `Exception`.
-
-This PC may slow LumaViewPro: what was past its line when its startup motion ended.
-
-Told once a session, by the session's startup reading
-(`ScopeSession.host_reading`), when available memory, free space on
-the drive LumaViewPro saves to, or another program's share of the CPU
-is past its line, or when LumaViewPro draws on the integrated GPU of a
-PC Windows types as hybrid, beside its discrete one. A PC like that looks to the
-person like a LumaViewPro defect: slow, freezing, a camera that seems
-to drop, a live view slower than the camera. The message opens with
-what is past; the memory and disk figures lead only when one of them is.
-
-**Attributes**
-
-- `reading`: The whole reading (`HostReading`).
-- `ram_low`: Available memory is under its line.
-- `disk_low`: Free space on the save drive is under its line; False when the save folder could not be read.
-- `busy`: Each other program over the CPU line (`ProgramCpu`), largest share first.
-- `preferred_gpu`: The discrete GPU of a hybrid PC, the one Windows' Graphics setting names High performance, when LumaViewPro is drawing on its integrated one (`GpuAdapter`); None otherwise.
-
-Reason `low_system_resources`: no cause, reported, never an answer.
-
-<a id="MotionInterlockError"></a>
-### `lumascope.MotionInterlockError`
-
-A fault; bases `Fault`, `HardwareError`.
-
-The board refused a motion command because a hardware interlock is open.
-
-Raised by a driver whose board guards motion with its own inputs (a
-lid switch, the stage's power), read on the wire with the command they
-guard. The API turns it into its refusal or its failed home, so it
-carries what the API needs to say which one happened: whether any part
-of the refused command had already moved, and whether the driver tried
-to stop the motors in refusing it.
-
-**Attributes**
-
-- `reason`: `'stage_unpowered'` -- the stage has no power. Or `'lid_open'`, the stage's lid is open, or was opened while the command moved, as `HomingFaultError` explains it for a home.
-- `moved`: Whether anything of the refused command had moved.
-- `stopped`: Whether the driver sent every motor a stop in refusing it, settled or not; False when no stop was sent, as for a stage without power. The API counts a sent stop as a Stop.
-
-Reasons `lid_open`, `stage_unpowered`: no cause, REST 500.
-
-<a id="MotionNotCompletedError"></a>
-### `lumascope.MotionNotCompletedError`
-
-A fault; bases `Fault`, `HardwareError`.
-
-A driven motion did not reach its end.
-
-An axis that did not home, arrive or settle in the time it is given, or
-a home that ended before its phases did. Whether a Stop ended it is the
-API's stop generation to say, never this type.
-
-Reason `motion_not_completed`: no cause, REST 500.
-
-<a id="MotorBoardUnavailableError"></a>
-### `lumascope.MotorBoardUnavailableError`
-
-A fault; bases `Fault`, `BringUpError`.
-
-The motor controller did not come up on a scope whose model has one.
-
-Said once at bring-up, with the advice its cause needs: without it the
-first symptom is a stage that does not move and a home refused.
-
-**Attributes**
-
-- `reason`: The hardware registry's cause, one of the five `DriverFallback.cause` names, as `LedBoardUnavailableError` explains them.
-
-Reasons `connect_failed`, `no_driver`, `not_detected`, `not_responding`, `port_in_use`: no cause, REST 500.
 
 <a id="MotorStopFailedError"></a>
 ### `lumascope.MotorStopFailedError`
@@ -16786,22 +15834,6 @@ reads the axis and reason as an errno.
 
 Reason `still_moving`: cause state, REST 409.
 
-<a id="NoHardwareDetectedNotice"></a>
-### `lumascope.NoHardwareDetectedNotice`
-
-A notice; bases `Notice`, `Exception`.
-
-Nothing came up at bring-up: no LED board, no motor board, no camera.
-
-One notice for the whole scope, in place of one per part: the person
-with no instrument attached needs to be told once, not three times.
-
-**Attributes**
-
-- `reason`: `'no_hardware'` -- nothing was found on USB. `'no_hardware_driver_unavailable'` -- nothing was found, and a driver this scope could be using did not load on this installation.
-
-Reasons `no_hardware`, `no_hardware_driver_unavailable`: no cause, reported, never an answer.
-
 <a id="NoWireFormError"></a>
 ### `lumascope.NoWireFormError`
 
@@ -16859,24 +15891,6 @@ a stored one the catalog does not hold, is not known to be mounted.
 
 Reasons `none_selected`, `not_in_catalog`, `slot_unassigned`, `slot_unknown`: cause state, REST 409.
 
-<a id="OperationSettleRefusedError"></a>
-### `lumascope.OperationSettleRefusedError`
-
-A refusal; bases `Refusal`, `RuntimeError`.
-
-Code holding an operation tried to settle it: to set its result or its exception.
-
-Only the work behind an operation settles it, so every holder reads the
-outcome the work had. A `RuntimeError`, as a Future's own refusal of
-a second settle is.
-
-**Attributes**
-
-- `reason`: `'settled_by_its_producer'`.
-- `member`: The member that was called.
-
-Reason `settled_by_its_producer`: cause request, REST 422.
-
 <a id="OperationWaitExpiredError"></a>
 ### `lumascope.OperationWaitExpiredError`
 
@@ -16898,39 +15912,6 @@ reads the words as an errno.
 - `timeout_s`: The wait that ran out, in seconds.
 
 Reason `still_running`: cause state, REST 409.
-
-<a id="PackagesNotAsPinnedError"></a>
-### `lumascope.PackagesNotAsPinnedError`
-
-A fault; bases `Fault`, `Exception`.
-
-A source run's installed packages are not the ones `requirements.txt` pins.
-
-Raised at the API package's import, before anything third-party loads,
-on every host: the GUI shows it in its startup window, and the REST
-server and any other program show its words as the uncaught
-exception's message.
-No `except` can name it, since the import that would bind the name
-is the one that raises. The words name each package and the fix, each
-half for the launch it fixes: the install script with the run script
-it writes, to start LumaViewPro; the pip line naming the Python that
-ran and the file by absolute path, to run another program with that
-Python, shown only when it can install into itself. The install script
-can choose another Python than the one that ran, so the halves are
-never alternatives for one launch. Each path and command stands on a
-line of its own. The fix is carried as data too, for a display that
-acts on it.
-
-**Attributes**
-
-- `reason`: `'packages_not_as_pinned'` -- a package that applies to this host is missing or at another version than its pin. `'pins_unread'` -- `requirements.txt` cannot be read, or a line in it is not a requirement, so nothing can be judged.
-- `rows`: The packages not as pinned; empty for `pins_unread`.
-- `python`: The Python that ran.
-- `install_script`: The install script's absolute path, or None for `pins_unread`, whose fix is the source got again.
-- `install_args`: The arguments the install script is started with.
-- `pip_line`: The pip command that installs the pins into the Python that ran, or None when it cannot install into itself or nothing can be judged.
-
-Reasons `packages_not_as_pinned`, `pins_unread`: no cause, REST 500.
 
 <a id="PixelSizeUnknownError"></a>
 ### `lumascope.PixelSizeUnknownError`
@@ -16957,78 +15938,6 @@ no camera the camera's `'not_connected'`; this is what is left.
 | `binning_unread` | state | 409 |
 | `frame_size_unread` | state | 409 |
 | `optics_undeclared` | request | 422 |
-
-<a id="PluginError"></a>
-### `lumascope.PluginError`
-
-A subject: never raised itself; bases `Exception`.
-
-A plugin failed: it did not load, or it failed after loading.
-
-Nothing raises these: the plugin host catches the plugin's own failure
-and has no caller to raise to, so each is built to be reported, chained
-from the plugin's exception when there is one so the log record carries
-that traceback. A plugin is separately versioned and may not be ours,
-so its failure is a fault for the person to hear about while the rest
-of the application carries on.
-
-Each kind's title is its class's; the words name the plugin.
-
-<a id="PluginFailedError"></a>
-### `lumascope.PluginFailedError`
-
-A fault; bases `Fault`, `PluginError`.
-
-A loaded plugin failed while the host was calling it.
-
-**Attributes**
-
-- `plugin_name`: The plugin that failed.
-- `hook`: What the host was calling the plugin for.
-- `detail`: The plugin's own account of the failure, when it gave one.
-
-Reason `plugin_failed`: no cause, REST 500.
-
-<a id="PluginNotLoadedError"></a>
-### `lumascope.PluginNotLoadedError`
-
-A fault; bases `Fault`, `PluginError`.
-
-Plugins found at discovery did not load, every one of them in one outcome.
-
-Discovery reports once, when it ends: the reporter merges notices that
-share a title within its window, so one outcome per plugin would show
-only the first of several failing together. The host chains every
-plugin's own exception, as an `ExceptionGroup`, so the one log record
-carries each traceback.
-
-**Attributes**
-
-- `failures`: What did not load, each with its name and why, in the order discovery found them.
-
-Reason `plugin_not_loaded`: no cause, REST 500.
-
-<a id="PluginProcessorSkippedError"></a>
-### `lumascope.PluginProcessorSkippedError`
-
-A fault; bases `Fault`, `PluginError`.
-
-A run's post-processing by a plugin did not run: the plugin was unloaded first.
-
-The session's close unloads plugins before it waits for the work under
-way, because unloading a plugin is what stops its own work; a
-run that finishes during that wait -- or after a host unloaded the
-plugins itself -- then hands its folder to processors no longer loaded. The folder and its images are complete; only the
-plugin's processing of it is missing, so the person is told which run
-to process again.
-
-**Attributes**
-
-- `run`: The run whose folder was not processed, by its protocol name or its folder.
-- `folder`: The run's folder.
-- `plugin_name`: The plugin whose processing did not run.
-
-Reason `processor_skipped`: no cause, REST 500.
 
 <a id="PluginRegistrationError"></a>
 ### `lumascope.PluginRegistrationError`
@@ -17150,7 +16059,7 @@ has less free than a run needs to start (`'disk_space_insufficient'`).
 **Attributes**
 
 - `operation`: The operation's name as a person reads it ("Stitch").
-- `reason`: Machine-readable refusal code. `'axis_not_plottable'` -- a graph's X or Y names a column of the results file that axis cannot take. `'collision'` -- every image group would write an output under a name another group's output shares, so nothing could be built. `'excluded_inputs'` -- the folder holds only derived outputs, which the build does not take as input. `'fit_impossible'` -- the graphed values cannot give the trendline asked for. `'graph_incomplete'` -- a graph was asked for without a results file, an X axis and a Y axis. `'invalid_path'` -- no folder was given to process. `'invalid_setting'` -- a setting of the build is not one it can use, such as no build chosen, an image shape or scale that is not one, or a playback rate below 1 frame per second. `'manifest_unreadable'` -- a recording's details file is there but cannot be opened, is not JSON, or holds a fact that is not its kind, so the video would build without the color and rate it records. `'method_invalid'` -- the cell-count method holds something the count cannot use. `'method_unreadable'` -- the cell-count method file cannot be read, is not JSON, or has no metadata naming its type and version. `'no_data'` -- the folder holds images, but not the data this operation needs: no Z-stack for a z-projection, no recording frames for a video, nothing a count could count, or a recording where stills are needed. `'no_images'` -- the folder holds no image files. `'no_scale'` -- the image states no scale, so it is counted in pixels, and the method filters a size in um; the method's `pixels_per_um` gives it one. `'output_outside_folder'` -- the folder's protocol names a step whose output would be written outside the folder. `'protocol_data_unreadable'` -- the folder's protocol data could not be loaded. `'results_unreadable'` -- the cell-count results file cannot be read as one LumaViewPro writes. `'unsupported_source_format'` -- the source images are not TIFF or OME-TIFF, which the build re-reads. `'exclusive_activity_running'`, `'files_writing'`, `'files_writing_stalled'` and `'disk_space_insufficient'` (the drive the build writes on has less free than a run needs to start), as `ProtocolRunRefusedError` explains them, `'capture_location_unusable'` (the free space where the build would write cannot be read), as `CaptureLocationError` explains it, `'unreadable'`, as `InputFramesUnusableError` explains it, and `'names_exhausted'`, as `CaptureLocationError` explains it (a cell count's results and every numbered name after them), are the same facts.
+- `reason`: Machine-readable refusal code. `'axis_not_plottable'` -- a graph's X or Y names a column of the results file that axis cannot take. `'collision'` -- every image group would write an output under a name another group's output shares, so nothing could be built. `'excluded_inputs'` -- the folder holds only derived outputs, which the build does not take as input. `'fit_impossible'` -- the graphed values cannot give the trendline asked for. `'graph_incomplete'` -- a graph was asked for without a results file, an X axis and a Y axis. `'invalid_path'` -- no folder was given to process. `'invalid_setting'` -- a setting of the build is not one it can use, such as no build chosen, an image shape or scale that is not one, or a playback rate below 1 frame per second. `'manifest_unreadable'` -- a recording's details file is there but cannot be opened, is not JSON, or holds a fact that is not its kind, so the video would build without the color and rate it records. `'method_invalid'` -- the cell-count method holds something the count cannot use. `'method_unreadable'` -- the cell-count method file cannot be read, is not JSON, or has no metadata naming its type and version. `'no_data'` -- the folder holds images, but not the data this operation needs: no Z-stack for a z-projection, no recording frames for a video, nothing a count could count, or a recording where stills are needed. `'no_images'` -- the folder holds no image files. `'no_scale'` -- the image states no scale, so it is counted in pixels, and the method filters a size in um; the method's `pixels_per_um` gives it one. `'output_outside_folder'` -- the folder's protocol names a step whose output would be written outside the folder. `'protocol_data_unreadable'` -- the folder's protocol data could not be loaded. `'results_unreadable'` -- the cell-count results file cannot be read as one LumaViewPro writes. `'unsupported_source_format'` -- the source images are not TIFF or OME-TIFF, which the build re-reads. `'exclusive_activity_running'`, `'files_writing'`, `'files_writing_stalled'` and `'disk_space_insufficient'` (the drive the build writes on has less free than a run needs to start), as `ProtocolRunRefusedError` explains them, `'capture_location_unusable'` (the free space where the build would write cannot be read), `'unreadable'` (a source frame that is missing or will not decode), and `'names_exhausted'` (a cell count's results and every numbered name after them are taken), are the same facts.
 - `remedy`: The file writer's recovery, for `'files_writing_stalled'`; else None.
 
 `holder` and `holder_trigger` are published, so a REST problem
@@ -17377,19 +16286,6 @@ A period or duration the scope cannot run, refused rather than changed.
 
 Reason `schedule_not_runnable`: cause request, REST 422.
 
-<a id="ProtocolStepsInvalidNotice"></a>
-### `lumascope.ProtocolStepsInvalidNotice`
-
-A notice; bases `Notice`, `Exception`.
-
-A protocol holds a step the run will refuse, after a load or an edit.
-
-The load and the edit still succeed, so the step can be fixed in the
-app; the run is refused at start until every step is valid. The words
-are the validator's own lines, one per field.
-
-Reason `protocol_steps_invalid`: no cause, reported, never an answer.
-
 <a id="Quiet"></a>
 ### `lumascope.Quiet`
 
@@ -17406,96 +16302,6 @@ the same answer. A message on a quiet exception is written for the log.
 
 Every reason maps to its `RefusalCause`, as a refusal's does, since a
 quiet outcome answers a caller's request too.
-
-<a id="RecordIncompleteError"></a>
-### `lumascope.RecordIncompleteError`
-
-A fault; bases `Fault`, `CaptureError`.
-
-Captures a run made are missing from its execution record.
-
-Post-processing reads the record to find a run's images, so an image
-with no row is skipped by stitching and video builds.
-
-**Attributes**
-
-- `missing`: Captures with no row.
-- `attempted`: Captures the run attempted.
-- `lost`: Each row the record knows it lost, as (step name, why): a row whose own write failed. A shortfall with none lost is the captures that never reached a row, such as images not written.
-
-Reason `record_incomplete`: no cause, REST 500.
-
-<a id="RecordingDetailsNotSavedError"></a>
-### `lumascope.RecordingDetailsNotSavedError`
-
-A fault; bases `Fault`, `CaptureError`.
-
-A recording's details file could not be written; its frames are whole.
-
-Raised from the write's error, which its words state. The details file
-is the only record of the recording's channel color and measured rate,
-so a video built from these frames later falls back to grayscale and a
-default rate.
-
-One recording's (a manual recording, a protocol video step) says so of
-itself; a protocol run's end says it once for every video step that lost
-its file, naming the first.
-
-Reason `recording_details_not_saved`: no cause, REST 500.
-
-<a id="RecordingFinalizeError"></a>
-### `lumascope.RecordingFinalizeError`
-
-A fault; bases `Fault`, `CaptureError`.
-
-A recording finished but its output could not be fully assembled.
-
-Raised around what failed in the finish of a manual recording or of a
-protocol video step, and chained from it. Its words say what was saved
-is kept only for a recording saved as frames, each a finished file; an
-MP4 is finished at its close alone.
-
-**Attributes**
-
-- `protocol_step`: True for a protocol video step, False for a manual recording; each is named in its own words.
-
-Reason `recording_finalize_failed`: no cause, REST 500.
-
-<a id="RecordingFramesUnstampedError"></a>
-### `lumascope.RecordingFramesUnstampedError`
-
-A fault; bases `Fault`, `CaptureError`.
-
-A recording's frames all came from the camera without their timestamps.
-
-In a recording whose times are the camera's frame starts, a frame
-without its tick has no time on that clock and is not kept, so a
-recording sent only such frames saved none. The camera was delivering:
-this is not a stalled camera and not an empty feed.
-
-**Attributes**
-
-- `frames_unstamped`: Frames the camera sent without their timestamps.
-- `protocol_step`: True for a protocol video step, False for a manual recording.
-
-Reason `frames_unstamped`: no cause, REST 500.
-
-<a id="RecordingPositionNotRecordedNotice"></a>
-### `lumascope.RecordingPositionNotRecordedNotice`
-
-A notice; bases `Notice`, `Exception`.
-
-A frames recording started that cannot yet record where its frames are.
-
-An unknown axis is recorded from the moment it becomes known; with no
-labware or stage offset there is no plate frame to record X and Y in.
-
-**Attributes**
-
-- `unknown_axes`: The axes whose position is unknown at the start.
-- `has_plate`: Whether a plate frame exists to record X and Y in.
-
-Reason `position_not_recorded`: no cause, reported, never an answer.
 
 <a id="RecordingRefusedError"></a>
 ### `lumascope.RecordingRefusedError`
@@ -17515,7 +16321,7 @@ asked for the recording reports it where its flight ends.
 
 **Attributes**
 
-- `reason`: Machine-readable refusal code for callers that map refusals to responses (REST status codes, UI branches). A reason it shares with another refusal is explained there: with `ProtocolRunRefusedError`, and `'capture_location_unusable'` and `'names_exhausted'` with `CaptureLocationError`. Its own: `'falsifying_change_in_flight'` -- an objective, camera frame or LED-lighting change is under way, which a recording would capture through. `'other_led_lit'` -- an LED other than the shown channel's is lit, and the recording is named for the shown channel. `'camera_holds_another_channel'` -- the camera holds another channel's settings than the shown channel's, which the recording is named for. `'changes_not_in_force'` -- a change the scope recorded (a setting, the light, a move) did not come into force within a capture's limit, so the first frame would have been made before it.
+- `reason`: Machine-readable refusal code for callers that map refusals to responses (REST status codes, UI branches). A reason it shares with another refusal is explained there: with `ProtocolRunRefusedError`. `'capture_location_unusable'`, the free space where it would write cannot be read, and `'names_exhausted'`, the name and every numbered variant are taken, are the same facts wherever they are carried. Its own: `'falsifying_change_in_flight'` -- an objective, camera frame or LED-lighting change is under way, which a recording would capture through. `'other_led_lit'` -- an LED other than the shown channel's is lit, and the recording is named for the shown channel. `'camera_holds_another_channel'` -- the camera holds another channel's settings than the shown channel's, which the recording is named for. `'changes_not_in_force'` -- a change the scope recorded (a setting, the light, a move) did not come into force within a capture's limit, so the first frame would have been made before it.
 - `message`: One-sentence user-facing refusal body; the same text as the exception's message.
 
 `holder` and `holder_trigger` are published.
@@ -17526,40 +16332,6 @@ asked for the recording reports it where its flight ends.
 - <a id="RecordingRefusedError.holder_trigger"></a>`holder_trigger`: `Caller | None` -- Who started the holding run (`'gui'`, `'rest'`, `'api'`) when the holder is 'protocol'; None for a recording holder.
 
 Reasons `camera_holds_another_channel`, `capture_location_unusable`, `changes_not_in_force`, `disk_space_insufficient`, `exclusive_activity_running`, `falsifying_change_in_flight`, `names_exhausted`, `other_led_lit`, `post_processing_running`, `recording_active`: cause state, REST 409.
-
-<a id="RecordingSavedLateNotice"></a>
-### `lumascope.RecordingSavedLateNotice`
-
-A notice; bases `Notice`, `Exception`.
-
-A recording kept every frame, and saving them finished long after it ended.
-
-Told once saving has finished, never during a recording: the notice is a
-pop-up, which would take the person's next tap, Stop included. The
-raiser passes the facts; the words are the type's.
-
-Reason `recording_saved_late`: no cause, reported, never an answer.
-
-<a id="RecordingStoppedError"></a>
-### `lumascope.RecordingStoppedError`
-
-A fault; bases `Fault`, `CaptureError`.
-
-A manual recording was stopped before anyone asked it to stop.
-
-Built by the recording's own watch when the camera stops delivering
-frames, the free disk falls below what it needs or the save location
-refuses its frames, and reported where it is detected: no caller is
-waiting on a recording that is running. Its words say what was saved is
-kept only for a recording saved as frames, each a finished file; an
-MP4's close is still to run, and tells itself if it fails
-(`VideoNotFinishedError`).
-
-**Attributes**
-
-- `reason`: `'camera_disconnected'` -- the camera is no longer active. `'camera_stalled'` -- the camera stopped delivering frames for longer than the recording's exposure allows. `'disk_space_critical'`, as `RunFailedError` explains it: a recording stops as a run ends. `'write_failed'`, as `RunFailedError` explains it: two frames in a row could not be saved, and the words say why in the system's.
-
-Reasons `camera_disconnected`, `camera_stalled`, `disk_space_critical`, `write_failed`: no cause, REST 500.
 
 <a id="Refusal"></a>
 ### `lumascope.Refusal`
@@ -17623,132 +16395,6 @@ the stage raises reaches the caller as itself, in that part's own words.
 
 Reason `validation_crashed`: no cause, REST 500.
 
-<a id="RunCleanupFailedError"></a>
-### `lumascope.RunCleanupFailedError`
-
-A fault; bases `Fault`, `CaptureError`.
-
-Steps that put the scope back after a run did not finish.
-
-The run's own ending stands; what failed is the restore after it, so
-the LEDs, the camera's gain and exposure or the stage may not be where
-the person expects. The run's outcome names the steps too.
-
-**Attributes**
-
-- `steps`: Each failed step's name, in the order they failed.
-
-Reason `cleanup_failed`: no cause, REST 500.
-
-<a id="RunEndedByStopNotice"></a>
-### `lumascope.RunEndedByStopNotice`
-
-A notice; bases `Notice`, `Exception`.
-
-STOP was pressed while a run was live, or a STOP cut a move of the run, so the run ended.
-
-The run's outcome carries it as status `'aborted'`, reason
-`'stage_stopped'`, in these words, and the person is told once when the
-run ends: the run's owner may not be the one who pressed STOP (a REST
-client, the GUI's button). A STOP the run never heard ends it the same
-way once it cuts a move the run made: a client's stop of an earlier move
-of its own, which halts every axis, or a press whose tell found no run
-yet. The words say the stage was told to stop, which is true whether or
-not the board took the STOP, and whichever host sent it; a STOP it did
-not take is reported as that failure, where it was sent.
-
-Reason `stage_stopped`: no cause, reported, never an answer.
-
-<a id="RunFailedError"></a>
-### `lumascope.RunFailedError`
-
-A fault; bases `Fault`, `CaptureError`.
-
-The instrument ended a run: the fault that ended it, in its own words.
-
-Fatal: the person is told even during an unattended run, since the run
-they left is no longer running. The title and words are the run's
-ending's, so a client reading the run's outcome and one hearing this
-read the same.
-
-**Attributes**
-
-- `reason`: The ending's machine-readable cause, one of `RunEndReason`'s failures a run that took a step ends with, each meaning what the set says: every failure but those only a start meets, with `'camera_disconnected'` in both.
-
-Reasons `autofocus_failed`, `autofocus_not_started`, `camera_disconnected`, `camera_failure`, `captures_failed`, `consecutive_scan_failures`, `disk_space_critical`, `file_writer_stalled`, `hardware_disconnected`, `interlock`, `position_lost`, `run_loop_crashed`, `video_writer_died`, `write_failed`: no cause, REST 500.
-
-<a id="RunFailedToStartError"></a>
-### `lumascope.RunFailedToStartError`
-
-A fault; bases `Fault`, `CaptureError`.
-
-A run was committed to and did not start, in its ending's words.
-
-Not fatal: it is reported after the run's cleanup has lifted the
-unattended mute, so the person who started it sees it.
-
-**Attributes**
-
-- `reason`: The ending's machine-readable cause, one of the seven failures a run that never took a step ends with, each meaning what `RunEndReason` says; `'camera_disconnected'` ends a running run too, as `RunFailedError`.
-
-Reasons `camera_disconnected`, `camera_lane_stalled`, `camera_read_failed`, `capture_location_failed`, `dispatch_refused`, `run_dir_init_failed`, `start_failed`: no cause, REST 500.
-
-<a id="RunFilesNotWrittenError"></a>
-### `lumascope.RunFilesNotWrittenError`
-
-A fault; bases `Fault`, `CaptureError`.
-
-A build that reads a run's images back found them not all written.
-
-Raised by the wait a post-run build makes on its run's writes -- the
-composite merge and the hyperstack build -- so neither builds from a
-folder that is still filling or that lost images: the artifact would be
-silently incomplete. Nothing is built.
-
-**Attributes**
-
-- `reason`: `'write_batch_timeout'` -- the run's writes did not finish within the build's bound. `'write_batch_abandoned'` -- some of the run's writes never ran: the file writer was recovered, or the app shut down, while they were outstanding. `'write_batch_not_taken'` -- some of the run's images never reached the file writer: it was stuck, or had stopped taking work, when they were handed over. `'write_batch_save_failed'` -- saving some of the run's images failed on disk. `'write_batch_disk_full'` -- some of the run's images were refused because the save drive was nearly full. `'write_batch_video_unfinished'` -- a video step's file did not finish. `RunImagesNotSavedError` carries all but the first as the same facts.
-- `unfinished_video`: For `'write_batch_video_unfinished'`, the first video that did not finish and why, as (the video, the cause), which the words state.
-
-Reasons `write_batch_abandoned`, `write_batch_disk_full`, `write_batch_not_taken`, `write_batch_save_failed`, `write_batch_timeout`, `write_batch_video_unfinished`: no cause, REST 500.
-
-<a id="RunImagesNotSavedError"></a>
-### `lumascope.RunImagesNotSavedError`
-
-A fault; bases `Fault`, `CaptureError`.
-
-Images a run captured are not on disk.
-
-Reported once, when the run's last write lands -- the one moment the
-count is known, since a run's images keep landing after it ends.
-
-**Attributes**
-
-- `reason`: Why images are not on disk, as `RunFilesNotWrittenError` explains it.
-- `not_written`: Images the run captured that are not on disk.
-- `written`: Images that landed.
-
-Reasons `write_batch_abandoned`, `write_batch_disk_full`, `write_batch_not_taken`, `write_batch_save_failed`, `write_batch_video_unfinished`: no cause, REST 500.
-
-<a id="RunIncompleteError"></a>
-### `lumascope.RunIncompleteError`
-
-A fault; bases `Fault`, `CaptureError`.
-
-A run reached its end without every capture it was asked for.
-
-The run's outcome carries it as status `'incomplete'`, reason
-`'captures_failed'`, in these words; the person is told once when the
-run ends. The images that were captured are saved.
-
-**Attributes**
-
-- `asked`: Captures the run was asked for.
-- `captured`: Captures that produced an image.
-- `failed_steps`: The name of each step whose capture failed, in the order they failed.
-
-Reason `captures_failed`: no cause, REST 500.
-
 <a id="RunWaitExpiredError"></a>
 ### `lumascope.RunWaitExpiredError`
 
@@ -17769,26 +16415,6 @@ as an errno.
 - `operation`: The run's `Operation`, still running when this was raised.
 
 Reason `still_running`: cause state, REST 409.
-
-<a id="RunWriteRefusedError"></a>
-### `lumascope.RunWriteRefusedError`
-
-A refusal; bases `Refusal`, `CaptureError`.
-
-A write was handed to a run whose writes have ended.
-
-A run's writes end when its cleanup closes them, or when a writer
-recovery or a shutdown abandons them. A write arriving after that
-belongs to no run: taken, it would count toward the next run's files or
-land after the finished run said its files were written. The caller
-says what was not saved. Nothing broke in declining it, and the same
-write into a live run is taken, so its cause is the state.
-
-**Attributes**
-
-- `reason`: `'run_writes_ended'` -- the run's cleanup closed its writes. `'writes_abandoned'` -- a writer recovery or a shutdown abandoned the run's remaining writes. `'writer_shut_down'` -- the file lane itself no longer takes work.
-
-Reasons `run_writes_ended`, `writer_shut_down`, `writes_abandoned`: cause state, REST 409.
 
 <a id="ScopeDisconnectError"></a>
 ### `lumascope.ScopeDisconnectError`
@@ -17833,58 +16459,6 @@ opened: the whole scope is refused.
 - `reason`: `'scope_in_use'`.
 
 Reason `scope_in_use`: cause state, REST 409.
-
-<a id="ScopeModelDeferredNotice"></a>
-### `lumascope.ScopeModelDeferredNotice`
-
-A notice; bases `Notice`, `Exception`.
-
-A scope model saved that is not the one running.
-
-The scope takes its model from the selection, so the selection applies
-when it is next brought up and changes nothing yet.
-
-Reason `scope_model_deferred`: no cause, reported, never an answer.
-
-<a id="ServerRefusedError"></a>
-### `lumascope.ServerRefusedError`
-
-A refusal; bases `Refusal`, `Exception`.
-
-A request the REST server itself answers: it never reached a member.
-
-Raised by the REST server for a request it answers itself: from its request
-reader, its handle and job stores, its idempotency keys, its live view
-and its close. What the refusal is lives here; how it is sent -- each
-reason's status, the `Retry-After` header for a refusal that waiting
-may lift (`'overloaded'`, `'no_frame_yet'`) -- is the server's,
-read from this record.
-
-**Attributes**
-
-- `reason`: The machine-readable code. `'not_found'` -- the route, the handle or the job asked for is not there. `'invalid_request'` -- the request's arguments do not fit its member. `'method_not_allowed'` -- the route does not answer the method it was asked with. `'unsupported_media_type'` -- the request's body is not JSON. `'body_too_large'` -- the request's body is larger than its route takes; nothing past the ceiling was held, and nothing ran. `'body_too_slow'` -- the request's body did not arrive within its deadline; nothing ran, and the connection is closed. `'handle_shared'` -- the handle asked to be forgotten is one every client shares, and it is kept. `'overloaded'` -- the server holds as many handles, jobs or uploads as it keeps; asking again later may succeed. `'session_closing'` -- the session is closing, and the server first: it finishes what is under way, answers nothing new, and exits; `SessionClosingError` is the same fact at the session. `'no_frame_yet'` -- the live view has no frame to show, because the camera sent none in time; asking again later may succeed. `'not_cancelable'` -- the job is a call held as a job when it outlived its wait, and holds no operation to stop. `'idempotency_key_reused'` -- the `Idempotency-Key` was sent before with a different request; a key is sent again only to retry the same request. `'client_not_allowed'` -- the scope serves only the clients its `rest_api.allowed_clients` names, and the request came from another address. `'wrong_host'` -- the request's `Host` names another server than the address and port it serves on. `'foreign_origin'` -- a page from another site sent the request.
-
-**Fields**
-
-- <a id="ServerRefusedError.errors"></a>`errors`: `tuple[UnfitArgument, ...] | None` -- For `'invalid_request'` from the request reader, each argument that does not fit; None otherwise.
-
-| Reason | Cause | REST status |
-|---|---|---|
-| `body_too_large` | request | 413 |
-| `body_too_slow` | state | 408 |
-| `client_not_allowed` | request | 403 |
-| `foreign_origin` | request | 403 |
-| `handle_shared` | request | 422 |
-| `idempotency_key_reused` | request | 422 |
-| `invalid_request` | request | 422 |
-| `method_not_allowed` | request | 405 |
-| `no_frame_yet` | state | 503 |
-| `not_cancelable` | state | 409 |
-| `not_found` | request | 404 |
-| `overloaded` | state | 503 |
-| `session_closing` | restart | 503 |
-| `unsupported_media_type` | request | 415 |
-| `wrong_host` | request | 421 |
 
 <a id="SessionClosingError"></a>
 ### `lumascope.SessionClosingError`
@@ -17978,80 +16552,6 @@ answered again.
 
 Reason `settings_file_not_replaced`: no cause, REST 500.
 
-<a id="SettingsFileNotWrittenError"></a>
-### `lumascope.SettingsFileNotWrittenError`
-
-A fault; bases `Fault`, `ConfigError`.
-
-The session's settings could not be written to its settings file.
-
-Reported by the session's save, chained from the `OSError` of the
-write, so the words name the file and the operating system's own reason.
-The write goes beside the file first, so the file already there is
-unchanged; the next accepted write, and the close, save again.
-
-**Attributes**
-
-- `file`: The settings file that was to be written.
-
-Reason `settings_file_not_written`: no cause, REST 500.
-
-<a id="SettingsNotSavedNotice"></a>
-### `lumascope.SettingsNotSavedNotice`
-
-A notice; bases `Notice`, `Exception`.
-
-The session's accepted settings writes are kept in memory, not saved.
-
-Told once per session and reason, at the first save the session
-withholds: the write itself was accepted and is in effect, so nothing
-was refused, but a person who expects it at the next start must hear
-that it will not be there.
-
-**Attributes**
-
-- `reason`: `'settings_provisional'` -- the app is running on the shipped template because the user's file could not be used, and that file is left as it is until they decide. `'settings_unmeasured'` -- no hardware came up this session, so the per-channel values are defaults, not values measured on this scope.
-- `file`: The file the writes would have been saved to.
-
-Reasons `settings_provisional`, `settings_unmeasured`: no cause, reported, never an answer.
-
-<a id="SimulatorTierFallbackNotice"></a>
-### `lumascope.SimulatorTierFallbackNotice`
-
-A notice; bases `Notice`, `Exception`.
-
-A simulated scope runs the fast tier where its settings chose another.
-
-The firmware and realistic tiers run the boards' firmware in a
-MicroPython process, and this computer has no runtime for it. Told once,
-at the session's create, and kept on `Status.simulator_tier` for a
-client that was not listening; the setting is left as chosen.
-
-**Attributes**
-
-- `declared`: The tier the settings chose.
-- `missing`: Why the runtime is not there, as the runtime check says it.
-
-Reason `simulator_tier_fallback`: no cause, reported, never an answer.
-
-<a id="SingleScanNotice"></a>
-### `lumascope.SingleScanNotice`
-
-A notice; bases `Notice`, `Exception`.
-
-A timed run will perform one scan, because of its period and duration.
-
-Reason `single_scan`: no cause, reported, never an answer.
-
-<a id="SlowFileWritesNotice"></a>
-### `lumascope.SlowFileWritesNotice`
-
-A notice; bases `Notice`, `Exception`.
-
-A run spent long enough waiting on the save disk to say so at its end.
-
-Reason `slow_file_writes`: no cause, reported, never an answer.
-
 <a id="StepEditRefusedError"></a>
 ### `lumascope.StepEditRefusedError`
 
@@ -18088,24 +16588,6 @@ that wants it reads it here.
 
 Reason `no_such_step`: cause request, REST 422.
 
-<a id="StoredSettingReplacedNotice"></a>
-### `lumascope.StoredSettingReplacedNotice`
-
-A notice; bases `Notice`, `Exception`.
-
-Saved settings no write could store, replaced by the shipped values at load.
-
-One notice names every value one load replaced: the notification center
-shows one notice of a kind at a time, so a notice per value showed the
-first and hid the rest. Each value is replaced for its key alone, in the
-settings the app runs on and so in the file at its next save.
-
-**Attributes**
-
-- `replacements`: `(path, saved, used)` for each replaced setting: its dotted path, the value the settings file held, and the shipped value now in its place.
-
-Reason `stored_setting_replaced`: no cause, reported, never an answer.
-
 <a id="SupportReportNotSavedError"></a>
 ### `lumascope.SupportReportNotSavedError`
 
@@ -18124,124 +16606,391 @@ report.
 
 Reason `support_report_not_saved`: no cause, REST 500.
 
-<a id="ValueClampedNotice"></a>
-### `lumascope.ValueClampedNotice`
+### Every reason
 
-A notice; bases `Notice`, `Exception`.
+Every reason an outcome carries, whether a caller can catch its class or not: a reason means one thing wherever it is carried. *Answer* is the HTTP status a member or the server answers it with, or that it is only reported, to a listener and the log; *Class* the published classes that carry it.
 
-Values written past the attached hardware's limit; each was set at the limit.
-
-Reported once per call by the writer that held the values to the limit,
-every value of the call in one notice, so the person, and a client on
-the event stream, learn that what runs is not what was asked. The value
-set is what the writer answers and what it stores. Never reported for a
-value the writer was not handed: a stored value applied at bring-up is
-`ChannelSettingCappedNotice`'s.
-
-**Attributes**
-
-- `clamped`: `(where, setting, asked, applied)` for each value: what was written to (`'camera'`, a channel, or a run's step), the setting, the value asked for and the limit it was set at. Every value is here; the words name the first five and count the rest.
-
-`named` maps a setting to the name a caller writes it by, where the
-two differ (a channel's `sum` is its `frames_summed`): the words use
-that name, and `clamped` keeps the setting.
-
-Reason `value_clamped`: no cause, reported, never an answer.
-
-<a id="VideoFramesDroppedError"></a>
-### `lumascope.VideoFramesDroppedError`
-
-A fault; bases `Fault`, `CaptureError`.
-
-Frames the camera sent a recording were not all saved, so its video has gaps.
-
-A frame is lost when its write failed; when it came from the camera
-without its timestamp in a recording whose times are the camera's, so
-it was never kept; when it was skipped because frames waited to be
-saved while the PC's memory ran short; or when the camera numbered it
-and it never reached the recording. Every kept frame states its own
-time, so each loss shows as a gap. The recording's manifest carries the
-counts too.
-
-**Attributes**
-
-- `failed_writes`: Each of them as (the frame, why), in the words a person reads; said once per cause.
-- `lost_in`: A manual recording, one protocol video step, or every video step of a protocol run together.
-
-The counts are published, so a REST problem carries them beside the
-words.
-
-**Fields**
-
-- <a id="VideoFramesDroppedError.frames_lost_at_camera"></a>`frames_lost_at_camera`: `int | None` -- Frames the camera sent that never reached the recording; None for a camera that numbers no frames, whose losses are not known.
-- <a id="VideoFramesDroppedError.frames_selected"></a>`frames_selected`: `int` -- Frames the recording selected.
-- <a id="VideoFramesDroppedError.frames_skipped"></a>`frames_skipped`: `int` -- Frames skipped because this PC could not save frames as fast as the camera sent them.
-- <a id="VideoFramesDroppedError.frames_unstamped"></a>`frames_unstamped`: `int` -- Frames that came without the camera's timestamp and were left out.
-- <a id="VideoFramesDroppedError.write_failures"></a>`write_failures`: `int` -- Selected frames that could not be written.
-
-Reason `video_frames_dropped`: no cause, REST 500.
-
-<a id="VideoNotFinishedError"></a>
-### `lumascope.VideoNotFinishedError`
-
-A fault; bases `Fault`, `CaptureError`.
-
-A video file could not be finished, so it may not open.
-
-Raised when the encoder's last flush or the file's close fails at the
-end of a recording or a video build (a full disk, a drive lost at the
-close), chained from what failed, whose words it states. The file is
-released either way; a recording keeps it, since it is the only copy of
-what was captured, and a video build removes it, since its source frames
-remain.
-
-**Attributes**
-
-- `output_path`: The video file that was not finished.
-
-Reason `video_not_finished`: no cause, REST 500.
-
-<a id="VideoWriterFailedError"></a>
-### `lumascope.VideoWriterFailedError`
-
-A fault; bases `Fault`, `CaptureError`.
-
-The recording's video writer stopped working, so the recording ended.
-
-Chained from what escaped the writer. Its words say what was saved is
-kept only for a recording saved as frames, each a finished file; an MP4
-is finished at its close alone. On a protocol video step the run is
-stopped too, and the run's ending carries these same words, so a caller
-reading the run's outcome reads what the person was shown.
-
-**Attributes**
-
-- `protocol_step`: True for a protocol video step, False for a manual recording; each is named in its own words.
-
-Reason `video_writer_died`: no cause, REST 500.
-
-<a id="WindowsUpdateNotice"></a>
-### `lumascope.WindowsUpdateNotice`
-
-A notice; bases `Notice`, `Exception`.
-
-Windows can stop a run on this PC: a restart is waiting, or Windows Update can install updates.
-
-Told on Windows when a session's startup motion ends, once a session,
-and when a full protocol run starts, as an answer to its start. A
-graphics driver installed while LumaViewPro runs closes it, and a restart
-for an update stops the run; Windows offers a program no way to hold
-either off, so the words say what the person can do. Whether updates are
-paused cannot be read, so a paused PC that can reach an update source is
-told too.
-
-**Attributes**
-
-- `restart_waiting`: Windows has installed updates that need a restart.
-- `update_source_reachable`: Windows Update can reach the internet, or on any network the update server the PC's policy names.
-- `drivers_excluded`: The PC's policy leaves drivers out of Windows Update, so no driver sentence is said.
-
-Reason `windows_update_can_stop_a_run`: no cause, reported, never an answer.
+| Reason | Kind | Cause | Answer | Title | Class |
+|---|---|---|---|---|---|
+| <a id="reason-activity_ended"></a>`activity_ended` | refusal | request | REST 422 | Microscope Busy | [`HardwareCommandRefusedError`](#HardwareCommandRefusedError) |
+| <a id="reason-already_running"></a>`already_running` | refusal | state | REST 409 | Already Running | [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
+| <a id="reason-already_tiled"></a>`already_tiled` | refusal | request | REST 422 | Protocol Already Tiled | [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
+| <a id="reason-argument_not_on_board"></a>`argument_not_on_board` | refusal | request | REST 422 | Fault Not Injectable | [`ArgumentRefusedError`](#ArgumentRefusedError) |
+| <a id="reason-auto_exposure_unsupported"></a>`auto_exposure_unsupported` | refusal | request | REST 422 | Not Available on This Camera | [`CameraSettingUnsupportedError`](#CameraSettingUnsupportedError) |
+| <a id="reason-auto_gain_not_settled"></a>`auto_gain_not_settled` | fault | -- | reported, never an answer | Auto-gain did not settle | -- |
+| <a id="reason-auto_gain_unsupported"></a>`auto_gain_unsupported` | refusal | request | REST 422 | Not Available on This Camera | [`CameraSettingUnsupportedError`](#CameraSettingUnsupportedError) |
+| <a id="reason-autofocus_failed"></a>`autofocus_failed` | fault | -- | reported, never an answer | Autofocus Failed | -- |
+| <a id="reason-autofocus_not_started"></a>`autofocus_not_started` | fault | -- | reported, never an answer | Autofocus Not Started | -- |
+| <a id="reason-autofocus_running"></a>`autofocus_running` | refusal | state | REST 409 | Autofocus Running | [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
+| <a id="reason-axis_absent"></a>`axis_absent` | refusal | request | REST 422 | Not on This Microscope | [`HardwareCommandRefusedError`](#HardwareCommandRefusedError) |
+| <a id="reason-axis_moving"></a>`axis_moving` | refusal | state | REST 409 | Axis Moving | [`AxisMovingError`](#AxisMovingError) |
+| <a id="reason-axis_not_plottable"></a>`axis_not_plottable` | refusal | request | REST 422 | Column Not Plottable | [`PostProcessingRefusedError`](#PostProcessingRefusedError) |
+| <a id="reason-best_at_safe_max"></a>`best_at_safe_max` | fault | -- | reported, never an answer | Autofocus Failed | -- |
+| <a id="reason-binning_size_invalid"></a>`binning_size_invalid` | refusal | request | REST 422 | Not a Binning Size | [`ArgumentRefusedError`](#ArgumentRefusedError) |
+| <a id="reason-binning_substituted"></a>`binning_substituted` | notice | -- | reported, never an answer | Saved binning not supported | -- |
+| <a id="reason-binning_unread"></a>`binning_unread` | refusal | state | REST 409 | Pixel Size Unknown | [`PixelSizeUnknownError`](#PixelSizeUnknownError) |
+| <a id="reason-binning_unsupported"></a>`binning_unsupported` | refusal | request | REST 422 | Not Available on This Camera | [`CameraSettingUnsupportedError`](#CameraSettingUnsupportedError) |
+| <a id="reason-black_level_unsupported"></a>`black_level_unsupported` | refusal | request | REST 422 | Not Available on This Camera | [`CameraSettingUnsupportedError`](#CameraSettingUnsupportedError) |
+| <a id="reason-block"></a>`block` | refusal | request | REST 422 | Setting Not Changed | [`SettingRefusedError`](#SettingRefusedError) |
+| <a id="reason-blocking_inline"></a>`blocking_inline` | refusal | request | REST 422 | Blocking Call Refused | [`BlockingCallRefusedError`](#BlockingCallRefusedError) |
+| <a id="reason-blocking_on_worker"></a>`blocking_on_worker` | refusal | request | REST 422 | Blocking Call Refused | [`BlockingCallRefusedError`](#BlockingCallRefusedError) |
+| <a id="reason-board_lost"></a>`board_lost` | fault | -- | REST 500 | Motor Board Disconnected | [`HomingFaultError`](#HomingFaultError), [`MoveFaultError`](#MoveFaultError) |
+| <a id="reason-board_no_reply"></a>`board_no_reply` | fault | -- | REST 500 | Board Did Not Answer | [`BoardNoReplyError`](#BoardNoReplyError) |
+| <a id="reason-board_port_failed"></a>`board_port_failed` | fault | -- | REST 500 | Board Connection Failed | [`BoardPortFailedError`](#BoardPortFailedError) |
+| <a id="reason-board_reply_unreadable"></a>`board_reply_unreadable` | fault | -- | REST 500 | Board Reply Unreadable | [`BoardReplyUnreadableError`](#BoardReplyUnreadableError) |
+| <a id="reason-board_reported_error"></a>`board_reported_error` | fault | -- | REST 500 | Board Reported an Error | [`BoardReportedError`](#BoardReportedError) |
+| <a id="reason-body_too_large"></a>`body_too_large` | refusal | request | REST 413, the server | Body Too Large | -- |
+| <a id="reason-body_too_slow"></a>`body_too_slow` | refusal | state | REST 408, the server | Body Too Slow | -- |
+| <a id="reason-bring_up_ended"></a>`bring_up_ended` | refusal | request | REST 422 | Already Started | [`AlreadyStartedError`](#AlreadyStartedError) |
+| <a id="reason-builder_declined"></a>`builder_declined` | fault | -- | reported, never an answer | Hyperstack Not Built | -- |
+| <a id="reason-call_overran"></a>`call_overran` | fault | -- | REST 500 | Still Running | [`LaneCallStillRunningError`](#LaneCallStillRunningError) |
+| <a id="reason-camera_bring_up_failed"></a>`camera_bring_up_failed` | fault | -- | reported, never an answer | Camera Not Brought Up | -- |
+| <a id="reason-camera_config_not_applied"></a>`camera_config_not_applied` | notice | -- | reported, never an answer | Camera configuration incomplete | -- |
+| <a id="reason-camera_disconnected"></a>`camera_disconnected` | fault | -- | reported, never an answer | Camera Disconnected | -- |
+| <a id="reason-camera_driver_repair_failed"></a>`camera_driver_repair_failed` | fault | -- | REST 500 | Camera Driver Repair Failed | [`CameraDriverRepairFailedError`](#CameraDriverRepairFailedError) |
+| <a id="reason-camera_driver_repaired"></a>`camera_driver_repaired` | notice | -- | reported, never an answer | Camera Driver Repaired | -- |
+| <a id="reason-camera_driver_unavailable"></a>`camera_driver_unavailable` | fault | -- | reported, never an answer | Not Found on USB | -- |
+| <a id="reason-camera_driver_unusable"></a>`camera_driver_unusable` | fault | -- | reported, never an answer | Camera Driver Not Usable | -- |
+| <a id="reason-camera_failure"></a>`camera_failure` | fault | -- | reported, never an answer | Camera Failure | -- |
+| <a id="reason-camera_feature_absent"></a>`camera_feature_absent` | notice | -- | reported, never an answer | Saved camera feature not available | -- |
+| <a id="reason-camera_firmware_missing"></a>`camera_firmware_missing` | fault | -- | reported, never an answer | Camera Firmware File Missing | -- |
+| <a id="reason-camera_holds_another_channel"></a>`camera_holds_another_channel` | refusal | state | REST 409 | Camera On Another Channel | [`RecordingRefusedError`](#RecordingRefusedError) |
+| <a id="reason-camera_lane_stalled"></a>`camera_lane_stalled` | fault | -- | reported, never an answer | Camera Busy | -- |
+| <a id="reason-camera_no_answer"></a>`camera_no_answer` | fault | -- | REST 500 | Camera Did Not Answer | [`CameraSettingRejected`](#CameraSettingRejected) |
+| <a id="reason-camera_node_unsupported"></a>`camera_node_unsupported` | refusal | request | REST 422 | Not Available on This Camera | [`CameraSettingUnsupportedError`](#CameraSettingUnsupportedError) |
+| <a id="reason-camera_not_delivering"></a>`camera_not_delivering` | refusal | state | REST 409 | Camera Not Delivering Frames | [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
+| <a id="reason-camera_not_initialized"></a>`camera_not_initialized` | fault | -- | reported, never an answer | Camera Not Opened | -- |
+| <a id="reason-camera_not_streaming"></a>`camera_not_streaming` | refusal | state | REST 409 | Camera Not Streaming | [`HardwareCommandRefusedError`](#HardwareCommandRefusedError), [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
+| <a id="reason-camera_range_unread"></a>`camera_range_unread` | refusal | state | REST 409 | Camera Range Not Read | [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
+| <a id="reason-camera_read_failed"></a>`camera_read_failed` | fault | -- | REST 500 | Camera Read Failed | [`CameraReadFailedError`](#CameraReadFailedError), [`CameraSettingRejected`](#CameraSettingRejected) |
+| <a id="reason-camera_rejected"></a>`camera_rejected` | fault | -- | REST 500 | Camera Setting Not Applied | [`CameraSettingRejected`](#CameraSettingRejected) |
+| <a id="reason-camera_running_lumaview_firmware"></a>`camera_running_lumaview_firmware` | fault | -- | reported, never an answer | Classic Running LumaView's Firmware | -- |
+| <a id="reason-camera_setup_failed"></a>`camera_setup_failed` | fault | -- | reported, never an answer | Camera Set-up Failed | -- |
+| <a id="reason-camera_stalled"></a>`camera_stalled` | fault | -- | reported, never an answer | Recording Stopped | -- |
+| <a id="reason-camera_stop_stalled"></a>`camera_stop_stalled` | notice | -- | reported, never an answer | Camera Slow to Stop | -- |
+| <a id="reason-camera_stream_stalled"></a>`camera_stream_stalled` | fault | -- | reported, never an answer | Camera Not Delivering Frames | -- |
+| <a id="reason-camera_stream_start_failed"></a>`camera_stream_start_failed` | fault | -- | REST 500 | Camera Stream Did Not Start | [`CameraStreamStartFailedError`](#CameraStreamStartFailedError) |
+| <a id="reason-camera_usb_driver_unusable"></a>`camera_usb_driver_unusable` | fault | -- | reported, never an answer | Camera Driver Not Usable | -- |
+| <a id="reason-camera_usb_lookup_failed"></a>`camera_usb_lookup_failed` | fault | -- | REST 500 | Camera USB Lookup Failed | [`CameraUsbLookupFailedError`](#CameraUsbLookupFailedError) |
+| <a id="reason-camera_usb_not_found"></a>`camera_usb_not_found` | fault | -- | reported, never an answer | Camera Not Found on USB | -- |
+| <a id="reason-camera_usb_open_failed"></a>`camera_usb_open_failed` | fault | -- | reported, never an answer | Camera USB Open Failed | -- |
+| <a id="reason-camera_write_failed"></a>`camera_write_failed` | fault | -- | reported, never an answer | Camera Write Failed | -- |
+| <a id="reason-capture_config_inconsistent"></a>`capture_config_inconsistent` | fault | -- | REST 500 | Configuration Fault | [`ConfigurationDefectError`](#ConfigurationDefectError) |
+| <a id="reason-capture_in_flight"></a>`capture_in_flight` | refusal | state | REST 409 | Microscope Busy | [`HardwareCommandRefusedError`](#HardwareCommandRefusedError) |
+| <a id="reason-capture_location_failed"></a>`capture_location_failed` | fault | -- | reported, never an answer | Run failed to start | -- |
+| <a id="reason-capture_location_unusable"></a>`capture_location_unusable` | refusal | state | REST 409 | Save Location Unusable | [`LiveFolderPathRefusedError`](#LiveFolderPathRefusedError), [`PostProcessingRefusedError`](#PostProcessingRefusedError), [`ProtocolRunRefusedError`](#ProtocolRunRefusedError), [`RecordingRefusedError`](#RecordingRefusedError) |
+| <a id="reason-captures_failed"></a>`captures_failed` | fault | -- | reported, never an answer | Run Incomplete | -- |
+| <a id="reason-category"></a>`category` | refusal | request | reported, never an answer | Camera Setting Not Readable | -- |
+| <a id="reason-cell_count_scale_dropped"></a>`cell_count_scale_dropped` | notice | -- | reported, never an answer | Cell-count scale | -- |
+| <a id="reason-changes_not_in_force"></a>`changes_not_in_force` | refusal | state | REST 409 | Microscope Not Settled | [`RecordingRefusedError`](#RecordingRefusedError) |
+| <a id="reason-channel_already_in_add"></a>`channel_already_in_add` | refusal | request | REST 422 | Step Not Saved | [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
+| <a id="reason-channel_block_superseded"></a>`channel_block_superseded` | notice | -- | reported, never an answer | Board channel block not read | -- |
+| <a id="reason-channel_block_unusable"></a>`channel_block_unusable` | notice | -- | reported, never an answer | Board channel block unusable | -- |
+| <a id="reason-channel_not_shown"></a>`channel_not_shown` | refusal | state | REST 409 | Another Channel Is Shown | [`HardwareCommandRefusedError`](#HardwareCommandRefusedError) |
+| <a id="reason-channel_rows_skipped"></a>`channel_rows_skipped` | notice | -- | reported, never an answer | Board channels not read | -- |
+| <a id="reason-channel_setting_capped"></a>`channel_setting_capped` | notice | -- | reported, never an answer | Saved channel settings outside this scope's range | -- |
+| <a id="reason-channel_unknown"></a>`channel_unknown` | refusal | request | REST 422 | Not a Channel | [`ArgumentRefusedError`](#ArgumentRefusedError), [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
+| <a id="reason-channels_unresolved"></a>`channels_unresolved` | fault | -- | REST 500 | Scope Model Not Known | [`ConfigurationDefectError`](#ConfigurationDefectError) |
+| <a id="reason-chunk_rejected"></a>`chunk_rejected` | fault | -- | REST 500 | Capture Failed | [`CaptureFailedError`](#CaptureFailedError) |
+| <a id="reason-claim_still_lent"></a>`claim_still_lent` | fault | -- | REST 500 | Run Still Holds the Microscope | [`ClaimStillLentError`](#ClaimStillLentError) |
+| <a id="reason-cleanup_error"></a>`cleanup_error` | fault | -- | REST 500 | Composite Failed | [`CompositeFailedError`](#CompositeFailedError) |
+| <a id="reason-cleanup_failed"></a>`cleanup_failed` | fault | -- | reported, never an answer | Protocol cleanup issues | -- |
+| <a id="reason-client_not_allowed"></a>`client_not_allowed` | refusal | request | REST 403, the server | Client Not Allowed | -- |
+| <a id="reason-collision"></a>`collision` | refusal | request | REST 422 | Output Names Collide | [`PostProcessingRefusedError`](#PostProcessingRefusedError) |
+| <a id="reason-command"></a>`command` | refusal | request | reported, never an answer | Camera Setting Not Readable | -- |
+| <a id="reason-composite_needs_two_channels"></a>`composite_needs_two_channels` | refusal | request | REST 422 | Not Enough Channels | [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
+| <a id="reason-composite_threshold_out_of_range"></a>`composite_threshold_out_of_range` | fault | -- | REST 500 | Configuration Fault | [`ConfigurationDefectError`](#ConfigurationDefectError) |
+| <a id="reason-composite_thresholds_missing"></a>`composite_thresholds_missing` | fault | -- | REST 500 | Configuration Fault | [`ConfigurationDefectError`](#ConfigurationDefectError) |
+| <a id="reason-composite_two_transmitted_channels"></a>`composite_two_transmitted_channels` | refusal | request | REST 422 | One Transmitted Channel | [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
+| <a id="reason-composite_video_channel"></a>`composite_video_channel` | refusal | request | REST 422 | No Video in a Composite | [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
+| <a id="reason-config_unread"></a>`config_unread` | fault | -- | reported, never an answer | Board Config Not Read | -- |
+| <a id="reason-connect_failed"></a>`connect_failed` | fault | -- | reported, never an answer | Connection Failed | -- |
+| <a id="reason-consecutive_scan_failures"></a>`consecutive_scan_failures` | fault | -- | reported, never an answer | Protocol Failed | -- |
+| <a id="reason-control_session_ended"></a>`control_session_ended` | refusal | request | REST 422 | Control Session Ended | [`ControlSessionRefusedError`](#ControlSessionRefusedError) |
+| <a id="reason-control_session_held"></a>`control_session_held` | refusal | state | REST 409 | Under Remote Control | [`ControlSessionRefusedError`](#ControlSessionRefusedError) |
+| <a id="reason-deadline_expired"></a>`deadline_expired` | fault | -- | REST 500 | Capture Failed | [`CaptureFailedError`](#CaptureFailedError) |
+| <a id="reason-disconnect_failed"></a>`disconnect_failed` | fault | -- | REST 500 | Disconnect Failed | [`ScopeDisconnectError`](#ScopeDisconnectError) |
+| <a id="reason-disk_space_critical"></a>`disk_space_critical` | fault | -- | reported, never an answer | Disk Space Critical | -- |
+| <a id="reason-disk_space_insufficient"></a>`disk_space_insufficient` | refusal | state | REST 409 | Not Enough Disk Space | [`PostProcessingRefusedError`](#PostProcessingRefusedError), [`ProtocolRunRefusedError`](#ProtocolRunRefusedError), [`RecordingRefusedError`](#RecordingRefusedError) |
+| <a id="reason-dispatch_refused"></a>`dispatch_refused` | fault | -- | reported, never an answer | Run failed to start | -- |
+| <a id="reason-driver_already_ours"></a>`driver_already_ours` | refusal | request | REST 422 | Camera Driver Not Repaired | [`CameraDriverRepairRefusedError`](#CameraDriverRepairRefusedError) |
+| <a id="reason-driver_declined"></a>`driver_declined` | fault | -- | reported, never an answer | Driver Not Loaded | -- |
+| <a id="reason-driver_failed"></a>`driver_failed` | fault | -- | REST 500 | Motor Command Failed | [`HomingFaultError`](#HomingFaultError), [`MoveFaultError`](#MoveFaultError) |
+| <a id="reason-driver_not_accepted"></a>`driver_not_accepted` | refusal | state | REST 409 | Camera Driver Not Repaired | [`CameraDriverRepairRefusedError`](#CameraDriverRepairRefusedError) |
+| <a id="reason-driver_not_live"></a>`driver_not_live` | fault | -- | REST 500 | Hardware Not Live | [`DriverNotLiveError`](#DriverNotLiveError) |
+| <a id="reason-duplicate_capture_filenames"></a>`duplicate_capture_filenames` | notice | -- | reported, never an answer | Duplicate filenames in protocol | -- |
+| <a id="reason-empty_protocol"></a>`empty_protocol` | refusal | request | REST 422 | No Steps | [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
+| <a id="reason-enum_entry"></a>`enum_entry` | refusal | request | reported, never an answer | Camera Setting Not Readable | -- |
+| <a id="reason-excluded_inputs"></a>`excluded_inputs` | refusal | request | REST 422 | Only Derived Images | [`PostProcessingRefusedError`](#PostProcessingRefusedError) |
+| <a id="reason-exclusive_activity_running"></a>`exclusive_activity_running` | refusal | state | REST 409 | Microscope Busy | [`ControlSessionRefusedError`](#ControlSessionRefusedError), [`DiagnosticRefusedError`](#DiagnosticRefusedError), [`HardwareCommandRefusedError`](#HardwareCommandRefusedError), [`PostProcessingRefusedError`](#PostProcessingRefusedError), [`ProtocolRunRefusedError`](#ProtocolRunRefusedError), [`RecordingRefusedError`](#RecordingRefusedError) |
+| <a id="reason-exposure_at_maximum"></a>`exposure_at_maximum` | notice | -- | reported, never an answer | Exposure at the maximum | -- |
+| <a id="reason-exposure_at_minimum"></a>`exposure_at_minimum` | notice | -- | reported, never an answer | Exposure at the minimum | -- |
+| <a id="reason-exposure_not_recorded"></a>`exposure_not_recorded` | refusal | request | REST 422 | No Exposure Record | [`ArgumentRefusedError`](#ArgumentRefusedError) |
+| <a id="reason-falsifying_change_in_flight"></a>`falsifying_change_in_flight` | refusal | state | REST 409 | Microscope Changing | [`RecordingRefusedError`](#RecordingRefusedError) |
+| <a id="reason-fault_bound"></a>`fault_bound` | refusal | request | REST 422 | Not a Simulated Fault | [`ArgumentRefusedError`](#ArgumentRefusedError) |
+| <a id="reason-fault_unknown"></a>`fault_unknown` | refusal | request | REST 422 | Not a Simulated Fault | [`ArgumentRefusedError`](#ArgumentRefusedError) |
+| <a id="reason-faulted"></a>`faulted` | fault | -- | REST 500 | Move Did Not Complete | [`MoveFaultError`](#MoveFaultError) |
+| <a id="reason-file_exists"></a>`file_exists` | refusal | request | REST 422 | Path Not Available | [`LiveFolderPathRefusedError`](#LiveFolderPathRefusedError) |
+| <a id="reason-file_writer_not_stuck"></a>`file_writer_not_stuck` | refusal | state | REST 409 | File Writer Not Stuck | [`FileWriterNotStuckError`](#FileWriterNotStuckError) |
+| <a id="reason-file_writer_replaced"></a>`file_writer_replaced` | fault | -- | reported, never an answer | File Writer Replaced | -- |
+| <a id="reason-file_writer_stalled"></a>`file_writer_stalled` | fault | -- | reported, never an answer | File Writer Stalled | -- |
+| <a id="reason-files_writing"></a>`files_writing` | refusal | state | REST 409 | Files Still Writing | [`ControlSessionRefusedError`](#ControlSessionRefusedError), [`PostProcessingRefusedError`](#PostProcessingRefusedError), [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
+| <a id="reason-files_writing_stalled"></a>`files_writing_stalled` | refusal | state | REST 409 | File Writer Stalled | [`ControlSessionRefusedError`](#ControlSessionRefusedError), [`PostProcessingRefusedError`](#PostProcessingRefusedError), [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
+| <a id="reason-fit_impossible"></a>`fit_impossible` | refusal | request | REST 422 | Fit Not Possible | [`PostProcessingRefusedError`](#PostProcessingRefusedError) |
+| <a id="reason-focus_kept"></a>`focus_kept` | notice | -- | reported, never an answer | Autofocus Scan Ended Early | -- |
+| <a id="reason-focus_not_given"></a>`focus_not_given` | refusal | request | REST 422 | No Focus Given | [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
+| <a id="reason-focus_not_saved"></a>`focus_not_saved` | refusal | state | REST 409 | No Focus Saved | [`FocusNotSavedError`](#FocusNotSavedError) |
+| <a id="reason-focus_not_written"></a>`focus_not_written` | refusal | state | reported, never an answer | Focus Not Saved | -- |
+| <a id="reason-foreign_origin"></a>`foreign_origin` | refusal | request | REST 403, the server | Foreign Origin | -- |
+| <a id="reason-frame_depth_exceeded"></a>`frame_depth_exceeded` | fault | -- | REST 500 | Frame Depth Exceeded | [`FrameDepthError`](#FrameDepthError) |
+| <a id="reason-frame_refitted"></a>`frame_refitted` | notice | -- | reported, never an answer | Saved frame refitted | -- |
+| <a id="reason-frame_size_unknown"></a>`frame_size_unknown` | refusal | state | REST 409 | Frame Size Not Known | [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
+| <a id="reason-frame_size_unread"></a>`frame_size_unread` | refusal | state | REST 409 | Pixel Size Unknown | [`PixelSizeUnknownError`](#PixelSizeUnknownError) |
+| <a id="reason-frames_unstamped"></a>`frames_unstamped` | fault | -- | reported, never an answer | Recording Saved No Frames | -- |
+| <a id="reason-gain_range_inverted"></a>`gain_range_inverted` | refusal | request | REST 422 | Auto-Gain Range Inverted | [`ArgumentRefusedError`](#ArgumentRefusedError) |
+| <a id="reason-geometry"></a>`geometry` | refusal | request | reported, never an answer | Images Not One Size | -- |
+| <a id="reason-graph_incomplete"></a>`graph_incomplete` | refusal | request | REST 422 | Graph Not Set Up | [`PostProcessingRefusedError`](#PostProcessingRefusedError) |
+| <a id="reason-handle_shared"></a>`handle_shared` | refusal | request | REST 422, the server | Handle Shared | -- |
+| <a id="reason-hardware_disconnected"></a>`hardware_disconnected` | fault | -- | reported, never an answer | Protocol Failed | -- |
+| <a id="reason-has_member"></a>`has_member` | refusal | request | REST 422 | Setting Has Its Own Member | [`ArgumentRefusedError`](#ArgumentRefusedError), [`SettingRefusedError`](#SettingRefusedError) |
+| <a id="reason-high_conversion_gain_unsupported"></a>`high_conversion_gain_unsupported` | refusal | request | REST 422 | Not Available on This Camera | [`CameraSettingUnsupportedError`](#CameraSettingUnsupportedError) |
+| <a id="reason-home_in_flight"></a>`home_in_flight` | refusal | state | REST 409 | Microscope Busy | [`HardwareCommandRefusedError`](#HardwareCommandRefusedError) |
+| <a id="reason-home_not_stoppable"></a>`home_not_stoppable` | refusal | state | REST 409 | Microscope Busy | [`HardwareCommandRefusedError`](#HardwareCommandRefusedError) |
+| <a id="reason-homed"></a>`homed` | notice | state | REST 409 | Hold Ended | [`HoldEndedError`](#HoldEndedError) |
+| <a id="reason-host_only"></a>`host_only` | refusal | request | REST 422 | Setting Not Changed | [`SettingRefusedError`](#SettingRefusedError) |
+| <a id="reason-hyperstack_not_written"></a>`hyperstack_not_written` | fault | -- | reported, never an answer | Hyperstack Not Built | -- |
+| <a id="reason-hyperstacks_saved"></a>`hyperstacks_saved` | notice | -- | reported, never an answer | Hyperstacks Saved | -- |
+| <a id="reason-hyperstacks_saving"></a>`hyperstacks_saving` | notice | -- | reported, never an answer | Saving Hyperstacks | -- |
+| <a id="reason-idempotency_key_reused"></a>`idempotency_key_reused` | refusal | request | REST 422, the server | Idempotency Key Reused | -- |
+| <a id="reason-image_save_failed"></a>`image_save_failed` | fault | -- | REST 500 | Image Save Failed | [`ImageSaveError`](#ImageSaveError) |
+| <a id="reason-input_frames_not_one_size"></a>`input_frames_not_one_size` | fault | -- | reported, never an answer | Hyperstack Not Built | -- |
+| <a id="reason-installation_file_unusable"></a>`installation_file_unusable` | fault | -- | REST 500 | Installation File Unusable | [`InstallationFileError`](#InstallationFileError) |
+| <a id="reason-installation_only"></a>`installation_only` | refusal | request | REST 422 | Setting Not Changed | [`SettingRefusedError`](#SettingRefusedError) |
+| <a id="reason-interlock"></a>`interlock` | fault | -- | reported, never an answer | Protocol Failed -- Stage Interlock | -- |
+| <a id="reason-invalid_path"></a>`invalid_path` | refusal | request | REST 422 | No Folder Given | [`PostProcessingRefusedError`](#PostProcessingRefusedError) |
+| <a id="reason-invalid_request"></a>`invalid_request` | refusal | request | REST 422, the server | Invalid Request | -- |
+| <a id="reason-invalid_setting"></a>`invalid_setting` | refusal | request | REST 422 | Setting Not Usable | [`PostProcessingRefusedError`](#PostProcessingRefusedError) |
+| <a id="reason-keep_awake_refused"></a>`keep_awake_refused` | notice | -- | reported, never an answer | Computer may sleep | -- |
+| <a id="reason-keep_awake_unsupported"></a>`keep_awake_unsupported` | notice | -- | reported, never an answer | Computer may sleep | -- |
+| <a id="reason-labware_not_given"></a>`labware_not_given` | fault | -- | REST 500 | Configuration Fault | [`ConfigurationDefectError`](#ConfigurationDefectError) |
+| <a id="reason-labware_unknown"></a>`labware_unknown` | refusal | request | REST 422 | Labware Not Known | [`CatalogNameRefusedError`](#CatalogNameRefusedError) |
+| <a id="reason-lane_closed"></a>`lane_closed` | fault | -- | REST 500 | Still Running | [`LaneCallStillRunningError`](#LaneCallStillRunningError) |
+| <a id="reason-led_address_unknown"></a>`led_address_unknown` | refusal | request | REST 422 | Not an LED Address | [`ArgumentRefusedError`](#ArgumentRefusedError) |
+| <a id="reason-led_driver_unavailable"></a>`led_driver_unavailable` | fault | -- | reported, never an answer | Not Found on USB | -- |
+| <a id="reason-led_firmware_wedged"></a>`led_firmware_wedged` | fault | -- | reported, never an answer | LED Controller Stuck | -- |
+| <a id="reason-leds_held"></a>`leds_held` | refusal | state | reported, never an answer | LEDs In Use | -- |
+| <a id="reason-lid_open"></a>`lid_open` | fault | -- | REST 500 | Lid Open | [`HomingFaultError`](#HomingFaultError) |
+| <a id="reason-lid_open_before_motion"></a>`lid_open_before_motion` | refusal | state | REST 409 | Lid Open | [`HardwareCommandRefusedError`](#HardwareCommandRefusedError), [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
+| <a id="reason-lid_open_mid_move"></a>`lid_open_mid_move` | notice | state | REST 409 | Lid Open | [`MoveStoppedError`](#MoveStoppedError) |
+| <a id="reason-line_noise_reduction_unsupported"></a>`line_noise_reduction_unsupported` | refusal | request | REST 422 | Not Available on This Camera | [`CameraSettingUnsupportedError`](#CameraSettingUnsupportedError) |
+| <a id="reason-live_folder_file_not_written"></a>`live_folder_file_not_written` | fault | -- | REST 500 | File Not Written | [`LiveFolderFileNotWrittenError`](#LiveFolderFileNotWrittenError) |
+| <a id="reason-logging_configured_otherwise"></a>`logging_configured_otherwise` | refusal | restart | REST 503 | Logging Already Configured | [`LoggingConfigurationRefusedError`](#LoggingConfigurationRefusedError) |
+| <a id="reason-low_system_resources"></a>`low_system_resources` | notice | -- | reported, never an answer | This PC may slow LumaViewPro | -- |
+| <a id="reason-manifest_unreadable"></a>`manifest_unreadable` | refusal | request | REST 422 | Recording Details Unreadable | [`PostProcessingRefusedError`](#PostProcessingRefusedError) |
+| <a id="reason-merge_error"></a>`merge_error` | fault | -- | REST 500 | Composite Failed | [`CompositeFailedError`](#CompositeFailedError) |
+| <a id="reason-merge_failed"></a>`merge_failed` | fault | -- | REST 500 | Composite Failed | [`CompositeFailedError`](#CompositeFailedError) |
+| <a id="reason-merge_not_started"></a>`merge_not_started` | fault | -- | REST 500 | Composite Failed | [`CompositeFailedError`](#CompositeFailedError) |
+| <a id="reason-method_invalid"></a>`method_invalid` | refusal | request | REST 422 | Method Not Usable | [`PostProcessingRefusedError`](#PostProcessingRefusedError) |
+| <a id="reason-method_not_allowed"></a>`method_not_allowed` | refusal | request | REST 405, the server | Method Not Allowed | -- |
+| <a id="reason-method_unreadable"></a>`method_unreadable` | refusal | request | REST 422 | Method File Unreadable | [`PostProcessingRefusedError`](#PostProcessingRefusedError) |
+| <a id="reason-metrics_running"></a>`metrics_running` | refusal | state | REST 409 | Already Started | [`AlreadyStartedError`](#AlreadyStartedError) |
+| <a id="reason-missing_key"></a>`missing_key` | refusal | request | REST 422 | Value Missing | [`ArgumentRefusedError`](#ArgumentRefusedError) |
+| <a id="reason-mixed_input_pixel_types"></a>`mixed_input_pixel_types` | fault | -- | reported, never an answer | Hyperstack Not Built | -- |
+| <a id="reason-mixed_pixel_types"></a>`mixed_pixel_types` | refusal | request | reported, never an answer | Images Not One Pixel Type | -- |
+| <a id="reason-model_named_by_board"></a>`model_named_by_board` | refusal | request | REST 422 | Setting Not Changed | [`SettingRefusedError`](#SettingRefusedError) |
+| <a id="reason-model_unknown"></a>`model_unknown` | refusal | request | REST 422 | Scope Model Not Known | [`CatalogNameRefusedError`](#CatalogNameRefusedError) |
+| <a id="reason-monitor_ended"></a>`monitor_ended` | refusal | restart | REST 503 | Motion Monitor Stopped | [`HardwareCommandRefusedError`](#HardwareCommandRefusedError) |
+| <a id="reason-monitor_ended_mid_move"></a>`monitor_ended_mid_move` | fault | -- | REST 500 | Motion Monitor Stopped | [`MoveFaultError`](#MoveFaultError) |
+| <a id="reason-motion_not_completed"></a>`motion_not_completed` | fault | -- | reported, never an answer | Motion Did Not Complete | -- |
+| <a id="reason-motor_stop_failed"></a>`motor_stop_failed` | fault | -- | REST 500 | Motor Stop Failed | [`MotorStopFailedError`](#MotorStopFailedError) |
+| <a id="reason-name_taken"></a>`name_taken` | refusal | request | REST 422 | Plugin Not Registered | [`PluginRegistrationError`](#PluginRegistrationError) |
+| <a id="reason-names_exhausted"></a>`names_exhausted` | refusal | state | REST 409 | No File Name Free | [`PostProcessingRefusedError`](#PostProcessingRefusedError), [`RecordingRefusedError`](#RecordingRefusedError) |
+| <a id="reason-needs_simulated_camera"></a>`needs_simulated_camera` | refusal | request | REST 422 | Needs the Simulated Camera | [`ArgumentRefusedError`](#ArgumentRefusedError) |
+| <a id="reason-needs_simulated_firmware"></a>`needs_simulated_firmware` | refusal | request | REST 422 | Needs the Simulated Motor Firmware | [`ArgumentRefusedError`](#ArgumentRefusedError) |
+| <a id="reason-needs_simulated_scope"></a>`needs_simulated_scope` | refusal | request | REST 422 | Needs a Simulated Scope | [`ArgumentRefusedError`](#ArgumentRefusedError) |
+| <a id="reason-no_acquiring_channel"></a>`no_acquiring_channel` | refusal | state | REST 409 | No Channel Set to Acquire | [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
+| <a id="reason-no_channel_selected"></a>`no_channel_selected` | refusal | request | REST 422 | No Channel Selected | [`ArgumentRefusedError`](#ArgumentRefusedError) |
+| <a id="reason-no_classic_bindings"></a>`no_classic_bindings` | refusal | request | REST 422 | Camera Driver Not Repaired | [`CameraDriverRepairRefusedError`](#CameraDriverRepairRefusedError) |
+| <a id="reason-no_classic_plugged_in"></a>`no_classic_plugged_in` | refusal | state | REST 409 | Camera Driver Not Repaired | [`CameraDriverRepairRefusedError`](#CameraDriverRepairRefusedError) |
+| <a id="reason-no_composite_config"></a>`no_composite_config` | fault | -- | REST 500 | Composite Failed | [`CompositeFailedError`](#CompositeFailedError) |
+| <a id="reason-no_data"></a>`no_data` | refusal | request | REST 422 | Needed Data Not Found | [`PostProcessingRefusedError`](#PostProcessingRefusedError) |
+| <a id="reason-no_driver"></a>`no_driver` | fault | -- | reported, never an answer | Driver Not Installed | -- |
+| <a id="reason-no_focus_scores"></a>`no_focus_scores` | fault | -- | reported, never an answer | Autofocus Failed | -- |
+| <a id="reason-no_frame"></a>`no_frame` | fault | -- | REST 500 | Capture Failed | [`CaptureFailedError`](#CaptureFailedError) |
+| <a id="reason-no_frame_yet"></a>`no_frame_yet` | refusal | state | REST 503, the server | No Frame Yet | -- |
+| <a id="reason-no_fresh_frame"></a>`no_fresh_frame` | fault | -- | REST 500 | Capture Failed | [`CaptureFailedError`](#CaptureFailedError) |
+| <a id="reason-no_hardware"></a>`no_hardware` | notice | -- | reported, never an answer | No hardware detected | -- |
+| <a id="reason-no_hardware_driver_unavailable"></a>`no_hardware_driver_unavailable` | notice | -- | reported, never an answer | No hardware detected | -- |
+| <a id="reason-no_images"></a>`no_images` | refusal | request | REST 422 | No Images Found | [`PostProcessingRefusedError`](#PostProcessingRefusedError) |
+| <a id="reason-no_room_above_the_floor"></a>`no_room_above_the_floor` | refusal | state | REST 409 | No Room to Find Focus | [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
+| <a id="reason-no_run_dir"></a>`no_run_dir` | fault | -- | REST 500 | Composite Failed | [`CompositeFailedError`](#CompositeFailedError) |
+| <a id="reason-no_scale"></a>`no_scale` | refusal | request | REST 422 | Image Has No Scale | [`PostProcessingRefusedError`](#PostProcessingRefusedError) |
+| <a id="reason-no_such_step"></a>`no_such_step` | refusal | request | REST 422 | No Such Step | [`StepNotFoundError`](#StepNotFoundError) |
+| <a id="reason-no_wire_form"></a>`no_wire_form` | fault | -- | REST 500 | No Wire Form | [`NoWireFormError`](#NoWireFormError) |
+| <a id="reason-none_selected"></a>`none_selected` | refusal | state | REST 409 | Objective Unknown | [`ObjectiveUnknownError`](#ObjectiveUnknownError) |
+| <a id="reason-not_a_file"></a>`not_a_file` | refusal | request | REST 422 | Path Not Available | [`LiveFolderPathRefusedError`](#LiveFolderPathRefusedError) |
+| <a id="reason-not_a_folder"></a>`not_a_folder` | refusal | request | REST 422 | Path Not Available | [`LiveFolderPathRefusedError`](#LiveFolderPathRefusedError) |
+| <a id="reason-not_a_number"></a>`not_a_number` | refusal | request | REST 422 | Not a Number | [`ArgumentRefusedError`](#ArgumentRefusedError), [`SettingRefusedError`](#SettingRefusedError) |
+| <a id="reason-not_a_setting"></a>`not_a_setting` | refusal | request | REST 422 | Not a Setting | [`ArgumentRefusedError`](#ArgumentRefusedError), [`SettingRefusedError`](#SettingRefusedError) |
+| <a id="reason-not_an_installation"></a>`not_an_installation` | refusal | request | REST 422 | Not an Installation | [`ArgumentRefusedError`](#ArgumentRefusedError) |
+| <a id="reason-not_cancelable"></a>`not_cancelable` | refusal | state | REST 409, the server | Not Cancelable | -- |
+| <a id="reason-not_connected"></a>`not_connected` | refusal | restart | REST 503 | Not Connected | [`HardwareCommandRefusedError`](#HardwareCommandRefusedError), [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
+| <a id="reason-not_detected"></a>`not_detected` | fault | -- | reported, never an answer | Not Found on USB | -- |
+| <a id="reason-not_found"></a>`not_found` | refusal | request | REST 404, the server | Not Found | -- |
+| <a id="reason-not_in_catalog"></a>`not_in_catalog` | refusal | state | REST 409 | Objective Unknown | [`ObjectiveUnknownError`](#ObjectiveUnknownError) |
+| <a id="reason-not_injectable_on_board"></a>`not_injectable_on_board` | refusal | request | REST 422 | Fault Not Injectable | [`ArgumentRefusedError`](#ArgumentRefusedError) |
+| <a id="reason-not_offered"></a>`not_offered` | refusal | request | REST 422 | Not One of the Values Offered | [`ArgumentRefusedError`](#ArgumentRefusedError), [`SettingRefusedError`](#SettingRefusedError) |
+| <a id="reason-not_on_this_scope"></a>`not_on_this_scope` | refusal | request | REST 422 | Not on This Microscope | [`HardwareCommandRefusedError`](#HardwareCommandRefusedError), [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
+| <a id="reason-not_read"></a>`not_read` | refusal | request | REST 422 | Value Not Used | [`ArgumentRefusedError`](#ArgumentRefusedError) |
+| <a id="reason-not_readable_now"></a>`not_readable_now` | refusal | state | reported, never an answer | Camera Setting Not Readable | -- |
+| <a id="reason-not_responding"></a>`not_responding` | fault | -- | reported, never an answer | Not Responding | -- |
+| <a id="reason-not_the_activity"></a>`not_the_activity` | refusal | request | REST 422 | Microscope Busy | [`HardwareCommandRefusedError`](#HardwareCommandRefusedError) |
+| <a id="reason-objective_in_several_slots"></a>`objective_in_several_slots` | refusal | request | REST 422 | Objective in Several Slots | [`ArgumentRefusedError`](#ArgumentRefusedError) |
+| <a id="reason-objective_not_given"></a>`objective_not_given` | refusal | request | REST 422 | No Objective Given | [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
+| <a id="reason-objective_not_in_catalog"></a>`objective_not_in_catalog` | refusal | request | REST 422 | Objective Not Known | [`CatalogNameRefusedError`](#CatalogNameRefusedError), [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
+| <a id="reason-objective_not_mounted"></a>`objective_not_mounted` | refusal | state | REST 409 | Objective Not Mounted | [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
+| <a id="reason-objectives_require_turret"></a>`objectives_require_turret` | refusal | request | REST 422 | One Objective At A Time | [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
+| <a id="reason-optics_undeclared"></a>`optics_undeclared` | refusal | request | REST 422 | Pixel Size Unknown | [`PixelSizeUnknownError`](#PixelSizeUnknownError) |
+| <a id="reason-other_led_lit"></a>`other_led_lit` | refusal | state | REST 409 | Another Light Is On | [`HardwareCommandRefusedError`](#HardwareCommandRefusedError), [`RecordingRefusedError`](#RecordingRefusedError) |
+| <a id="reason-out_of_range"></a>`out_of_range` | refusal | request | REST 422 | Value Out of Range | [`ArgumentRefusedError`](#ArgumentRefusedError), [`SettingRefusedError`](#SettingRefusedError) |
+| <a id="reason-out_of_travel"></a>`out_of_travel` | refusal | state | reported, never an answer | Autofocus Not Started | -- |
+| <a id="reason-output_outside_folder"></a>`output_outside_folder` | refusal | request | REST 422 | Output Outside Folder | [`PostProcessingRefusedError`](#PostProcessingRefusedError) |
+| <a id="reason-outside_live_folder"></a>`outside_live_folder` | refusal | request | REST 422 | Path Not Available | [`LiveFolderPathRefusedError`](#LiveFolderPathRefusedError) |
+| <a id="reason-over_budget"></a>`over_budget` | refusal | state | reported, never an answer | Plugin Removed | -- |
+| <a id="reason-overlap_out_of_range"></a>`overlap_out_of_range` | refusal | request | REST 422 | Tile Overlap Out of Range | [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
+| <a id="reason-overloaded"></a>`overloaded` | refusal | state | REST 503, the server | Overloaded | -- |
+| <a id="reason-packages_not_as_pinned"></a>`packages_not_as_pinned` | fault | -- | refuses `import lumascope` | Python Packages Not as Pinned | -- |
+| <a id="reason-path_not_found"></a>`path_not_found` | refusal | request | REST 422 | Path Not Available | [`LiveFolderPathRefusedError`](#LiveFolderPathRefusedError) |
+| <a id="reason-pins_unread"></a>`pins_unread` | fault | -- | refuses `import lumascope` | Python Packages Not as Pinned | -- |
+| <a id="reason-plate_frame_axis"></a>`plate_frame_axis` | refusal | request | REST 422 | Not a Plate Axis | [`ArgumentRefusedError`](#ArgumentRefusedError) |
+| <a id="reason-plugin_failed"></a>`plugin_failed` | fault | -- | reported, never an answer | Plugin Error | -- |
+| <a id="reason-plugin_not_loaded"></a>`plugin_not_loaded` | fault | -- | reported, never an answer | Plugin Not Loaded | -- |
+| <a id="reason-plugins_loaded"></a>`plugins_loaded` | refusal | request | REST 422 | Already Started | [`AlreadyStartedError`](#AlreadyStartedError) |
+| <a id="reason-port"></a>`port` | refusal | request | reported, never an answer | Camera Setting Not Readable | -- |
+| <a id="reason-port_in_use"></a>`port_in_use` | fault | -- | reported, never an answer | Port In Use | -- |
+| <a id="reason-position_lost"></a>`position_lost` | fault | -- | reported, never an answer | Protocol Failed -- Position Lost | -- |
+| <a id="reason-position_not_recorded"></a>`position_not_recorded` | notice | -- | reported, never an answer | Position Not Recorded | -- |
+| <a id="reason-position_out_of_range"></a>`position_out_of_range` | refusal | request | REST 422 | Position Out of Range | [`PositionOutOfRangeError`](#PositionOutOfRangeError) |
+| <a id="reason-position_unknown"></a>`position_unknown` | refusal | state | REST 409 | Scope Not Homed | [`AxisStateUnknownError`](#AxisStateUnknownError), [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
+| <a id="reason-position_unread"></a>`position_unread` | refusal | state | REST 409 | Motor Controller Not Responding | [`HardwareCommandRefusedError`](#HardwareCommandRefusedError) |
+| <a id="reason-position_unread_after_move"></a>`position_unread_after_move` | fault | -- | REST 500 | Motor Position Unknown | [`HomingFaultError`](#HomingFaultError), [`MoveFaultError`](#MoveFaultError) |
+| <a id="reason-positions_outside_travel"></a>`positions_outside_travel` | refusal | request | REST 422 | Positions Outside Stage Travel | [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
+| <a id="reason-positions_unreachable"></a>`positions_unreachable` | refusal | request | REST 422 | Position Not Reachable | [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
+| <a id="reason-post_processing_failed"></a>`post_processing_failed` | fault | -- | REST 500 | Post-Processing Failed | [`PostProcessingFailedError`](#PostProcessingFailedError) |
+| <a id="reason-post_processing_incomplete"></a>`post_processing_incomplete` | fault | -- | REST 500 | Post-Processing Incomplete | [`PostProcessingFailedError`](#PostProcessingFailedError) |
+| <a id="reason-post_processing_running"></a>`post_processing_running` | refusal | state | REST 409 | Post-Processing Running | [`ControlSessionRefusedError`](#ControlSessionRefusedError), [`ProtocolRunRefusedError`](#ProtocolRunRefusedError), [`RecordingRefusedError`](#RecordingRefusedError) |
+| <a id="reason-processor_skipped"></a>`processor_skipped` | fault | -- | reported, never an answer | Post-Processing Skipped | -- |
+| <a id="reason-protocol_data_unreadable"></a>`protocol_data_unreadable` | refusal | request | REST 422 | Protocol Data Unreadable | [`PostProcessingRefusedError`](#PostProcessingRefusedError) |
+| <a id="reason-protocol_invalid"></a>`protocol_invalid` | refusal | request | REST 422 | Protocol Refused | [`ProtocolFormatError`](#ProtocolFormatError) |
+| <a id="reason-protocol_not_loaded"></a>`protocol_not_loaded` | fault | -- | REST 500 | Protocol Not Loaded | [`ProtocolNotLoadedError`](#ProtocolNotLoadedError) |
+| <a id="reason-protocol_not_saved"></a>`protocol_not_saved` | fault | -- | REST 500 | Protocol Not Saved | [`ProtocolNotSavedError`](#ProtocolNotSavedError) |
+| <a id="reason-protocol_source_ambiguous"></a>`protocol_source_ambiguous` | refusal | request | REST 422 | Protocol Source Ambiguous | [`ArgumentRefusedError`](#ArgumentRefusedError) |
+| <a id="reason-protocol_steps_invalid"></a>`protocol_steps_invalid` | notice | -- | reported, never an answer | Protocol has steps that cannot run | -- |
+| <a id="reason-raised"></a>`raised` | refusal | state | reported, never an answer | Plugin Removed | -- |
+| <a id="reason-record_incomplete"></a>`record_incomplete` | fault | -- | reported, never an answer | Protocol Record Incomplete | -- |
+| <a id="reason-record_read_failed"></a>`record_read_failed` | fault | -- | REST 500 | Capture Failed | [`CaptureFailedError`](#CaptureFailedError) |
+| <a id="reason-record_schemas_differ"></a>`record_schemas_differ` | fault | -- | REST 500 | Configuration Fault | [`ConfigurationDefectError`](#ConfigurationDefectError) |
+| <a id="reason-recording_active"></a>`recording_active` | refusal | state | REST 409 | Recording Active | [`ProtocolRunRefusedError`](#ProtocolRunRefusedError), [`RecordingRefusedError`](#RecordingRefusedError) |
+| <a id="reason-recording_details_not_saved"></a>`recording_details_not_saved` | fault | -- | reported, never an answer | Recording details not saved | -- |
+| <a id="reason-recording_finalize_failed"></a>`recording_finalize_failed` | fault | -- | reported, never an answer | Recording Finalize Failed | -- |
+| <a id="reason-recording_saved_late"></a>`recording_saved_late` | notice | -- | reported, never an answer | Recording Saved Slowly | -- |
+| <a id="reason-register"></a>`register` | refusal | request | reported, never an answer | Camera Setting Not Readable | -- |
+| <a id="reason-released"></a>`released` | notice | state | REST 409 | Hold Ended | [`HoldEndedError`](#HoldEndedError) |
+| <a id="reason-repair_declined"></a>`repair_declined` | refusal | state | REST 409 | Camera Driver Not Repaired | [`CameraDriverRepairRefusedError`](#CameraDriverRepairRefusedError) |
+| <a id="reason-repair_needs_driver_package"></a>`repair_needs_driver_package` | refusal | request | REST 422 | Camera Driver Not Repaired | [`CameraDriverRepairRefusedError`](#CameraDriverRepairRefusedError) |
+| <a id="reason-repair_needs_installed_build"></a>`repair_needs_installed_build` | refusal | request | REST 422 | Camera Driver Not Repaired | [`CameraDriverRepairRefusedError`](#CameraDriverRepairRefusedError) |
+| <a id="reason-repair_needs_windows"></a>`repair_needs_windows` | refusal | request | REST 422 | Camera Driver Not Repaired | [`CameraDriverRepairRefusedError`](#CameraDriverRepairRefusedError) |
+| <a id="reason-rest_namespace_reserved"></a>`rest_namespace_reserved` | refusal | request | REST 422 | Plugin Not Registered | [`PluginRegistrationError`](#PluginRegistrationError) |
+| <a id="reason-rest_server_not_started"></a>`rest_server_not_started` | fault | -- | REST 500 | REST Server Not Started | [`RestServerNotStartedError`](#RestServerNotStartedError) |
+| <a id="reason-results_unreadable"></a>`results_unreadable` | refusal | request | REST 422 | Results File Unreadable | [`PostProcessingRefusedError`](#PostProcessingRefusedError) |
+| <a id="reason-route_shadowed"></a>`route_shadowed` | fault | -- | REST 500 | Configuration Fault | [`ConfigurationDefectError`](#ConfigurationDefectError) |
+| <a id="reason-run_dir_init_failed"></a>`run_dir_init_failed` | fault | -- | reported, never an answer | Run failed to start | -- |
+| <a id="reason-run_loop_crashed"></a>`run_loop_crashed` | fault | -- | reported, never an answer | Protocol Crashed | -- |
+| <a id="reason-run_not_completed"></a>`run_not_completed` | fault | -- | REST 500 | Composite Failed | [`CompositeFailedError`](#CompositeFailedError) |
+| <a id="reason-run_writes_ended"></a>`run_writes_ended` | refusal | state | reported, never an answer | Not Saved | -- |
+| <a id="reason-safety_off_failed"></a>`safety_off_failed` | fault | -- | reported, never an answer | LED Safety Off Not Confirmed | -- |
+| <a id="reason-schedule_not_runnable"></a>`schedule_not_runnable` | refusal | request | REST 422 | Protocol Refused | [`ProtocolScheduleRefusedError`](#ProtocolScheduleRefusedError) |
+| <a id="reason-scope_composed"></a>`scope_composed` | refusal | request | REST 422 | Already Started | [`AlreadyStartedError`](#AlreadyStartedError) |
+| <a id="reason-scope_disconnected"></a>`scope_disconnected` | refusal | restart | REST 503 | Not Connected | [`HardwareCommandRefusedError`](#HardwareCommandRefusedError) |
+| <a id="reason-scope_in_use"></a>`scope_in_use` | refusal | state | REST 409 | Microscope In Use | [`ScopeInUseError`](#ScopeInUseError) |
+| <a id="reason-scope_model_deferred"></a>`scope_model_deferred` | notice | -- | reported, never an answer | Scope model saved | -- |
+| <a id="reason-scope_not_composed"></a>`scope_not_composed` | fault | -- | REST 500 | Configuration Fault | [`ConfigurationDefectError`](#ConfigurationDefectError) |
+| <a id="reason-sequence_name_invalid"></a>`sequence_name_invalid` | refusal | request | REST 422 | Run Name Not Valid | [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
+| <a id="reason-session_closing"></a>`session_closing` | refusal | restart | REST 503, the server | Closing | [`SessionClosingError`](#SessionClosingError) |
+| <a id="reason-settings_file_not_replaced"></a>`settings_file_not_replaced` | fault | -- | REST 500 | Settings File Not Replaced | [`SettingsFileNotReplacedError`](#SettingsFileNotReplacedError) |
+| <a id="reason-settings_file_not_written"></a>`settings_file_not_written` | fault | -- | reported, never an answer | Settings File Not Written | -- |
+| <a id="reason-settings_file_unreadable"></a>`settings_file_unreadable` | fault | -- | REST 500 | Settings File Unreadable | [`SettingsFileError`](#SettingsFileError) |
+| <a id="reason-settings_not_prepared"></a>`settings_not_prepared` | fault | -- | REST 500 | Configuration Fault | [`ConfigurationDefectError`](#ConfigurationDefectError) |
+| <a id="reason-settings_provisional"></a>`settings_provisional` | notice | -- | reported, never an answer | Settings not saved | -- |
+| <a id="reason-settings_unmeasured"></a>`settings_unmeasured` | notice | -- | reported, never an answer | Settings not saved | -- |
+| <a id="reason-settled_by_its_producer"></a>`settled_by_its_producer` | refusal | request | reported, never an answer | Operation Settle Refused | -- |
+| <a id="reason-simulator_tier_fallback"></a>`simulator_tier_fallback` | notice | -- | reported, never an answer | Simulator on the Fast Tier | -- |
+| <a id="reason-single_scan"></a>`single_scan` | notice | -- | reported, never an answer | Single Scan | -- |
+| <a id="reason-slot_not_holding_objective"></a>`slot_not_holding_objective` | refusal | request | REST 422 | Slot Does Not Hold That Objective | [`ArgumentRefusedError`](#ArgumentRefusedError) |
+| <a id="reason-slot_required"></a>`slot_required` | refusal | request | REST 422 | Turret Slot Not Named | [`ArgumentRefusedError`](#ArgumentRefusedError) |
+| <a id="reason-slot_unassigned"></a>`slot_unassigned` | refusal | state | REST 409 | Objective Unknown | [`ObjectiveUnknownError`](#ObjectiveUnknownError) |
+| <a id="reason-slot_unknown"></a>`slot_unknown` | refusal | state | REST 409 | Objective Unknown | [`ObjectiveUnknownError`](#ObjectiveUnknownError) |
+| <a id="reason-slow_file_writes"></a>`slow_file_writes` | notice | -- | reported, never an answer | Very Slow File Writes | -- |
+| <a id="reason-stage_stopped"></a>`stage_stopped` | notice | -- | reported, never an answer | Stopped | -- |
+| <a id="reason-stage_unpowered"></a>`stage_unpowered` | fault | -- | reported, never an answer | No Stage Power | -- |
+| <a id="reason-stage_unpowered_before_motion"></a>`stage_unpowered_before_motion` | refusal | state | REST 409 | No Stage Power | [`HardwareCommandRefusedError`](#HardwareCommandRefusedError), [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
+| <a id="reason-stalled"></a>`stalled` | fault | -- | REST 500 | Motor Axis Stalled | [`MoveFaultError`](#MoveFaultError) |
+| <a id="reason-start_failed"></a>`start_failed` | fault | -- | reported, never an answer | Run failed to start | -- |
+| <a id="reason-status_unread"></a>`status_unread` | fault | -- | REST 500 | Motor Position Unknown | [`MoveFaultError`](#MoveFaultError) |
+| <a id="reason-step_position_missing"></a>`step_position_missing` | refusal | request | REST 422 | Step Has No Position | [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
+| <a id="reason-step_value_refused"></a>`step_value_refused` | refusal | request | REST 422 | Step Not Changed | [`StepEditRefusedError`](#StepEditRefusedError) |
+| <a id="reason-still_moving"></a>`still_moving` | quiet outcome | state | REST 409 | Still Moving | [`MoveWaitExpiredError`](#MoveWaitExpiredError) |
+| <a id="reason-still_running"></a>`still_running` | quiet outcome | state | REST 409 | Still Going | [`OperationWaitExpiredError`](#OperationWaitExpiredError), [`RunWaitExpiredError`](#RunWaitExpiredError) |
+| <a id="reason-stimulation_not_performed"></a>`stimulation_not_performed` | refusal | request | REST 422 | Protocol Refused | [`ProtocolAsksForStimulationError`](#ProtocolAsksForStimulationError) |
+| <a id="reason-stopped"></a>`stopped` | notice | state | REST 409 | Stopped | [`HoldEndedError`](#HoldEndedError), [`HomingStoppedError`](#HomingStoppedError), [`MoveStoppedError`](#MoveStoppedError) |
+| <a id="reason-stored_setting_replaced"></a>`stored_setting_replaced` | notice | -- | reported, never an answer | Saved settings replaced | -- |
+| <a id="reason-superseded"></a>`superseded` | notice | state | REST 409 | Move Stopped | [`HoldEndedError`](#HoldEndedError), [`MoveStoppedError`](#MoveStoppedError) |
+| <a id="reason-support_report_not_saved"></a>`support_report_not_saved` | fault | -- | REST 500 | Support Report Not Saved | [`SupportReportNotSavedError`](#SupportReportNotSavedError) |
+| <a id="reason-swap_in_delivery"></a>`swap_in_delivery` | refusal | request | REST 422 | Blocking Call Refused | [`BlockingCallRefusedError`](#BlockingCallRefusedError) |
+| <a id="reason-sweep_run_ended"></a>`sweep_run_ended` | quiet outcome | state | reported, never an answer | Autofocus Not Started | -- |
+| <a id="reason-sweep_stopped"></a>`sweep_stopped` | quiet outcome | state | reported, never an answer | Autofocus Stopped | -- |
+| <a id="reason-tail_id_mode_unknown"></a>`tail_id_mode_unknown` | fault | -- | REST 500 | Configuration Fault | [`ConfigurationDefectError`](#ConfigurationDefectError) |
+| <a id="reason-tiles_outside_travel"></a>`tiles_outside_travel` | refusal | request | REST 422 | Tiles Outside Stage Travel | [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
+| <a id="reason-tiling_scale_unknown"></a>`tiling_scale_unknown` | refusal | request | REST 422 | Tiling Not Available | [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
+| <a id="reason-tiling_unknown"></a>`tiling_unknown` | refusal | request | REST 422 | Tiling Not Available | [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
+| <a id="reason-travel_exhausted"></a>`travel_exhausted` | fault | -- | reported, never an answer | Autofocus Failed | -- |
+| <a id="reason-turret_objectives_unassigned"></a>`turret_objectives_unassigned` | refusal | state | REST 409 | Turret Configuration Required | [`ArgumentRefusedError`](#ArgumentRefusedError), [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
+| <a id="reason-turret_slot_ambiguous"></a>`turret_slot_ambiguous` | refusal | state | REST 409 | Turret Slot Not Chosen | [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
+| <a id="reason-turret_slot_reassigned"></a>`turret_slot_reassigned` | refusal | state | REST 409 | Turret Slot Reassigned | [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
+| <a id="reason-unexpected_error"></a>`unexpected_error` | fault | -- | reported, never an answer | Autofocus Failed | -- |
+| <a id="reason-unknown_save_encoding"></a>`unknown_save_encoding` | fault | -- | REST 500 | Capture Failed | [`CaptureFailedError`](#CaptureFailedError) |
+| <a id="reason-unreadable"></a>`unreadable` | refusal | request | REST 422 | Image Not Readable | [`PostProcessingRefusedError`](#PostProcessingRefusedError) |
+| <a id="reason-unreadable_input_frame"></a>`unreadable_input_frame` | fault | -- | reported, never an answer | Hyperstack Not Built | -- |
+| <a id="reason-unsupported_media_type"></a>`unsupported_media_type` | refusal | request | REST 415, the server | Unsupported Media Type | -- |
+| <a id="reason-unsupported_source_format"></a>`unsupported_source_format` | refusal | request | REST 422 | Source Format Not Supported | [`PostProcessingRefusedError`](#PostProcessingRefusedError) |
+| <a id="reason-validation_crashed"></a>`validation_crashed` | fault | -- | REST 500 | Cannot validate protocol | [`RunCheckFailedError`](#RunCheckFailedError) |
+| <a id="reason-validation_failed"></a>`validation_failed` | refusal | request | REST 422 | Validation failed | [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
+| <a id="reason-value_clamped"></a>`value_clamped` | notice | -- | reported, never an answer | Set at the hardware limit | -- |
+| <a id="reason-values_out_of_range"></a>`values_out_of_range` | refusal | request | REST 422 | Protocol Values Out of Range | [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
+| <a id="reason-video_frames_dropped"></a>`video_frames_dropped` | fault | -- | reported, never an answer | Video Frames Dropped | -- |
+| <a id="reason-video_not_finished"></a>`video_not_finished` | fault | -- | reported, never an answer | Video Not Finished | -- |
+| <a id="reason-video_writer_died"></a>`video_writer_died` | fault | -- | reported, never an answer | Recording Failed | -- |
+| <a id="reason-wait_on_ui_thread"></a>`wait_on_ui_thread` | refusal | request | REST 422 | Blocking Call Refused | [`BlockingCallRefusedError`](#BlockingCallRefusedError) |
+| <a id="reason-well_unknown"></a>`well_unknown` | refusal | request | REST 422 | Not a Well | [`ArgumentRefusedError`](#ArgumentRefusedError) |
+| <a id="reason-windows_update_can_stop_a_run"></a>`windows_update_can_stop_a_run` | notice | -- | reported, never an answer | Windows Can Stop a Run | -- |
+| <a id="reason-write_batch_abandoned"></a>`write_batch_abandoned` | fault | -- | reported, never an answer | Run Images Not Saved | -- |
+| <a id="reason-write_batch_disk_full"></a>`write_batch_disk_full` | fault | -- | reported, never an answer | Run Images Not Saved | -- |
+| <a id="reason-write_batch_not_taken"></a>`write_batch_not_taken` | fault | -- | reported, never an answer | Run Images Not Saved | -- |
+| <a id="reason-write_batch_save_failed"></a>`write_batch_save_failed` | fault | -- | reported, never an answer | Run Images Not Saved | -- |
+| <a id="reason-write_batch_timeout"></a>`write_batch_timeout` | fault | -- | reported, never an answer | Run Images Not Saved | -- |
+| <a id="reason-write_batch_video_unfinished"></a>`write_batch_video_unfinished` | fault | -- | reported, never an answer | Run Images Not Saved | -- |
+| <a id="reason-write_failed"></a>`write_failed` | fault | -- | reported, never an answer | Recording Stopped | -- |
+| <a id="reason-write_in_flight"></a>`write_in_flight` | refusal | state | REST 409 | Microscope Busy | [`ControlSessionRefusedError`](#ControlSessionRefusedError) |
+| <a id="reason-writer_shut_down"></a>`writer_shut_down` | refusal | state | reported, never an answer | Not Saved | -- |
+| <a id="reason-writes_abandoned"></a>`writes_abandoned` | refusal | state | reported, never an answer | Not Saved | -- |
+| <a id="reason-wrong_argument_type"></a>`wrong_argument_type` | refusal | request | REST 422 | Wrong Type of Argument | [`ArgumentTypeRefusedError`](#ArgumentTypeRefusedError) |
+| <a id="reason-wrong_extension"></a>`wrong_extension` | refusal | request | REST 422 | Path Not Available | [`LiveFolderPathRefusedError`](#LiveFolderPathRefusedError) |
+| <a id="reason-wrong_host"></a>`wrong_host` | refusal | request | REST 421, the server | Wrong Host | -- |
+| <a id="reason-wrong_kind"></a>`wrong_kind` | refusal | request | REST 422 | Wrong Kind of Value | [`ArgumentRefusedError`](#ArgumentRefusedError), [`SettingRefusedError`](#SettingRefusedError) |
+| <a id="reason-z_left_at_search_position"></a>`z_left_at_search_position` | fault | -- | reported, never an answer | Z Position Not Restored | -- |
+| <a id="reason-zslices_outside_travel"></a>`zslices_outside_travel` | refusal | request | REST 422 | Z-Stack Outside Z Travel | [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
+| <a id="reason-zstack_not_configured"></a>`zstack_not_configured` | refusal | request | REST 422 | Z-Stack Not Configured | [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
+| <a id="reason-zstack_reference_unchecked"></a>`zstack_reference_unchecked` | fault | -- | REST 500 | Configuration Fault | [`ConfigurationDefectError`](#ConfigurationDefectError) |
 
 ## Routes
 

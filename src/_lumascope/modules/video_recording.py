@@ -360,7 +360,7 @@ class RecordingFinished:
             failed is told on its own; an MP4 whose close failed is named, as
             it is the only copy of what was captured. Empty when nothing was
             written, or when the finish failed before the recording's
-            result was read (``RecordingFinalizeError``). After a discard
+            result was read (``'recording_finalize_failed'``). After a discard
             (``ScopeSession.discard_pending_video``) a frame that was being
             written as it was asked, one per writer at most, may be on disk
             and not named here.

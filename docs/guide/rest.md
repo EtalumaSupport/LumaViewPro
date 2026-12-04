@@ -344,8 +344,7 @@ words. An outcome that declares no reason is `type` `about:blank`.
 
 The status is the outcome's [cause](concepts.md#outcomes), or the server's own
 refusal's. Every reason and its status is in the reference's
-[table](../api-reference.md#ServerRefusedError) and
-[Outcomes](../api-reference.md#outcomes).
+[Every reason](../api-reference.md#every-reason).
 
 | Status | Means |
 |---|---|

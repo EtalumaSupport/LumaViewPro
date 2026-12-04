@@ -570,12 +570,12 @@ class Status:
             motion has ended.
         slow_camera_stop: The camera's slow stop (``SlowCameraStop``): the
             first stop this session that outlasted the camera's maximum
-            exposure by 5 s, told then as ``CameraStopStalledNotice``. None
+            exposure by 5 s, told then as ``'camera_stop_stalled'``. None
             until one is told.
         simulator_tier: The tier the simulated scope runs on: the
             ``simulator_tier`` setting's, or ``fast`` where this computer has
             no MicroPython runtime for it, told then as
-            ``SimulatorTierFallbackNotice``. None on a real scope.
+            ``'simulator_tier_fallback'``. None on a real scope.
     """
 
     live_work: LiveWork
@@ -2028,7 +2028,7 @@ class ScopeSession:
                 installation's ``user_settings_file(source_path)``. None (the default)
                 saves nothing: a script's or a test's handed dict stays in
                 memory. Writes are kept unsaved, and the session says so
-                once (``SettingsNotSavedNotice``), while the settings are
+                once (``'settings_provisional'`` or ``'settings_unmeasured'``), while the settings are
                 provisional or when the scope found no hardware at
                 bring-up. Saving starts once the scope is up, so a factory
                 that raises writes no file.
@@ -2699,7 +2699,7 @@ class ScopeSession:
 
         Display hints for a control, never a bound: a typed value may exceed
         either, up to the camera's or the LED board's limit; past it the
-        write sets the limit and tells ``ValueClampedNotice``. In-process
+        write sets the limit and tells it, ``'value_clamped'``. In-process
         only: a wire client reads the bounds in
         ``scope.camera.setting_limits`` and ``scope.capabilities.led_max_ma``.
         The illumination maximum is None for a channel with no LED on this
@@ -2812,6 +2812,9 @@ class ScopeSession:
             ProtocolFormatError: The file is not a protocol LumaViewPro can
                 take, or names a plate this installation's labware catalog
                 does not have; refused before any protocol exists.
+            ProtocolAsksForStimulationError: ``'stimulation_not_performed'``,
+                a ``ProtocolFormatError``: the file asks for stimulation,
+                which this release does not perform.
             ProtocolRunRefusedError: ``'objective_not_mounted'``,
                 ``'objectives_require_turret'``,
                 ``'turret_objectives_unassigned'`` or
@@ -2915,7 +2918,7 @@ class ScopeSession:
         exposure beside it is those values with the camera's loop off, and
         alone keeps what the loop reached (``channel_auto_gain_lock``); a
         value past the hardware's limit is set at it and told
-        (``ValueClampedNotice``); a channel set to acquire stops stimulating.
+        (``'value_clamped'``); a channel set to acquire stops stimulating.
         While a run or a diagnostic
         holds the scope the rows are stored only, and its end puts the shown
         channel on.
@@ -3108,7 +3111,7 @@ class ScopeSession:
         for a focus, and the stored auto-gain range for auto-gain turned on.
         A gain or exposure past the attached camera's range, a current above
         the LED board's maximum, or a sum above 100 is then set at the limit,
-        stored so, and told once (``ValueClampedNotice``). Then, for the shown
+        stored so, and told once (``'value_clamped'``). Then, for the shown
         channel, the camera takes the gain, exposure and auto-gain, and an
         illumination goes on its lit LED, before anything is stored, so a
         value the camera or the LED refuses is not stored and the earlier
@@ -3322,7 +3325,7 @@ class ScopeSession:
                 0 to 30 days; 0, the default, gives each grab one try.
             frames_summed: How many frames are summed into the image; above
                 100, 100 are, the record's ``frames_summed`` says 100, and the
-                capture, once taken, reports one ``ValueClampedNotice``.
+                capture, once taken, reports one ``'value_clamped'`` notice.
             sum_delay_s: The wait, in seconds, between summed frames.
             sum_iteration_callback: Called after each summed frame with how
                 far the sum has got (``SumProgress``), on the camera's lane;
@@ -3370,6 +3373,9 @@ class ScopeSession:
                 whether it took it is not known; ``'camera_read_failed'``, the
                 camera's gain and exposure range could not be read, so none
                 was sent. Nothing was captured.
+            FrameDepthError: ``'frame_depth_exceeded'``, the frame holds a value
+                above the significant bits it states, so it cannot be
+                scaled; a fault in what wrote it.
         """
         for name, value in (('timeout_s', timeout_s), ('sum_delay_s', sum_delay_s)):
             refuse_unless_wait_s(value, name)
@@ -4369,7 +4375,7 @@ class ScopeSession:
                 step would store in its channels is outside its channel
                 setting's range, each named by column and bound. Nothing
                 changes. A value past the hardware's limit is stored at the
-                limit and told (``ValueClampedNotice``).
+                limit and told, a ``value_clamped`` notice, not refused.
             ArgumentRefusedError: ``'channel_unknown'``, the step's color is
                 not a channel; ``'gain_range_inverted'``, the step turns
                 auto-gain on while the stored auto-gain range has its minimum
@@ -5335,7 +5341,7 @@ class ScopeSession:
         light the LED refuses stores nothing, and the camera is put back on
         the stored values (``apply_channel_camera``). Then every value is
         stored (``_write_channel_fields``), and the values set at a limit
-        are told once (``ValueClampedNotice``), each by its ``ChannelSettings``
+        are told once (``'value_clamped'``), each by its ``ChannelSettings``
         field (``frames_summed``, not ``sum``). While a run or a diagnostic
         holds the scope the values are stored only, and its end puts the
         shown channel on (``_apply_shown_channel``).
@@ -5915,7 +5921,7 @@ class ScopeSession:
         there; the saved one stays as it was.
 
         A model that is not the one running is reported as a
-        ``ScopeModelDeferredNotice``, ``'scope_model_deferred'``, so every
+        notice, ``'scope_model_deferred'``, so every
         client hears that it applies at the next start.
 
         Args:
@@ -6664,7 +6670,7 @@ class ScopeSession:
         ``bring_up_record.settings_set_aside`` is not None: the user's
         current.json could not be used and no one has decided its fate, so
         accepted writes are kept in memory and not saved
-        (``SettingsNotSavedNotice``).
+        (``'settings_provisional'``).
 
         Moves the unusable current.json aside (renamed, never deleted --
         it is the user's only copy) so a fresh one can take its place,
@@ -7897,7 +7903,7 @@ class ScopeSession:
 
         Read once a session, over the window from ``create`` to the end of
         the first startup motion that ends as the motion's own (homed, a
-        reported failed home, a skip, STOP). ``LowSystemResourcesNotice``
+        reported failed home, a skip, STOP). ``'low_system_resources'``
         was told then when anything in it was past its line; a client that
         connected afterwards reads it here, or in ``status``.
 

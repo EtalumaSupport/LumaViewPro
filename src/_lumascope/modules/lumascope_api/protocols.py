@@ -1398,7 +1398,7 @@ class ProtocolsAPI:
 
         Returns:
             ``(where, setting, asked, applied)`` for each value set at a
-            limit, as ``ValueClampedNotice`` lists them.
+            limit, as the ``'value_clamped'`` notice lists them.
 
         Raises:
             ProtocolRunRefusedError: ``'camera_range_unread'``, the camera's

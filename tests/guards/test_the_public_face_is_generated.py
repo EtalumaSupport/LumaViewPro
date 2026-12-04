@@ -14,6 +14,11 @@ A user writes ``from lumascope import X`` for every published name
    name.
 3. **One root.** Every published exception is a ``LumascopeError``, so
    ``except LumascopeError`` catches whatever the API raises on purpose.
+   An outcome class is published by ``tests.api_reference.published_outcomes``'
+   rule: named by a published member's ``Raises:`` or a door's, raised
+   before a member's body (``RAISED_BEFORE_A_BODY``, each held still raised
+   there), or a base of one of those. Every other outcome is only reported
+   or caught inside the API, and no caller can hold its class.
 4. **No cycle, and first-party code pays nothing.** No ``_lumascope``
    module imports ``lumascope``, and importing an internal module does not
    load it.
@@ -25,6 +30,8 @@ command: ``python -m _lumascope.rest`` runs nothing.
 from __future__ import annotations
 
 import ast
+import dataclasses
+import datetime
 import difflib
 import importlib
 import os
@@ -37,8 +44,9 @@ import pytest
 
 from _lumascope.lib.lumascope_error import LumascopeError
 from _lumascope.modules import wire_encoding
-from _lumascope.modules.api_surface import api
-from tests.api_reference import declared, published
+from _lumascope.modules.api_surface import api, api_fields
+from _lumascope.modules.exceptions import ArgumentTypeRefusedError
+from tests.api_reference import RAISED_BEFORE_A_BODY, declared, published
 from tests.ast_seams import REPO_ROOT, MemberNames, tracked_files
 from tests.marked_set import Marked, declared_classes, marked_set
 from tests.public_face import FACE, REGENERATE, WRITE, face_text, homes
@@ -141,6 +149,58 @@ def test_the_face_publishes_the_declared_set_and_nothing_else(
         and name not in expected
     )
     assert not extra, f'public names the face holds outside __all__: {extra}'
+
+
+class _Taker:
+    """A published member that takes a count, and says whether its body ran."""
+
+    ran = False
+
+    @api
+    def take(self, count: int) -> None:
+        """Take *count*.
+
+        Raises:
+            Nothing.
+        """
+        type(self).ran = True
+
+
+@api_fields('wait')
+@dataclasses.dataclass
+class _Waited:
+    """A record holding a ``timedelta``, which has no plain form."""
+
+    wait: datetime.timedelta
+
+
+def _refused_before_the_body() -> type[BaseException]:
+    with pytest.raises(ArgumentTypeRefusedError) as refused:
+        _Taker().take('three')
+    assert not _Taker.ran, 'the body ran: the argument was refused after it, not before'
+    return refused.type
+
+
+def _refused_by_to_dict() -> type[BaseException]:
+    with pytest.raises(wire_encoding.NoWireFormError) as refused:
+        _Waited(datetime.timedelta(seconds=1)).to_dict()
+    return refused.type
+
+
+# Each class published because it is raised before a member's body, with
+# the call that raises it there.
+_RAISED_THERE = {
+    'ArgumentTypeRefusedError': _refused_before_the_body,
+    'NoWireFormError': _refused_by_to_dict,
+}
+
+
+def test_each_outcome_published_for_a_raise_before_a_body_is_raised_there(
+    face: types.ModuleType,
+) -> None:
+    assert _RAISED_THERE.keys() == RAISED_BEFORE_A_BODY.keys()
+    for name, raise_it in _RAISED_THERE.items():
+        assert raise_it() is getattr(face, name), name
 
 
 def test_every_published_exception_is_a_lumascope_error(face: types.ModuleType) -> None:
