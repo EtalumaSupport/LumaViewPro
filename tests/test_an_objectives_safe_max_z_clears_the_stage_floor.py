@@ -6,7 +6,8 @@ objective mounted (the bound a focus scan climbs to): the stage floor's
 focus, from the unit's motor config (4 mm on the EL-0940 scopes, 2 mm on
 the LS720), plus the objective's working distance, less 1 mm, and never
 past Z's travel limit (EL-0940 14 mm; LS720 12.03 mm less its 0.2 mm
-switch back-off and 1 mm margin, 10.83 mm).
+switch back-off and 1 mm margin, 10.83 mm). `MotionAPI.floor_focus_z_um`
+answers the floor it counts from, where a focus search starts.
 
 The values are written out, not computed, so a change to the floor, the
 margin, the cap or a working distance fails here by name. On the
@@ -68,6 +69,14 @@ def test_each_objectives_safe_max_z_on_each_board(make_session):
     assert answered == pytest.approx(SAFE_MAX_Z_UM, abs=0.01)
 
 
+def test_the_floor_focus_is_the_units_own_on_each_board(make_session):
+    floors = {
+        model: make_session(model).scope.motion.floor_focus_z_um for model in ('LS850T', 'LS720')
+    }
+
+    assert floors == {'LS850T': 4000.0, 'LS720': 2000.0}
+
+
 def test_the_units_floor_moves_every_safe_max_z_with_it(make_session):
     motion = make_session('LS850T', board_block={'Z Focus on Stage Floor': {'Z': 5.0}}).scope.motion
 
@@ -94,10 +103,12 @@ def test_the_el0940_driver_on_its_firmware_and_the_null_board_answer_the_floor()
         NullMotionBoard().floor_focus_z_um()
 
 
-def test_a_scope_with_no_z_has_no_safe_max_z(make_session):
+def test_a_scope_with_no_z_has_no_safe_max_z_and_no_floor(make_session):
     motion = make_session('LS620').scope.motion
 
     with pytest.raises(HardwareCommandRefusedError) as refused:
         motion.safe_max_z_um('10x Oly')
+    with pytest.raises(HardwareCommandRefusedError) as no_floor:
+        _ = motion.floor_focus_z_um
 
-    assert refused.value.reason == 'axis_absent'
+    assert (refused.value.reason, no_floor.value.reason) == ('axis_absent', 'axis_absent')

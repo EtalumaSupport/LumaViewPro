@@ -6852,6 +6852,7 @@ form, `move_*` or `home`, waits and is in-process only.
 | [`axes_without_position`](#MotionAPI.axes_without_position) | Which of this scope's axes do not know their position, and why. |
 | [`axis_limits`](#MotionAPI.axis_limits) | Get the travel limits for an axis, in um. |
 | [`axis_positions`](#MotionAPI.axis_positions) | Every stage axis's state and its position, or None where the position is not known. |
+| [`floor_focus_z_um`](#MotionAPI.floor_focus_z_um) | The Z, in um, at which the optics focus on the stage floor. |
 | [`home`](#MotionAPI.home) | Home the given axis set, and wait for it. |
 | [`start_home`](#MotionAPI.start_home) | Start the home `home` runs, without waiting for it; returns its `Operation`. |
 | [`jog_step_um`](#MotionAPI.jog_step_um) | The jog step for `axis` under the active objective. |
@@ -7026,6 +7027,32 @@ No serial I/O.
 **Returns**
 
 dict[StageAxis, AxisPosition]: Stage axis to (state, position), in the scope's axis order.
+
+<a id="MotionAPI.floor_focus_z_um"></a>
+### `MotionAPI.floor_focus_z_um`
+
+```python
+floor_focus_z_um: float  # property
+```
+
+Marks: reads (changes nothing).  
+Route: `GET /api/v1/scope/motion/floor_focus_z_um`.
+
+The Z, in um, at which the optics focus on the stage floor.
+
+The unit's calibration from its motor config (4 mm on the EL-0940
+scopes, 2 mm on the LS720), a commanded Z after the home. Nothing
+to focus on lies below it, so a focus search starts here, and
+`safe_max_z_um` counts every objective's clearance from it.
+
+**Raises**
+
+- `HardwareCommandRefusedError`: `'not_connected'` or `'axis_absent'`, no motor controller or no Z; a scope that cannot move Z has no floor to answer with.
+
+**Outcomes by REST status**
+
+- 422: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `axis_absent`
+- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): `not_connected`
 
 <a id="MotionAPI.home"></a>
 ### `MotionAPI.home`
@@ -18342,6 +18369,7 @@ Each member's route. The server's own (jobs, handles, events, the live view, fil
 | `GET` | `/api/v1/scope/motion/axes_without_position` | [`MotionAPI.axes_without_position`](#MotionAPI.axes_without_position) |
 | `GET` | `/api/v1/scope/motion/axis_limits` | [`MotionAPI.axis_limits`](#MotionAPI.axis_limits) |
 | `GET` | `/api/v1/scope/motion/axis_positions` | [`MotionAPI.axis_positions`](#MotionAPI.axis_positions) |
+| `GET` | `/api/v1/scope/motion/floor_focus_z_um` | [`MotionAPI.floor_focus_z_um`](#MotionAPI.floor_focus_z_um) |
 | `GET` | `/api/v1/scope/motion/jog_step_um` | [`MotionAPI.jog_step_um`](#MotionAPI.jog_step_um) |
 | `GET` | `/api/v1/scope/motion/positions_to_keep` | [`MotionAPI.positions_to_keep`](#MotionAPI.positions_to_keep) |
 | `GET` | `/api/v1/scope/motion/read_interlocks` | [`MotionAPI.read_interlocks`](#MotionAPI.read_interlocks) |

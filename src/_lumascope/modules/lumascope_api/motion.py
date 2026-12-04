@@ -2263,11 +2263,29 @@ class MotionAPI:
         self.refuse_absent('safe_max_z_um', 'Z')
         objective = self._scope.objective_helper.get_objective_info(objective_id)
         top_clear_um = (
-            self._driver.floor_focus_z_um()
+            self.floor_focus_z_um
             + objective.working_distance_mm * 1000.0
             - _SAFE_MAX_Z_CLEARANCE_UM
         )
         return min(top_clear_um, float(self._driver.axis_limits(axis='Z')['max']))
+
+    @api
+    @property
+    def floor_focus_z_um(self) -> float:
+        """The Z, in um, at which the optics focus on the stage floor.
+
+        The unit's calibration from its motor config (4 mm on the EL-0940
+        scopes, 2 mm on the LS720), a commanded Z after the home. Nothing
+        to focus on lies below it, so a focus search starts here, and
+        ``safe_max_z_um`` counts every objective's clearance from it.
+
+        Raises:
+            HardwareCommandRefusedError: ``'not_connected'`` or
+                ``'axis_absent'``, no motor controller or no Z; a scope
+                that cannot move Z has no floor to answer with.
+        """
+        self.refuse_absent('floor_focus_z_um', 'Z')
+        return float(self._driver.floor_focus_z_um())
 
     @slow_task_budget(_HOMING_SLOW_TASK_S)
     @_home_runs_its_own_moves
