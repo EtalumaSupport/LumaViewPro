@@ -19,7 +19,7 @@ from _lumascope.modules.exceptions import HardwareCommandRefusedError
 from _lumascope.modules.notification_center import Severity
 from _lumascope.modules.scope_session import ScopeSession
 from _lumascope.modules.tech_support_report import TechSupportReport
-from tests.scope_fakes import home_sim_scope
+from tests.scope_fakes import home_sim_scope, stand_in_startup_motion
 from tests.settings_fixtures import complete_settings
 
 REASONS = {
@@ -44,13 +44,16 @@ def session(tmp_path):
 
 # parametrize-justified: each reason runs its own session's bring-up
 @pytest.mark.parametrize('reason', sorted(REASONS))
-def test_bring_up_shows_it_once_and_leaves_the_turret_alone(session, centre_posts, reason):
+def test_bring_up_shows_it_once_and_leaves_the_turret_alone(
+    session, centre_posts, reason, monkeypatch
+):
     turret = []
 
     def refused(axis):
         raise HardwareCommandRefusedError(REFUSED_BEFORE_MOTION[reason], 'home')
 
-    session.run_application_session(home_fn=refused, turret_fn=turret.append)
+    stand_in_startup_motion(monkeypatch, session, home=refused, turret=turret.append)
+    session.run_application_session()
 
     title, words = REASONS[reason]
     shown = [n for n in centre_posts if n.severity.level >= Severity.INFO.level]

@@ -21,7 +21,7 @@ from _lumascope.modules.exceptions import HomingFaultError
 from _lumascope.modules.scope_session import COLD_START_SNAPSHOT_DELAY_S, ScopeSession
 from _lumascope.modules.scheduler import ThreadingTimerScheduler
 from tests.settings_fixtures import complete_settings
-from tests.scope_fakes import construct_session
+from tests.scope_fakes import construct_session, stand_in_startup_motion
 
 
 @pytest.fixture
@@ -135,11 +135,12 @@ def test_a_startup_home_that_succeeds_is_followed_by_the_post_homing_snapshot(se
     assert snapshots == ['post_homing']
 
 
-def test_a_startup_home_that_fails_takes_no_snapshot(session, snapshots):
+def test_a_startup_home_that_fails_takes_no_snapshot(session, snapshots, monkeypatch):
     def failed(target):
         raise HomingFaultError('ALL', 'driver_failed', ('X', 'Y', 'Z', 'T'))
 
-    session.run_application_session(home_fn=failed)
+    stand_in_startup_motion(monkeypatch, session, home=failed)
+    session.run_application_session()
 
     assert snapshots == []
 

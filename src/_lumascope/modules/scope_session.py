@@ -7671,8 +7671,6 @@ class ScopeSession:
         self,
         *,
         disable_homing: bool = False,
-        home_fn: Callable[[HomeTarget], object] | None = None,
-        turret_fn: Callable[[int], object] | None = None,
     ) -> 'Operation[None]':
         """Start the standard startup motion without waiting for it; returns its ``Operation``.
 
@@ -7724,12 +7722,6 @@ class ScopeSession:
 
         Args:
             disable_homing: If True, issue no startup motion at all.
-            home_fn: Callable taking a ``HomeTarget`` that homes it and
-                raises as ``MotionAPI.home`` does; the startup motion hands it
-                ``HomeTarget.ALL``. Defaults to the motion API's home that
-                puts nothing back.
-            turret_fn: Callable taking a turret slot. Defaults to
-                the motion API.
 
         Raises:
             HardwareCommandRefusedError: ``'home_in_flight'`` or
@@ -7762,18 +7754,10 @@ class ScopeSession:
         if any(status.part == Board.MOTOR for status in self.scope.bring_up_record.missing):
             return skipped('the motor board did not come up at bring-up')
 
-        if home_fn is None:
-            # The plain home: every session starts on slot 1 with Z at the
-            # bottom, whatever the person's put-back setting says; a scope
-            # already homed at connect would otherwise have Z driven back up.
-            home_fn = lambda target: self.scope.motion.home(target, put_back=False)
-        if turret_fn is None:
-            turret_fn = lambda slot: self.scope.motion.move_turret(slot)
-
         @slow_task_budget(STARTUP_MOTION_SLOW_TASK_S)
         def startup_motion() -> None:
             try:
-                self._startup_motion(home_fn, turret_fn)
+                self._startup_motion()
             finally:
                 log_helpers.end_bring_up()
             self._take_the_host_reading()
@@ -7913,8 +7897,6 @@ class ScopeSession:
         self,
         *,
         disable_homing: bool = False,
-        home_fn: Callable[[HomeTarget], object] | None = None,
-        turret_fn: Callable[[int], object] | None = None,
     ) -> None:
         """Run the standard startup motion, and wait for it.
 
@@ -7924,12 +7906,6 @@ class ScopeSession:
 
         Args:
             disable_homing: If True, issue no startup motion at all.
-            home_fn: Callable taking a ``HomeTarget`` that homes it and
-                raises as ``MotionAPI.home`` does; the startup motion hands it
-                ``HomeTarget.ALL``. Defaults to the motion API's home that
-                puts nothing back.
-            turret_fn: Callable taking a turret slot. Defaults to
-                the motion API.
 
         Raises:
             BlockingCallRefusedError: ``'blocking_on_worker'``, called from
@@ -7949,13 +7925,9 @@ class ScopeSession:
         """
         refuse_blocking_on_a_worker('run_application_session')
         refuse_waiting_on_ui_thread('run_application_session')
-        self.start_application_session(
-            disable_homing=disable_homing, home_fn=home_fn, turret_fn=turret_fn
-        ).result()
+        self.start_application_session(disable_homing=disable_homing).result()
 
-    def _startup_motion(
-        self, home_fn: Callable[[HomeTarget], object], turret_fn: Callable[[int], object]
-    ) -> None:
+    def _startup_motion(self) -> None:
         """The startup motion's steps, run under its taking on the diagnostics worker."""
         # Wait for the home's result and honor it. Turret positioning is
         # an absolute move against the reference frame the home was
@@ -7963,7 +7935,10 @@ class ScopeSession:
         # secondary cascade users report -- a second error on top of the
         # home's own, for motion that could never have been correct.
         try:
-            home_fn(HomeTarget.ALL)
+            # The plain home: every session starts on slot 1 with Z at the
+            # bottom, whatever the person's put-back setting says; a scope
+            # already homed at connect would otherwise have Z driven back up.
+            self.scope.motion.home(HomeTarget.ALL, put_back=False)
         except (HomingFailedError, HardwareCommandRefusedError) as e:
             # A refusal for the hardware's state (no board, the lid open, the
             # stage unpowered) is the scope's to report; any other is a defect.
@@ -7989,7 +7964,7 @@ class ScopeSession:
                 # home leaves the turret on. After a real home this move is a
                 # physical no-op.
                 START_POSITION = 1
-                turret_fn(START_POSITION)
+                self.scope.motion.move_turret(START_POSITION)
 
             # After the home, not instead of it: the simulator homes to the
             # floor exactly as the instrument does, and only then is placed

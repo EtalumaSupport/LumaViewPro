@@ -2619,13 +2619,7 @@ path, or None when nothing was provisional.
 ### `ScopeSession.run_application_session`
 
 ```python
-def run_application_session(
-    self,
-    *,
-    disable_homing: bool = False,
-    home_fn: Callable[[HomeTarget], object] | None = None,
-    turret_fn: Callable[[int], object] | None = None,
-) -> None
+def run_application_session(self, *, disable_homing: bool = False) -> None
 ```
 
 Marks: in-process.
@@ -2639,8 +2633,6 @@ operation would.
 **Args**
 
 - `disable_homing`: If True, issue no startup motion at all.
-- `home_fn`: Callable taking a `HomeTarget` that homes it and raises as `MotionAPI.home` does; the startup motion hands it `HomeTarget.ALL`. Defaults to the motion API's home that puts nothing back.
-- `turret_fn`: Callable taking a turret slot. Defaults to the motion API.
 
 **Raises**
 
@@ -3477,13 +3469,7 @@ The data folder this session runs on: its scope's, never a copy.
 ### `ScopeSession.start_application_session`
 
 ```python
-def start_application_session(
-    self,
-    *,
-    disable_homing: bool = False,
-    home_fn: Callable[[HomeTarget], object] | None = None,
-    turret_fn: Callable[[int], object] | None = None,
-) -> Operation[None]
+def start_application_session(self, *, disable_homing: bool = False) -> Operation[None]
 ```
 
 Marks: in-process; stopped by [`Operation.stop`](#Operation.stop).
@@ -3539,8 +3525,6 @@ has ended reads it.
 **Args**
 
 - `disable_homing`: If True, issue no startup motion at all.
-- `home_fn`: Callable taking a `HomeTarget` that homes it and raises as `MotionAPI.home` does; the startup motion hands it `HomeTarget.ALL`. Defaults to the motion API's home that puts nothing back.
-- `turret_fn`: Callable taking a turret slot. Defaults to the motion API.
 
 **Raises**
 
@@ -13911,8 +13895,7 @@ How a home fails, as the EL-0940 firmware's simulated hardware takes it.
 <a id="HomeTarget"></a>
 ### `lumascope.HomeTarget`
 
-Taken by: [`MotionAPI.home`](#MotionAPI.home), [`MotionAPI.start_home`](#MotionAPI.start_home).  
-Handed to a callback of: [`ScopeSession.run_application_session`](#ScopeSession.run_application_session), [`ScopeSession.start_application_session`](#ScopeSession.start_application_session).
+Taken by: [`MotionAPI.home`](#MotionAPI.home), [`MotionAPI.start_home`](#MotionAPI.start_home).
 
 What a home takes: Z, the turret, or every axis the board has.
 

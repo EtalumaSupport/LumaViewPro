@@ -43,6 +43,7 @@ from _lumascope.modules.host_resources import (
 from _lumascope.modules.notification_center import OutcomeKind
 from _lumascope.modules.scope_session import ScopeSession
 from tests.conftest import a_roomy_host
+from tests.scope_fakes import stand_in_startup_motion
 from tests.settings_fixtures import complete_settings
 
 GB = 2**30
@@ -500,22 +501,24 @@ def _closing(target) -> None:
 
 
 @pytest.mark.parametrize(
-    'motion',
+    ('start', 'home', 'turret'),
     [
-        {},
-        {'home_fn': _failed},
-        {'disable_homing': True},
-        {'home_fn': _homed, 'turret_fn': _stopped},
+        ({}, None, None),
+        ({}, _failed, None),
+        ({'disable_homing': True}, None, None),
+        ({}, _homed, _stopped),
     ],
     ids=['homed', 'failed_home', 'skipped', 'stopped'],
 )
 def test_each_end_of_the_startup_motion_reads_the_pc_once_and_tells_what_is_past(
-    monkeypatch, notices, motion
+    monkeypatch, notices, start, home, turret
 ):
     _Host(monkeypatch, ram_available_bytes=GB)
     session = _session(notices)
+    if home is not None:
+        stand_in_startup_motion(monkeypatch, session, home=home, turret=turret)
     try:
-        _settle(session.start_application_session(**motion))
+        _settle(session.start_application_session(**start))
 
         assert session.host_reading.ram_available_bytes == GB
         assert session.status.host_reading == session.host_reading
@@ -609,14 +612,16 @@ def test_a_second_startup_motion_reads_nothing_and_tells_nothing(monkeypatch, no
         session.shutdown()
 
 
-@pytest.mark.parametrize('home_fn', [_defect, _closing], ids=['a_defect', 'the_close'])
+@pytest.mark.parametrize('home', [_defect, _closing], ids=['a_defect', 'the_close'])
 def test_a_motion_a_defect_or_the_close_ended_reads_nothing_and_leaves_the_reading_open(
-    monkeypatch, notices, home_fn
+    monkeypatch, notices, home
 ):
     _Host(monkeypatch, ram_available_bytes=GB)
     session = _session(notices)
     try:
-        _settle(session.start_application_session(home_fn=home_fn))
+        with monkeypatch.context() as standing_in:
+            stand_in_startup_motion(standing_in, session, home=home)
+            _settle(session.start_application_session())
         unread = session.host_reading
 
         _settle(session.start_application_session(disable_homing=True))
@@ -634,12 +639,15 @@ def test_a_start_that_is_refused_reads_nothing_and_leaves_the_reading_open(monke
         held = threading.Event()
         release = threading.Event()
 
+        real_home = session.scope.motion.home
+
         def holding_home(target):
             held.set()
             assert release.wait(SETTLED_S)
-            session.scope.motion.home(target, put_back=False)
+            real_home(target, put_back=False)
 
-        first = session.start_application_session(home_fn=holding_home)
+        stand_in_startup_motion(monkeypatch, session, home=holding_home)
+        first = session.start_application_session()
         assert held.wait(SETTLED_S)
         with pytest.raises(HardwareCommandRefusedError) as refused:
             session.start_application_session()
