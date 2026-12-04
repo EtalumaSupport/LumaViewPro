@@ -40,7 +40,7 @@ from _lumascope.modules import gui_logger, gui_request
 from _lumascope.modules.caller import Caller, calling
 from _lumascope.modules.host_resources import DrawingGpu
 from _lumascope.modules.ui_queue import schedule_ui, schedule_ui_latest
-from qt.dispatch import LoopExceptionHandler, UiHoldWatch, install_ui_dispatcher
+from qt.dispatch import LoopExceptionHandler, UiHoldWatch, advance_input, install_ui_dispatcher
 from qt.main_window import MainWindow, work_item_text
 from qt.notifications import OutcomePresenter
 
@@ -313,7 +313,12 @@ class QtHost:
     # ---- the close ----
 
     def request_close(self) -> None:
-        """A person asked to close: confirm when the session is still doing something, then close."""
+        """A person asked to close: confirm when the session is still doing something, then close.
+
+        The request is an input of its own, as a press is, so a refusal left
+        by an earlier press is not taken as this input's.
+        """
+        advance_input()
         if self._closing_begun:
             logger.info('[LVP Qt    ] close already in progress; ignoring the request')
             return

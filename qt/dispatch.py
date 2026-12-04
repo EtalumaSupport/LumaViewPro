@@ -1,5 +1,5 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""The Qt GUI's UI thread: the process's UI dispatcher, a Scheduler on the Qt clock, the loop's one exception handler, and the hold reporter.
+"""The Qt GUI's UI thread: the process's UI dispatcher, its input count, a Scheduler on the Qt clock, the loop's one exception handler, and the hold reporter.
 
 The dispatcher is what ``ScopeSession.set_ui_dispatcher`` takes: a function
 ``schedule(func, timeout)`` that runs ``func(dt)`` on the Qt main thread,
@@ -8,6 +8,16 @@ goes through LVP's own ordered queue (``_lumascope.modules.ui_queue``); the
 queue hands this dispatcher one drain at a time, so the Qt side only moves a
 callable across threads. A queued signal does that: emitted from any
 thread, its slot runs on the thread its receiver lives on, in post order.
+
+The input count is the dispatcher's ``input_count``, the Qt form of Kivy's
+frame count: each mouse press and key press is one input, counted once, where
+the window system hands it to a window (``isWindowType()``); the widgets the
+same press then reaches, and its release, are the same input. A press away
+from the focused line edit takes the focus from it first, so the field commits
+inside that input, as Kivy's touch does, and a button pressed off a refused
+edit knows of the refusal (``gui_request.refused_in_this_input``). A close
+request is an input too (``advance_input``): it is no press when it comes from
+the title bar or the keyboard's quit.
 
 The scheduler is the ``Scheduler`` protocol on Qt timers, for the GUI's own
 periodic display refresh (a status line, a readout). The session keeps its
@@ -32,7 +42,8 @@ import threading
 import time
 from collections.abc import Callable
 
-from PySide6.QtCore import QCoreApplication, QObject, Qt, QTimer, Signal, Slot
+from PySide6.QtCore import QCoreApplication, QEvent, QObject, Qt, QTimer, Signal, Slot
+from PySide6.QtWidgets import QApplication, QLineEdit
 
 from _lumascope.modules import wall_time
 from _lumascope.modules.scheduler import TickCallback
@@ -110,20 +121,69 @@ class _Deliverer(QObject):
 _deliverer: _Deliverer | None = None
 
 
+class _InputCount(QObject):
+    """The application's event filter that counts a person's inputs; built on the main thread, kept for the process."""
+
+    _PRESSES = (QEvent.Type.MouseButtonPress, QEvent.Type.KeyPress)
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.count = 0
+
+    def advance(self) -> None:
+        self.count += 1
+
+    def eventFilter(self, receiver: QObject, event: QEvent) -> bool:
+        kind = event.type()
+        if kind in self._PRESSES and receiver.isWindowType():
+            self.count += 1
+            if kind == QEvent.Type.MouseButtonPress:
+                self._commit_the_field_left(event)
+        return False
+
+    @staticmethod
+    def _commit_the_field_left(event: QEvent) -> None:
+        focused = QApplication.focusWidget()
+        if not isinstance(focused, QLineEdit):
+            return
+        pressed = QApplication.widgetAt(event.globalPosition().toPoint())
+        if pressed is None or pressed is focused or focused.isAncestorOf(pressed):
+            return
+        focused.clearFocus()
+
+
+_input_count: _InputCount | None = None
+
+
+def advance_input() -> None:
+    """Count an input that is no press (a close request); on the main thread, after ``install_ui_dispatcher``."""
+    if _input_count is None:
+        raise RuntimeError('advance_input runs after install_ui_dispatcher')
+    _input_count.advance()
+
+
 def install_ui_dispatcher() -> UiDispatcher:
-    """Make the Qt main thread the process's UI thread; on that thread, once, before the session is built.
+    """Make the Qt main thread the process's UI thread, counting its inputs; on that thread, after the QApplication, before the session is built.
 
     Returns:
         The dispatcher given to ``ScopeSession.set_ui_dispatcher``.
     """
     from _lumascope.modules.scope_session import ScopeSession
 
-    global _deliverer
+    global _deliverer, _input_count
     if threading.current_thread() is not threading.main_thread():
         raise RuntimeError('install_ui_dispatcher runs on the Qt main thread')
     if _deliverer is None:
         _deliverer = _Deliverer()
-    dispatcher = UiDispatcher(schedule=_deliverer.schedule, thread=threading.main_thread())
+    if _input_count is None:
+        _input_count = _InputCount()
+        QApplication.instance().installEventFilter(_input_count)
+    counter = _input_count
+    dispatcher = UiDispatcher(
+        schedule=_deliverer.schedule,
+        thread=threading.main_thread(),
+        input_count=lambda: counter.count,
+    )
     ScopeSession.set_ui_dispatcher(dispatcher)
     return dispatcher
 
