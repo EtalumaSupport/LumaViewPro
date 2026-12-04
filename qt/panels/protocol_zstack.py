@@ -181,7 +181,7 @@ class ZStackSection(QGroupBox):
             gui_logger.display('ZSTACK_BUTTON', text)
         held = self.session.held_by_other(run)
         self.acquire.setEnabled(not held and not self._pending)
-        editing = not self.session.controls_lock.run_lockout
+        editing = not self.session.controls_lock.controls_locked
         for widget in (self.step_size, self.range, self.reference):
             widget.setEnabled(editing)
 

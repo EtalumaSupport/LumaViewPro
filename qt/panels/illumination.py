@@ -95,7 +95,6 @@ class _Shown:
     camera_has_auto_gain: bool
     led_board: bool
     has_focus: bool
-    run_lockout: bool
     colour: tuple[float, float, float]
 
 
@@ -114,7 +113,6 @@ def _read_shown(session: ScopeSession) -> _Shown:
         camera_has_auto_gain=capabilities.camera_supports_auto_gain,
         led_board=capabilities.led_addresses is not None,
         has_focus=capabilities.has_focus,
-        run_lockout=session.controls_lock.run_lockout,
         colour=session.channel_colors[shown.channel],
     )
 
@@ -447,16 +445,19 @@ class IlluminationPanel(Panel):
             self._channel_keys.append(record.key_name)
 
     def redraw(self) -> None:
-        """Draw every control from the API's state now."""
+        """Draw every control from the API's state now.
+
+        The whole panel, the channel buttons included, is greyed while the
+        controls are locked (a run holding the scope, or a recording), as
+        Kivy greys its whole channel panel.
+        """
         session = self.session
         shown = _read_shown(session)
         settings = shown.settings
-        locked = shown.run_lockout
+        self.setEnabled(not session.controls_lock.controls_locked)
 
         if shown.channel in self._channel_keys:
             self._channel_buttons.button(self._channel_keys.index(shown.channel)).setChecked(True)
-        for button in self._channel_buttons.buttons():
-            button.setEnabled(not locked)
         title = shown.record.label if shown.record is not None else shown.channel
         if _modality(shown) == channel_record.Modality.FLUORESCENCE:
             title = f'{title} Excitation'
@@ -467,7 +468,6 @@ class IlluminationPanel(Panel):
         with signals_blocked(self._led):
             self._led.setChecked(shown.lit)
         self._led.setText('LED on' if shown.lit else 'LED off')
-        self._led.setEnabled(not locked)
 
         # Camera.
         self._auto_gain.setVisible(
@@ -475,7 +475,7 @@ class IlluminationPanel(Panel):
         )
         with signals_blocked(self._auto_gain):
             self._auto_gain.setChecked(shown.auto_gain_applied)
-        self._auto_gain.setEnabled(not locked and shown.camera_connected)
+        self._auto_gain.setEnabled(shown.camera_connected)
         for spec, row in self._rows.values():
             offered = spec.offered(shown)
             row.setVisible(offered)
@@ -483,12 +483,9 @@ class IlluminationPanel(Panel):
                 continue
             row.set_range(*spec.span(session, shown))
             row.show_value(getattr(settings, spec.field))
-            if spec.camera:
-                row.setEnabled(
-                    not locked and shown.camera_connected and not shown.auto_gain_applied
-                )
-            else:
-                row.setEnabled(not locked)
+            row.setEnabled(
+                not spec.camera or (shown.camera_connected and not shown.auto_gain_applied)
+            )
         self._sum_hint.setVisible(
             self._rows['frames_summed'][1].isVisibleTo(self)
             and image_mode.depth_truncation_warning_active(
@@ -498,23 +495,17 @@ class IlluminationPanel(Panel):
         self._false_color.setVisible(_coloured(shown))
         with signals_blocked(self._false_color):
             self._false_color.setChecked(bool(settings.false_color))
-        self._false_color.setEnabled(not locked)
 
         # Protocol.
         self._autofocus.setVisible(shown.has_focus)
         with signals_blocked(self._autofocus):
             self._autofocus.setChecked(bool(settings.autofocus))
-        self._autofocus.setEnabled(not locked)
         acquired = [mode for mode, _words in _ACQUIRE_CHOICES]
         if settings.acquire in acquired:
             self._acquire.button(acquired.index(settings.acquire)).setChecked(True)
-        for button in self._acquire.buttons():
-            button.setEnabled(not locked)
 
         # Focus.
         self._focus_box.setVisible(shown.has_focus)
-        self._save_focus.setEnabled(not locked)
-        self._go_to_focus.setEnabled(not locked)
 
     def _draw_histogram(self) -> None:
         shown = self.session.shown_channel.channel

@@ -258,7 +258,9 @@ class CellCountPanel(Panel):
         schedule_ui_latest((self, 'status'), lambda dt: self.redraw())
 
     def redraw(self) -> None:
-        self._controls.setEnabled(not self.session.controls_lock.controls_locked)
+        # Greyed while a run holds the scope; a recording alone leaves the
+        # form live, as Kivy's.
+        self._controls.setEnabled(not self.session.controls_lock.run_lockout)
         method = self._method
         self._fluorescent.setChecked(method.fluorescent_mode)
         self._threshold.setValue(round(method.threshold_pct))

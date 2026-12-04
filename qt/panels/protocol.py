@@ -274,6 +274,8 @@ class ProtocolPanel(Panel):
         self._editing_widgets: tuple[QWidget, ...] = (
             self.new_button,
             self.load_button,
+            self.save_button,
+            self.save_as_button,
             self.capture_root,
             self.labware,
             self.period,
@@ -748,10 +750,13 @@ class ProtocolPanel(Panel):
         """Draw the protocol as it is, the lock as the Session says, and the runs as the engine reports."""
         if self._closed:
             return
+        # The whole editor, Save and Save As with it, is greyed while the
+        # controls are locked (a run holding the scope, or a recording), as
+        # Kivy greys its editing surface; the run buttons are not in it, so a
+        # run's abort stays live.
         lock = self.session.controls_lock
         for widget in self._editing_widgets:
-            widget.setEnabled(not lock.run_lockout)
-        # Save stays live while a run holds the scope: it writes a file only.
+            widget.setEnabled(not lock.controls_locked)
         self.runs.redraw()
         self.zstack.redraw()
         self._draw_labware()
