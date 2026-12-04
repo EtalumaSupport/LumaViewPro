@@ -137,8 +137,7 @@ print(scope.camera.gain_db, scope.camera.read_gain_db())
 ```
 
 **A raw write and a channel's settings.** The camera's setters are raw writes:
-`set_gain_db`, `set_exposure_ms`, `set_auto_gain` and `apply` change the camera
-now. The written values stand until a channel's settings are put back:
+`set_gain_db`, `set_exposure_ms` and `set_auto_gain` change the camera now. The written values stand until a channel's settings are put back:
 `show_channel`, a run's step, `go_to_step`, or a write to the shown channel's
 gain or exposure. Until then a still takes its frame with them, its record's
 `held_channel` None. A channel's own gain, exposure and auto-gain are its stored

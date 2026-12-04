@@ -20,7 +20,7 @@ import math
 import pytest
 
 from _lumascope.modules.exceptions import ArgumentRefusedError, ValueClampedNotice
-from lumascope import CameraSettingsInEffect
+from _lumascope.modules.lumascope_api.camera import CameraSettingsInEffect
 from tests.scope_fakes import set_camera_limits
 
 

@@ -80,7 +80,6 @@ class ProtocolRunner:
         parent_dir: FilePath | None = None,
         enable_image_saving: bool = True,
         events: RunEvents | None = None,
-        return_to_position: PlateLocation | None = None,
     ) -> 'Operation[RunOutcome]':
         """Run a single scan through the protocol steps.
 
@@ -91,10 +90,6 @@ class ProtocolRunner:
             parent_dir: Parent directory for output (defaults to settings['live_folder']/ProtocolData)
             enable_image_saving: Whether to save captured images
             events: The run's event handlers (``RunEvents``); None for none.
-            return_to_position: Where to return once the scan ends, on the
-                protocol's plate, since the run moves in its protocol's
-                frame; an axis that is None is left where the scan left it.
-                None returns nowhere.
 
         Returns:
             The run's operation. Its result() is the run's outcome -- the
@@ -105,7 +100,7 @@ class ProtocolRunner:
             ProtocolRunRefusedError: The run was refused before any state
                 was committed; no operation is returned and no run is
                 started; ``'positions_outside_travel'`` among the refusals,
-                a step or ``return_to_position`` outside the stage's travel.
+                a step outside the stage's travel.
                 Any run is refused for ``'already_running'``, ``'autofocus_running'``,
                 ``'camera_not_delivering'``, ``'camera_not_streaming'``,
                 ``'camera_range_unread'``, ``'capture_location_unusable'``,
@@ -121,8 +116,6 @@ class ProtocolRunner:
                 ``'stage_unpowered_before_motion'``, ``'step_position_missing'``,
                 ``'turret_objectives_unassigned'``, ``'turret_slot_ambiguous'``,
                 ``'turret_slot_reassigned'`` or ``'validation_failed'``.
-            ArgumentRefusedError: ``'not_a_number'``, an axis of
-                ``return_to_position`` is NaN; no run is started.
             HardwareCommandRefusedError: ``'not_connected'``, the motor
                 controller is gone.
             RunCheckFailedError: ``'validation_crashed'``, the protocol's
@@ -147,7 +140,6 @@ class ProtocolRunner:
             parent_dir=parent_dir,
             enable_image_saving=enable_image_saving,
             events=events,
-            return_to_position=return_to_position,
         )
 
     @api(
@@ -590,7 +582,6 @@ class ProtocolRunner:
         sequence_name: str = 'zstack',
         parent_dir: FilePath | None = None,
         events: RunEvents | None = None,
-        return_to_start: bool = True,
         enable_image_saving: bool = True,
     ) -> 'Operation[RunOutcome]':
         """Capture a z-stack on ``channel``, around the current stage position.
@@ -613,6 +604,11 @@ class ProtocolRunner:
         protocol's z-stack whose channel autofocuses is focused that way
         (``add_step`` with ``use_zstacking=True``).
 
+        When the run ends the stage is put back where the stack was
+        centered, since a stack leaves Z at whichever end it finished on,
+        which is not where the operator was looking; a press of STOP
+        (``stop_motion``) leaves it where it stopped.
+
         Args:
             channel: Which channel to capture ('BF', 'Ex488', ...).
             sequence_name: The name of the protocol file the run saves in
@@ -621,13 +617,6 @@ class ProtocolRunner:
                 'Manual/Z-Stacks' under the live folder, where LumaViewPro's
                 window puts its z-stacks too.
             events: The run's event handlers (``RunEvents``); None for none.
-            return_to_start: Whether to put the stage back where the stack
-                was centered when the run ends; a press of STOP
-                (``stop_motion``) leaves it where it stopped. On by default, because a
-                stack leaves Z at whichever end it finished on, which is
-                not where the operator was looking. A bool rather than a
-                position, so a caller cannot hand back coordinates in a
-                frame this run never used.
             enable_image_saving: Whether the slices are written. On by
                 default; off, the stack moves and captures and writes no
                 file, to exercise the stage without filling the disk.
@@ -724,7 +713,7 @@ class ProtocolRunner:
             parent_dir=parent_dir,
             enable_image_saving=enable_image_saving,
             events=events,
-            return_to_position=position if return_to_start else None,
+            return_to_position=position,
         )
 
     # ------------------------------------------------------------------
@@ -741,7 +730,6 @@ class ProtocolRunner:
         parent_dir: FilePath | None = None,
         enable_image_saving: bool = True,
         events: RunEvents | None = None,
-        return_to_position: PlateLocation | None = None,
         timeout_s: float | None = None,
     ) -> RunOutcome:
         """``start_single_scan``, waited for: returns the run's outcome once it has let go of the scope.
@@ -756,9 +744,6 @@ class ProtocolRunner:
                 ``ProtocolData`` under the live folder.
             enable_image_saving: Whether the captured images are saved.
             events: The run's event handlers (``RunEvents``); None for none.
-            return_to_position: Where to return once the scan ends, on the
-                protocol's plate; an axis that is None is left where the scan
-                left it. None returns nowhere.
             timeout_s: How long to wait for the run to end, in seconds, from 0
                 to 30 days; None waits for its end.
 
@@ -805,7 +790,6 @@ class ProtocolRunner:
                 parent_dir=parent_dir,
                 enable_image_saving=enable_image_saving,
                 events=events,
-                return_to_position=return_to_position,
             ),
             timeout_s,
         )
@@ -1051,7 +1035,6 @@ class ProtocolRunner:
         sequence_name: str = 'zstack',
         parent_dir: FilePath | None = None,
         events: RunEvents | None = None,
-        return_to_start: bool = True,
         enable_image_saving: bool = True,
         timeout_s: float | None = None,
     ) -> RunOutcome:
@@ -1066,9 +1049,6 @@ class ProtocolRunner:
             parent_dir: The folder the run's own folder is made in; None for
                 ``Manual/Z-Stacks`` under the live folder.
             events: The run's event handlers (``RunEvents``); None for none.
-            return_to_start: Whether to put the stage back where the stack
-                was centered when the run ends; a press of STOP
-                (``stop_motion``) leaves it where it stopped.
             enable_image_saving: Whether the slices are written.
             timeout_s: How long to wait for the run to end, in seconds, from 0
                 to 30 days; None waits for its end.
@@ -1122,7 +1102,6 @@ class ProtocolRunner:
                 sequence_name=sequence_name,
                 parent_dir=parent_dir,
                 events=events,
-                return_to_start=return_to_start,
                 enable_image_saving=enable_image_saving,
             ),
             timeout_s,

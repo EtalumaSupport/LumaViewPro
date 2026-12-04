@@ -197,9 +197,10 @@ class CameraAutoMode(enum.StrEnum):
 class AutoGainSettings:
     """What the camera's auto-gain aims for, and the bounds it settles in.
 
-    Building one judges nothing; the member that takes it (``set_auto_gain``,
-    ``apply``) refuses a field outside its range, ``'out_of_range'``, and a
-    minimum gain above the maximum, ``'gain_range_inverted'``.
+    Building one judges nothing; the member that takes it
+    (``set_auto_gain``) refuses a field outside its range,
+    ``'out_of_range'``, and a minimum gain above the maximum,
+    ``'gain_range_inverted'``.
 
     Attributes:
         target_brightness: The brightness the loop drives the frame to, a
@@ -468,7 +469,6 @@ class AppliedWrite:
     exposure: AppliedExposure | None
 
 
-@api_fields('exposure_ms', 'gain_db')
 @dataclasses.dataclass(frozen=True)
 class CameraSettingsInEffect:
     """The gain and the exposure on the camera after a write (``apply``).
@@ -2160,8 +2160,6 @@ class CameraAPI:
         self,
         mode: CameraAutoMode,
         settings: AutoGainSettings | None = None,
-        *,
-        resume_after_capture: bool = True,
     ) -> None:
         """Put the camera's auto-gain in ``mode``, and wait for it.
 
@@ -2178,10 +2176,8 @@ class CameraAPI:
                 (``'Continuous'`` or ``'Off'`` on the wire). Continuous
                 auto-gain runs the camera's exposure loop with it.
             settings: What the arm aims for and settles in; given with
-                ``CONTINUOUS``, and only with it.
-            resume_after_capture: With ``CONTINUOUS``, whether a capture
-                that locks this arm re-arms it afterwards (live view) or
-                leaves the camera at the locked values (a protocol step).
+                ``CONTINUOUS``, and only with it. A capture that locks the
+                arm re-arms it afterwards, as live view does.
 
         Raises:
             CameraSettingRejected: ``'camera_rejected'``, the camera refused
@@ -2212,7 +2208,6 @@ class CameraAPI:
             self._no_channels_write(self._set_auto_gain_impl),
             'set_auto_gain',
             args=(arm,),
-            kwargs={'resume_after_capture': resume_after_capture},
             timeout_s=self._CAMERA_WRITE_TIMEOUT_S,
             satisfied_when_absent=_REFUSED_WHEN_ABSENT if arm is not None else None,
         )
@@ -4966,7 +4961,6 @@ class CameraAPI:
             self._held_channel = _HeldChannel(channel, request, taken)
         return taken
 
-    @api(admitted_by=(Admission.LANE_CALL,))
     def apply(
         self,
         gain_db: float,

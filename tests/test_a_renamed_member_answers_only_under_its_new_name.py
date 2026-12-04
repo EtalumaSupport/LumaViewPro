@@ -121,13 +121,6 @@ RENAMED = [
     ('POST', 'show_channel', {'layer': LED0}, 'show_channel', {'channel': LED0}),
     (
         'POST',
-        'scope/camera/apply',
-        {'gain_db': 1.0, 'exposure_ms': 10.0, 'layer': 'BF'},
-        'scope/camera/apply',
-        {'gain_db': 1.0, 'exposure_ms': 10.0, 'channel': 'BF'},
-    ),
-    (
-        'POST',
         'add_step',
         {'protocol': PROTOCOL, 'layers': ['BF']},
         'add_step',
@@ -217,7 +210,6 @@ RENAMED = [
         'scope/labware',
         {'labware_id': '96 well microplate'},
     ),
-    ('GET', 'manual_recording/save_folder', {}, 'manual_recording/recording_dir', {}),
 ]
 
 

@@ -156,15 +156,17 @@ def test_under_another_hold_the_bandwidth_test_is_skipped_and_the_report_saved(
     holder.start()
     try:
         assert held.wait(10.0)
-        saved = session.make_support_report(
-            output_dir=tmp_path / 'reports', include_bandwidth_test=True
+        # The report itself: the bandwidth test is no published member's
+        # argument, so the session's report never asks for it.
+        saved = tech_support_report.TechSupportReport(session=session).generate(
+            include_bandwidth_test=True, output_dir=tmp_path / 'reports'
         )
     finally:
         done.set()
         holder.join(10.0)
         session.shutdown()
 
-    with zipfile.ZipFile(saved.path) as report:
+    with zipfile.ZipFile(saved) as report:
         summary = next(n for n in report.namelist() if n.endswith('bandwidth_test/summary.txt'))
         text = report.read(summary).decode()
     assert 'SKIPPED' in text and 'diagnostic' in text, text

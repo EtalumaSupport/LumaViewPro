@@ -85,7 +85,6 @@ NaN stays a NaN, and a key keeps its type.
 - [`CameraLimits`](#CameraLimits)
 - [`CameraLink`](#CameraLink)
 - [`CameraSettingLimits`](#CameraSettingLimits)
-- [`CameraSettingsInEffect`](#CameraSettingsInEffect)
 - [`CaptureTally`](#CaptureTally)
 - [`CapturedStill`](#CapturedStill)
 - [`CellCountFilters`](#CellCountFilters)
@@ -190,7 +189,6 @@ NaN stays a NaN, and a key keeps its type.
 - [`StepStarted`](#StepStarted)
 - [`Stitch`](#Stitch)
 - [`Substitution`](#Substitution)
-- [`SumProgress`](#SumProgress)
 - [`SupportReportSaved`](#SupportReportSaved)
 - [`TilingConfig`](#TilingConfig)
 - [`TurretChanged`](#TurretChanged)
@@ -934,12 +932,10 @@ def capture_still(
     *,
     force_to_8bit: bool = True,
     accept_dark: bool = False,
-    exclude_sources: tuple[FrameValiditySource, ...] = (),
     all_ones_check: bool = False,
     timeout_s: float = 0.0,
     frames_summed: int = 1,
     sum_delay_s: float = 0.0,
-    sum_iteration_callback: Callable[[SumProgress], None] | None = None,
     exposed_after_call: bool = False,
 ) -> CapturedStill
 ```
@@ -950,21 +946,18 @@ Take one image and hand it back with its record; nothing is saved (`manual_captu
 
 In-process: a CapturedStill has no wire form. On the wire it is
 `POST /api/v1/still`, at the camera's own depth, taking every
-argument but `force_to_8bit`, `exclude_sources` and
-`sum_iteration_callback`: the record as JSON, then the image's
-bytes; a Python caller is handed the array.
+argument but `force_to_8bit`: the record as JSON, then the
+image's bytes; a Python caller is handed the array.
 
 **Args**
 
-- `channel`: Must name the shown channel (else `'channel_not_shown'`): the camera takes that channel's stored exposure, gain and auto-gain for the frame, and keeps them. After a raw camera write (`CameraAPI.set_gain_db`, `set_exposure_ms`, `apply`) the camera holds no channel's settings, and none are written: the raw values stand, and the record's `held_channel` is None. None (the default) takes the camera as it is set.
+- `channel`: Must name the shown channel (else `'channel_not_shown'`): the camera takes that channel's stored exposure, gain and auto-gain for the frame, and keeps them. After a raw camera write (`CameraAPI.set_gain_db`, `set_exposure_ms`, `set_auto_gain`) the camera holds no channel's settings, and none are written: the raw values stand, and the record's `held_channel` is None. None (the default) takes the camera as it is set.
 - `force_to_8bit`: Convert the image to 8 bits; False keeps the camera's depth (`CapturedStill.significant_bits`).
 - `accept_dark`: Skip the dark-frame judgment: a frame with essentially no lit pixel while a channel is lit is kept at once, its record's `dark` None. False (the default) retries such a frame until `timeout_s` and then keeps it, its record's `dark` True.
-- `exclude_sources`: Hardware changes to ignore for validity, e.g. `(FrameValiditySource.Z_MOVE,)`. The frame returned can predate an excluded change, so a frame that is measured or recorded never excludes one.
 - `all_ones_check`: Measure the frame's saturation: a blown frame is grabbed again once and, blown again, kept; the record carries the fraction either way. False leaves both None.
 - `timeout_s`: Seconds each grab keeps taking frames for one that passes its checks, once the stale frames are passed over, from 0 to 30 days; 0, the default, gives each grab one try.
 - `frames_summed`: How many frames are summed into the image; above 100, 100 are, the record's `frames_summed` says 100, and the capture, once taken, reports one `'value_clamped'` notice.
 - `sum_delay_s`: The wait, in seconds, between summed frames.
-- `sum_iteration_callback`: Called after each summed frame with how far the sum has got (`SumProgress`), on the camera's lane; None calls nothing. A still of one frame calls nothing.
 - `exposed_after_call`: True keeps only a frame exposed after this call, for a caller that changed what the camera sees outside LVP (its own light or shutter) and waited for it to settle. False (the default) waits for LVP's own changes only, so the frame can predate a change made outside LVP.
 
 **Returns**
@@ -2077,7 +2070,6 @@ def make_support_report(
     self,
     *,
     output_dir: FilePath,
-    include_bandwidth_test: bool = False,
     on_progress: ProgressCallback | None = None,
 ) -> SupportReportSaved
 ```
@@ -2094,7 +2086,6 @@ written into the ZIP; the report does not stop for it.
 
 **Args**
 
-- `include_bandwidth_test`: Also time the camera's frame delivery (adds minutes).
 - `output_dir`: The folder the ZIP is written into, made if it is missing. A host that writes where a person looks passes the user's desktop; the session chooses none.
 - `on_progress`: Called with a percentage and what the report is doing, from the thread the report runs on.
 
@@ -2120,7 +2111,6 @@ def start_make_support_report(
     self,
     *,
     output_dir: FilePath,
-    include_bandwidth_test: bool = False,
     on_progress: ProgressCallback | None = None,
 ) -> Operation[SupportReportSaved]
 ```
@@ -2139,7 +2129,6 @@ started during either waits for it to end.
 **Args**
 
 - `output_dir`: As for `make_support_report`.
-- `include_bandwidth_test`: As for `make_support_report`.
 - `on_progress`: As for `make_support_report`.
 
 **Raises**
@@ -4052,10 +4041,7 @@ The manual recording: start it, stop it, and read how far its saving has got; on
 | Member | Summary |
 |---|---|
 | [`elapsed_s`](#ManualRecordingController.elapsed_s) | Seconds since the recording started; 0.0 when idle. |
-| [`is_draining`](#ManualRecordingController.is_draining) | True from the recording's start until every frame it took is written, while it records as well. |
 | [`is_recording`](#ManualRecordingController.is_recording) | True from `start` until the recording stops taking frames. |
-| [`pending_writes`](#ManualRecordingController.pending_writes) | Frames taken but not yet on disk. |
-| [`recording_dir`](#ManualRecordingController.recording_dir) | The active (or last) recording's output folder. |
 | [`start`](#ManualRecordingController.start) | Start a recording of the shown channel into the live folder; returns its operation. |
 | [`stop`](#ManualRecordingController.stop) | Stop taking frames; frames already taken are still written. |
 
@@ -4071,24 +4057,6 @@ Route: `GET /api/v1/manual_recording/elapsed_s`.
 Raises nothing.
 
 Seconds since the recording started; 0.0 when idle.
-
-<a id="ManualRecordingController.is_draining"></a>
-### `ManualRecordingController.is_draining`
-
-```python
-is_draining: bool  # property
-```
-
-Marks: reads (changes nothing).  
-Route: `GET /api/v1/manual_recording/is_draining`.  
-Raises nothing.
-
-True from the recording's start until every frame it took is written, while it records as well.
-
-It does not tell recording from saving: `is_recording` does, so
-a recording is saving while this is True and `is_recording` is
-False. A discard (`ScopeSession.discard_pending_video`) ends it at
-once.
 
 <a id="ManualRecordingController.is_recording"></a>
 ### `ManualRecordingController.is_recording`
@@ -4106,32 +4074,6 @@ True from `start` until the recording stops taking frames.
 It stops at `stop`, or at an end `RecordingFinished.end_reason`
 names, such as the duration limit (`video.max_duration_s`), the disk
 running short, a lost or stalled camera, a failed write.
-
-<a id="ManualRecordingController.pending_writes"></a>
-### `ManualRecordingController.pending_writes`
-
-```python
-pending_writes: int  # property
-```
-
-Marks: reads (changes nothing).  
-Route: `GET /api/v1/manual_recording/pending_writes`.  
-Raises nothing.
-
-Frames taken but not yet on disk.
-
-<a id="ManualRecordingController.recording_dir"></a>
-### `ManualRecordingController.recording_dir`
-
-```python
-recording_dir: Path | None  # property
-```
-
-Marks: reads (changes nothing).  
-Route: `GET /api/v1/manual_recording/recording_dir`.  
-Raises nothing.
-
-The active (or last) recording's output folder.
 
 <a id="ManualRecordingController.start"></a>
 ### `ManualRecordingController.start`
@@ -4985,7 +4927,6 @@ stored settings (`ScopeSession.set_channel_settings`).
 | [`applied_auto_gain_for`](#CameraAPI.applied_auto_gain_for) | What a stored auto-gain preference becomes on the attached camera. |
 | [`applied_exposure_ms_for`](#CameraAPI.applied_exposure_ms_for) | What a stored exposure becomes on the attached camera. |
 | [`applied_gain_db_for`](#CameraAPI.applied_gain_db_for) | What a stored gain becomes on the attached camera. |
-| [`apply`](#CameraAPI.apply) | Apply a gain, an exposure and an auto-gain mode in one batched call, and wait. |
 | [`auto_exposure`](#CameraAPI.auto_exposure) | The camera's auto-exposure mode, as the camera last reported or took it; None when unknown. Its writers: `set_auto_exposure`; auto-gain, whose arm, lock and one-shot switch exposure with the gain; and a fresh read of the camera's mode. |
 | [`auto_gain`](#CameraAPI.auto_gain) | The camera's auto-gain mode, as the camera last reported or took it; None when unknown. Its writers: an arm, the lock that ends it, a one-shot (`ONCE` until a read finds it ended), and a fresh read of the camera's mode. |
 | [`binning`](#CameraAPI.binning) | The binning factor the camera last reported or took; None when unknown. |
@@ -5098,63 +5039,6 @@ so a camera with a wider range takes it again.
 **Outcomes by REST status**
 
 - 500: [`CameraReadFailedError`](#CameraReadFailedError): [`camera_read_failed`](#reason-camera_read_failed)
-
-<a id="CameraAPI.apply"></a>
-### `CameraAPI.apply`
-
-```python
-def apply(
-    self,
-    gain_db: float,
-    exposure_ms: float,
-    auto_gain: CameraAutoMode | None = None,
-    auto_gain_settings: AutoGainSettings | None = None,
-    resume_after_capture: bool = True,
-    channel: str | None = None,
-) -> CameraSettingsInEffect
-```
-
-Marks: enters: `lane_call`.  
-Route: `POST /api/v1/scope/camera/apply`.
-
-Apply a gain, an exposure and an auto-gain mode in one batched call, and wait.
-
-The batch is one command on the camera's lane, so no other camera
-command lands between its writes. Turning auto-gain off goes first
-and arming it last, so the gain and the exposure are written with
-the camera's loop off; an arm may lower the exposure to its own
-ceiling, `auto_gain_settings`' `max_exposure_ms`. Every write is
-attempted even when an earlier one is refused, so one refused setting
-does not leave the others at a previous channel's values; the refusal
-is raised once all have run. A gain or an exposure past the camera's
-range is set at its end and told, in one notice for both, as
-`set_gain_db` and `set_exposure_ms` tell theirs.
-
-**Args**
-
-- `gain_db`: The gain in dB, at least 0.
-- `exposure_ms`: The exposure time in milliseconds, above 0.
-- `auto_gain`: The auto-gain mode the camera is left in: `CameraAutoMode.CONTINUOUS` arms it from `auto_gain_settings`; `OFF` turns it off; None, the default, leaves the mode as it is and writes none.
-- `auto_gain_settings`: The arm's settings; given with `CONTINUOUS`, and only with it.
-- `resume_after_capture`: With `auto_gain` `CONTINUOUS`, whether a capture that locks the arm re-arms it afterwards (live view) or leaves the camera at the locked values (a protocol step).
-- `channel`: The channel these settings belong to, named in the log line; None, the default, names none.
-
-**Returns**
-
-CameraSettingsInEffect: The gain and the exposure now in effect.
-
-**Raises**
-
-- `ArgumentRefusedError`: `'not_offered'`, an `auto_gain` other than `CONTINUOUS` or `OFF`; `'missing_key'`, `CONTINUOUS` without `auto_gain_settings`; `'not_read'`, `auto_gain_settings` with any other `auto_gain`; `'not_a_number'`, one of the settings, the gain or the exposure is not a finite number; `'out_of_range'`, the gain is below 0, the exposure 0 or below, or one of the settings outside its range; `'gain_range_inverted'`, the settings' minimum gain is above their maximum; `'not_offered'`, the settings' `profile` is not an `AutoGainProfile`. Nothing was written.
-- `HardwareCommandRefusedError`: `'not_connected'`, naming the camera, with none connected; nothing was written.
-- `CameraSettingRejected`: The camera did not take the gain, the exposure or the auto-gain change. When more than one, `setting` names each, comma-separated, `requested` holds their values in that order, the message carries each sentence, and the reason is the first any of them carries of `'camera_no_answer'`, `'camera_read_failed'` and `'camera_rejected'`. With the camera's range unread (`setting_limits`), `'camera_read_failed'` naming the gain, the exposure and the auto-gain mode asked for, none of which was written.
-
-**Outcomes by REST status**
-
-- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
-- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_offered`](#reason-not_offered), [`missing_key`](#reason-missing_key), [`not_read`](#reason-not_read), [`out_of_range`](#reason-out_of_range), [`gain_range_inverted`](#reason-gain_range_inverted); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`activity_ended`](#reason-activity_ended)
-- 500: [`CameraSettingRejected`](#CameraSettingRejected): [`camera_no_answer`](#reason-camera_no_answer), [`camera_read_failed`](#reason-camera_read_failed), [`camera_rejected`](#reason-camera_rejected); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
-- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
 
 <a id="CameraAPI.auto_exposure"></a>
 ### `CameraAPI.auto_exposure`
@@ -5708,8 +5592,6 @@ def set_auto_gain(
     self,
     mode: CameraAutoMode,
     settings: AutoGainSettings | None = None,
-    *,
-    resume_after_capture: bool = True,
 ) -> None
 ```
 
@@ -5729,8 +5611,7 @@ that channel uses, is `ScopeSession.set_channel_settings`' `auto_gain`.
 **Args**
 
 - `mode`: `CameraAutoMode.CONTINUOUS` to arm auto-gain, or `OFF` (`'Continuous'` or `'Off'` on the wire). Continuous auto-gain runs the camera's exposure loop with it.
-- `settings`: What the arm aims for and settles in; given with `CONTINUOUS`, and only with it.
-- `resume_after_capture`: With `CONTINUOUS`, whether a capture that locks this arm re-arms it afterwards (live view) or leaves the camera at the locked values (a protocol step).
+- `settings`: What the arm aims for and settles in; given with `CONTINUOUS`, and only with it. A capture that locks the arm re-arms it afterwards, as live view does.
 
 **Raises**
 
@@ -9412,13 +9293,14 @@ The result of locking an auto-gain arm.
 
 A record ([`to_dict()`](#to_dict)).  
 Held in: [`AutoGainLock.settings`](#AutoGainLock.settings).  
-Taken by: [`CameraAPI.apply`](#CameraAPI.apply), [`CameraAPI.set_auto_gain`](#CameraAPI.set_auto_gain).
+Taken by: [`CameraAPI.set_auto_gain`](#CameraAPI.set_auto_gain).
 
 What the camera's auto-gain aims for, and the bounds it settles in.
 
-Building one judges nothing; the member that takes it (`set_auto_gain`,
-`apply`) refuses a field outside its range, `'out_of_range'`, and a
-minimum gain above the maximum, `'gain_range_inverted'`.
+Building one judges nothing; the member that takes it
+(`set_auto_gain`) refuses a field outside its range,
+`'out_of_range'`, and a minimum gain above the maximum,
+`'gain_range_inverted'`.
 
 **Fields**
 
@@ -9586,22 +9468,6 @@ camera does not declare is None, and that end is not checked.
 - <a id="CameraSettingLimits.exposure_min_ms"></a>`exposure_min_ms`: `float | None` -- The shortest exposure the camera takes, in ms.
 - <a id="CameraSettingLimits.gain_max_db"></a>`gain_max_db`: `float | None` -- The most gain the camera applies, digital stage included, in dB.
 - <a id="CameraSettingLimits.gain_min_db"></a>`gain_min_db`: `float | None` -- The least gain the camera takes, in dB.
-
-<a id="CameraSettingsInEffect"></a>
-## `lumascope.CameraSettingsInEffect`
-
-A record ([`to_dict()`](#to_dict)).  
-Returned by: [`CameraAPI.apply`](#CameraAPI.apply).
-
-The gain and the exposure on the camera after a write (`apply`).
-
-Each differs from the request when it was past the camera's range or
-the camera snapped it.
-
-**Fields**
-
-- <a id="CameraSettingsInEffect.exposure_ms"></a>`exposure_ms`: `float | None` -- The exposure now in effect, in ms; None when it is not known (`set_exposure_ms` says when) or the write asked for none.
-- <a id="CameraSettingsInEffect.gain_db"></a>`gain_db`: `float | None` -- The gain now in effect, in dB; None when it is not known (`set_gain_db` says when) or the write asked for none.
 
 <a id="CaptureTally"></a>
 ## `lumascope.CaptureTally`
@@ -11094,7 +10960,7 @@ One part of the scope at bring-up.
 
 A record ([`to_dict()`](#to_dict)).  
 Returned by: [`MotionAPI.move_to_plate_nearest`](#MotionAPI.move_to_plate_nearest), [`MotionAPI.start_move_to_plate_nearest`](#MotionAPI.start_move_to_plate_nearest), [`RuntimeState.frame_point_plate`](#RuntimeState.frame_point_plate), [`RuntimeState.stage_to_plate`](#RuntimeState.stage_to_plate), [`ScopeSession.bookmark`](#ScopeSession.bookmark), [`ScopeSession.plate_position`](#ScopeSession.plate_position), [`ScopeSession.save_bookmark`](#ScopeSession.save_bookmark).  
-Taken by: [`MotionAPI.move_to_plate`](#MotionAPI.move_to_plate), [`MotionAPI.move_to_plate_nearest`](#MotionAPI.move_to_plate_nearest), [`MotionAPI.start_move_to_plate`](#MotionAPI.start_move_to_plate), [`MotionAPI.start_move_to_plate_nearest`](#MotionAPI.start_move_to_plate_nearest), [`ProtocolRunner.run_single_scan`](#ProtocolRunner.run_single_scan), [`ProtocolRunner.start_single_scan`](#ProtocolRunner.start_single_scan), [`ScopeSession.add_step`](#ScopeSession.add_step).
+Taken by: [`MotionAPI.move_to_plate`](#MotionAPI.move_to_plate), [`MotionAPI.move_to_plate_nearest`](#MotionAPI.move_to_plate_nearest), [`MotionAPI.start_move_to_plate`](#MotionAPI.start_move_to_plate), [`MotionAPI.start_move_to_plate_nearest`](#MotionAPI.start_move_to_plate_nearest), [`ScopeSession.add_step`](#ScopeSession.add_step).
 
 A place on a plate, focus included: X and Y in mm on the plate, Z in um.
 
@@ -11852,7 +11718,6 @@ def run_single_scan(
     parent_dir: FilePath | None = None,
     enable_image_saving: bool = True,
     events: RunEvents | None = None,
-    return_to_position: PlateLocation | None = None,
     timeout_s: float | None = None,
 ) -> RunOutcome
 ```
@@ -11870,7 +11735,6 @@ A run that ends any way returns its outcome, a stopped one included.
 - `parent_dir`: The folder the run's own folder is made in; None for `ProtocolData` under the live folder.
 - `enable_image_saving`: Whether the captured images are saved.
 - `events`: The run's event handlers (`RunEvents`); None for none.
-- `return_to_position`: Where to return once the scan ends, on the protocol's plate; an axis that is None is left where the scan left it. None returns nowhere.
 - `timeout_s`: How long to wait for the run to end, in seconds, from 0 to 30 days; None waits for its end.
 
 **Raises**
@@ -11915,7 +11779,6 @@ def run_zstack(
     sequence_name: str = 'zstack',
     parent_dir: FilePath | None = None,
     events: RunEvents | None = None,
-    return_to_start: bool = True,
     enable_image_saving: bool = True,
     timeout_s: float | None = None,
 ) -> RunOutcome
@@ -11933,7 +11796,6 @@ A run that ends any way returns its outcome, a stopped one included.
 - `sequence_name`: The name of the protocol file the run saves in its folder ('.tsv' added): a name, not a path.
 - `parent_dir`: The folder the run's own folder is made in; None for `Manual/Z-Stacks` under the live folder.
 - `events`: The run's event handlers (`RunEvents`); None for none.
-- `return_to_start`: Whether to put the stage back where the stack was centered when the run ends; a press of STOP (`stop_motion`) leaves it where it stopped.
 - `enable_image_saving`: Whether the slices are written.
 - `timeout_s`: How long to wait for the run to end, in seconds, from 0 to 30 days; None waits for its end.
 
@@ -12231,7 +12093,6 @@ def start_single_scan(
     parent_dir: FilePath | None = None,
     enable_image_saving: bool = True,
     events: RunEvents | None = None,
-    return_to_position: PlateLocation | None = None,
 ) -> Operation[RunOutcome]
 ```
 
@@ -12247,7 +12108,6 @@ Run a single scan through the protocol steps.
 - `parent_dir`: Parent directory for output (defaults to settings['live_folder']/ProtocolData)
 - `enable_image_saving`: Whether to save captured images
 - `events`: The run's event handlers (`RunEvents`); None for none.
-- `return_to_position`: Where to return once the scan ends, on the protocol's plate, since the run moves in its protocol's frame; an axis that is None is left where the scan left it. None returns nowhere.
 
 **Returns**
 
@@ -12255,8 +12115,7 @@ The run's operation. Its result() is the run's outcome -- the status, reason, ti
 
 **Raises**
 
-- `ProtocolRunRefusedError`: The run was refused before any state was committed; no operation is returned and no run is started; `'positions_outside_travel'` among the refusals, a step or `return_to_position` outside the stage's travel. Any run is refused for `'already_running'`, `'autofocus_running'`, `'camera_not_delivering'`, `'camera_not_streaming'`, `'camera_range_unread'`, `'capture_location_unusable'`, `'channel_unknown'`, `'disk_space_insufficient'`, `'empty_protocol'`, `'exclusive_activity_running'`, `'files_writing'`, `'files_writing_stalled'`, `'frame_size_unknown'`, `'lid_open_before_motion'`, `'not_connected'`, `'not_on_this_scope'`, `'objective_not_mounted'`, `'objectives_require_turret'`, `'position_unknown'`, `'positions_outside_travel'`, `'positions_unreachable'`, `'post_processing_running'`, `'recording_active'`, `'sequence_name_invalid'`, `'stage_unpowered_before_motion'`, `'step_position_missing'`, `'turret_objectives_unassigned'`, `'turret_slot_ambiguous'`, `'turret_slot_reassigned'` or `'validation_failed'`.
-- `ArgumentRefusedError`: `'not_a_number'`, an axis of `return_to_position` is NaN; no run is started.
+- `ProtocolRunRefusedError`: The run was refused before any state was committed; no operation is returned and no run is started; `'positions_outside_travel'` among the refusals, a step outside the stage's travel. Any run is refused for `'already_running'`, `'autofocus_running'`, `'camera_not_delivering'`, `'camera_not_streaming'`, `'camera_range_unread'`, `'capture_location_unusable'`, `'channel_unknown'`, `'disk_space_insufficient'`, `'empty_protocol'`, `'exclusive_activity_running'`, `'files_writing'`, `'files_writing_stalled'`, `'frame_size_unknown'`, `'lid_open_before_motion'`, `'not_connected'`, `'not_on_this_scope'`, `'objective_not_mounted'`, `'objectives_require_turret'`, `'position_unknown'`, `'positions_outside_travel'`, `'positions_unreachable'`, `'post_processing_running'`, `'recording_active'`, `'sequence_name_invalid'`, `'stage_unpowered_before_motion'`, `'step_position_missing'`, `'turret_objectives_unassigned'`, `'turret_slot_ambiguous'`, `'turret_slot_reassigned'` or `'validation_failed'`.
 - `HardwareCommandRefusedError`: `'not_connected'`, the motor controller is gone.
 - `RunCheckFailedError`: `'validation_crashed'`, the protocol's validation failed inside LumaViewPro.
 - `CameraReadFailedError`: `'camera_read_failed'`, the camera did not answer its grab state.
@@ -12285,7 +12144,6 @@ def start_zstack(
     sequence_name: str = 'zstack',
     parent_dir: FilePath | None = None,
     events: RunEvents | None = None,
-    return_to_start: bool = True,
     enable_image_saving: bool = True,
 ) -> Operation[RunOutcome]
 ```
@@ -12313,13 +12171,17 @@ and every slice is then placed around the focus it found. A
 protocol's z-stack whose channel autofocuses is focused that way
 (`add_step` with `use_zstacking=True`).
 
+When the run ends the stage is put back where the stack was
+centered, since a stack leaves Z at whichever end it finished on,
+which is not where the operator was looking; a press of STOP
+(`stop_motion`) leaves it where it stopped.
+
 **Args**
 
 - `channel`: Which channel to capture ('BF', 'Ex488', ...).
 - `sequence_name`: The name of the protocol file the run saves in its folder ('.tsv' added): a name, not a path.
 - `parent_dir`: Parent directory for output. Defaults to 'Manual/Z-Stacks' under the live folder, where LumaViewPro's window puts its z-stacks too.
 - `events`: The run's event handlers (`RunEvents`); None for none.
-- `return_to_start`: Whether to put the stage back where the stack was centered when the run ends; a press of STOP (`stop_motion`) leaves it where it stopped. On by default, because a stack leaves Z at whichever end it finished on, which is not where the operator was looking. A bool rather than a position, so a caller cannot hand back coordinates in a frame this run never used.
 - `enable_image_saving`: Whether the slices are written. On by default; off, the stack moves and captures and writes no file, to exercise the stage without filling the disk.
 
 **Returns**
@@ -12727,7 +12589,7 @@ it served and the host shuts its session down itself.
 | [`close`](#Server.close) | Close the server and, through the host's shutdown, the session; return once it has stopped. |
 | [`reach`](#Server.reach) | How a client reaches it: the address and port it is bound on, and whom it admits. |
 | [`refuse_calls`](#Server.refuse_calls) | Refuse every member asked from now on (`session_closing`); the host's close follows. |
-| [`run`](#Server.run) | Serve on this thread until the close: SIGINT, SIGTERM or `close()`. |
+| [`run`](#Server.run) | Serve on this thread until the close: SIGINT, SIGTERM or `close()`, on the sockets `build_server` bound. |
 
 **Fields**
 
@@ -12791,17 +12653,13 @@ lands in between.
 ### `Server.run`
 
 ```python
-def run(self, sockets: list[socket.socket] | None = None) -> None
+def run(self) -> None
 ```
 
 Marks: in-process.  
 Raises nothing.
 
-Serve on this thread until the close: SIGINT, SIGTERM or `close()`.
-
-**Args**
-
-- `sockets`: The sockets to serve on; None (the default) serves on the ones `build_server` bound.
+Serve on this thread until the close: SIGINT, SIGTERM or `close()`, on the sockets `build_server` bound.
 
 <a id="SettingsChanged"></a>
 ## `lumascope.SettingsChanged`
@@ -13224,19 +13082,6 @@ mode stays saved.
 - <a id="Substitution.saved"></a>`saved`: `SettingValue` -- The value the settings held: the binning factor, the frame's (width, height) in pixels, or True for a feature.
 - <a id="Substitution.setting"></a>`setting`: `str` -- What was substituted: `'binning'`, `'frame'`, or the settings path of a camera feature the camera lacks (`'camera.high_conversion_gain'`, `'camera.line_noise_reduction'`).
 - <a id="Substitution.used"></a>`used`: `SettingValue` -- The value bring-up ran with in its place: the camera's binning factor, the fitted frame's (width, height), or False.
-
-<a id="SumProgress"></a>
-## `lumascope.SumProgress`
-
-A record ([`to_dict()`](#to_dict)).  
-Handed to a callback of: [`ScopeSession.capture_still`](#ScopeSession.capture_still).
-
-How far a sum has got: handed to `sum_iteration_callback` after each frame it keeps.
-
-**Fields**
-
-- <a id="SumProgress.kept"></a>`kept`: `int` -- The frames kept so far, from 1. A change that lands while the sum is taken (a gain, a light, a move) starts the sum again, and `kept` again from 1, so it never runs past `of`.
-- <a id="SumProgress.of"></a>`of`: `int` -- The frames the sum takes.
 
 <a id="SupportReportSaved"></a>
 ## `lumascope.SupportReportSaved`
@@ -13846,7 +13691,7 @@ Which host a call came through.
 ### `lumascope.CameraAutoMode`
 
 Returned by: [`CameraAPI.auto_exposure`](#CameraAPI.auto_exposure), [`CameraAPI.auto_gain`](#CameraAPI.auto_gain).  
-Taken by: [`CameraAPI.apply`](#CameraAPI.apply), [`CameraAPI.set_auto_exposure`](#CameraAPI.set_auto_exposure), [`CameraAPI.set_auto_gain`](#CameraAPI.set_auto_gain).
+Taken by: [`CameraAPI.set_auto_exposure`](#CameraAPI.set_auto_exposure), [`CameraAPI.set_auto_gain`](#CameraAPI.set_auto_gain).
 
 What one of the camera's auto loops is doing, as the camera reports it.
 
@@ -14001,7 +13846,7 @@ A chunk the simulated camera's frames carry, which a fault can withhold.
 
 Returned by: [`ImagingAPI.recorded_changes`](#ImagingAPI.recorded_changes).  
 Held in: [`CaptureFailedError.source`](#CaptureFailedError.source), [`Change.source`](#Change.source), [`ScopeCapabilities.frame_rules`](#ScopeCapabilities.frame_rules).  
-Taken by: [`ImagingAPI.changes_in_force`](#ImagingAPI.changes_in_force), [`ScopeSession.capture_still`](#ScopeSession.capture_still).
+Taken by: [`ImagingAPI.changes_in_force`](#ImagingAPI.changes_in_force).
 
 What changed, for a capture to wait out.
 
@@ -17028,10 +16873,7 @@ Each member's route. The server's own (jobs, handles, events, the live view, fil
 | `POST` | `/api/v1/load_protocol` | [`ScopeSession.load_protocol`](#ScopeSession.load_protocol) |
 | `POST` | `/api/v1/manual_capture/start_save_still` | [`ManualCaptureController.start_save_still`](#ManualCaptureController.start_save_still) |
 | `GET` | `/api/v1/manual_recording/elapsed_s` | [`ManualRecordingController.elapsed_s`](#ManualRecordingController.elapsed_s) |
-| `GET` | `/api/v1/manual_recording/is_draining` | [`ManualRecordingController.is_draining`](#ManualRecordingController.is_draining) |
 | `GET` | `/api/v1/manual_recording/is_recording` | [`ManualRecordingController.is_recording`](#ManualRecordingController.is_recording) |
-| `GET` | `/api/v1/manual_recording/pending_writes` | [`ManualRecordingController.pending_writes`](#ManualRecordingController.pending_writes) |
-| `GET` | `/api/v1/manual_recording/recording_dir` | [`ManualRecordingController.recording_dir`](#ManualRecordingController.recording_dir) |
 | `POST` | `/api/v1/manual_recording/start` | [`ManualRecordingController.start`](#ManualRecordingController.start) |
 | `POST` | `/api/v1/manual_recording/stop` | [`ManualRecordingController.stop`](#ManualRecordingController.stop) |
 | `GET` | `/api/v1/model_at_next_start` | [`ScopeSession.model_at_next_start`](#ScopeSession.model_at_next_start) |
@@ -17066,7 +16908,6 @@ Each member's route. The server's own (jobs, handles, events, the live view, fil
 | `GET` | `/api/v1/scope/camera/applied_auto_gain_for` | [`CameraAPI.applied_auto_gain_for`](#CameraAPI.applied_auto_gain_for) |
 | `GET` | `/api/v1/scope/camera/applied_exposure_ms_for` | [`CameraAPI.applied_exposure_ms_for`](#CameraAPI.applied_exposure_ms_for) |
 | `GET` | `/api/v1/scope/camera/applied_gain_db_for` | [`CameraAPI.applied_gain_db_for`](#CameraAPI.applied_gain_db_for) |
-| `POST` | `/api/v1/scope/camera/apply` | [`CameraAPI.apply`](#CameraAPI.apply) |
 | `GET` | `/api/v1/scope/camera/auto_exposure` | [`CameraAPI.auto_exposure`](#CameraAPI.auto_exposure) |
 | `PUT` | `/api/v1/scope/camera/auto_exposure` | [`CameraAPI.set_auto_exposure`](#CameraAPI.set_auto_exposure) |
 | `GET` | `/api/v1/scope/camera/auto_gain` | [`CameraAPI.auto_gain`](#CameraAPI.auto_gain) |

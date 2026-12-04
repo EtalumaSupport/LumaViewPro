@@ -1089,7 +1089,6 @@ OPEN_STRINGS: dict[str, str] = {
     'ArgumentTypeRefusedError.member field': _MEMBER,
     'BuildResult.message field': _PROSE,
     'BuildsResult.message field': _PROSE,
-    'CameraAPI.apply parameter channel': _CHANNEL,
     'CameraAPI.pixel_format return': _CAMERA,
     'CameraAPI.read_pixel_format return': _CAMERA,
     'CameraAPI.save_camera_state parameter tag': _TAG,

@@ -51,7 +51,6 @@ from _lumascope.modules import wire_encoding
 from _lumascope.modules.api_surface import _function_of, admitted_by_of, raises_of
 from _lumascope.modules.exceptions import (
     ArgumentRefusedError,
-    CameraSettingRejected,
     CameraSettingUnsupportedError,
     HardwareCommandRefusedError,
     HomingFaultError,
@@ -76,7 +75,7 @@ from tests.guards.test_every_member_states_its_contract import (
 from tests.scope_fakes import home_sim_scope
 from tests.settings_fixtures import complete_settings, installation_of_its_own
 from tests.stock_channels import LED0
-from _lumascope.modules.lumascope_api.camera import AutoGainSettings, CameraAutoMode
+from _lumascope.modules.lumascope_api.camera import AutoGainSettings
 
 # The members whose valid call waits on a fixture this walk does not yet have.
 _VALID_PENDING = {
@@ -102,7 +101,6 @@ ENROLLED = (
     'MotionAPI.move_z',
     'MotionAPI.wait_until_finished_moving',
     'CameraAPI.frame_at_binning',
-    'CameraAPI.apply',
     'ScopeSession.tiling_config',
     'ScopeSession.create',
 )
@@ -451,20 +449,6 @@ def _valid_rows() -> list[Valid]:
             ('/api/v1/scope/camera/frame_at_binning', lambda s: {'size': 2}),
         ),
         Valid(
-            'apply',
-            'CameraAPI.apply',
-            lambda s: s.session.scope.camera.apply(2.0, 20.0),
-            lambda s, applied: (
-                None
-                if math.isclose(s.session.scope.camera.read_gain_db(), 2.0, abs_tol=0.5)
-                else f'gain read back {s.session.scope.camera.read_gain_db()}'
-            ),
-            (
-                '/api/v1/scope/camera/apply',
-                lambda s: {'gain_db': 2.0, 'exposure_ms': 20.0},
-            ),
-        ),
-        Valid(
             'save_protocol, then load_protocol',
             'ScopeSession.save_protocol',
             lambda s: s.session.save_protocol(s.protocol, s.live / 'saved' / 'p.tsv'),
@@ -654,21 +638,6 @@ def _bad_rows() -> list[Bad]:
             CameraSettingUnsupportedError,
             'binning_unsupported',
             ('/api/v1/scope/camera/frame_at_binning', lambda s: {'size': 0}),
-        ),
-        Bad(
-            'apply, Continuous with no auto-gain settings',
-            'CameraAPI.apply',
-            lambda s: s.session.scope.camera.apply(1.0, 5.0, auto_gain=CameraAutoMode.CONTINUOUS),
-            ArgumentRefusedError,
-            'missing_key',
-            (
-                '/api/v1/scope/camera/apply',
-                lambda s: {
-                    'gain_db': 1.0,
-                    'exposure_ms': 5.0,
-                    'auto_gain': 'Continuous',
-                },
-            ),
         ),
         Bad(
             'save_protocol into a folder',
@@ -1044,19 +1013,6 @@ def _fault_rows() -> list[Fault]:
             HardwareCommandRefusedError,
             'not_connected',
             ('/api/v1/scope/camera/frame_at_binning', lambda s: {'size': 2}),
-        ),
-        Fault(
-            'apply, the camera refusing the gain',
-            'CameraAPI.apply',
-            'LS850',
-            lambda s: s.session.scope.simulation.refuse_camera_write('gain', 'raise'),
-            lambda s: s.session.scope.camera.apply(3.0, 20.0),
-            CameraSettingRejected,
-            None,
-            (
-                '/api/v1/scope/camera/apply',
-                lambda s: {'gain_db': 3.0, 'exposure_ms': 20.0},
-            ),
         ),
         Fault(
             'wait_until_finished_moving on a held move',

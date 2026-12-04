@@ -125,7 +125,6 @@ from _lumascope.modules.finite_number import (
     cap_stored_value,
     refuse_unless_wait_s,
 )
-from _lumascope.modules.frame_validity import FrameValiditySource
 from _lumascope.modules.lumascope_api.camera import CameraAPI
 from _lumascope.modules.lumascope_api.frame_record import CapturedStill, SumProgress
 from _lumascope.modules.lumascope_api.runtime_state import slots_holding
@@ -3281,28 +3280,25 @@ class ScopeSession:
         *,
         force_to_8bit: bool = True,
         accept_dark: bool = False,
-        exclude_sources: tuple[FrameValiditySource, ...] = (),
         all_ones_check: bool = False,
         timeout_s: float = 0.0,
         frames_summed: int = 1,
         sum_delay_s: float = 0.0,
-        sum_iteration_callback: Callable[[SumProgress], None] | None = None,
         exposed_after_call: bool = False,
     ) -> CapturedStill:
         """Take one image and hand it back with its record; nothing is saved (``manual_capture.start_save_still`` saves one).
 
         In-process: a CapturedStill has no wire form. On the wire it is
         ``POST /api/v1/still``, at the camera's own depth, taking every
-        argument but ``force_to_8bit``, ``exclude_sources`` and
-        ``sum_iteration_callback``: the record as JSON, then the image's
-        bytes; a Python caller is handed the array.
+        argument but ``force_to_8bit``: the record as JSON, then the
+        image's bytes; a Python caller is handed the array.
 
         Args:
             channel: Must name the shown channel (else
                 ``'channel_not_shown'``): the camera takes that channel's
                 stored exposure, gain and auto-gain for the frame, and keeps
                 them. After a raw camera write (``CameraAPI.set_gain_db``,
-                ``set_exposure_ms``, ``apply``) the camera holds no channel's
+                ``set_exposure_ms``, ``set_auto_gain``) the camera holds no channel's
                 settings, and none are written: the raw values stand, and the record's
                 ``held_channel`` is None. None (the default) takes the camera
                 as it is set.
@@ -3313,10 +3309,6 @@ class ScopeSession:
                 once, its record's ``dark`` None. False (the default) retries
                 such a frame until ``timeout_s`` and then keeps it, its
                 record's ``dark`` True.
-            exclude_sources: Hardware changes to ignore for validity, e.g.
-                ``(FrameValiditySource.Z_MOVE,)``. The frame returned can
-                predate an excluded change, so a frame that is measured or
-                recorded never excludes one.
             all_ones_check: Measure the frame's saturation: a blown frame is
                 grabbed again once and, blown again, kept; the record carries
                 the fraction either way. False leaves both None.
@@ -3327,9 +3319,6 @@ class ScopeSession:
                 100, 100 are, the record's ``frames_summed`` says 100, and the
                 capture, once taken, reports one ``'value_clamped'`` notice.
             sum_delay_s: The wait, in seconds, between summed frames.
-            sum_iteration_callback: Called after each summed frame with how
-                far the sum has got (``SumProgress``), on the camera's lane;
-                None calls nothing. A still of one frame calls nothing.
             exposed_after_call: True keeps only a frame exposed after this
                 call, for a caller that changed what the camera sees outside
                 LVP (its own light or shutter) and waited for it to settle.
@@ -3391,12 +3380,10 @@ class ScopeSession:
             channel,
             force_to_8bit=force_to_8bit,
             accept_dark=accept_dark,
-            exclude_sources=exclude_sources,
             all_ones_check=all_ones_check,
             timeout_s=timeout_s,
             frames_summed=frames_summed,
             sum_delay_s=sum_delay_s,
-            sum_iteration_callback=sum_iteration_callback,
             exposed_after_call=exposed_after_call,
         )
         if channel is not None and lit_other_than(
@@ -6324,7 +6311,6 @@ class ScopeSession:
         self,
         *,
         output_dir: FilePath,
-        include_bandwidth_test: bool = False,
         on_progress: ProgressCallback | None = None,
     ) -> 'SupportReportSaved':
         """Make the full Tech Support Report: the boards, the motors, the camera and the files.
@@ -6336,8 +6322,6 @@ class ScopeSession:
         written into the ZIP; the report does not stop for it.
 
         Args:
-            include_bandwidth_test: Also time the camera's frame delivery
-                (adds minutes).
             output_dir: The folder the ZIP is written into, made if it is
                 missing. A host that writes where a person looks passes
                 the user's desktop; the session chooses none.
@@ -6363,11 +6347,7 @@ class ScopeSession:
         report = TechSupportReport(session=self)
         with self._count_in_flight(live_work.WorkKind.SUPPORT_REPORT):
             return SupportReportSaved(
-                report.generate(
-                    callback=on_progress,
-                    include_bandwidth_test=include_bandwidth_test,
-                    output_dir=output_dir,
-                ),
+                report.generate(callback=on_progress, output_dir=output_dir),
                 SupportReportKind.SUPPORT_REPORT,
             )
 
@@ -6417,7 +6397,6 @@ class ScopeSession:
         self,
         *,
         output_dir: FilePath,
-        include_bandwidth_test: bool = False,
         on_progress: ProgressCallback | None = None,
     ) -> 'Operation[SupportReportSaved]':
         """Start ``make_support_report`` without waiting for it; returns its ``Operation``.
@@ -6431,7 +6410,6 @@ class ScopeSession:
 
         Args:
             output_dir: As for ``make_support_report``.
-            include_bandwidth_test: As for ``make_support_report``.
             on_progress: As for ``make_support_report``.
 
         Raises:
@@ -6442,7 +6420,6 @@ class ScopeSession:
         return self._start_on_diagnostics_lane(
             self.make_support_report,
             output_dir=output_dir,
-            include_bandwidth_test=include_bandwidth_test,
             on_progress=on_progress,
         )
 

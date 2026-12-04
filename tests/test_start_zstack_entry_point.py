@@ -113,16 +113,11 @@ class TestTheRunIsAZStackOfItsOwn:
 
 
 class TestTheStageGoesBackWhereTheStackWasCentred:
-    def test_by_default_the_run_returns_to_the_starting_position(self):
+    def test_the_run_returns_to_the_starting_position(self):
         """A stack ends at whichever end of the range it finished on."""
         runner = _runner()
         runner.start_zstack(channel='BF')
         assert _prepared(runner)['return_to_position'] == _POSITION
-
-    def test_a_caller_can_decline_the_return(self):
-        runner = _runner()
-        runner.start_zstack(channel='BF', return_to_start=False)
-        assert _prepared(runner)['return_to_position'] is None
 
     def test_the_return_position_is_the_one_the_stack_was_built_around(self):
         # Read once and used for both, so the stack cannot be centred on

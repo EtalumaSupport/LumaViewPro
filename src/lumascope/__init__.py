@@ -210,7 +210,6 @@ from _lumascope.modules.lumascope_api.camera import (
     CameraAPI,
     CameraAutoMode,
     CameraSettingLimits,
-    CameraSettingsInEffect,
 )
 from _lumascope.modules.lumascope_api.diagnostics import (
     CameraLink,
@@ -232,7 +231,6 @@ from _lumascope.modules.lumascope_api.frame_record import (
     FrameTime,
     LightTiming,
     SettingSource,
-    SumProgress,
     TimestampSource,
 )
 from _lumascope.modules.lumascope_api.illumination import (
@@ -476,7 +474,6 @@ __all__ = [
     'CameraSettingLimits',
     'CameraSettingRejected',
     'CameraSettingUnsupportedError',
-    'CameraSettingsInEffect',
     'CameraShutter',
     'CameraStreamStartFailedError',
     'CameraUsbLookupFailedError',
@@ -703,7 +700,6 @@ __all__ = [
     'StitchAlgorithm',
     'StitchMode',
     'Substitution',
-    'SumProgress',
     'SupportReportKind',
     'SupportReportNotSavedError',
     'SupportReportSaved',

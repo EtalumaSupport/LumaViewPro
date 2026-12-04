@@ -269,7 +269,6 @@ class ManualRecordingController:
         """
         return self._engine is not None and self._engine.is_recording
 
-    @api
     @property
     def is_draining(self) -> bool:
         """True from the recording's start until every frame it took is written, while it records as well.
@@ -284,7 +283,6 @@ class ManualRecordingController:
         """
         return self._engine is not None and self._engine.is_draining
 
-    @api
     @property
     def pending_writes(self) -> int:
         """Frames taken but not yet on disk.
@@ -318,7 +316,6 @@ class ManualRecordingController:
             return 0.0
         return self._elapsed_clock() - self._start_ts
 
-    @api
     @property
     def recording_dir(self) -> Path | None:
         """The active (or last) recording's output folder.

@@ -11,6 +11,7 @@ depth that record gives, whatever is captured after it.
 
 from __future__ import annotations
 
+import functools
 import logging
 import math
 import threading
@@ -152,7 +153,7 @@ class TestTheStillIsRefusedBeforeAnythingIsCaptured:
 
         assert refused.value.reason == 'other_led_lit'
 
-    def test_another_led_lit_during_the_grab_is_refused(self, session):
+    def test_another_led_lit_during_the_grab_is_refused(self, session, monkeypatch):
         """Lit between two summed frames: the frame the still hands back was
         lit by it, and its record says so."""
         lit = []
@@ -167,8 +168,16 @@ class TestTheStillIsRefusedBeforeAnythingIsCaptured:
                 lighting.start()
                 lighting.join()
 
+        # Between two summed frames is the scope's sum callback, which the
+        # Session's still leaves unset; the scope's capture is handed it here.
+        imaging = session.scope.imaging
+        monkeypatch.setattr(
+            imaging,
+            'capture_still',
+            functools.partial(imaging.capture_still, sum_iteration_callback=light_another),
+        )
         with pytest.raises(HardwareCommandRefusedError) as refused:
-            session.capture_still('BF', frames_summed=2, sum_iteration_callback=light_another)
+            session.capture_still('BF', frames_summed=2)
 
         assert lit
         assert refused.value.reason == 'other_led_lit'

@@ -171,17 +171,13 @@ class Server(uvicorn.Server):
         self.close_failed: BaseException | None = None
 
     @api(in_process=True)
-    def run(self, sockets: list[socket.socket] | None = None) -> None:
-        """Serve on this thread until the close: SIGINT, SIGTERM or ``close()``.
-
-        Args:
-            sockets: The sockets to serve on; None (the default) serves on
-                the ones ``build_server`` bound.
+    def run(self) -> None:
+        """Serve on this thread until the close: SIGINT, SIGTERM or ``close()``, on the sockets ``build_server`` bound.
 
         Raises:
             Nothing.
         """
-        super().run(sockets if sockets is not None else self._sockets)
+        super().run(self._sockets)
 
     @property
     def serving(self) -> bool:
