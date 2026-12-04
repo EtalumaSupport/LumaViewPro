@@ -39,6 +39,7 @@ def _autofocus(session) -> float:
             run=run_identity(),
             objective_id=next(iter(session.scope.objectives)),
             center_um=session.scope.motion.get_current_position('Z'),
+            from_the_floor=False,
             led_color='BF',
             led_illumination=5.0,
             run_ending=EndingLatch(),

@@ -178,6 +178,8 @@ COMPOSITE_REFUSAL_REASONS = (
     'composite_two_transmitted_channels',
     'composite_video_channel',
 )
+# What ``prepare`` refuses a Find focus run for besides.
+FIND_FOCUS_REFUSAL_REASONS = ('no_room_above_the_floor',)
 
 
 """
@@ -398,6 +400,9 @@ class RunPlan:
     separate_folder_per_channel: bool
     disable_saving_artifacts: bool
     save_autofocus_data: bool
+    # A Find focus run: its autofocus sweeps from the floor focus to the
+    # objective's safe maximum Z, not about the step's Z.
+    from_the_floor: bool
     # The caller's own protocol, not a copy: the one object a completed
     # autofocus scan writes its focus into.
     write_focus_to: Protocol | None
@@ -1449,6 +1454,7 @@ class SequencedCaptureRunner:
         return_to_position: PlateLocation | None = None,
         disable_saving_artifacts: bool = False,
         save_autofocus_data: bool = False,
+        from_the_floor: bool = False,
         # Set ONLY by ProtocolRunner.start_autofocus_all_steps, whose completed
         # scan writes the focused Z column into this protocol. It is absent
         # from get_sequenced_run_settings, so no Run button turns it on: in an
@@ -1492,7 +1498,8 @@ class SequencedCaptureRunner:
                 ``return_to_position`` outside the stage's travel
                 (``'positions_outside_travel'``), a save location that cannot
                 be used, a sequence_name that is a path rather than a
-                name).
+                name, a Find focus run whose objective's safe maximum Z is
+                not above the floor focus (``'no_room_above_the_floor'``)).
             ArgumentRefusedError: ``'not_a_number'``, an axis of
                 ``return_to_position`` is NaN.
             RunCheckFailedError: ``'validation_crashed'``, the protocol's
@@ -1694,6 +1701,25 @@ class SequencedCaptureRunner:
         # Its mirror, on the axes the scope has: before the travel gate, which
         # would judge a step with no position as outside the travel.
         self._scope.protocols.refuse_missing_positions(protocol.steps())
+        # After the objective and Z gates, so the objective is one the
+        # catalogue holds and the scope has a Z to search: a Find focus
+        # sweeps from the floor focus to the objective's safe maximum, and
+        # an objective whose safe maximum is not above the floor (60x, 100x)
+        # has nothing to sweep. Refused before anything moves.
+        if from_the_floor:
+            floor_um = self._scope.motion.floor_focus_z_um
+            for objective_id in protocol.steps()['Objective'].unique():
+                ceiling_um = self._scope.motion.safe_max_z_um(objective_id)
+                if ceiling_um <= floor_um:
+                    self._refuse(
+                        reason='no_room_above_the_floor',
+                        message=(
+                            f'Find focus has no room to search with the {objective_id}: its '
+                            f'safe maximum Z, {ceiling_um / 1000:.2f} mm, is not above the '
+                            f'{floor_um / 1000:.2f} mm where the optics focus on the stage '
+                            'floor. Focus it with Autofocus from near its focus instead.'
+                        ),
+                    )
 
         # The run's own copy: it runs the steps at what the hardware takes,
         # and the person's protocol keeps what it says. Lightweight -- it
@@ -1846,6 +1872,7 @@ class SequencedCaptureRunner:
             separate_folder_per_channel=separate_folder_per_channel,
             disable_saving_artifacts=disable_saving_artifacts,
             save_autofocus_data=save_autofocus_data,
+            from_the_floor=from_the_floor,
             write_focus_to=write_focus_to,
             recording_format=recording_format,
             keep_led_between_steps=keep_led_between_steps,
@@ -2062,6 +2089,7 @@ class SequencedCaptureRunner:
             self._return_to_position = plan.return_to_position
             self._disable_saving_artifacts = plan.disable_saving_artifacts
             self._save_autofocus_data = plan.save_autofocus_data
+            self._from_the_floor = plan.from_the_floor
             self._write_focus_to = plan.write_focus_to
             self._focus_channel = _channel_whose_focus_it_saves(plan)
             self._keep_led_between_steps = plan.keep_led_between_steps

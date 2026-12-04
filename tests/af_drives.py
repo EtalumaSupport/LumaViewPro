@@ -104,6 +104,7 @@ def sweep(runner, scope, **overrides):
     kwargs = {
         'objective_id': AF_OBJECTIVE,
         'center_um': scope.motion.get_current_position('Z'),
+        'from_the_floor': False,
         'abort_event': threading.Event(),
         'led_color': 'BF',
         'led_illumination': FOCUS_TARGET_BF_MA,

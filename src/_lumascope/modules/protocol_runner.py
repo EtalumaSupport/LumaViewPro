@@ -335,6 +335,7 @@ class ProtocolRunner:
         self,
         channel: str | None,
         *,
+        from_the_floor: bool = False,
         save_characterization_data: bool = False,
         sequence_name: str = 'autofocus',
         parent_dir: FilePath | None = None,
@@ -366,6 +367,16 @@ class ProtocolRunner:
 
         Args:
             channel: Which channel to focus on ('BF', 'Ex488', ...).
+            from_the_floor: Find focus: search from the floor focus (where
+                the optics focus on the stage floor, ``floor_focus_z_um``)
+                up to the objective's safe maximum Z (``safe_max_z_um``)
+                at the objective's autofocus half-range, whatever Z the
+                stage stands at, then autofocus at the best of that
+                sweep. No move it chooses goes above the safe maximum; a
+                final pass scoring highest there fails
+                (``AutofocusFailedError`` ``'best_at_safe_max'``), and the
+                stage goes back to where the run found it. False
+                autofocuses about the Z the stage stands at.
             save_characterization_data: Whether to write the per-position
                 focus scores this sweep measured. Off by default: a caller
                 that does not ask for data gets no folder. When on, the
@@ -419,7 +430,7 @@ class ProtocolRunner:
                 ``'empty_protocol'``, ``'exclusive_activity_running'``,
                 ``'files_writing'``, ``'files_writing_stalled'``,
                 ``'frame_size_unknown'``, ``'lid_open_before_motion'``,
-                ``'not_connected'``, ``'not_on_this_scope'``,
+                ``'no_room_above_the_floor'``, ``'not_connected'``, ``'not_on_this_scope'``,
                 ``'objective_not_mounted'``, ``'objectives_require_turret'``,
                 ``'position_unknown'``, ``'positions_outside_travel'``,
                 ``'positions_unreachable'``, ``'post_processing_running'``,
@@ -483,6 +494,7 @@ class ProtocolRunner:
             events=events,
             disable_saving_artifacts=True,
             save_autofocus_data=save_characterization_data,
+            from_the_floor=from_the_floor,
             claim=claim,
         )
 
@@ -881,6 +893,7 @@ class ProtocolRunner:
         self,
         channel: str | None,
         *,
+        from_the_floor: bool = False,
         save_characterization_data: bool = False,
         sequence_name: str = 'autofocus',
         parent_dir: FilePath | None = None,
@@ -894,6 +907,9 @@ class ProtocolRunner:
 
         Args:
             channel: Which channel to focus on ('BF', 'Ex488', ...).
+            from_the_floor: Find focus, as ``start_autofocus``: search from the
+                floor focus to the objective's safe maximum Z, then autofocus
+                at the best of that sweep.
             save_characterization_data: Whether to write the focus scores the
                 sweep measured; the outcome says whether the file was written
                 and names it.
@@ -930,7 +946,7 @@ class ProtocolRunner:
                 ``'empty_protocol'``, ``'exclusive_activity_running'``,
                 ``'files_writing'``, ``'files_writing_stalled'``,
                 ``'frame_size_unknown'``, ``'lid_open_before_motion'``,
-                ``'not_connected'``, ``'not_on_this_scope'``,
+                ``'no_room_above_the_floor'``, ``'not_connected'``, ``'not_on_this_scope'``,
                 ``'objective_not_mounted'``, ``'objectives_require_turret'``,
                 ``'position_unknown'``, ``'positions_outside_travel'``,
                 ``'positions_unreachable'``, ``'post_processing_running'``,
@@ -956,6 +972,7 @@ class ProtocolRunner:
             'run_autofocus',
             lambda: self.start_autofocus(
                 channel=channel,
+                from_the_floor=from_the_floor,
                 save_characterization_data=save_characterization_data,
                 sequence_name=sequence_name,
                 parent_dir=parent_dir,
@@ -1308,6 +1325,7 @@ class ProtocolRunner:
         composite_thresholds_percent: dict | None = None,
         disable_saving_artifacts: bool = False,
         save_autofocus_data: bool = False,
+        from_the_floor: bool = False,
         claim: HeldClaim | None = None,
         write_focus_to: Protocol | None = None,
     ) -> Operation:
@@ -1356,6 +1374,7 @@ class ProtocolRunner:
             # inside the engine until a run kind needed to ask for them.
             disable_saving_artifacts=disable_saving_artifacts,
             save_autofocus_data=save_autofocus_data,
+            from_the_floor=from_the_floor,
             write_focus_to=write_focus_to,
             borrowed_claim=claim.lend() if claim is not None else None,
             # The image mode and formats are the store's, read from the

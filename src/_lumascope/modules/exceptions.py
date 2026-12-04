@@ -2577,6 +2577,9 @@ class ProtocolRunRefusedError(Refusal, ProtocolError):
             uses an objective no turret slot is assigned.
             ``'objective_not_mounted'`` -- on a scope with no turret, the
             protocol names an objective other than the selected one.
+            ``'no_room_above_the_floor'`` -- a Find focus run's objective
+            has its safe maximum Z at or below the floor focus, so there is
+            no height to search between them.
             ``'sequence_name_invalid'`` -- the run's name is a path: it
             holds a separator or a drive, or is ``..``.
             ``'empty_protocol'`` -- the protocol has no steps.
@@ -2688,6 +2691,7 @@ class ProtocolRunRefusedError(Refusal, ProtocolError):
         'turret_slot_reassigned': RefusalCause.STATE,
         'turret_objectives_unassigned': RefusalCause.STATE,
         'objective_not_mounted': RefusalCause.STATE,
+        'no_room_above_the_floor': RefusalCause.STATE,
         'sequence_name_invalid': RefusalCause.REQUEST,
         'empty_protocol': RefusalCause.REQUEST,
         'validation_failed': RefusalCause.REQUEST,
@@ -2743,6 +2747,7 @@ class ProtocolRunRefusedError(Refusal, ProtocolError):
         'turret_slot_reassigned': 'Turret Slot Reassigned',
         'turret_objectives_unassigned': 'Turret Configuration Required',
         'objective_not_mounted': 'Objective Not Mounted',
+        'no_room_above_the_floor': 'No Room to Find Focus',
         'sequence_name_invalid': 'Run Name Not Valid',
         'empty_protocol': 'No Steps',
         'validation_failed': 'Validation failed',
@@ -4068,6 +4073,10 @@ class AutofocusFailedError(Fault, CaptureError):
             never refused. ``'travel_exhausted'`` -- a
             window the sweep reached after it moved the stage reaches past
             Z's travel; refused before the stage moves there.
+            ``'best_at_safe_max'`` -- a Find focus run's final pass scored
+            highest at the objective's safe maximum Z, so it found no focus
+            below that height: a focus above it, a curve still climbing and
+            an empty field's noise score alike there.
             ``'unexpected_error'`` -- the sweep raised; its cause is
             chained.
     """
@@ -4081,6 +4090,10 @@ class AutofocusFailedError(Fault, CaptureError):
         'travel_exhausted': (
             'Autofocus would search past the end of Z travel -- start it further from the '
             "travel limit, or narrow the objective's autofocus range."
+        ),
+        'best_at_safe_max': (
+            "Find focus scored highest at this objective's safe maximum Z, so it found no "
+            'focus below that height.'
         ),
         'unexpected_error': f'Autofocus stopped. {INTERNAL_FAULT_SENTENCE}',
     }

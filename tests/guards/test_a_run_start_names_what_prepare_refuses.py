@@ -5,15 +5,18 @@ A REST integrator codes a run start's error branches from its published
 list. The starts quoted no reason, so each was published with all of
 ``ProtocolRunRefusedError``'s, a third of which belong to building or
 editing a protocol and can never answer a scan. What ``prepare`` refuses a
-run for is named once beside it, ``RUN_REFUSAL_REASONS`` for every run and
-``COMPOSITE_REFUSAL_REASONS`` for a composite besides, and this holds:
+run for is named once beside it, ``RUN_REFUSAL_REASONS`` for every run,
+``COMPOSITE_REFUSAL_REASONS`` for a composite besides and
+``FIND_FOCUS_REFUSAL_REASONS`` for a Find focus besides, and this holds:
 
 1. **The tuples are the code.** The reasons built by ``prepare`` and every
    function it reaches, read as the refusal census reads them
-   (``tests/run_refusal_census.py``), are the two tuples; the composite's
-   are those built under ``prepare``'s composite branch.
+   (``tests/run_refusal_census.py``), are the three tuples; the
+   composite's are those built under ``prepare``'s composite branch, the
+   Find focus's those under its ``from_the_floor`` branch.
 2. **A start publishes them.** Each start and its waiting form publish the
-   run's reasons, a composite's its three besides, and beyond them only a
+   run's reasons, a composite's its three besides, an autofocus's the Find
+   focus's besides, and beyond them only a
    reason the protocol's build can refuse (``ProtocolsAPI.create_protocol``),
    which a start that builds its own protocol names when its config can
    meet it; that it can is each such reason's own test.
@@ -36,6 +39,7 @@ from _lumascope.modules.exceptions import ProtocolRunRefusedError
 from _lumascope.modules.protocol_runner import ProtocolRunner
 from _lumascope.modules.sequenced_capture_runner import (
     COMPOSITE_REFUSAL_REASONS,
+    FIND_FOCUS_REFUSAL_REASONS,
     RUN_REFUSAL_REASONS,
     SequencedCaptureRunner,
 )
@@ -123,12 +127,20 @@ class _Source:
         return raised, unread
 
 
-def _composite_branches(prepare: ast.FunctionDef) -> list[ast.If]:
+def _branches(prepare: ast.FunctionDef, on: str) -> list[ast.If]:
+    """The ``if`` statements of ``prepare`` whose test names ``on``."""
     return [
         node
         for node in ast.walk(prepare)
-        if isinstance(node, ast.If) and 'SINGLE_COMPOSITE' in ast.unparse(node.test)
+        if isinstance(node, ast.If) and on in ast.unparse(node.test)
     ]
+
+
+def _built_under(prepare: ast.FunctionDef, on: str) -> set[str]:
+    built = set()
+    for branch in _branches(prepare, on):
+        built |= reasons_in('prepare', branch)[0]
+    return built
 
 
 def test_the_tuples_are_what_prepare_and_what_it_calls_raise():
@@ -141,13 +153,14 @@ def test_the_tuples_are_what_prepare_and_what_it_calls_raise():
     # runner's and in one of the protocols API's, reached by their calls.
     assert {'position_unknown', 'step_position_missing'} <= raised, sorted(raised)
 
-    composite = set()
-    for branch in _composite_branches(source.functions[key]):
-        composite |= reasons_in('prepare', branch)[0]
+    composite = _built_under(source.functions[key], 'SINGLE_COMPOSITE')
+    find_focus = _built_under(source.functions[key], 'from_the_floor')
     assert composite == set(COMPOSITE_REFUSAL_REASONS), sorted(composite)
-    assert raised - composite == set(RUN_REFUSAL_REASONS), (
-        f'raised, not named: {sorted(raised - composite - set(RUN_REFUSAL_REASONS))}; '
-        f'named, not raised: {sorted(set(RUN_REFUSAL_REASONS) - (raised - composite))}'
+    assert find_focus == set(FIND_FOCUS_REFUSAL_REASONS), sorted(find_focus)
+    every_run = raised - composite - find_focus
+    assert every_run == set(RUN_REFUSAL_REASONS), (
+        f'raised, not named: {sorted(every_run - set(RUN_REFUSAL_REASONS))}; '
+        f'named, not raised: {sorted(set(RUN_REFUSAL_REASONS) - every_run)}'
     )
 
 
@@ -164,9 +177,11 @@ def test_a_start_and_its_waiting_form_publish_what_the_run_can_be_refused_for():
     built = source.reasons(source.reached(('ProtocolsAPI', 'create_protocol')))[0]
     wrong = []
     for start in sorted(_STARTS):
-        run = set(RUN_REFUSAL_REASONS) | (
-            set(COMPOSITE_REFUSAL_REASONS) if start == 'start_composite' else set()
-        )
+        besides = {
+            'start_composite': COMPOSITE_REFUSAL_REASONS,
+            'start_autofocus': FIND_FOCUS_REFUSAL_REASONS,
+        }
+        run = set(RUN_REFUSAL_REASONS) | set(besides.get(start, ()))
         for member in (start, _waiting_form(start)):
             published = _published(_doc(member)).get('ProtocolRunRefusedError', frozenset())
             if not run <= published or not published - run <= built:

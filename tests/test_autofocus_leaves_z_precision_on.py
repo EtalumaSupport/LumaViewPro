@@ -53,6 +53,7 @@ def test_abort_path_restores_precision_on():
             af.run(
                 objective_id='4x Oly',
                 center_um=scope.motion.get_current_position('Z'),
+                from_the_floor=False,
                 abort_event=abort_event,
                 led_color=None,
                 led_illumination=0.0,

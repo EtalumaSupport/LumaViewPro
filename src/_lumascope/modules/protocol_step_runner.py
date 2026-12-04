@@ -255,6 +255,7 @@ class ProtocolStepRunner:
             p._af_future = p.autofocus_thread.run_autofocus(
                 objective_id=sweep_step['Objective'],
                 center_um=float(sweep_step['Z']),
+                from_the_floor=p._from_the_floor,
                 save_results_to_file=p._save_autofocus_data,
                 results_dir=p._parent_dir,
                 write_batch=p._write_batch,

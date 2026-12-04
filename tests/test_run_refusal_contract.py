@@ -709,6 +709,10 @@ RUNNER_REFUSAL_COVERAGE = {
     'objective_not_mounted': (
         'tests/test_a_protocol_needs_its_objectives_on_the_turret.py::TestTheRuleItself'
     ),
+    'no_room_above_the_floor': (
+        'tests/test_find_focus_finds_a_plane_millimetres_away.py::'
+        'test_an_objective_whose_safe_maximum_is_below_the_floor_is_refused_before_anything_moves'
+    ),
     'positions_unreachable': ('tests/test_a_run_needs_the_axes_it_moves.py::test_the_rule'),
     'step_position_missing': (
         'tests/test_a_step_may_have_no_position.py::'

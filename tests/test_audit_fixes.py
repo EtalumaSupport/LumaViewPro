@@ -882,6 +882,7 @@ class TestIssue602_AFExecutorLED:
                 af.run(
                     objective_id='4x Oly',
                     center_um=scope.motion.get_current_position('Z'),
+                    from_the_floor=False,
                     abort_event=abort_event,
                     led_color='BF',
                     led_illumination=100.0,

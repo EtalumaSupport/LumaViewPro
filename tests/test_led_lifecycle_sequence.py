@@ -854,6 +854,7 @@ def _drive_af(runner, scope, **overrides):
     kwargs = {
         'objective_id': '4x Oly',
         'center_um': scope.motion.get_current_position('Z'),
+        'from_the_floor': False,
         'abort_event': threading.Event(),
     }
     kwargs.update(overrides)
