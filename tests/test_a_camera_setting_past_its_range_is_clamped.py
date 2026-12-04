@@ -129,7 +129,7 @@ def test_the_layer_apply_clamps_both_values_in_one_notice(sim_scope, centre_post
 
 def test_a_black_level_above_the_range_is_set_at_it_and_told(sim_scope, centre_posts):
     camera = sim_scope.camera
-    _low, high = camera.read_black_level_range()
+    high = camera.read_black_level_range().max
 
     assert camera.set_black_level(high + 10.0) == high
 

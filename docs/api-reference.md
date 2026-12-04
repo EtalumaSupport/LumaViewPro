@@ -78,6 +78,7 @@ NaN stays a NaN, and a key keeps its type.
 - [`AutoGainSettings`](#AutoGainSettings)
 - [`AxisLimits`](#AxisLimits)
 - [`AxisPosition`](#AxisPosition)
+- [`BlackLevelLimits`](#BlackLevelLimits)
 - [`BringUpRecord`](#BringUpRecord)
 - [`BuildResult`](#BuildResult)
 - [`BuildStep`](#BuildStep)
@@ -5361,7 +5362,7 @@ float | None: The black level; None when the camera reports none.
 ### `CameraAPI.read_black_level_range`
 
 ```python
-def read_black_level_range(self) -> tuple[float, float] | None
+def read_black_level_range(self) -> BlackLevelLimits | None
 ```
 
 Marks: reads (changes nothing); enters: `lane_override`.  
@@ -5380,7 +5381,7 @@ Read live, never held: the range follows the pixel format.
 
 **Returns**
 
-tuple[float, float] | None: `(minimum, maximum)`; None when the camera has no black level setting. A camera holding its black level automatically still answers its range; `set_black_level` is then refused by the camera.
+The camera's lowest and highest black level; None when the camera has no black level setting. A camera holding its black level automatically still answers its range; `set_black_level` is then refused by the camera.
 
 **Raises**
 
@@ -9332,6 +9333,22 @@ The turret has a slot, not a position: `TurretStatus`.
 
 - <a id="AxisPosition.position_um"></a>`position_um`: `float | None` -- The axis's last reported position, in um. None unless the axis is IDLE or MOVING: an axis whose reference is lost or still being established keeps answering the last number it reported, and a caller writing a position into a file must not be handed it.
 - <a id="AxisPosition.state"></a>`state`: `AxisState` -- The axis's `AxisState`.
+
+<a id="BlackLevelLimits"></a>
+## `lumascope.BlackLevelLimits`
+
+A record ([`to_dict()`](#to_dict)).  
+Returned by: [`CameraAPI.read_black_level_range`](#CameraAPI.read_black_level_range).
+
+The black level the attached camera takes now (`CameraAPI.read_black_level_range`).
+
+The camera's own range for its current pixel format, in the units of
+`read_black_level`; it changes with the format.
+
+**Fields**
+
+- <a id="BlackLevelLimits.max"></a>`max`: `float` -- The highest black level the camera takes.
+- <a id="BlackLevelLimits.min"></a>`min`: `float` -- The lowest black level the camera takes.
 
 <a id="BringUpRecord"></a>
 ## `lumascope.BringUpRecord`

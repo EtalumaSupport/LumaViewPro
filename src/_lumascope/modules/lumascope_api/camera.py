@@ -543,6 +543,23 @@ class CameraSettingLimits:
     exposure_max_ms: float | None
 
 
+@api_fields('min', 'max')
+@dataclasses.dataclass(frozen=True)
+class BlackLevelLimits:
+    """The black level the attached camera takes now (``CameraAPI.read_black_level_range``).
+
+    The camera's own range for its current pixel format, in the units of
+    ``read_black_level``; it changes with the format.
+
+    Attributes:
+        min: The lowest black level the camera takes.
+        max: The highest black level the camera takes.
+    """
+
+    min: float
+    max: float
+
+
 def _a_number(value: object) -> float | None:
     if not is_finite_number(value):
         return None
@@ -3460,7 +3477,7 @@ class CameraAPI:
         return self._read_fresh('black_level')
 
     @api(reads=True, admitted_by=(Admission.LANE_OVERRIDE,))
-    def read_black_level_range(self) -> tuple[float, float] | None:
+    def read_black_level_range(self) -> BlackLevelLimits | None:
         """Read the range ``set_black_level`` accepts, live, in the units of
         ``read_black_level``.
 
@@ -3473,7 +3490,7 @@ class CameraAPI:
         Read live, never held: the range follows the pixel format.
 
         Returns:
-            tuple[float, float] | None: ``(minimum, maximum)``; None when the
+            The camera's lowest and highest black level; None when the
                 camera has no black level setting. A camera holding its black
                 level automatically still answers its range;
                 ``set_black_level`` is then refused by the camera.
@@ -3487,12 +3504,13 @@ class CameraAPI:
         """
         return self._read_on_lane(self._read_black_level_range_impl, 'read_black_level_range')
 
-    def _read_black_level_range_impl(self) -> tuple[float, float] | None:
-        return self._read_unheld(
+    def _read_black_level_range_impl(self) -> BlackLevelLimits | None:
+        limits = self._read_unheld(
             'read_black_level_range',
             'black level range',
             lambda driver: driver.read_black_level_range(),
         )
+        return None if limits is None else BlackLevelLimits(*limits)
 
     @api(reads=True, admitted_by=(Admission.LANE_OVERRIDE,))
     def read_frame_rate_fps(self) -> float | None:

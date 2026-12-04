@@ -932,6 +932,8 @@ UNITLESS: dict[str, str] = {
     'SettingRefusedError.limits field': "the setting's range, in the setting's unit",
     'CameraNodeValue.value field': "the camera's value, in the unit its node states beside it",
     'CameraAPI.set_black_level parameter level': 'a raw sensor level',
+    'BlackLevelLimits.min field': 'a raw sensor level',
+    'BlackLevelLimits.max field': 'a raw sensor level',
     'FrameRecord.black_level field': 'a raw sensor level',
     'SensorExposure.black_level field': 'a raw sensor level',
     'SensorExposure.light field': (
