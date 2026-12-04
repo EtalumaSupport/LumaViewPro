@@ -170,6 +170,30 @@ _NUCLEUS_MIN_UM = 6.0
 # The medium's gentle unevenness, as a real background has: value noise on
 # a lattice this far apart.
 _MEDIUM_UM = 320.0
+# The detail finer than a cell's parts that a focused objective shows,
+# across the whole slide: _GRANULE_WAVES waves of one period, at evenly
+# spread directions and seeded phases, summed to a granular pattern. The
+# granules absorb: a pixel keeps one less _GRANULE_STRENGTH times its
+# granule, 0 to 1, of what it would show, so nothing is brighter than the
+# clear field and a brightfield frame clips no sooner than one without
+# them. Without them the cells are flat fills, sharp only at their
+# outlines, and their focus score barely rises above the score's floor.
+# One period, because under a Gaussian blur a detail of one period loses
+# its score as a bell in the defocus, the shape SN 11031's 40x brightfield
+# sweeps of 2026-11-25 fall in (above the floor, about
+# exp(-(dz / 3.2 um)^2)). The period and the strength are fitted to those
+# sweeps through the capture and the score: 0.031 rms from 0.5 to 7 um.
+# Past 10 um the cells' outlines keep the score about 0.05 above its
+# floor, where the bench's is on it; granules that brighten as well as
+# darken reached the floor, and clipped a quarter of a 10x brightfield
+# frame at the shipped settings.
+_GRANULE_PERIOD_UM = 8.0
+_GRANULE_STRENGTH = 0.9
+_GRANULE_WAVES = 24
+# A granule's depth, 0 to 1, spans the waves' sum from this many of its
+# standard deviations below its mean to as many above; the sum's tails
+# beyond are the clear and the darkest granule.
+_GRANULE_SPAN = 2.0
 
 # The plane is drawn in square tiles of this many pixels at each scale and
 # a frame composed from the tiles it touches, so a jog draws only the
@@ -229,6 +253,15 @@ class Specimen:
 
     def __init__(self, seed: int = _SEED):
         self._seed = seed
+        # The fine detail's waves, (x and y frequency per um, phase), each
+        # direction jittered inside its share of the half turn.
+        rng = np.random.default_rng([seed, 1])
+        angles = (np.arange(_GRANULE_WAVES) + rng.random(_GRANULE_WAVES)) * math.pi / _GRANULE_WAVES
+        phases = rng.uniform(0.0, 2 * math.pi, _GRANULE_WAVES)
+        self._waves = tuple(
+            (math.cos(a) / _GRANULE_PERIOD_UM, math.sin(a) / _GRANULE_PERIOD_UM, p)
+            for a, p in zip(angles, phases, strict=True)
+        )
         self._lock = threading.Lock()
         self._tiles: collections.OrderedDict[tuple, np.ndarray] = collections.OrderedDict()
         self._squares: collections.OrderedDict[tuple, tuple] = collections.OrderedDict()
@@ -272,7 +305,7 @@ class Specimen:
             several scales, so a focus metric has a sharp peak at focus and
             falls away on either side. Emitted, the parts are brighter than
             the medium; transmitted, each is the medium beneath it dimmed by
-            the share it passes, never above the clear field beside it. Gray
+            the share it passes, never above the clear field at its place. Gray
             values stay inside a mid band, so no frame is fully black or
             blown out and a caller's brightness scaling reads as exposure.
         """
@@ -381,11 +414,15 @@ class Specimen:
             cv2.circle(
                 parts, (int(point[0]), int(point[1])), _ONE, _PUNCTUM, -1, cv2.LINE_8, _SHIFT_BITS
             )
-        emitted = np.where(parts == 0, medium, _EMITTED_GRAY[parts])
-        # Truncated as the medium is, so a part is never above the clear
-        # field beside it by a rounding the medium did not get.
-        transmitted = (medium * _PASSED[parts]).astype(np.uint8)
-        return {Form.EMITTED: in_focus(emitted), Form.TRANSMITTED: in_focus(transmitted)}
+        detail = 1.0 - _GRANULE_STRENGTH * self._granules(rows_um, cols_um, scale)
+        emitted = np.where(parts == 0, medium, _EMITTED_GRAY[parts]) * detail
+        # Truncated as the clear field is, so a part is never above the
+        # clear field at its place by a rounding the field did not get.
+        transmitted = medium * detail * _PASSED[parts]
+        return {
+            Form.EMITTED: in_focus(np.clip(emitted, 0, 255).astype(np.uint8)),
+            Form.TRANSMITTED: in_focus(np.clip(transmitted, 0, 255).astype(np.uint8)),
+        }
 
     def _cells(self, gx: int, gy: int) -> tuple[np.ndarray, np.ndarray]:
         """The cells grid square (``gx``, ``gy``) holds, the same every time it is asked.
@@ -419,6 +456,28 @@ class Specimen:
             if len(self._squares) > _SQUARES_KEPT:
                 self._squares.popitem(last=False)
         return cached
+
+    def _granules(self, rows_um: np.ndarray, cols_um: np.ndarray, scale: float) -> np.ndarray:
+        """The granules' depth, 0 to 1, at each (row, column) pixel of ``scale`` um, in stage coordinates.
+
+        The waves are averaged over the pixel's square of stage, as a
+        sensor averages them, so a period finer than a pixel fades to the
+        middle depth rather than aliasing into a pixel's own speckle. A
+        wave's average over a square is the wave scaled by a sinc along
+        each side.
+        """
+        out = np.zeros((rows_um.size, cols_um.size), dtype=np.float32)
+        for fx, fy, phase in self._waves:
+            across = 2 * math.pi * fx * cols_um
+            down = 2 * math.pi * fy * rows_um + phase
+            # cos(down + across), as two outer products.
+            wave = np.outer(np.cos(down), np.cos(across)) - np.outer(np.sin(down), np.sin(across))
+            out += (np.sinc(fx * scale) * np.sinc(fy * scale)) * wave.astype(np.float32)
+        # The sum of unit spread, then its span as the depth.
+        spread = out * math.sqrt(2.0 / _GRANULE_WAVES)
+        return (np.clip(spread, -_GRANULE_SPAN, _GRANULE_SPAN) + _GRANULE_SPAN) / (
+            2 * _GRANULE_SPAN
+        )
 
     def _medium(self, rows_um: np.ndarray, cols_um: np.ndarray) -> np.ndarray:
         """The medium's unevenness, 0 to 1, at each (row, column): value noise in stage coordinates."""

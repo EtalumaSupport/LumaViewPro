@@ -1174,13 +1174,14 @@ class TestNoPatternRequestedRendersTheSpecimen:
         best score is at the sample's focal plane, from either side."""
         from _lumascope.modules.autofocus_functions import focus_vollath4_original
 
-        dof = 4.0
-        cam = SimulatedCamera(width=480, height=300, depth_of_field_func=lambda: dof)
+        cam = SimulatedCamera(width=480, height=300, numerical_aperture_func=lambda: 0.3)
         cam.open_and_start()
         cam.set_focal_z(5007.0)
 
         scores = {}
-        for z in [4995.0, 4999.0, 5003.0, 5005.0, 5007.0, 5009.0, 5011.0, 5015.0, 5019.0]:
+        # 4 um apart: at the nominal 2 um a pixel, 2 um off focus blurs a
+        # sixth of a pixel and changes no pixel, as a lens's would not.
+        for z in [4995.0, 4999.0, 5003.0, 5007.0, 5011.0, 5015.0, 5019.0]:
             cam.set_z_position(z)
             frame = grab_a_frame_made_after_now(cam)
             scores[z] = focus_vollath4_original(image=frame.image)
@@ -1188,19 +1189,19 @@ class TestNoPatternRequestedRendersTheSpecimen:
         best_z = max(scores, key=scores.get)
         assert best_z == 5007.0, f'best focus at {best_z}, not the focal plane. Scores: {scores}'
 
-    def test_a_shallower_depth_of_field_falls_off_faster(self):
+    def test_a_higher_numerical_aperture_falls_off_faster(self):
         """The same distance from focus blurs a high-NA objective more."""
         from _lumascope.modules.autofocus_functions import focus_vollath4_original
 
-        def score_10_um_off(dof):
-            cam = SimulatedCamera(width=480, height=300, depth_of_field_func=lambda: dof)
+        def score_10_um_off(aperture):
+            cam = SimulatedCamera(width=480, height=300, numerical_aperture_func=lambda: aperture)
             cam.open_and_start()
             cam.set_focal_z(5000.0)
             cam.set_z_position(5010.0)
             frame = grab_a_frame_made_after_now(cam)
             return focus_vollath4_original(image=frame.image)
 
-        assert score_10_um_off(dof=55.5) > score_10_um_off(dof=1.7)
+        assert score_10_um_off(aperture=0.13) > score_10_um_off(aperture=0.65)
 
     def test_no_blur_at_focal_point(self):
         """Image at focal point should be identical to unblurred target."""
@@ -1486,17 +1487,18 @@ class TestTheSpecimenField:
         assert len({f.tobytes() for f in frames}) == len(frames), (
             'identical frames make a running stream indistinguishable from a frozen one'
         )
-        # One pixel of shift on this field changes about 4 grey levels on
-        # average; a larger drift would show as more.
+        # One pixel of shift on this field, its fine granules included,
+        # changes about 7 grey levels on average; a larger drift would show
+        # as more.
         for a, b in zip(frames, frames[1:] + frames[:1], strict=True):
             change = float(np.abs(a.astype(int) - b.astype(int)).mean())
-            assert 0 < change < 6.0, f'a drift step changed {change} grey levels'
+            assert 0 < change < 10.0, f'a drift step changed {change} grey levels'
 
     def test_the_drift_does_not_move_a_focus_score(self):
         """A sweep's scores differ by focus, not by which drift step a frame was."""
         from _lumascope.modules.autofocus_functions import focus_vollath4_original
 
-        cam = SimulatedCamera(width=480, height=300, depth_of_field_func=lambda: 4.0)
+        cam = SimulatedCamera(width=480, height=300, numerical_aperture_func=lambda: 0.3)
         cam.set_focal_z(5000.0)
         cam.set_z_position(5000.0)
         cam.open_and_start()
@@ -1506,12 +1508,12 @@ class TestTheSpecimenField:
                 focus_vollath4_original(image=grab_a_frame_made_after_now(cam).image)
                 for _ in range(4)
             ]
-            cam.set_z_position(5001.0)
-            quarter_dof_off = focus_vollath4_original(image=grab_a_frame_made_after_now(cam).image)
+            cam.set_z_position(5004.0)
+            four_um_off = focus_vollath4_original(image=grab_a_frame_made_after_now(cam).image)
         finally:
             cam.stop_grabbing()
         drift_spread = max(at_focus) - min(at_focus)
-        assert drift_spread < (min(at_focus) - quarter_dof_off) / 10
+        assert drift_spread < (min(at_focus) - four_um_off) / 10
 
 
 class TestCameraProfiles:

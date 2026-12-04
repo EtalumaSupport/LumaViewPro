@@ -961,6 +961,7 @@ UNITLESS: dict[str, str] = {
     'ImageStatistics.standard_deviation field': "the image's counts",
     'Objective.magnification field': 'a ratio',
     'Objective.numerical_aperture field': 'a ratio',
+    'SensorExposure.numerical_aperture field': 'a ratio',
     'FilterBounds.min field': 'in the unit of the CellCountFilters field it bounds',
     'FilterBounds.max field': 'in the unit of the CellCountFilters field it bounds',
     'SizeSliderStops.positions field': 'slider positions',

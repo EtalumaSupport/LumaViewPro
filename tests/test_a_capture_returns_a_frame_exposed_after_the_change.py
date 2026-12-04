@@ -81,8 +81,8 @@ def _xy_move(scope, x, y):
 
 def _turret_move(scope, slot):
     scope.motion.move_turret(slot)
-    dof = float(scope.objectives[TEST_TURRET_OBJECTIVES[slot]].depth_of_field_um)
-    return dof, _z_landed(scope)
+    aperture = float(scope.objectives[TEST_TURRET_OBJECTIVES[slot]].numerical_aperture)
+    return aperture, _z_landed(scope)
 
 
 CASES = (
@@ -125,12 +125,12 @@ CASES = (
         lambda e, xy: (e.x_um, e.y_um) == xy,
     ),
     # The objective is unknown while the turret turns, so a frame exposed
-    # then has no depth of field, and one exposed before has the 10x's.
+    # then has no numerical aperture, and one exposed before has the 10x's.
     Case(
         'turret',
         lambda s: _turret_move(s, 1),
         lambda s: _turret_move(s, 2),
-        lambda e, landed: e.depth_of_field_um == landed[0] and _z_steady_at(e, landed[1]),
+        lambda e, landed: e.numerical_aperture == landed[0] and _z_steady_at(e, landed[1]),
     ),
 )
 

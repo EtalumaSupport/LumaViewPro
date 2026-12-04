@@ -14,11 +14,15 @@ Then the cells showed in brightfield as a dark field shows them, and at
 field they now pass a share of the light, and an autofocus on them in
 brightfield finds a curve that falls on both sides of focus by well more
 than the drift changes a score.
+
+Then the blur grew as the defocus to about the one-third power, so 5 mm
+off a 4x the cells were barely blurred, and the cells had no detail finer
+than their parts. The blur is now a lens's, from its numerical aperture,
+and the whole slide carries a fine detail fitted so the 40x's score falls
+as a bench's 40x sweeps fall.
 """
 
 from __future__ import annotations
-
-import itertools
 
 import cv2
 import numpy as np
@@ -33,9 +37,7 @@ from tests.scope_fakes import home_sim_scope
 from tests.settings_fixtures import complete_settings
 
 _FOCAL_Z_UM = 5000.0
-# Off focus by these depths of field: beyond the defocus model's flat top,
-# within a seventh of a depth of field at binning 1, where a frame is drawn
-# with no defocus blur.
+# Off focus by these depths of field.
 _OFF_FOCUS_DOF = (-2.0, -1.0, -0.5, 0.5, 1.0, 2.0)
 
 
@@ -57,7 +59,7 @@ def _brightfield_scores(
         session.select_objective(objective)
         scope.illumination.led_on('BF', ma)
         camera.set_focal_z(_FOCAL_Z_UM)
-        dof = camera._depth_of_field_func()
+        dof = scope.objective(objective).depth_of_field_um
 
         def score_at(dz_dof: float) -> float:
             park_z(scope, _FOCAL_Z_UM + dz_dof * dof)
@@ -88,63 +90,70 @@ def test_the_cells_in_brightfield_score_highest_at_the_focal_z_by_a_margin(objec
     assert not too_close, (objective, at_focus, off_focus)
 
 
-# Each objective's BF exposure at 1 mA: its cells' frame unclipped at focus.
-_CURVE_EXPOSURE_MS = {'4x Oly': 0.8, '10x Oly': 4.0, '20x Oly': 20.0}
-# The farthest a Find focus sweep reaches from a focus: the 4 mm floor to a
-# 14 mm safe maximum.
-_FARTHEST_UM = 10000.0
-# What the half-window score must stand above every score a window or more
-# off, as a share of the peak: three times the bench's empty-field scatter
-# of about 1 %.
-_HALF_WINDOW_MARGIN = 0.03
-# The most a frame one coarse step off may score, as a share of the peak:
-# the widest bench median, the 4x's, is 0.96.
-_ONE_STEP_AT_MOST = 0.95
+# SN 11031's 40x w/collar brightfield sweeps, 2026-11-25, the four LED-only
+# backlash passes at 12 mA (unclipped): each distance's score above its
+# floor as a share of the peak's, the two sides of focus averaged (they
+# differ by up to 0.2, which a symmetric blur cannot make).
+_BENCH_40X_ABOVE_FLOOR = {
+    0.5: 0.955,
+    1.0: 0.85,
+    2.0: 0.65,
+    3.0: 0.44,
+    4.0: 0.255,
+    5.0: 0.11,
+    7.0: 0.015,
+}
+# How close the simulated curve keeps to the bench's, as an rms over its
+# distances; and how near its floor it is from 10 um out, where the bench's
+# is on its floor and the cells' outlines keep the simulated one about 0.05
+# above it (Eric 2026-12-04, absorbing granules over a brightening grain
+# that reached the floor and clipped brightfield).
+_BENCH_RMS = 0.05
+_NEAR_THE_FLOOR = 0.06
+# Blurred past all detail: within this share of the in-focus score above
+# the floor.
+_ON_THE_FLOOR = 0.02
 
 
-def test_the_cells_curve_keeps_falling_so_a_half_window_beats_every_far_frame():
-    """The cells' score in BF, as a share of the peak, falls at every distance from focus out to 10 mm, and half an autofocus window off it stands 3 % of the peak above every frame a window or more off.
+def test_the_40x_cells_score_falls_with_defocus_as_the_bench_sweeps_fall():
+    """The 40x cells' score in BF, above its floor, keeps within 0.05 rms of SN 11031's 40x sweeps from 0.5 to 7 um, and within 0.06 of its floor at 10, 15 and 25 um, either side of focus."""
+    curve = _cells_above_the_floor(
+        '40x w/collar', 160.0, [*_BENCH_40X_ABOVE_FLOOR, 10.0, 15.0, 25.0], both_sides=True
+    )
+    rms = np.sqrt(np.mean([(curve[d] - b) ** 2 for d, b in _BENCH_40X_ABOVE_FLOOR.items()]))
+    far = {d: share for d, share in curve.items() if d >= 10.0 and share > _NEAR_THE_FLOOR}
+    assert rms <= _BENCH_RMS and not far, (rms, far, curve)
 
-    A Find focus sweep steps by the objective's autofocus window, so the
-    focus lies within half a window of its nearest target; the sweep takes
-    its highest score for that target only when no frame farther off scores
-    as high. One coarse step off, the score falls visibly, as every bench
-    sweep's does. Before: the cells' score sat on its floor from a few
-    depths of field out, and the 10x's rose again millimetres away.
+
+def test_millimetres_off_a_10x_or_a_4x_the_cells_are_blurred_past_all_detail():
+    """1 mm off a 10x and 5 mm off a 4x, the cells' score in BF stands within 0.02 of its floor: nothing is left to focus on, as on a scope."""
+    ten = _cells_above_the_floor('10x Oly', 2.0, [1000.0])
+    four = _cells_above_the_floor('4x Oly', 0.5, [5000.0])
+    assert ten[1000.0] <= _ON_THE_FLOOR and four[5000.0] <= _ON_THE_FLOOR, (ten, four)
+
+
+def _above_the_floor(image: np.ndarray) -> float:
+    """``image``'s focus score less its floor: what a featureless frame of its mean scores.
+
+    Vollath F4 scores a uniform frame at its mean squared times its width;
+    only detail lifts a score above that.
     """
-    wrong = []
-    for objective, exposure_ms in _CURVE_EXPOSURE_MS.items():
-        peak, scores, step, window = _cells_curve(objective, exposure_ms)
-        share = {d: s / peak for d, s in scores.items()}
-        named = sorted(share)
-        rises = [(a, b) for a, b in itertools.pairwise(named) if share[b] > share[a]]
-        if rises:
-            wrong.append(f'{objective}: rises between {rises}: {share}')
-        margin = share[window / 2] - max(s for d, s in share.items() if d >= window)
-        if margin < _HALF_WINDOW_MARGIN:
-            wrong.append(f'{objective}: half-window margin {margin:.3f}: {share}')
-        if share[step] > _ONE_STEP_AT_MOST:
-            wrong.append(f'{objective}: one coarse step off scores {share[step]:.3f}')
-    assert not wrong, '\n'.join(wrong)
+    region = autofocus_functions.scored_region(image).astype(np.float64)
+    return autofocus_functions.autofocus_score(image=image) - region.mean() ** 2 * region.shape[1]
 
 
-def _cells_curve(
-    objective: str, exposure_ms: float
-) -> tuple[float, dict[float, float], float, float]:
-    """The cells' focus score in BF at focus and at distances above it; and the objective's coarse step and autofocus half-window.
+def _cells_above_the_floor(
+    objective: str, exposure_ms: float, distances: list[float], both_sides: bool = False
+) -> dict[float, float]:
+    """The cells' score above its floor in BF at 1 mA at each distance from focus, as a share of the in-focus frame's.
 
-    The distances: one and two coarse steps, half a window, one and two
-    windows, and 1, 3 and 10 mm.
+    Each frame is checked unclipped. ``both_sides`` averages the frame
+    above focus with the one below, as the bench's curve is.
     """
     focal_z_um = 2000.0
     session = ScopeSession.create(complete_settings(), simulate=True)
     try:
         scope = session.scope
-        entry = scope.objective(objective)
-        step, window = entry.autofocus_step_max_um, entry.autofocus_half_range_um
-        distances = sorted(
-            {step, 2 * step, window / 2, window, 2 * window, 1000.0, 3000.0, _FARTHEST_UM}
-        )
         scope.imaging.enable_streaming()
         home_sim_scope(scope)
         camera = scope._camera_driver
@@ -154,13 +163,15 @@ def _cells_curve(
         scope.camera.set_exposure_ms(exposure_ms)
         camera.set_focal_z(focal_z_um)
 
-        def score_at(d_um: float) -> float:
+        def above_at(d_um: float) -> float:
             park_z(scope, focal_z_um + d_um)
             image = scope.imaging.capture_still(accept_dark=True).image
             assert image.max() < np.iinfo(image.dtype).max, f'{objective} clipped at {d_um} um'
-            return autofocus_functions.autofocus_score(image=image)
+            return _above_the_floor(image)
 
-        return score_at(0.0), {d: score_at(d) for d in distances}, step, window
+        peak = above_at(0.0)
+        sides = (1.0, -1.0) if both_sides else (1.0,)
+        return {d: float(np.mean([above_at(side * d) for side in sides])) / peak for d in distances}
     finally:
         session.shutdown()
 

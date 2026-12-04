@@ -68,9 +68,10 @@ class Objective:
         focal_length_mm: The objective's focal length, in mm; with the tube
             lens's, it sets the size of an image's pixel.
         numerical_aperture: The objective's numerical aperture, written into
-            a saved file's metadata.
-        depth_of_field_um: The objective's depth of field, in um; only the
-            simulated camera reads it, for how fast its focus falls off.
+            a saved file's metadata; the simulated camera's focus falls off
+            by it.
+        depth_of_field_um: The objective's depth of field, in um, as the
+            catalog states it.
         working_distance_mm: The objective's working distance, in mm,
             written into a saved file's metadata.
         autofocus_step_min_um: The Z step, in um, autofocus refines down to.

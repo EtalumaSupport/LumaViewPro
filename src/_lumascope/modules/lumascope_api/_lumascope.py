@@ -1446,16 +1446,16 @@ class Lumascope:
             camera_kwargs['scope_inputs'] = _sim_sensor_inputs
             camera_kwargs['pixel_size_func'] = _sim_pixel_size
 
-            # Focus falls off as the objective's depth of field says, asked
-            # the same way and under the same ordering: runtime_state is
-            # built further down, and this runs only while a frame is made.
-            def _depth_of_field() -> float | None:
+            # Focus falls off as the objective's numerical aperture says,
+            # asked the same way and under the same ordering: runtime_state
+            # is built further down, and this runs only while a frame is made.
+            def _numerical_aperture() -> float | None:
                 objective_id = self.runtime_state.get_current_objective_id()
                 if objective_id is None:
                     return None
-                return float(self.objectives[objective_id].depth_of_field_um)
+                return float(self.objectives[objective_id].numerical_aperture)
 
-            camera_kwargs['depth_of_field_func'] = _depth_of_field
+            camera_kwargs['numerical_aperture_func'] = _numerical_aperture
             camera_kwargs['focal_spread_um'] = sim_focal_spread_um
             camera_kwargs['on_bus'] = sim_camera_present
             camera_kwargs['slide'] = sim_slide

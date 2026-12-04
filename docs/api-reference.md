@@ -10694,7 +10694,7 @@ One objective of the installation's catalog, read once at bring-up.
 - <a id="Objective.autofocus_half_range_um"></a>`autofocus_half_range_um`: `float` -- How far, in um, autofocus searches either side of where it starts.
 - <a id="Objective.autofocus_step_max_um"></a>`autofocus_step_max_um`: `float` -- The Z step, in um, autofocus starts at.
 - <a id="Objective.autofocus_step_min_um"></a>`autofocus_step_min_um`: `float` -- The Z step, in um, autofocus refines down to.
-- <a id="Objective.depth_of_field_um"></a>`depth_of_field_um`: `float` -- The objective's depth of field, in um; only the simulated camera reads it, for how fast its focus falls off.
+- <a id="Objective.depth_of_field_um"></a>`depth_of_field_um`: `float` -- The objective's depth of field, in um, as the catalog states it.
 - <a id="Objective.description"></a>`description`: `str` -- The objective's full name, for a person to read (`'1.25x Plan Apochromat Olympus'`).
 - <a id="Objective.focal_length_mm"></a>`focal_length_mm`: `float` -- The objective's focal length, in mm; with the tube lens's, it sets the size of an image's pixel.
 - <a id="Objective.focus_peak_fwhm_dense_um"></a>`focus_peak_fwhm_dense_um`: `float | None = None` -- The objective's measured focus-peak width (full width at half maximum), in um; None until it has been measured.
@@ -10705,7 +10705,7 @@ One objective of the installation's catalog, read once at bring-up.
 - <a id="Objective.jog_z_fine_um"></a>`jog_z_fine_um`: `float` -- The distance, in um, a fine Z jog moves.
 - <a id="Objective.magnification"></a>`magnification`: `float` -- The objective's nominal magnification (`10` for a 10x objective).
 - <a id="Objective.manufacturer"></a>`manufacturer`: `str` -- Who makes the glass; the catalog lists each maker's objectives together (`Lumascope.all_objectives`).
-- <a id="Objective.numerical_aperture"></a>`numerical_aperture`: `float` -- The objective's numerical aperture, written into a saved file's metadata.
+- <a id="Objective.numerical_aperture"></a>`numerical_aperture`: `float` -- The objective's numerical aperture, written into a saved file's metadata; the simulated camera's focus falls off by it.
 - <a id="Objective.short_name"></a>`short_name`: `str` -- The token step and file names carry, derived from the id alone (`'10xOly'` for `'10x Oly'`).
 - <a id="Objective.working_distance_mm"></a>`working_distance_mm`: `float` -- The objective's working distance, in mm, written into a saved file's metadata.
 
@@ -12541,12 +12541,12 @@ gain its pixels were made at.
 **Fields**
 
 - <a id="SensorExposure.black_level"></a>`black_level`: `float` -- The black level applied.
-- <a id="SensorExposure.depth_of_field_um"></a>`depth_of_field_um`: `float | None` -- The objective's depth of field the frame was focused through; None when no objective is known.
 - <a id="SensorExposure.exposure_ms"></a>`exposure_ms`: `float` -- The exposure applied.
 - <a id="SensorExposure.frame_id"></a>`frame_id`: `int` -- The camera's frame counter, as the frame's `FrameID` chunk carries it.
 - <a id="SensorExposure.gain_db"></a>`gain_db`: `float` -- The gain applied.
 - <a id="SensorExposure.illumination_ma"></a>`illumination_ma`: `float` -- The LED current lighting the sample, summed over the lit addresses; 0 for an unlit field.
 - <a id="SensorExposure.light"></a>`light`: `float` -- The light on the sample per second of exposure at unity gain: every lit channel's and the light from outside the scope; 0 for an unlit field. In the simulator's own scale: the exposure in s, times the gain as a factor, times this is the frame's brightness, 1.0 the specimen at its own gray levels.
+- <a id="SensorExposure.numerical_aperture"></a>`numerical_aperture`: `float | None` -- The numerical aperture of the objective the frame was focused through; None when no objective is known.
 - <a id="SensorExposure.outside_light_ma"></a>`outside_light_ma`: `float` -- The light from outside the scope on the sample, as the camera's reference LED lit at this current would make it; 0 when there is none (`SimulationAPI.light_outside`).
 - <a id="SensorExposure.pixel_size_um"></a>`pixel_size_um`: `float | None` -- The objective's image scale the frame was drawn at, micrometers of stage per sensor pixel at binning 1; None when no objective or no optics are known, and the frame is drawn at the scene's nominal scale.
 - <a id="SensorExposure.started_ticks"></a>`started_ticks`: `int` -- The camera's clock when the exposure started, as the frame's `Timestamp` chunk carries it.
