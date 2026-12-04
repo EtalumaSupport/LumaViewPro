@@ -37,7 +37,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from _lumascope.modules import gui_logger
+from _lumascope.modules import gui_logger, gui_request
 from _lumascope.modules.settings_paths import (
     ACCELERATION_PCT_MAX,
     ACCELERATION_PCT_MIN,
@@ -46,8 +46,6 @@ from _lumascope.modules.settings_paths import (
     VIDEO_MAX_FPS_LIMIT,
 )
 from _lumascope.modules.ui_queue import schedule_ui_latest
-
-from qt.actions import submit
 from qt.panels.settings_controls import (
     GENERAL_ROWS,
     PROTOCOL_ROWS,
@@ -290,7 +288,12 @@ class AdvancedSettingsDialog(QDialog):
         model = self._models[index]
         gui_logger.select('SCOPE', model)
         session = self.session
-        submit(session, lambda: session.select_model(model), label='SCOPE', redraw=self.redraw)
+        gui_request.submit_reported(
+            lambda: session.select_model(model),
+            self.redraw,
+            'SCOPE',
+            lane=session.executor_bundle.worker_pool,
+        )
 
     def _accel_released(self) -> None:
         value = self._accel_slider.value()
@@ -312,33 +315,30 @@ class AdvancedSettingsDialog(QDialog):
 
     def _set_acceleration(self, limit_pct: int) -> None:
         session = self.session
-        submit(
-            session,
+        gui_request.submit_reported(
             lambda: session.set_acceleration_limit_pct(limit_pct),
-            label='ACCELERATION_LIMIT',
-            redraw=self.redraw,
+            self.redraw,
+            'ACCELERATION_LIMIT',
             lane=session.motion_executor,
         )
 
     def _hcg_clicked(self, checked: bool) -> None:
         gui_logger.select('HIGH_CONVERSION_GAIN', checked)
         camera = self.session.scope.camera
-        submit(
-            self.session,
+        gui_request.submit_reported(
             lambda: camera.set_high_conversion_gain(checked),
-            label='HIGH_CONVERSION_GAIN',
-            redraw=self.redraw,
+            self.redraw,
+            'HIGH_CONVERSION_GAIN',
             lane=self.session.camera_executor,
         )
 
     def _lnr_clicked(self, checked: bool) -> None:
         gui_logger.select('LINE_NOISE_REDUCTION', checked)
         camera = self.session.scope.camera
-        submit(
-            self.session,
+        gui_request.submit_reported(
             lambda: camera.set_line_noise_reduction(checked),
-            label='LINE_NOISE_REDUCTION',
-            redraw=self.redraw,
+            self.redraw,
+            'LINE_NOISE_REDUCTION',
             lane=self.session.camera_executor,
         )
 
@@ -367,9 +367,7 @@ class AdvancedSettingsDialog(QDialog):
 
     def _write(self, path: str, value: object, record: str) -> None:
         session = self.session
-        submit(
-            session, lambda: session.update_settings(path, value), label=record, redraw=self.redraw
-        )
+        gui_request.run_reported(lambda: session.update_settings(path, value), self.redraw, record)
 
     # ---- drawing ----
 

@@ -22,7 +22,6 @@ Flags: `--simulate`, `--no-engineering`, `--disable-homing`,
 | `lumaviewpro_qt.py` (repo root) | The launch: path, logging, settings, instance lock, then `QtHost` |
 | `host.py` | Bring-up on its own thread, the startup motion, the startup questions, the close |
 | `dispatch.py` | The process's UI dispatcher (`install_ui_dispatcher`), `QtScheduler`, the loop's one exception handler, the UI-thread hold reporter |
-| `actions.py` | `submit`: how a widget sends a request to the API |
 | `notifications.py` | The outcome listener: shown notifications as message boxes, remedies as offers |
 | `live_view.py` | The live image (QOpenGLWidget), its figures (`stats()`) |
 | `main_window.py` | The window: bring-up view, live view, docks, status line |
@@ -54,7 +53,7 @@ Flags: `--simulate`, `--no-engineering`, `--disable-homing`,
    you added there.
 5. Reading: on the UI thread, straight from the API, at each redraw. Keep no
    copy of any state the API holds.
-6. Requests: `qt.actions.submit(session, call, label='UPPER_CASE', redraw=self.redraw)`.
+6. Requests: `gui_request.run_reported(call, self.redraw, 'UPPER_CASE')`, or `gui_request.submit_reported(call, self.redraw, 'UPPER_CASE', lane=...)` for a call that waits on a lane: Kivy's routine, each call in the form its Kivy counterpart takes.
    The call runs off the UI thread as the GUI; the executor reports a raise
    (refusal, fault) as a message box by itself; `redraw` then runs on the UI
    thread whatever happened. Pass `lane=session.scope.camera_lane()` style
@@ -86,9 +85,8 @@ decide it in the panel: leave a labelled stub and report the gap.
 # qt/panels/led.py
 from PySide6.QtWidgets import QPushButton, QVBoxLayout
 
-from _lumascope.modules import gui_logger
+from _lumascope.modules import gui_logger, gui_request
 from _lumascope.modules.ui_queue import schedule_ui_latest
-from qt.actions import submit
 from qt.panels import Dock, Panel, PanelContext
 
 
@@ -114,8 +112,11 @@ class LedPanel(Panel):
 
     def _pressed(self, checked: bool) -> None:
         gui_logger.toggle('SHOWN_CHANNEL_LIGHT', checked)
-        submit(self.session, lambda: self.session.light_shown_channel(checked),
-               label='SHOWN_CHANNEL_LIGHT', redraw=self.redraw)
+        session = self.session
+        gui_request.submit_reported(
+            lambda: session.light_shown_channel(checked), self.redraw, 'SHOWN_CHANNEL_LIGHT',
+            lane=session.executor_bundle.worker_pool,
+        )
 
     def redraw(self) -> None:
         shown = self.session.shown_channel

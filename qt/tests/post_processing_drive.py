@@ -123,14 +123,14 @@ def main() -> None:
         counting.show()
         counting._threshold.setValue(35)
         method_file = ROOT / 'method_35.json'
-        from qt.actions import submit
+        from _lumascope.modules import gui_request
 
         saved = []
-        submit(
-            session,
+        gui_request.submit_reported(
             lambda: session.post_processing.save_cell_count_method(counting.method, method_file),
-            label='SAVE_CELL_COUNT_METHOD',
-            redraw=lambda: saved.append(True),
+            lambda: saved.append(True),
+            'SAVE_CELL_COUNT_METHOD',
+            lane=session.executor_bundle.worker_pool,
         )
         _wait_for(app, lambda: bool(saved), 30)
         counting._threshold.setValue(10)

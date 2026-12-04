@@ -141,11 +141,15 @@ def _finish_automatically(host, arguments: argparse.Namespace) -> None:
 
     def when_started(session) -> None:
         if arguments.light:
-            from _lumascope.modules import gui_logger
-            from qt.actions import submit
+            from _lumascope.modules import gui_logger, gui_request
 
             gui_logger.button('LIGHT_SHOWN_CHANNEL', 'automation')
-            submit(session, lambda: session.light_shown_channel(True), label='LIGHT_SHOWN_CHANNEL')
+            gui_request.submit_reported(
+                lambda: session.light_shown_channel(True),
+                None,
+                'LIGHT_SHOWN_CHANNEL',
+                lane=session.executor_bundle.worker_pool,
+            )
         QTimer.singleShot(int(arguments.quit_after * 1000), finish)
 
     host.run_when_started(when_started)
@@ -222,7 +226,7 @@ def main(argv: list[str]) -> int:
         _finish_automatically(host, arguments)
     host.start()
     # Every call the Qt main thread makes is the GUI's; the threads the GUI
-    # hands work to are stamped where it hands it (qt/actions.py).
+    # hands work to are stamped where it hands it (gui_request).
     with calling(Caller.GUI):
         code = app.exec()
     host.dispose()

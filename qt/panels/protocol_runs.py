@@ -25,12 +25,10 @@ from typing import TYPE_CHECKING
 
 from PySide6.QtWidgets import QGridLayout, QLabel, QPushButton, QWidget
 
-from _lumascope.modules import gui_logger, live_work, wall_time
+from _lumascope.modules import gui_logger, gui_request, live_work, wall_time
 from _lumascope.modules.run_events import RunEvents
 from _lumascope.modules.timedelta_formatter import strfdelta
 from _lumascope.modules.ui_queue import schedule_ui_latest
-
-from qt.actions import submit
 
 if TYPE_CHECKING:
     import pathlib
@@ -186,8 +184,12 @@ class ProtocolRuns(QWidget):
     def _submit(self, look: _RunButton, call: Callable[[], object], *, stop: bool = False) -> None:
         self._pending.add(look.trigger)
         self.redraw()
-        submit(
-            self.session, call, label=look.label, redraw=lambda: self._done(look.trigger), stop=stop
+        gui_request.submit_reported(
+            call,
+            lambda: self._done(look.trigger),
+            look.label,
+            lane=self.session.executor_bundle.worker_pool,
+            stop=stop,
         )
 
     def _done(self, trigger: str) -> None:

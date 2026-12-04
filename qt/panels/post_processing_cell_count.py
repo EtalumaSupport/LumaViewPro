@@ -37,11 +37,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from _lumascope.modules import gui_logger
+from _lumascope.modules import gui_logger, gui_request
 from _lumascope.modules.cell_count_method import CellCountMethod, FilterBounds
 from _lumascope.modules.ui_queue import schedule_ui_latest
-
-from qt.actions import submit
 from qt.panels import Dock, Panel, PanelContext
 from qt.panels.post_processing_work import BuildWork, FolderField, button, dialog_start
 
@@ -218,7 +216,9 @@ class CellCountPanel(Panel):
                 self._method = loaded['method']
             self.redraw()
 
-        submit(self.session, call, label='LOAD_CELL_COUNT_METHOD', redraw=ended)
+        gui_request.submit_reported(
+            call, ended, 'LOAD_CELL_COUNT_METHOD', lane=self.session.executor_bundle.worker_pool
+        )
 
     def _save_method(self) -> None:
         gui_logger.button('FILE_SAVE_OPEN', 'context=saveas_cell_count_method')
@@ -230,10 +230,11 @@ class CellCountPanel(Panel):
             return
         gui_logger.select('FILE_SAVE', f'context=saveas_cell_count_method path={chosen}')
         method = self._method
-        submit(
-            self.session,
+        gui_request.submit_reported(
             lambda: self.session.post_processing.save_cell_count_method(method, chosen),
-            label='SAVE_CELL_COUNT_METHOD',
+            None,
+            'SAVE_CELL_COUNT_METHOD',
+            lane=self.session.executor_bundle.worker_pool,
         )
 
     def count_folder(self) -> None:

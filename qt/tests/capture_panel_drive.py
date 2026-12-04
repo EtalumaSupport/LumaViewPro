@@ -225,13 +225,13 @@ def main() -> None:
 
         # A refused folder: the API refuses, the panel reports it and shows the stored folder.
         refused_before = len(report['outcomes'])
-        from qt.actions import submit
+        from _lumascope.modules import gui_request
 
-        submit(
-            session,
+        gui_request.submit_reported(
             lambda: session.set_live_folder('\0bad'),
-            label='FOLDER_CHOOSE',
-            redraw=panel.redraw,
+            panel.redraw,
+            'FOLDER_CHOOSE',
+            lane=session.executor_bundle.worker_pool,
         )
         pump_until(lambda: len(report['outcomes']) > refused_before, 10)
         report['folder_shown'] = panel._folder.text()

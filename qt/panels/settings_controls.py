@@ -5,8 +5,9 @@ A row names a setting's dotted path, the record a person's change writes
 (``gui_logger``), and for a picker the values it offers and how a value is
 labelled. ``SettingRows`` makes each row's widget, shows the stored value
 on it at each redraw, and hands a person's change to
-``ScopeSession.update_settings`` through ``qt.actions.submit``: the store
-judges the value, a refusal is reported by the executor, and the redraw
+``ScopeSession.update_settings`` through ``gui_request.run_reported``, on the
+UI thread as Kivy's: the store judges the value, a refusal is reported as the
+person's answer, and the redraw
 shows what is stored. A widget never keeps a value of its own.
 
 The rows are the Kivy panels' (``ui/setting_controls.py``), which this
@@ -22,15 +23,13 @@ from collections.abc import Callable
 
 from PySide6.QtWidgets import QCheckBox, QComboBox, QFormLayout, QWidget
 
-from _lumascope.modules import gui_logger
+from _lumascope.modules import gui_logger, gui_request
 from _lumascope.modules.image_mode import (
     LIVE_OUTPUT_FORMATS,
     ImageMode,
     OutputFormat,
     RecordingFormat,
 )
-
-from qt.actions import submit
 
 if typing.TYPE_CHECKING:
     from _lumascope.modules.scope_session import ScopeSession
@@ -268,9 +267,6 @@ class SettingRows:
 
     def _write(self, row: SettingRow, value: object) -> None:
         session = self._session
-        submit(
-            session,
-            lambda: session.update_settings(row.path, value),
-            label=row.record,
-            redraw=self._redraw,
+        gui_request.run_reported(
+            lambda: session.update_settings(row.path, value), self._redraw, row.record
         )

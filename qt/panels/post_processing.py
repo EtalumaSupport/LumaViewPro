@@ -38,12 +38,10 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from _lumascope.modules import gui_logger
+from _lumascope.modules import gui_logger, gui_request
 from _lumascope.modules.post_processing_api import ZProject
 from _lumascope.modules.stitch_mode import StitchMode
 from _lumascope.modules.ui_queue import schedule_ui, schedule_ui_latest
-
-from qt.actions import submit
 from qt.panels import Dock, Panel, PanelContext
 from qt.panels.post_processing_work import BuildWork, FolderField, button, dialog_start
 
@@ -292,11 +290,10 @@ class PostProcessingPanel(Panel):
     def _switch(self, step: str, enabled: bool) -> None:
         gui_logger.toggle(f'QUICK_ENHANCE_{step.upper()}', enabled)
         path = f'quick_enhance.{step}'
-        submit(
-            self.session,
+        gui_request.run_reported(
             lambda: self.session.update_settings(path, enabled),
-            label=f'QUICK_ENHANCE_{step.upper()}',
-            redraw=self.redraw,
+            self.redraw,
+            f'QUICK_ENHANCE_{step.upper()}',
         )
 
     def _status_edge(self) -> None:

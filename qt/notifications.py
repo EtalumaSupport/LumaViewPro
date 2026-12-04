@@ -21,11 +21,9 @@ from typing import TYPE_CHECKING
 
 from PySide6.QtWidgets import QMessageBox, QWidget
 
-from _lumascope.modules import gui_logger
+from _lumascope.modules import gui_logger, gui_request
 from _lumascope.modules.notification_center import Notification, OutcomeKind, Severity
 from _lumascope.modules.ui_queue import schedule_ui
-
-from qt.actions import submit
 
 if TYPE_CHECKING:
     from _lumascope.modules.scope_session import ScopeSession
@@ -129,7 +127,12 @@ class OutcomePresenter:
             if done.exception() is not None:
                 return
             session = done.result()
-            submit(session, lambda: session.apply_remedy(remedy.member), label='APPLY_REMEDY')
+            gui_request.submit_reported(
+                lambda: session.apply_remedy(remedy.member),
+                None,
+                'APPLY_REMEDY',
+                lane=session.executor_bundle.worker_pool,
+            )
 
         self._session.add_done_callback(_apply)
 

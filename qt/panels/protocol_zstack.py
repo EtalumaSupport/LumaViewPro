@@ -22,12 +22,10 @@ from PySide6.QtCore import QLocale
 from PySide6.QtGui import QDoubleValidator
 from PySide6.QtWidgets import QComboBox, QFormLayout, QGroupBox, QLabel, QLineEdit, QPushButton
 
-from _lumascope.modules import gui_logger
+from _lumascope.modules import gui_logger, gui_request
 from _lumascope.modules.run_events import RunEvents
 from _lumascope.modules.ui_queue import schedule_ui_latest
 from _lumascope.modules.zstack_config import ZStackConfig, ZStackReference
-
-from qt.actions import submit
 
 if TYPE_CHECKING:
     from _lumascope.modules.operation import Operation
@@ -90,21 +88,17 @@ class ZStackSection(QGroupBox):
     def _typed(self, key: str, name: str, box: QLineEdit) -> None:
         text = box.text()
         gui_logger.text_input(name, text)
-        submit(
-            self.session,
-            lambda: self.session.update_settings(f'zstack.{key}', float(text)),
-            label=name,
-            redraw=self.redraw,
+        gui_request.run_reported(
+            lambda: self.session.update_settings(f'zstack.{key}', float(text)), self.redraw, name
         )
 
     def _reference_chosen(self, index: int) -> None:
         value = self.reference.itemData(index)
         gui_logger.select('ZSTACK_POSITION', value)
-        submit(
-            self.session,
+        gui_request.run_reported(
             lambda: self.session.update_settings('zstack.position', value),
-            label='ZSTACK_POSITION',
-            redraw=self.redraw,
+            self.redraw,
+            'ZSTACK_POSITION',
         )
 
     def _settings_written(self, paths: tuple[str, ...]) -> None:
@@ -120,7 +114,13 @@ class ZStackSection(QGroupBox):
         self._pending = True
         self.redraw()
         if progress is not None and progress.is_live:
-            submit(self.session, run.stop, label='ZSTACK', redraw=self._request_done, stop=True)
+            gui_request.submit_reported(
+                run.stop,
+                self._request_done,
+                'ZSTACK',
+                lane=self.session.executor_bundle.worker_pool,
+                stop=True,
+            )
             return
         runner = self.session.protocol_runner()
         channel = self.session.shown_channel.channel
@@ -137,7 +137,9 @@ class ZStackSection(QGroupBox):
                 channel=channel, events=events, enable_image_saving=True
             )
 
-        submit(self.session, _start, label='ZSTACK', redraw=self._request_done)
+        gui_request.submit_reported(
+            _start, self._request_done, 'ZSTACK', lane=self.session.executor_bundle.worker_pool
+        )
 
     def _request_done(self) -> None:
         self._pending = False

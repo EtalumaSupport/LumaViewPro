@@ -21,7 +21,7 @@ its XY stage control (``ui/motion_settings.py``) and its stage map
 
 Each section is shown only on a scope with that hardware, as
 ``scope.capabilities`` answers. Every reading is the API's, taken again at
-each redraw; every press goes to the API through ``qt.actions.submit`` and
+each redraw; every press goes to the API through ``gui_request`` and
 is logged first through ``gui_logger``. Moves are started, not waited on: a
 move that fails on its way is the motion monitor's to report. A home's
 outcome is read when its operation settles, through ``submit``, so the
@@ -48,12 +48,10 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
-from _lumascope.modules import gui_logger
+from _lumascope.modules import gui_logger, gui_request
 from _lumascope.modules.coord_transformations import PlateLocation
 from _lumascope.modules.debounce import debounce
 from _lumascope.modules.ui_queue import schedule_ui, schedule_ui_latest
-
-from qt.actions import submit
 from qt.panels import Dock, Panel, PanelContext
 from qt.panels.motion_objective import ObjectiveQuestionBox
 from qt.panels.motion_stage_map import StageMap
@@ -439,11 +437,10 @@ class MotionPanel(Panel):
             label = f'XY_{"COARSE" if coarse else "FINE"}_{names[(axis, direction)]}'
         gui_logger.button(label)
         motion = self.session.scope.motion
-        submit(
-            self.session,
+        gui_request.submit_reported(
             lambda: motion.start_jog(axis, direction, coarse),
-            label=f'JOG_{axis}',
-            redraw=self.redraw,
+            self.redraw,
+            f'JOG_{axis}',
             lane=self.session.motion_executor,
         )
 
@@ -458,11 +455,10 @@ class MotionPanel(Panel):
             else PlateLocation(x_mm=None, y_mm=mm, z_um=None)
         )
         motion = self.session.scope.motion
-        submit(
-            self.session,
+        gui_request.submit_reported(
             lambda: motion.start_move_to_plate(at),
-            label=f'MOVE_{axis}',
-            redraw=self.redraw,
+            self.redraw,
+            f'MOVE_{axis}',
             lane=self.session.motion_executor,
         )
 
@@ -493,11 +489,10 @@ class MotionPanel(Panel):
 
     def _move_z(self, um: float) -> None:
         motion = self.session.scope.motion
-        submit(
-            self.session,
+        gui_request.submit_reported(
             lambda: motion.start_move_z(um),
-            label='MOVE_Z',
-            redraw=self.redraw,
+            self.redraw,
+            'MOVE_Z',
             lane=self.session.motion_executor,
         )
 
@@ -507,31 +502,39 @@ class MotionPanel(Panel):
         # near the point as the stage goes, and logs the point used.
         at = PlateLocation(x_mm=x_mm, y_mm=y_mm, z_um=None)
         motion = self.session.scope.motion
-        submit(
-            self.session,
+        gui_request.submit_reported(
             lambda: motion.start_move_to_plate_nearest(at),
-            label='STAGE_CLICK',
-            redraw=self.redraw,
+            self.redraw,
+            'STAGE_CLICK',
             lane=self.session.motion_executor,
         )
 
     def _set_bookmark(self, axes: tuple[str, ...]) -> None:
         label = f'SET_{"_".join(axes)}_BOOKMARK'
         gui_logger.button(label)
-        submit(self.session, lambda: self.session.save_bookmark(axes), label=label)
+        gui_request.submit_reported(
+            lambda: self.session.save_bookmark(axes),
+            None,
+            label,
+            lane=self.session.executor_bundle.worker_pool,
+        )
 
     def _set_all_bookmarks(self) -> None:
         gui_logger.button('SET_ALL_BOOKMARKS')
-        submit(self.session, self.session.save_all_bookmarks, label='SET_ALL_BOOKMARKS')
+        gui_request.submit_reported(
+            self.session.save_all_bookmarks,
+            None,
+            'SET_ALL_BOOKMARKS',
+            lane=self.session.executor_bundle.worker_pool,
+        )
 
     def _go_to_bookmark(self, axes: tuple[str, ...]) -> None:
         label = f'GOTO_{"_".join(axes)}_BOOKMARK'
         gui_logger.button(label)
-        submit(
-            self.session,
+        gui_request.submit_reported(
             lambda: self.session.start_go_to_bookmark(axes),
-            label=label,
-            redraw=self.redraw,
+            self.redraw,
+            label,
             lane=self.session.motion_executor,
         )
 
@@ -554,22 +557,25 @@ class MotionPanel(Panel):
         session = self.session
 
         def settled(done: Operation) -> None:
-            submit(session, done.result, label=label, redraw=self.redraw)
+            gui_request.submit_reported(
+                done.result, self.redraw, label, lane=session.executor_bundle.worker_pool
+            )
 
         def start() -> None:
             session.scope.motion.start_home(axis).add_done_callback(settled)
 
-        submit(session, start, label=label, redraw=self.redraw)
+        gui_request.submit_reported(
+            start, self.redraw, label, lane=session.executor_bundle.worker_pool
+        )
 
     @debounce(0.5)
     def _turret_pressed(self, slot: int) -> None:
         gui_logger.button(f'TURRET_POS_{slot}')
         motion = self.session.scope.motion
-        submit(
-            self.session,
+        gui_request.submit_reported(
             lambda: motion.move_turret(slot),
-            label=f'TURRET_POS_{slot}',
-            redraw=self._after_turret_move,
+            self._after_turret_move,
+            f'TURRET_POS_{slot}',
             lane=self.session.motion_executor,
             budget_of=motion.move_turret,
         )
@@ -584,17 +590,19 @@ class MotionPanel(Panel):
             if question is not None:
                 schedule_ui(lambda dt: self._show_question(question))
 
-        submit(session, ask, label='OBJECTIVE_QUESTION')
+        gui_request.submit_reported(
+            ask, None, 'OBJECTIVE_QUESTION', lane=session.executor_bundle.worker_pool
+        )
 
     def _reset_turret_objective(self) -> None:
         gui_logger.button('RESET_TURRET_OBJECTIVE')
         # No question follows: the press is the person saying this slot is
         # empty.
-        submit(
-            self.session,
+        gui_request.submit_reported(
             self.session.clear_current_turret_objective,
-            label='RESET_TURRET_OBJECTIVE',
-            redraw=self.redraw,
+            self.redraw,
+            'RESET_TURRET_OBJECTIVE',
+            lane=self.session.executor_bundle.worker_pool,
         )
 
     def _assign_objective(self) -> None:
@@ -605,7 +613,9 @@ class MotionPanel(Panel):
             question = session.current_slot_objective_question
             schedule_ui(lambda dt: self._show_question(question))
 
-        submit(session, ask, label='ASSIGN_OBJECTIVE')
+        gui_request.submit_reported(
+            ask, None, 'ASSIGN_OBJECTIVE', lane=session.executor_bundle.worker_pool
+        )
 
     def _show_question(self, question: ObjectiveQuestion) -> None:
         if self._question_box is not None:
@@ -620,11 +630,11 @@ class MotionPanel(Panel):
 
     def _answer_objective(self, objective_id: str, slot: int | None) -> None:
         session = self.session
-        submit(
-            session,
+        gui_request.submit_reported(
             lambda: session.confirm_objective(objective_id, slot=slot),
-            label='OBJECTIVE_ANSWER',
-            redraw=self.redraw,
+            self.redraw,
+            'OBJECTIVE_ANSWER',
+            lane=session.executor_bundle.worker_pool,
         )
 
     # -- the panel's life ----------------------------------------------------------

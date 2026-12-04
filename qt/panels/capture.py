@@ -31,7 +31,6 @@ request's redraw, so a second press cannot race the first to the worker.
 
 from __future__ import annotations
 
-import concurrent.futures
 import logging
 from typing import TYPE_CHECKING
 
@@ -46,12 +45,9 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
-from _lumascope.modules import gui_logger, image_utils
-from _lumascope.modules.caller import Caller, calling
+from _lumascope.modules import gui_logger, gui_request, image_utils
 from _lumascope.modules.run_events import RunEvents
 from _lumascope.modules.ui_queue import schedule_ui, schedule_ui_latest
-
-from qt.actions import submit
 from qt.panels import Dock, Panel, PanelContext
 
 if TYPE_CHECKING:
@@ -229,7 +225,9 @@ class CapturePanel(Panel):
             )
             still.add_done_callback(self._still_settled)
 
-        submit(session, start, label='LIVE_CAPTURE', redraw=self.redraw)
+        gui_request.submit_reported(
+            start, self.redraw, 'LIVE_CAPTURE', lane=session.executor_bundle.worker_pool
+        )
 
     def _still_settled(self, done: Operation) -> None:
         """Read the settled still as the request it is: a failure is reported as the person's answer.
@@ -237,7 +235,9 @@ class CapturePanel(Panel):
         On the operations' callback thread; the still is done, so its read
         returns at once on the worker.
         """
-        submit(self.session, done.result, label='LIVE_CAPTURE', redraw=self.redraw)
+        gui_request.submit_reported(
+            done.result, self.redraw, 'LIVE_CAPTURE', lane=self.session.executor_bundle.worker_pool
+        )
 
     def _composite_pressed(self) -> None:
         gui_logger.button('COMPOSITE_CAPTURE')
@@ -246,8 +246,12 @@ class CapturePanel(Panel):
         self._composite_pending = True
         self.redraw()
         if run is not None and run.progress().is_live:
-            submit(
-                session, run.stop, label='COMPOSITE_CAPTURE', redraw=self._composite_done, stop=True
+            gui_request.submit_reported(
+                run.stop,
+                self._composite_done,
+                'COMPOSITE_CAPTURE',
+                lane=session.executor_bundle.worker_pool,
+                stop=True,
             )
             return
         events = RunEvents(frame_captured=self._hold_brief)
@@ -259,7 +263,12 @@ class CapturePanel(Panel):
             self._composite_run = started
             started.add_done_callback(self._show_merged_composite)
 
-        submit(session, start, label='COMPOSITE_CAPTURE', redraw=self._composite_done)
+        gui_request.submit_reported(
+            start,
+            self._composite_done,
+            'COMPOSITE_CAPTURE',
+            lane=session.executor_bundle.worker_pool,
+        )
 
     def _composite_done(self) -> None:
         self._composite_pending = False
@@ -270,7 +279,13 @@ class CapturePanel(Panel):
         session = self.session
         recording = session.manual_recording
         if recording.is_recording:
-            submit(session, recording.stop, label='RECORD', redraw=self.redraw, stop=True)
+            gui_request.submit_reported(
+                recording.stop,
+                self.redraw,
+                'RECORD',
+                lane=session.executor_bundle.worker_pool,
+                stop=True,
+            )
             return
 
         def start() -> None:
@@ -280,7 +295,9 @@ class CapturePanel(Panel):
             )
 
         # On the worker pool: the start opens the encoder and probes the disk.
-        submit(session, start, label='RECORD', redraw=self.redraw)
+        gui_request.submit_reported(
+            start, self.redraw, 'RECORD', lane=session.executor_bundle.worker_pool
+        )
 
     def _autofocus_pressed(self) -> None:
         gui_logger.button('AUTOFOCUS')
@@ -289,7 +306,13 @@ class CapturePanel(Panel):
         self._autofocus_pending = True
         self.redraw()
         if run is not None and run.progress().is_live:
-            submit(session, run.stop, label='AUTOFOCUS', redraw=self._autofocus_done, stop=True)
+            gui_request.submit_reported(
+                run.stop,
+                self._autofocus_done,
+                'AUTOFOCUS',
+                lane=session.executor_bundle.worker_pool,
+                stop=True,
+            )
             return
         channel = session.shown_channel.channel
         engineering_mode = session.engineering_mode
@@ -306,7 +329,9 @@ class CapturePanel(Panel):
                 events=events,
             )
 
-        submit(session, start, label='AUTOFOCUS', redraw=self._autofocus_done)
+        gui_request.submit_reported(
+            start, self._autofocus_done, 'AUTOFOCUS', lane=session.executor_bundle.worker_pool
+        )
 
     def _autofocus_done(self) -> None:
         self._autofocus_pending = False
@@ -323,20 +348,11 @@ class CapturePanel(Panel):
         holds its exchange for seconds. Not the IO lane or the worker pool:
         either may be held by the very work the person is stopping. Every
         press sends; the API decides what a press stops and what it refuses.
-        The press's outcome is read back on the UI thread, where a raise
-        reaches the loop's one handler and is reported.
+        A raise is reported as the person's answer, under ``UI:STOP``, before
+        the window's start has finished too.
         """
         gui_logger.button('STOP')
-        stop_motion = self.session.scope.motion.stop_motion
-
-        def press() -> None:
-            with calling(Caller.GUI):
-                stop_motion()
-
-        pool = concurrent.futures.ThreadPoolExecutor(max_workers=1, thread_name_prefix='STOP')
-        pressed = pool.submit(press)
-        pool.shutdown(wait=False)
-        pressed.add_done_callback(lambda done: schedule_ui(lambda dt: done.result()))
+        gui_request.press_stop(self.session.scope.motion.stop_motion)
 
     def _choose_save_folder(self) -> None:
         gui_logger.button('FOLDER_CHOOSE_OPEN', 'context=live_folder')
@@ -348,11 +364,11 @@ class CapturePanel(Panel):
             return
         gui_logger.select('FOLDER_CHOOSE', f'context=live_folder path={chosen}')
         session = self.session
-        submit(
-            session,
+        gui_request.submit_reported(
             lambda: session.set_live_folder(chosen),
-            label='FOLDER_CHOOSE',
-            redraw=self.redraw,
+            self.redraw,
+            'FOLDER_CHOOSE',
+            lane=session.executor_bundle.worker_pool,
         )
 
     def _open_last_save_folder(self) -> None:

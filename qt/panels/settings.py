@@ -37,11 +37,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from _lumascope.modules import binning, common_utils, gui_logger, image_mode
+from _lumascope.modules import binning, common_utils, gui_logger, gui_request, image_mode
 from _lumascope.modules.settings_paths import JPG_QUALITY_RANGE
 from _lumascope.modules.ui_queue import schedule_ui_latest
-
-from qt.actions import submit
 from qt.panels import Dock, Panel, PanelContext
 from qt.panels.settings_controls import (
     IMAGE_MODE_LABELS,
@@ -93,11 +91,10 @@ class _FrameEdits:
         self._pending = None
         self._in_flight = True
         camera = self._session.scope.camera
-        submit(
-            self._session,
+        gui_request.submit_reported(
             lambda: camera.set_frame_size(width, height),
-            label='FRAME_SIZE',
-            redraw=self._answered,
+            self._answered,
+            'FRAME_SIZE',
             lane=self._session.camera_executor,
         )
 
@@ -343,11 +340,11 @@ class MicroscopeSettingsPanel(Panel):
             return
         gui_logger.select('OBJECTIVE', objective_id)
         session = self.session
-        submit(
-            session,
+        gui_request.submit_reported(
             lambda: session.select_objective(objective_id),
-            label='OBJECTIVE',
-            redraw=self.redraw,
+            self.redraw,
+            'OBJECTIVE',
+            lane=session.executor_bundle.worker_pool,
             budget_of=session.select_objective,
         )
 
@@ -382,11 +379,10 @@ class MicroscopeSettingsPanel(Panel):
         camera = self.session.scope.camera
         # The label is parsed inside the request, so a pick of the 'Unknown'
         # item is refused there and reported as the person's answer.
-        submit(
-            self.session,
+        gui_request.submit_reported(
             lambda: camera.set_binning(binning.binning_size_str_to_int(label)),
-            label='BINNING',
-            redraw=self._framing_applied,
+            self._framing_applied,
+            'BINNING',
             lane=self.session.camera_executor,
         )
 
@@ -394,11 +390,10 @@ class MicroscopeSettingsPanel(Panel):
         mode = self._mode_values[index]
         gui_logger.select('IMAGE_MODE', IMAGE_MODE_LABELS.get(mode, mode))
         camera = self.session.scope.camera
-        submit(
-            self.session,
+        gui_request.submit_reported(
             lambda: camera.set_image_mode(mode),
-            label='IMAGE_MODE',
-            redraw=self.redraw,
+            self.redraw,
+            'IMAGE_MODE',
             lane=self.session.camera_executor,
         )
 
@@ -406,21 +401,18 @@ class MicroscopeSettingsPanel(Panel):
         quality = self._jpg_quality.value()
         gui_logger.slider('JPG_QUALITY', quality)
         session = self.session
-        submit(
-            session,
-            lambda: session.update_settings('jpg_quality', quality),
-            label='JPG_QUALITY',
-            redraw=self.redraw,
+        gui_request.run_reported(
+            lambda: session.update_settings('jpg_quality', quality), self.redraw, 'JPG_QUALITY'
         )
 
     def _scale_bar_clicked(self, checked: bool) -> None:
         gui_logger.toggle('SCALE_BAR', checked)
         session = self.session
-        submit(
-            session,
+        gui_request.submit_reported(
             lambda: session.set_scale_bar_enabled(checked),
-            label='SCALE_BAR',
-            redraw=self.redraw,
+            self.redraw,
+            'SCALE_BAR',
+            lane=session.executor_bundle.worker_pool,
         )
 
     def _crosshairs_clicked(self, checked: bool) -> None:

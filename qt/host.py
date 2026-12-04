@@ -36,12 +36,10 @@ from PySide6.QtCore import QTimer
 from PySide6.QtGui import QOffscreenSurface, QOpenGLContext
 from PySide6.QtWidgets import QApplication, QMessageBox, QProgressDialog, QPushButton
 
-from _lumascope.modules import gui_logger
+from _lumascope.modules import gui_logger, gui_request
 from _lumascope.modules.caller import Caller, calling
 from _lumascope.modules.host_resources import DrawingGpu
 from _lumascope.modules.ui_queue import schedule_ui, schedule_ui_latest
-
-from qt.actions import submit
 from qt.dispatch import LoopExceptionHandler, UiHoldWatch, install_ui_dispatcher
 from qt.main_window import MainWindow, work_item_text
 from qt.notifications import OutcomePresenter
@@ -254,11 +252,11 @@ class QtHost:
             if not confirmed:
                 self.request_close()
                 return
-            submit(
-                session,
+            gui_request.submit_reported(
                 session.retire_set_aside_settings,
-                label='USE_DEFAULTS',
-                redraw=lambda: self._after_retire(session),
+                lambda: self._after_retire(session),
+                'USE_DEFAULTS',
+                lane=session.executor_bundle.worker_pool,
             )
 
         box.buttonClicked.connect(answered)
@@ -299,10 +297,11 @@ class QtHost:
             confirmed = button is confirm
             gui_logger.popup_response(title, f'Use {question.proposed}' if confirmed else 'Later')
             if confirmed:
-                submit(
-                    session,
+                gui_request.submit_reported(
                     lambda: session.confirm_objective(question.proposed, slot=question.turret_slot),
-                    label='CONFIRM_OBJECTIVE',
+                    None,
+                    'CONFIRM_OBJECTIVE',
+                    lane=session.executor_bundle.worker_pool,
                 )
 
         box.buttonClicked.connect(answered)
@@ -349,15 +348,19 @@ class QtHost:
     def _prepare_the_close(self) -> None:
         """The window's part of a close, on the UI thread, before the session's own.
 
-        The window stops listening to the scope before the scope is torn
-        down, and the notifications are muted so the teardown's own failures
-        reach the log, not a stack of boxes.
+        A held control session is taken back first, while the window still
+        listens and before the mute, so a take-back that raises is shown,
+        as Kivy's is; the close's Discard is then the window's to press. The
+        window stops listening to the scope before the scope is torn down,
+        and the notifications are muted so the teardown's own failures reach
+        the log, not a stack of boxes.
         """
         from _lumascope.modules.notification_center import notifications
 
         self._closing_begun = True
         self.hold_watch.stop()
         if self._fitted:
+            gui_request.run_unasked(self.session.take_back_control, 'CLOSE_TAKE_BACK_CONTROL')
             self.window.release()
         notifications.set_shutting_down(True)
 
@@ -377,7 +380,13 @@ class QtHost:
     def _discard_pressed(self) -> None:
         gui_logger.button('DISCARD_REMAINING_VIDEO')
         session = self.bring_up.result()
-        submit(session, session.discard_pending_video, label='DISCARD_REMAINING_VIDEO', stop=True)
+        gui_request.submit_reported(
+            session.discard_pending_video,
+            None,
+            'DISCARD_REMAINING_VIDEO',
+            lane=session.executor_bundle.worker_pool,
+            stop=True,
+        )
 
     def _run_the_close(self, session: ScopeSession) -> None:
         """Run the session's close on its own thread, keeping the close's dialog current; quit when it returns."""
@@ -416,14 +425,13 @@ class QtHost:
 
     @staticmethod
     def _shut_the_session_down(session: ScopeSession) -> None:
-        """The session's close, as the GUI: take back a held control session, then shut down.
+        """The session's close, as the GUI; a held control session was taken back before it.
 
         A raise ends this thread through the crash hook's thread handler,
         which logs it; the watch sees the thread end and the window quits.
         """
         logger.info('[LVP Qt    ] session.shutdown()')
         with calling(Caller.GUI):
-            session.take_back_control()
             session.shutdown()
 
     def dispose(self) -> None:

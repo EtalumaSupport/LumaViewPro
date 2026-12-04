@@ -52,12 +52,11 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from _lumascope.modules import channel_record, gui_logger, image_mode
+from _lumascope.modules import channel_record, gui_logger, gui_request, image_mode
 from _lumascope.modules.acquire_mode import AcquireMode
 from _lumascope.modules.finite_number import SUM_COUNT_RANGE
 from _lumascope.modules.settings_paths import COMPOSITE_THRESHOLD_RANGE
 from _lumascope.modules.ui_queue import schedule_ui_latest
-from qt.actions import submit
 from qt.panels import Dock, Panel, PanelContext
 from qt.panels.illumination_histogram import Histogram
 from qt.panels.illumination_rows import Gesture, ValueRow, signals_blocked
@@ -531,36 +530,46 @@ class IlluminationPanel(Panel):
         return None
 
     def _write(self, channel: str, label: str, lane: str | None = None, **fields: object) -> None:
-        """Ask the Session to store ``fields`` for ``channel``; the panel redraws from its answer."""
+        """Ask the Session to store ``fields`` for ``channel``; the panel redraws from its answer.
+
+        A setting the Session puts on the hardware runs on that hardware's
+        lane; every other is stored here, on the UI thread, as Kivy does, so
+        a refused value is known in the input that typed it.
+        """
         session = self.session
-        submit(
-            session,
+        executor = self._lane(lane)
+        if executor is None:
+            gui_request.run_reported(
+                lambda: session.set_channel_settings(channel, **fields), self.redraw, label
+            )
+            return
+        gui_request.submit_reported(
             lambda: session.set_channel_settings(channel, **fields),
-            label=label,
-            redraw=self.redraw,
-            lane=self._lane(lane),
+            self.redraw,
+            label,
+            lane=executor,
         )
 
     def _channel_clicked(self, index: int) -> None:
         channel = self._channel_keys[index]
         gui_logger.select('SHOW_CHANNEL', channel)
         session = self.session
-        submit(
-            session,
+        gui_request.submit_reported(
             lambda: session.show_channel(channel),
-            label=f'SHOW_CHANNEL_{channel}',
-            redraw=self.redraw,
+            self.redraw,
+            f'SHOW_CHANNEL_{channel}',
+            lane=session.executor_bundle.worker_pool,
         )
 
     def _led_pressed(self, checked: bool) -> None:
         channel = self.session.shown_channel.channel
         gui_logger.toggle(f'LED_{channel}', checked)
         session = self.session
-        submit(
-            session,
+        gui_request.submit_reported(
             lambda: session.light_shown_channel(checked),
-            label=f'LED_{channel}',
-            redraw=self.redraw,
+            self.redraw,
+            f'LED_{channel}',
+            lane=session.executor_bundle.worker_pool,
         )
 
     def _row_committed(self, spec: _RowSpec, value: float, gesture: str) -> None:
@@ -616,21 +625,21 @@ class IlluminationPanel(Panel):
         channel = self.session.shown_channel.channel
         gui_logger.button(f'SAVE_FOCUS_{channel}')
         session = self.session
-        submit(
-            session,
+        gui_request.submit_reported(
             lambda: session.save_focus(channel),
-            label=f'SAVE_FOCUS_{channel}',
-            redraw=self.redraw,
+            self.redraw,
+            f'SAVE_FOCUS_{channel}',
+            lane=session.executor_bundle.worker_pool,
         )
 
     def _go_to_focus_pressed(self) -> None:
         channel = self.session.shown_channel.channel
         gui_logger.button(f'GOTO_FOCUS_{channel}')
         session = self.session
-        submit(
-            session,
+        gui_request.submit_reported(
             lambda: session.start_go_to_channel_focus(channel),
-            label=f'GOTO_FOCUS_{channel}',
+            None,
+            f'GOTO_FOCUS_{channel}',
             lane=session.motion_executor,
         )
 

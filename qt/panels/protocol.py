@@ -7,9 +7,10 @@ object, and every change to it is a Session member (``new_protocol``,
 ``open_protocol``, ``save_protocol``, ``add_step``, ``update_step``,
 ``delete_step``, ``rename_step``, ``set_protocol_schedule``,
 ``set_protocol_capture_root``, ``set_protocol_labware``, ``apply_tiling``,
-``apply_zstacking``, ``point_steps_at_turret_slot``), sent off the UI thread
-through ``qt.actions.submit``. Every refusal is the member's, reported by the
-executor; the panel then draws the protocol as it is.
+``apply_zstacking``, ``point_steps_at_turret_slot``), run on the UI thread
+through ``gui_request.run_reported`` as Kivy's are; an open and a go-to wait on
+the lanes and are sent to the worker pool. Every refusal is the member's,
+reported as the person's answer; the panel then draws the protocol as it is.
 
 The step pointer -- which step the panel shows -- is the panel's own view
 state. A person's navigation moves it only once ``start_go_to_step`` has
@@ -48,11 +49,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from _lumascope.modules import common_utils, gui_logger
+from _lumascope.modules import common_utils, gui_logger, gui_request
 from _lumascope.modules.protocol import schedule_from_units
 from _lumascope.modules.ui_queue import schedule_ui_latest
-
-from qt.actions import submit
 from qt.panels import Dock, Panel, PanelContext
 from qt.panels.protocol_runs import ProtocolRuns
 from qt.panels.protocol_steps import StepTableModel
@@ -323,8 +322,13 @@ class ProtocolPanel(Panel):
             self._kept_name = os.path.basename(remembered) if remembered else ''
             self.redraw()
 
-        self._edit(
-            'LOAD_PROTOCOL', lambda: opened.append(self.session.open_remembered_protocol()), _show
+        # Nobody asked for this open: a refusal is reported unasked, as Kivy's.
+        self._send(
+            'LOAD_PROTOCOL',
+            lambda: gui_request.run_unasked(
+                lambda: opened.append(self.session.open_remembered_protocol()), 'LOAD_PROTOCOL'
+            ),
+            _show,
         )
 
     # ---- requests ----
@@ -332,7 +336,26 @@ class ProtocolPanel(Panel):
     def _edit(
         self, label: str, call: Callable[[], object], then: Callable[[], None] | None = None
     ) -> None:
-        """Send a change of the protocol to the worker; ``then`` and a redraw on the UI thread once it has run."""
+        """Change the protocol here, on the UI thread, as Kivy does; then ``then`` and a redraw.
+
+        Run inline, so a refused edit is known in the input that made it and
+        a start pressed straight off it starts nothing.
+        """
+
+        def _done() -> None:
+            self._steps_dirty = True
+            if self._closed:
+                return
+            if then is not None:
+                then()
+            self.redraw()
+
+        gui_request.run_reported(call, _done, label)
+
+    def _send(
+        self, label: str, call: Callable[[], object], then: Callable[[], None] | None = None
+    ) -> None:
+        """Send a request that waits on the lanes (an open, a go-to) to the worker; ``then`` and a redraw once it has run."""
         self._in_flight += 1
 
         def _done() -> None:
@@ -344,7 +367,9 @@ class ProtocolPanel(Panel):
                 then()
             self.redraw()
 
-        submit(self.session, call, label=label, redraw=_done)
+        gui_request.submit_reported(
+            call, _done, label, lane=self.session.executor_bundle.worker_pool
+        )
 
     def go_to_step(self, step_index: int) -> None:
         """A person going to step ``step_index``: the Session goes there; the pointer follows once it has."""
@@ -371,7 +396,7 @@ class ProtocolPanel(Panel):
             if went and not superseded():
                 self.curr_step = step_index
 
-        self._edit('GO_TO_STEP', _go, _arrived)
+        self._send('GO_TO_STEP', _go, _arrived)
 
     def steps_changed(self) -> None:
         """A run wrote into the panel's protocol (an autofocus scan's focus): read its steps again."""
@@ -438,14 +463,16 @@ class ProtocolPanel(Panel):
             gui_logger.protocol_action('NEW', f'steps={protocol.num_steps}')
             # A new protocol has no file: none is opened at the next start.
             self.session.set_protocol_filepath('')
-            if protocol.num_steps > 0:
-                self.session.start_go_to_step(protocol, 0)
 
         def _adopt_built() -> None:
+            # The move to the first step comes last, once the protocol is the
+            # panel's, and is sent to the worker as every go-to is (Kivy's
+            # ``new_protocol_ex``): it waits on the lanes.
             if built:
                 self.protocol = built[0]
                 self._kept_name = ''
-                self.curr_step = 0 if built[0].num_steps > 0 else -1
+                self.curr_step = -1
+                self.go_to_step(0)
 
         self._edit('NEW_PROTOCOL', _build, _adopt_built)
 
@@ -464,7 +491,7 @@ class ProtocolPanel(Panel):
         """Open the protocol at ``path`` through the Session and show it; ``navigate`` goes to its first step."""
         gui_logger.protocol_action('LOAD', path)
         opened: list[Protocol] = []
-        self._edit(
+        self._send(
             'LOAD_PROTOCOL',
             lambda: opened.append(self.session.open_protocol(path)),
             lambda: self._adopt(opened[0], navigate=navigate) if opened else None,

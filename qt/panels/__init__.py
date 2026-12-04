@@ -12,9 +12,10 @@ What a panel may do, and how (``qt/README.md`` has the example):
 - Read state from the API on the UI thread: ``context.session`` members and
   ``context.session.scope.<api>``. Never a store of its own: a widget shows
   what the API answers, read again at each redraw.
-- Send a request with ``qt.actions.submit(session, call, label=..., redraw=...)``:
-  the call runs off the UI thread, the executor reports its outcome, the
-  redraw runs on the UI thread. No range check, pre-check or refusal in the
+- Send a request through ``gui_request``, Kivy's own routine: ``run_reported(call,
+  redraw, label)`` where Kivy runs the call here, ``submit_reported(call, redraw,
+  label, lane=...)`` where it waits on a lane; either reports its outcome as the
+  person's answer, and the redraw runs on the UI thread. No range check, pre-check or refusal in the
   panel: the API refuses, and the window shows it.
 - Hear the API's events (``session.add_status_listener``,
   ``add_settings_listener``, ``add_shown_channel_listener``,

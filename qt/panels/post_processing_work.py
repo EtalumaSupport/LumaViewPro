@@ -28,11 +28,9 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
-from _lumascope.modules import gui_logger
+from _lumascope.modules import gui_logger, gui_request
 from _lumascope.modules.post_processing_api import BuildResult
 from _lumascope.modules.ui_queue import schedule_ui_latest
-
-from qt.actions import submit
 
 if TYPE_CHECKING:
     from _lumascope.modules.scope_session import ScopeSession
@@ -184,9 +182,7 @@ class BuildWork(QGroupBox):
 
         self._detail = f'{words}: waiting to start'
         self._outcome = ''
-        submit(
-            self._session, call, label=label, redraw=ended, lane=self._session.post_processing.lane
-        )
+        gui_request.submit_reported(call, ended, label, lane=self._session.post_processing.lane)
         self.redraw()
 
     def _show_progress(self, words: str, text: str | None) -> None:

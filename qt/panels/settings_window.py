@@ -34,10 +34,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from _lumascope.modules import gui_logger, path_utils
+from _lumascope.modules import gui_logger, gui_request, path_utils
 from _lumascope.modules.ui_queue import schedule_ui_latest
-
-from qt.actions import submit
 
 if typing.TYPE_CHECKING:
     from _lumascope.modules.scope_session import ScopeSession
@@ -139,7 +137,12 @@ class WindowActions(QObject):
     def _take_back_control(self) -> None:
         gui_logger.button('TAKE_BACK_CONTROL')
         session = self._session
-        submit(session, session.take_back_control, label='TAKE_BACK_CONTROL', redraw=self.redraw)
+        gui_request.submit_reported(
+            session.take_back_control,
+            self.redraw,
+            'TAKE_BACK_CONTROL',
+            lane=session.executor_bundle.worker_pool,
+        )
 
     def about(self) -> None:
         """Show the version, how it was launched, the scope it drives and the toolkit."""
@@ -236,11 +239,10 @@ class WindowActions(QObject):
             if saved is not None:
                 self._box(saved.title, saved.message)
 
-        submit(
-            self._session,
+        gui_request.submit_reported(
             made,
-            label=label,
-            redraw=finished,
+            finished,
+            label,
             lane=self._session.executor_bundle.diagnostics_executor,
             budget_of=budget_of,
         )

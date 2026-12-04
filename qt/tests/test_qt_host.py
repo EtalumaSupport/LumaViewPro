@@ -68,3 +68,38 @@ def test_two_windows_run_at_once_each_in_its_own_installation():
     finally:
         for installation in installations:
             installation.remove()
+
+
+def test_a_take_back_that_raises_at_the_close_is_shown_and_the_window_still_closes():
+    """A held control session is taken back before the close mutes the notifications: its raise is shown, unasked.
+
+    The take-back is the window's (``CLOSE_TAKE_BACK_CONTROL``), made while it
+    still listens, so a refusal reaches the person as Kivy's does; the close
+    then goes on and the window exits.
+    """
+    import os
+    import subprocess
+    import sys
+
+    installation = make_installation(prefix='lvp_qt_close_test_')
+    try:
+        environment = dict(os.environ)
+        environment.pop('PYTHONPATH', None)
+        done = subprocess.run(
+            [sys.executable, '-m', 'qt.tests.close_drive'],
+            cwd=installation.root,
+            env=environment,
+            capture_output=True,
+            text=True,
+            timeout=300,
+        )
+        assert done.returncode == 0, done.stderr[-4000:]
+        mark = 'CLOSE_DRIVE_REPORT '
+        line = next(line for line in done.stdout.splitlines() if line.startswith(mark))
+        report = json.loads(line[len(mark) :])
+        assert report['exit'] == 0
+        (post,) = [p for p in report['posts'] if p['category'] == 'UI:CLOSE_TAKE_BACK_CONTROL']
+        assert post['shown'] is True
+        assert post['solicited'] is False
+    finally:
+        installation.remove()
