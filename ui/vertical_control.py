@@ -1,5 +1,6 @@
 # Copyright Etaluma, Inc.
 import logging
+from dataclasses import dataclass
 
 from kivy.clock import Clock
 from kivy.properties import BooleanProperty
@@ -34,14 +35,53 @@ logger = logging.getLogger('LVP.ui.vertical_control')
 # ============================================================================
 
 
+@dataclass(frozen=True)
+class _FocusButton:
+    """One of the panel's two focus buttons: one autofocus run, started from where the stage stands or from the floor.
+
+    ``key`` names what the button keeps on the panel, one spelling for
+    all three: its kv id ``<key>_id``, its pending and held flags
+    ``<key>_pending`` / ``<key>_held``, and its run handle ``_<key>_run``.
+    """
+
+    key: str
+    idle_text: str
+    record: str
+    from_the_floor: bool
+
+    @property
+    def widget_id(self) -> str:
+        return f'{self.key}_id'
+
+    @property
+    def run_attr(self) -> str:
+        return f'_{self.key}_run'
+
+    @property
+    def pending_attr(self) -> str:
+        return f'{self.key}_pending'
+
+    @property
+    def held_attr(self) -> str:
+        return f'{self.key}_held'
+
+
+AUTOFOCUS = _FocusButton('autofocus', 'Autofocus', 'AUTOFOCUS', from_the_floor=False)
+FIND_FOCUS = _FocusButton('find_focus', 'Find Focus', 'FIND_FOCUS', from_the_floor=True)
+FOCUS_BUTTONS = (AUTOFOCUS, FIND_FOCUS)
+
+
 class VerticalControl(BoxLayout):
-    # True while this button's own request is on its way to the engine; the
-    # Autofocus button is disabled until that request's redraw.
+    # True while a focus button's own request is on its way to the engine;
+    # that button is disabled until the request's redraw.
     autofocus_pending = BooleanProperty(False)
-    # True while anything but the Autofocus button's own run holds the scope --
-    # another run, a recording, a diagnostic -- as the Session answers; greys
-    # the button, and its own run leaves it live as that run's Stop.
+    find_focus_pending = BooleanProperty(False)
+    # True while anything but a focus button's own run holds the scope --
+    # another run (the other focus button's among them), a recording, a
+    # diagnostic -- as the Session answers; greys the button, and its own
+    # run leaves it live as that run's Stop.
     autofocus_held = BooleanProperty(False)
+    find_focus_held = BooleanProperty(False)
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
@@ -51,9 +91,10 @@ class VerticalControl(BoxLayout):
         self.is_autofocus = False
         self.record_autofocus_to_file = False
         self._next_pos = None
-        # The handle this button's last start returned: what its Stop
+        # The handle each focus button's last start returned: what its Stop
         # names. The engine answers whether it is live.
         self._autofocus_run: Operation | None = None
+        self._find_focus_run: Operation | None = None
 
         self.queue_slider_position_trigger = Clock.create_trigger(
             lambda dt: self.queue_slider_position(), 0.1
@@ -268,29 +309,40 @@ class VerticalControl(BoxLayout):
             Clock.schedule_once(lambda dt: self.prompt_if_objective_unknown(), 0)
 
     def run_autofocus_from_ui(self):
-        """Autofocus on the open channel, or stop the autofocus this button started.
+        """Autofocus on the open channel around the stage's Z, or stop the autofocus this button started."""
+        gui_logger.button('AUTOFOCUS')
+        self._press_focus_button(AUTOFOCUS)
+
+    def find_focus_from_ui(self):
+        """Find focus on the open channel from the stage floor up, or stop the run this button started."""
+        gui_logger.button('FIND_FOCUS')
+        self._press_focus_button(FIND_FOCUS)
+
+    def _press_focus_button(self, focus: _FocusButton) -> None:
+        """Start ``focus``'s run on the open channel, or stop the run that button started.
 
         The run is ProtocolRunner.start_autofocus, the one a script or REST
         calls: everything about it -- the objective, the capture, every
         refusal -- is the member's, and the boundary shows a refusal once.
-        This button states only what a running GUI knows: the open drawer
+        The button states only what a running GUI knows: the open drawer
         and the live engineering flag, which is also whether the sweep's
-        characterization data is saved. The run records the GUI as its
-        starter from the host's stamp on the worker that starts it.
+        characterization data is saved, and whether its sweep starts from
+        the floor. The run records the GUI as its starter from the host's
+        stamp on the worker that starts it. Each button's own handler
+        records the press, under the name the GUI log's census reads there.
 
         Whether the press means Stop is the engine's answer -- is the run
         this button started still live -- never the toggle's, which Kivy has
         already flipped. The button changes nothing ahead of the engine's
-        answer; draw_autofocus_button shows it.
+        answer; draw_focus_button shows it.
         """
-        gui_logger.button('AUTOFOCUS')
-        logger.info('[LVP Main  ] VerticalControl.run_autofocus_from_ui()')
+        logger.info(f'[LVP Main  ] VerticalControl pressed {focus.idle_text}')
         ctx = _app_ctx.ctx
-        run = self._autofocus_run
+        run = getattr(self, focus.run_attr)
         if run is not None and run.progress().is_live:
-            self._stop_autofocus(run)
+            self._submit_focus_request(focus, run.stop, stop=True)
             return
-        if start_pressed_off_a_refused_edit('Autofocus', self.draw_autofocus_button):
+        if start_pressed_off_a_refused_edit(focus.idle_text, lambda: self.draw_focus_button(focus)):
             return
 
         member = ctx.session.protocol_runner()
@@ -298,56 +350,62 @@ class VerticalControl(BoxLayout):
         engineering_mode = ctx.session.engineering_mode
         events = RunEvents(
             frame_captured=show_captured_frame,
-            run_ended=lambda *_ended: self._autofocus_run_ended(channel),
+            run_ended=lambda *_ended: self._focus_run_ended(channel),
             on_ui_thread=True,
         )
 
         def _start():
-            self._autofocus_run = member.start_autofocus(
+            started = member.start_autofocus(
                 channel=channel,
                 save_characterization_data=engineering_mode,
+                from_the_floor=focus.from_the_floor,
                 events=events,
             )
+            setattr(self, focus.run_attr, started)
 
-        self._submit_autofocus_request(_start)
+        self._submit_focus_request(focus, _start)
 
-    def _stop_autofocus(self, run: 'Operation') -> None:
-        self._submit_autofocus_request(run.stop, stop=True)
-
-    def _submit_autofocus_request(self, call, stop: bool = False) -> None:
+    def _submit_focus_request(self, focus: _FocusButton, call, stop: bool = False) -> None:
         # The button is disabled until this request's own redraw, so a
         # second press cannot race the first one to the pool.
-        self.autofocus_pending = True
-        submit_reported(call, self._autofocus_request_done, 'AUTOFOCUS', stop=stop)
+        setattr(self, focus.pending_attr, True)
 
-    def _autofocus_request_done(self):
-        self.autofocus_pending = False
-        self.draw_autofocus_button()
+        def _done():
+            setattr(self, focus.pending_attr, False)
+            self.draw_focus_button(focus)
 
-    def draw_autofocus_button(self):
-        """Show the autofocus this button started, as the engine reports it.
+        submit_reported(call, _done, focus.record, stop=stop)
 
-        The only code that styles the button: after each of its own
+    def draw_focus_buttons(self) -> None:
+        """Draw each focus button from its own run, on the run-state edge."""
+        for focus in FOCUS_BUTTONS:
+            self.draw_focus_button(focus)
+
+    def draw_focus_button(self, focus: _FocusButton) -> None:
+        """Show the run ``focus``'s button started, as the engine reports it.
+
+        The only code that styles a focus button: after each of its own
         requests and on every run-state edge -- including the run's return
-        to idle. It draws this button's own run and nothing else; a
-        protocol's autofocus steps are not this button's to show.
+        to idle. It draws that button's own run and nothing else; a
+        protocol's autofocus steps, and the other focus button's run, are
+        not this button's to show.
         """
         ctx = _app_ctx.ctx
-        run = self._autofocus_run
-        self.autofocus_held = ctx.session.held_by_other(run)
-        button = self.ids['autofocus_id']
+        run = getattr(self, focus.run_attr)
+        held = ctx.session.held_by_other(run)
+        setattr(self, focus.held_attr, held)
+        button = self.ids[focus.widget_id]
         progress = None if run is None else run.progress()
         if progress is None or not progress.is_live:
             button.state = 'normal'
-            button.text = 'Autofocus'
-            gui_logger.display('AUTOFOCUS_BUTTON', f'{button.text} held={self.autofocus_held}')
-            return
-        button.state = 'down'
-        button.text = 'Stopping...' if progress.is_stopping else 'Focusing...'
-        gui_logger.display('AUTOFOCUS_BUTTON', f'{button.text} held={self.autofocus_held}')
+            button.text = focus.idle_text
+        else:
+            button.state = 'down'
+            button.text = 'Stopping...' if progress.is_stopping else 'Focusing...'
+        gui_logger.display(f'{focus.record}_BUTTON', f'{button.text} held={held}')
 
-    def _autofocus_run_ended(self, channel: str | None) -> None:
-        """Show the camera settings of the channel this button's autofocus focused, as the run left them.
+    def _focus_run_ended(self, channel: str | None) -> None:
+        """Show the camera settings of the channel a focus button's run focused, as the run left them.
 
         ``channel`` is the drawer open when the button was pressed, which is
         the channel the run focused, whatever is open now. The run itself

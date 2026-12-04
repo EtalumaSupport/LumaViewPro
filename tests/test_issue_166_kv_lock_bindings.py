@@ -247,6 +247,7 @@ STOP_TOGGLES = (
     'run_scan_btn',
     'run_protocol_btn',
     'autofocus_id',
+    'find_focus_id',
     'zstack_aqr_btn',
     # A composite is a run like any other, so its button is its own stop
     # control. record_btn is NOT the precedent to copy here: it carries
@@ -263,6 +264,7 @@ STOP_TOGGLE_HELD_FLAGS = {
     'run_scan_btn': 'root.scan_held',
     'run_protocol_btn': 'root.protocol_held',
     'autofocus_id': 'root.autofocus_held',
+    'find_focus_id': 'root.find_focus_held',
     'zstack_aqr_btn': 'root.zstack_held',
     'composite_btn': 'root.composite_held',
 }

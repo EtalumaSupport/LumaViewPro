@@ -13,6 +13,10 @@ A press is a Stop only when the engine says the run this button started is
 still live. One redraw styles the button, from what the engine reports
 about that run and no other: a protocol's autofocus steps are not this
 button's to show.
+
+Find Focus beside it is the same button over the same member, its run
+started from the stage floor (``from_the_floor``); while either button's
+run is live, the other is held, as the Session answers for any run.
 """
 
 from __future__ import annotations
@@ -40,9 +44,12 @@ class _Button(vc.VerticalControl):
 
     def __init__(self):
         self.button = SimpleNamespace(state='down', text='Autofocus')
-        self.ids = {'autofocus_id': self.button}
+        self.find_focus = SimpleNamespace(state='normal', text='Find Focus')
+        self.ids = {'autofocus_id': self.button, 'find_focus_id': self.find_focus}
         self.autofocus_pending = False
+        self.find_focus_pending = False
         self._autofocus_run = None
+        self._find_focus_run = None
 
 
 @pytest.fixture
@@ -107,13 +114,13 @@ def homed(pressed):
         run.result(timeout=_END_WAIT_S)
 
 
-def _press_held(homed, button):
-    """Press ``button`` with Z's next move held: the run it starts stays live at
-    its go-to-step until the test or the teardown ends it."""
+def _press_held(homed, button, focus=vc.AUTOFOCUS):
+    """Press ``focus``'s button with Z's next move held: the run it starts
+    stays live at its go-to-step until the test or the teardown ends it."""
     reached = homed.session.scope.simulation.hold_axis('Z')
-    button.run_autofocus_from_ui()
+    (button.find_focus_from_ui if focus is vc.FIND_FOCUS else button.run_autofocus_from_ui)()
     reached.result(_HOLD_WAIT_S)
-    return button._autofocus_run
+    return getattr(button, focus.run_attr)
 
 
 def _drawn(button):
@@ -133,8 +140,12 @@ def test_the_button_states_only_what_the_gui_knows(homed):
     assert set(kwargs) == {
         'channel',
         'save_characterization_data',
+        'from_the_floor',
         'events',
     }
+    assert kwargs['from_the_floor'] is False, (
+        'Autofocus sweeps around the stage, not from the floor'
+    )
     assert starter is Caller.GUI
 
 
@@ -230,7 +241,7 @@ def test_a_protocols_autofocus_is_not_this_buttons_to_show(homed):
     reached.result(_HOLD_WAIT_S)
     homed.button.button.state = 'normal'
 
-    homed.button.draw_autofocus_button()
+    homed.button.draw_focus_button(vc.AUTOFOCUS)
 
     assert _drawn(homed.button) == ('normal', 'Autofocus')
 
@@ -276,8 +287,9 @@ def real(pressed, monkeypatch):
     monkeypatch.setattr(vc, 'Clock', clock)
     button = vc.VerticalControl()
     button.ids = {'autofocus_id': SimpleNamespace(state='down', text='Autofocus')}
-    # A Kivy property; the stubbed kivy has no descriptor to give it a default.
+    # Kivy properties; the stubbed kivy has no descriptor to give them a default.
     button.autofocus_pending = False
+    button.find_focus_pending = False
     return SimpleNamespace(button=button, clock=clock)
 
 
@@ -298,33 +310,21 @@ def test_a_live_autofocus_is_never_stopped_by_the_button_on_its_own(homed, real)
     assert run.progress().is_live
 
 
-def test_the_button_is_disabled_while_its_request_is_in_flight_in_the_kv():
-    from tests.ast_seams import REPO_ROOT
-
-    kv = (REPO_ROOT / 'ui' / 'lumaviewpro.kv').read_text()
-    idx = kv.find('id: autofocus_id')
-    assert idx > 0
-    window = kv[idx : idx + 500].splitlines()
-    disabled = [line for line in window if line.strip().startswith('disabled:')]
-    assert disabled, 'the Autofocus button has no disabled binding'
-    assert 'root.autofocus_held or root.autofocus_pending' in disabled[0]
-
-
 def test_the_button_greys_while_anything_else_holds_the_scope(homed):
     """The Session answers for this button's own run: another holder greys it,
     its own run leaves it live as that run's Stop."""
-    homed.button.draw_autofocus_button()
+    homed.button.draw_focus_button(vc.AUTOFOCUS)
     assert homed.button.autofocus_held is False
 
     diagnostic = homed.session._activity_claim.try_claim('diagnostic')
     try:
-        homed.button.draw_autofocus_button()
+        homed.button.draw_focus_button(vc.AUTOFOCUS)
         assert homed.button.autofocus_held is True
     finally:
         diagnostic.release()
 
     _press_held(homed, homed.button)
-    homed.button.draw_autofocus_button()
+    homed.button.draw_focus_button(vc.AUTOFOCUS)
     assert homed.button.autofocus_held is False, 'its own run is not another holder'
 
 
@@ -341,3 +341,29 @@ def test_a_press_while_the_controls_are_locked_reaches_the_api(homed):
     assert len(homed.asked) == 1
     assert len(homed.posts) == 1, [n.title for n in homed.posts]
     assert homed.started == []
+
+
+def test_find_focus_starts_the_same_run_from_the_floor_and_holds_autofocus(homed):
+    """Find Focus asks the one member for the run from the floor; its run
+    draws on its own button, and Autofocus is held while it runs."""
+    _press_held(homed, homed.button, vc.FIND_FOCUS)
+
+    ((kwargs, starter),) = homed.asked
+    assert kwargs['from_the_floor'] is True
+    assert kwargs['channel'] == homed.session.shown_channel.channel
+    assert starter is Caller.GUI
+    homed.button.draw_focus_buttons()
+    assert (homed.button.find_focus.state, homed.button.find_focus.text) == ('down', 'Focusing...')
+    assert _drawn(homed.button) == ('normal', 'Autofocus')
+    assert homed.button.autofocus_held is True, "the other focus button's run holds the scope"
+    assert homed.button.find_focus_held is False, 'its own run is not another holder'
+
+
+def test_a_second_find_focus_press_stops_its_own_run(homed):
+    run = _press_held(homed, homed.button, vc.FIND_FOCUS)
+
+    homed.button.find_focus_from_ui()
+
+    assert len(homed.asked) == 1, 'a Stop is not a start'
+    outcome = run.result(timeout=_END_WAIT_S)
+    assert (outcome.status, outcome.reason) == ('aborted', 'stopped')

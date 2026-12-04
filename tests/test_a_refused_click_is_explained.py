@@ -54,11 +54,12 @@ RUN_STARTERS = (
         True,
     ),
     ('ui/zstack.py', 'ZStack', 'run_zstack_acquire_from_ui', ('run_zstack_acquire_from_ui',), True),
+    # The Autofocus and Find Focus buttons share one press.
     (
         'ui/vertical_control.py',
         'VerticalControl',
-        'run_autofocus_from_ui',
-        ('run_autofocus_from_ui',),
+        '_press_focus_button',
+        ('run_autofocus_from_ui', 'find_focus_from_ui'),
         True,
     ),
     (

@@ -279,10 +279,11 @@ class TestStandaloneAfLockout:
 
         import tests.ast_seams as ast_seams
 
+        # Autofocus and Find Focus share one press.
         node = ast_seams.find_def(
-            'ui/vertical_control.py', 'run_autofocus_from_ui', class_name='VerticalControl'
+            'ui/vertical_control.py', '_press_focus_button', class_name='VerticalControl'
         )
-        assert node is not None, 'run_autofocus_from_ui not found'
+        assert node is not None, '_press_focus_button not found'
         return ast, node
 
     def test_standalone_af_runs_through_the_member(self):

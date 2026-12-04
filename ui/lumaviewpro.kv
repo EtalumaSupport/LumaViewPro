@@ -750,22 +750,36 @@
 						font_size: '12sp'
 						on_release: root.goto_bookmark()
 
-			# Outside the locked focus box: this toggle is also the AF ABORT
-			# (second click) and must stay clickable during its own run. It
-			# locks only while a rival recording is live.
-			RoundedToggleButton:
-				id: autofocus_id
-				size_hint_x: NARROW_WIDTH
-				pos_hint: {'center_x': 0.5}
-				tooltip_text: 'Autofocus live image, make sure objective is set correctly and the starting focus is within a reasonable range of the true focus'
+			# Outside the locked focus box: each toggle is also its own run's
+			# ABORT (second click) and must stay clickable during that run. It
+			# locks only while something else holds the scope, the other
+			# focus button's run among them.
+			BoxLayout:
+				id: focus_runs_box
+				orientation: 'horizontal'
 				size_hint_y: None
 				height: '30dp' if self.visible else 0
 				opacity: 1 if self.visible else 0
-				font_size: '12sp'
-				text: 'Autofocus'
-				disabled: (not self.visible) or root.autofocus_held or root.autofocus_pending
+				disabled: not self.visible
 				visible: True
-				on_release: root.run_autofocus_from_ui()
+				spacing: '5dp'
+
+				RoundedToggleButton:
+					id: autofocus_id
+					tooltip_text: 'Autofocus live image, make sure objective is set correctly and the starting focus is within a reasonable range of the true focus'
+					font_size: '12sp'
+					text: 'Autofocus'
+					disabled: (not self.visible) or root.autofocus_held or root.autofocus_pending
+					visible: True
+					on_release: root.run_autofocus_from_ui()
+				RoundedToggleButton:
+					id: find_focus_id
+					tooltip_text: "Find focus from the stage floor up\nto the objective's safe height,\nthen autofocus there"
+					font_size: '12sp'
+					text: 'Find Focus'
+					disabled: (not self.visible) or root.find_focus_held or root.find_focus_pending
+					visible: True
+					on_release: root.find_focus_from_ui()
 
 			Label:
 				text:'Turret Selection'

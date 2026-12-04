@@ -282,6 +282,7 @@ _ROSTER = {
     # answer and Cancel are recorded as popup responses.
     'VerticalControl.assign_objective_btn': ('ASSIGN_OBJECTIVE',),
     'VerticalControl.autofocus_id': ('AUTOFOCUS',),
+    'VerticalControl.find_focus_id': ('FIND_FOCUS',),
     'VerticalControl.fast_down': (_D('coarse_down'),),
     'VerticalControl.fast_up': (_D('coarse_up'),),
     'VerticalControl.home_id': ('HOME_Z',),

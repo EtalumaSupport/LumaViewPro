@@ -326,12 +326,12 @@ class TestTheButtonDisplaysTheRunsEnd:
         camera from committed settings on EVERY terminal path, so an
         uncommitted text edit must be re-pointed at the truth even when
         no focus was found."""
-        gui.vc.VerticalControl._autofocus_run_ended(gui.button, LED1)
+        gui.vc.VerticalControl._focus_run_ended(gui.button, LED1)
 
         gui.channel_control.sync_widgets_from_settings.assert_called_once()
 
     def test_the_completion_handler_never_samples_the_stage(self):
-        """An AST lock: _autofocus_run_ended must not call
+        """An AST lock: _focus_run_ended must not call
         get_current_position -- the whole defect was reading the stage
         instead of the result."""
         tree = parse_module('ui/vertical_control.py')
@@ -339,20 +339,20 @@ class TestTheButtonDisplaysTheRunsEnd:
             (
                 node
                 for node in ast.walk(tree)
-                if isinstance(node, ast.FunctionDef) and node.name == '_autofocus_run_ended'
+                if isinstance(node, ast.FunctionDef) and node.name == '_focus_run_ended'
             ),
             None,
         )
-        assert handler is not None, 'ui/vertical_control.py: _autofocus_run_ended is gone'
+        assert handler is not None, 'ui/vertical_control.py: _focus_run_ended is gone'
         called = {
             node.func.attr
             for node in ast.walk(handler)
             if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
         }
         assert 'get_current_position' not in called, (
-            '_autofocus_run_ended samples the stage again; the run saves the Z it chose (#816).'
+            '_focus_run_ended samples the stage again; the run saves the Z it chose (#816).'
         )
         assert 'set_channel_settings' not in called, (
-            '_autofocus_run_ended saves a focus; the run already saved the Z it '
+            '_focus_run_ended saves a focus; the run already saved the Z it '
             'chose, for every client (start_autofocus).'
         )

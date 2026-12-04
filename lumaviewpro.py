@@ -750,7 +750,7 @@ class LumaViewProApp(TooltipMixin, App):
         ctx.lumaview.draw_record_button()
         ctx.motion_settings.ids['protocol_settings_id'].draw_protocol_buttons()
         ctx.motion_settings.ids['verticalcontrol_id'].ids['zstack_id'].draw_zstack_button()
-        ctx.motion_settings.ids['verticalcontrol_id'].draw_autofocus_button()
+        ctx.motion_settings.ids['verticalcontrol_id'].draw_focus_buttons()
         draw_shared_run_displays(self.lock, self.live_work)
 
     def on_start(self) -> None:

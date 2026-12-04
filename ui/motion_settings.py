@@ -185,7 +185,7 @@ class MotionSettings(BoxLayout):
 
     def set_focus_control_visibility(self, visible: bool) -> None:
         vert_control = self.ids['verticalcontrol_id']
-        for focus_id in ('adjust_focus_label', 'focus_block', 'autofocus_id', 'zstack_id'):
+        for focus_id in ('adjust_focus_label', 'focus_block', 'focus_runs_box', 'zstack_id'):
             vert_control.ids[focus_id].visible = visible
 
     def set_tiling_control_visibility(self, visible: bool) -> None:

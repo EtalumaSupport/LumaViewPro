@@ -20,7 +20,7 @@ RUN_CONTROL_REDRAWS = {
     'draw_record_button': ('ui/main_display.py', 'MainDisplay'),
     'draw_protocol_buttons': ('ui/protocol_settings.py', 'ProtocolSettings'),
     'draw_zstack_button': ('ui/zstack.py', 'ZStack'),
-    'draw_autofocus_button': ('ui/vertical_control.py', 'VerticalControl'),
+    'draw_focus_buttons': ('ui/vertical_control.py', 'VerticalControl'),
 }
 
 
@@ -62,6 +62,7 @@ def test_each_redraw_is_its_controls_own():
 IN_FLIGHT_FLAGS = {
     'composite_btn': 'root.composite_pending',
     'autofocus_id': 'root.autofocus_pending',
+    'find_focus_id': 'root.find_focus_pending',
     'zstack_aqr_btn': 'root.zstack_pending',
     'run_autofocus_btn': 'root.autofocus_scan_pending',
     'run_scan_btn': 'root.scan_pending',
@@ -91,6 +92,7 @@ def test_each_run_button_is_disabled_while_its_own_request_is_in_flight():
 HELD_FLAGS = {
     'composite_btn': 'root.composite_held',
     'autofocus_id': 'root.autofocus_held',
+    'find_focus_id': 'root.find_focus_held',
     'zstack_aqr_btn': 'root.zstack_held',
     'run_autofocus_btn': 'root.autofocus_scan_held',
     'run_scan_btn': 'root.scan_held',
@@ -133,6 +135,7 @@ def test_no_run_button_decides_its_own_lock():
 HELD_FLAG_OWNERS = {
     'composite_held': ('ui/composite_capture.py', 'CompositeCapture'),
     'autofocus_held': ('ui/vertical_control.py', 'VerticalControl'),
+    'find_focus_held': ('ui/vertical_control.py', 'VerticalControl'),
     'zstack_held': ('ui/zstack.py', 'ZStack'),
     'autofocus_scan_held': ('ui/protocol_settings.py', 'ProtocolSettings'),
     'scan_held': ('ui/protocol_settings.py', 'ProtocolSettings'),
