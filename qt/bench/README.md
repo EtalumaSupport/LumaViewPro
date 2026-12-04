@@ -12,7 +12,7 @@ LS850T, which give the numbers that decide (the Mac's are a first look).
 | `run_target.py` | Starts the probe, then the host it measures in the same process (`lumaviewpro.py`, `lumaviewpro_qt.py`, a headless session, or nothing) |
 | `bench.py` | Builds each run's installation, alternates the conditions, waits out machine load, keeps each run's figures, logs and a picture of its window |
 | `aggregate.py` | A results folder to one table (median over runs, `[low-high]` range), and the py-spy summary |
-| `upload_gil.py` | How long one texture upload keeps other Python threads waiting, by upload path, in an offscreen GL context |
+| `upload_gil.py` | How long one frame's way to the screen keeps other Python threads waiting, by path: the GL uploads (8- and 12-bit) and the QImage draws |
 | `still_then_record.py` | The whole window: a still, then a 3 s recording, several times; writes the outcomes (the dropped-frame fault's check) |
 
 Conditions: `qt` (the Qt window maximized, about the Kivy window's area),
@@ -41,6 +41,24 @@ temporary folder, so it can run beside other simulator work, but the
 machine's load moves the numbers: a run is started only under
 `--load-limit` (default half the cores) and re-run once when its window's
 median load was over it.
+
+## The upload paths, on a slow Windows laptop
+
+`upload_gil.py` needs only NumPy and PySide6, so no LVP checkout: copy the
+one file to the laptop and, in a folder of its own:
+
+```
+python -m venv venv
+venv\Scripts\python -m pip install numpy PySide6==6.12.1
+venv\Scripts\python upload_gil.py --frames=300 --view=1600x1000
+```
+
+Set `--view` to the live view's size on that screen, about the window's
+area less the tool dock (for a 1920 x 1080 screen, about `1300x950`).
+A minute or two. The table's `lock held` column against `call ms` is the
+answer: a QImage path that holds the lock for most of its call gives back
+what the ctypes upload removed. Keep the printed first line too; it names
+the GPU and its driver.
 
 ## Monday, on the Windows field box with the LS850T
 
