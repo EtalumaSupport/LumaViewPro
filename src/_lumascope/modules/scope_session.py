@@ -1315,10 +1315,28 @@ class ScopeSession:
 
         Every call in the session renews it; this renews it without one. The
         REST server renews it for every request that names it, a job poll
-        included. An id that names no live session renews nothing.
+        included.
 
         Args:
             session_id: The ``id`` the session was taken with.
+
+        Raises:
+            ControlSessionRefusedError: ``'control_session_ended'``, no
+                session is held, or the live one has another id: the session
+                has ended, and its holder takes control again to act.
+        """
+        if not self._activity_claim.renew_control(session_id):
+            raise ControlSessionRefusedError('control_session_ended')
+
+    def renew_named_control(self, session_id: str) -> None:
+        """Renew the control session a request names, when it is the live one.
+
+        For a host's request that names a session without acting in it -- a
+        read or a job poll over REST. An id that names no live session
+        renews nothing and is not refused here: a request that acts is
+        refused where it enters the session, and one that only reads is
+        anyone's. The holder's own keep-alive is ``renew_control``, which
+        refuses an ended session.
 
         Raises:
             Nothing.

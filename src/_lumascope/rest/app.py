@@ -1292,7 +1292,7 @@ def _renewing(
     ) -> fastapi.Response:
         control_id = request.headers.get(CONTROL_SESSION_HEADER)
         if control_id is not None:
-            session.renew_control(control_id)
+            session.renew_named_control(control_id)
         return await call_next(request)
 
     return renewed

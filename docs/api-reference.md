@@ -2570,18 +2570,25 @@ Give step `step_index` of `protocol` the label `name`; returns its new name.
 def renew_control(self, session_id: str) -> None
 ```
 
-Route: `POST /api/v1/renew_control`.  
-Raises nothing.
+Route: `POST /api/v1/renew_control`.
 
 Renew the control session named by its id, so it does not go silent (`take_control`).
 
 Every call in the session renews it; this renews it without one. The
 REST server renews it for every request that names it, a job poll
-included. An id that names no live session renews nothing.
+included.
 
 **Args**
 
 - `session_id`: The `id` the session was taken with.
+
+**Raises**
+
+- `ControlSessionRefusedError`: `'control_session_ended'`, no session is held, or the live one has another id: the session has ended, and its holder takes control again to act.
+
+**Outcomes by REST status**
+
+- 422: [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_ended`](#reason-control_session_ended)
 
 <a id="ScopeSession.retire_set_aside_settings"></a>
 ### `ScopeSession.retire_set_aside_settings`

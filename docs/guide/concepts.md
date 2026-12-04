@@ -327,7 +327,8 @@ the control session. Its routes are [The control session](rest.md#the-control-se
   `preview_host_downscale`; written by path, they change nothing but
   LumaViewPro's window).
 - **Renewal.** Any call in it renews it. A holder that waits longer between
-  calls renews it with no other call, `session.renew_control(session_id)`.
+  calls renews it with no other call, `session.renew_control(session_id)`,
+  refused `control_session_ended` once the session has ended.
 - **Ending.** `end_control` ends it, and stops a run or recording taken in it.
   It also ends when its holder goes silent: once 180 s pass with no call in it
   and nothing it started still running (a move, a run, a recording), the next
