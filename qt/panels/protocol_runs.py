@@ -166,6 +166,9 @@ class ProtocolRuns(QWidget):
             gui_logger.protocol_action(look.log_stop)
             self._submit(look, run.stop, stop=True)
             return
+        if gui_request.start_pressed_off_a_refused_edit(look.idle_text, self.redraw):
+            gui_logger.protocol_action(look.log_start, 'not started: the press left a refused edit')
+            return
         gui_logger.protocol_action(look.log_start, '')
         # The line is the last run's: a new start clears it, so an earlier
         # run's end is not read as this one's while it runs.

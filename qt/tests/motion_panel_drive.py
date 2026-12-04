@@ -30,7 +30,7 @@ def main() -> None:
 
     app = QApplication(['motion_panel_drive', '-platform', 'offscreen'])
     enter(INSTALLATION)
-    from qt.dispatch import install_ui_dispatcher
+    from qt.dispatch import advance_input, install_ui_dispatcher
 
     def pump_until(done, timeout_s: float) -> bool:
         ends = time.monotonic() + timeout_s
@@ -131,6 +131,9 @@ def main() -> None:
             box.setText(text)
             box.setModified(True)
             box.editingFinished.emit()
+            # The drive's presses are widget-level, which the window's input count
+            # never sees; a person's next action is a new input, so the edit ends one.
+            advance_input()
 
         # A typed Z: Z goes there, and the box shows it once it is left.
         type_into(panel._z_box, '1234.5')

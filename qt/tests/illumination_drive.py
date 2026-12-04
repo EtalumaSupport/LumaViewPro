@@ -38,7 +38,7 @@ from _lumascope.modules.acquire_mode import AcquireMode  # noqa: E402
 from _lumascope.modules.caller import Caller, calling  # noqa: E402
 from _lumascope.modules.channel_record import Modality  # noqa: E402
 from _lumascope.modules.scope_session import ScopeSession  # noqa: E402
-from qt.dispatch import QtScheduler, install_ui_dispatcher  # noqa: E402
+from qt.dispatch import QtScheduler, advance_input, install_ui_dispatcher  # noqa: E402
 from qt.panels import PanelContext  # noqa: E402
 from qt.panels.illumination import IlluminationPanel  # noqa: E402
 
@@ -104,6 +104,9 @@ def type_into(row, text: str) -> None:
     QTest.keyClicks(box, text)
     QTest.keyClick(box, Qt.Key.Key_Return)
     box.clearFocus()
+    # The drive's presses are widget-level, which the window's input count
+    # never sees; a person's next action is a new input, so the edit ends one.
+    advance_input()
 
 
 def main() -> None:

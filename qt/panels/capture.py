@@ -217,6 +217,8 @@ class CapturePanel(Panel):
 
     def _capture_still(self) -> None:
         gui_logger.button('LIVE_CAPTURE')
+        if gui_request.start_pressed_off_a_refused_edit('Still', None):
+            return
         session = self.session
 
         def start() -> None:
@@ -254,6 +256,8 @@ class CapturePanel(Panel):
                 stop=True,
             )
             return
+        if gui_request.start_pressed_off_a_refused_edit('Composite', self._composite_done):
+            return
         events = RunEvents(frame_captured=self._hold_brief)
 
         def start() -> None:
@@ -287,6 +291,8 @@ class CapturePanel(Panel):
                 stop=True,
             )
             return
+        if gui_request.start_pressed_off_a_refused_edit('Recording', self.redraw):
+            return
 
         def start() -> None:
             started = recording.start()
@@ -313,6 +319,8 @@ class CapturePanel(Panel):
                 lane=session.executor_bundle.worker_pool,
                 stop=True,
             )
+            return
+        if gui_request.start_pressed_off_a_refused_edit('Autofocus', self._autofocus_done):
             return
         channel = session.shown_channel.channel
         engineering_mode = session.engineering_mode

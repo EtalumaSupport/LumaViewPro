@@ -568,6 +568,11 @@ class ProtocolPanel(Panel):
         ask_next()
 
     def _save_pressed(self) -> None:
+        # The press that left a refused edit: saving would write the schedule
+        # the person just tried to change.
+        if gui_request.start_pressed_off_a_refused_edit('Save', None):
+            gui_logger.protocol_action('SAVE', '')
+            return
         protocol = self.protocol
         if protocol.file_path is None:
             gui_logger.protocol_action('SAVE', '')

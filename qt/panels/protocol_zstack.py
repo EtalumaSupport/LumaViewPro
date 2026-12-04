@@ -122,6 +122,8 @@ class ZStackSection(QGroupBox):
                 stop=True,
             )
             return
+        if gui_request.start_pressed_off_a_refused_edit('ZStack', self._request_done):
+            return
         runner = self.session.protocol_runner()
         channel = self.session.shown_channel.channel
         runs = self._panel.runs
