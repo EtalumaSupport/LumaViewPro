@@ -84,6 +84,7 @@ def test_the_panels_build_count_and_report_on_a_saved_z_stack():
         installation.remove()
 
 
+@pytest.mark.native_windows
 def test_both_panels_open_in_the_window_and_it_closes_cleanly():
     """Registered, both panels are built over the live session and brought to the front without a raise."""
     installation = make_installation(prefix='lvp_qt_pp_win_')

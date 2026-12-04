@@ -148,7 +148,7 @@ session up in-process; import `qt.testing` before anything imports
 `_lumascope`. The offscreen Qt platform has no OpenGL: the window itself
 needs the native platform (a logged-in Mac session).
 
-Tests: `.venv-qt/bin/python -m pytest qt/tests` (about 30 s; two windows open briefly).
+Tests: `.venv-qt/bin/python -m pytest qt/tests` draws offscreen and skips the tests that open a window on the screen; `--native-windows` runs them too (the window on the native platform, and the input checks macOS alone shows), as the run before each commit does.
 
 ## The whole window, worked as a person would
 

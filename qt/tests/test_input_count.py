@@ -18,7 +18,9 @@ REPO = pathlib.Path(__file__).resolve().parents[2]
 pytestmark = pytest.mark.slow
 
 
-@pytest.mark.parametrize('platform', ['native', 'offscreen'])
+@pytest.mark.parametrize(
+    'platform', [pytest.param('native', marks=pytest.mark.native_windows), 'offscreen']
+)
 def test_one_press_is_one_input_and_commits_the_field_it_leaves(platform):
     # parametrize-justified: each platform is its own process, its own window system.
     environment = dict(os.environ)

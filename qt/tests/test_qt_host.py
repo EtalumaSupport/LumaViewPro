@@ -14,7 +14,7 @@ import pytest
 
 from qt.testing import make_installation
 
-pytestmark = pytest.mark.slow
+pytestmark = [pytest.mark.slow, pytest.mark.native_windows]
 
 
 def _run_lit_window(installation, seconds: float = 3.0) -> dict:
