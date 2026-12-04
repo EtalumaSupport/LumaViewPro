@@ -157,7 +157,7 @@ _api_log = logging.getLogger('LVP.api')
 
 
 def scope_lane_closed(member: str) -> HardwareCommandRefusedError:
-    """What a call the scope's IO and CAMERA lanes will not run is told once they have closed.
+    """What a call the scope's IO, MOTION and CAMERA lanes will not run is told once they have closed.
 
     They close only as the scope disconnects, so the scope takes no command
     until the application restarts.

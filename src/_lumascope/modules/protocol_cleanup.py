@@ -148,7 +148,6 @@ def run_cleanup(
     apply_led_transition_fn: Callable[[LedTransition, LedTransitionCtx], object],
     default_move_fn: Callable[..., object],
     cancel_scheduled_events_fn: Callable[[], None],
-    # IO executors; the IO and CAMERA lanes are the scope's
     autofocus_thread: AutofocusThread | None,
     # THIS run's writes: read for the run-end summary. Its completion --
     # the record's, and files_written -- is the batch's, once the last

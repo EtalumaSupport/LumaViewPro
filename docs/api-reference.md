@@ -2745,7 +2745,7 @@ operation would.
 
 **Raises**
 
-- `BlockingCallRefusedError`: `'blocking_on_worker'`, called from an executor's worker. The motion runs on the diagnostics worker and waits on the io lane, so a worker waiting for it can be waiting on itself; `start_application_session` is the form a worker uses. Still a `RuntimeError`. `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_application_session` too. Nothing was started.
+- `BlockingCallRefusedError`: `'blocking_on_worker'`, called from an executor's worker. The motion runs on the diagnostics worker and waits on the MOTION lane, so a worker waiting for it can be waiting on itself; `start_application_session` is the form a worker uses. Still a `RuntimeError`. `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_application_session` too. Nothing was started.
 - `HardwareCommandRefusedError`: `'home_in_flight'` or `'exclusive_activity_running'`, as `start_application_session`; nothing was taken. `'scope_disconnected'`, the scope shut down before or during the startup motion.
 - `SessionClosingError`: `'session_closing'`, as `start_application_session`.
 

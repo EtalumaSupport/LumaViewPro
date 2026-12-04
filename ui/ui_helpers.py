@@ -107,8 +107,8 @@ def stop_the_stage() -> None:
 
     Sent on a thread of its own. Not the GUI thread: on a board that has
     stopped answering a STOP holds its exchange for seconds, and the window
-    would freeze for them. Not the IO lane or the worker pool: either may be
-    held by the very work the person is stopping. Every press sends; the API
+    would freeze for them. Not the MOTION lane or the worker pool: either may
+    be held by the very work the person is stopping. Every press sends; the API
     decides what a press stops and what it refuses.
     """
 
@@ -560,7 +560,7 @@ def submit_move(
     For a move an API member composes itself (a several-axis one asking
     about its axes once, ``MotionAPI.one_command``): the control-surface lock is
     enforced here, *call* runs as one task on *lane* (``submit_reported``'s:
-    the IO lane for a call of motion members alone, the worker pool when
+    the MOTION lane for a call of motion members alone, the worker pool when
     the call also waits on another lane), the axes are redrawn once the
     task has ended whatever its outcome, and *on_moved* runs on the GUI
     thread only when *call* returned. A gesture's moves are started, never

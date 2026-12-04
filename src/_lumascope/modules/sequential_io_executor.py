@@ -722,7 +722,7 @@ class SequentialIOExecutor:
         # The generation the current worker was started under; a live worker
         # of an older generation is a quarantined one, not the lane's worker.
         self._started_generation = None
-        # A lane (IO, CAMERA, FILE) serves one device or store in order; its
+        # A lane (IO, MOTION, CAMERA, FILE) serves one device or store in order; its
         # worker may not wait on a lane. The worker pool is not one: its
         # teardown work waits on the lanes, one way.
         self.lane = lane

@@ -155,7 +155,7 @@ class Admission(enum.StrEnum):
     """A door a member's call enters, whose refusals are the door's own ``Raises:``.
 
     The lanes named are those that ask the scope's activity claim, the
-    IO and CAMERA lanes; a lane that asks none refuses nothing of the claim
+    IO, MOTION and CAMERA lanes; a lane that asks none refuses nothing of the claim
     or the control session, and a member reaching only such a lane names
     no door. A post-processing build enters the post-processing API's own
     admission, which refuses it while the scope's work needs the host.

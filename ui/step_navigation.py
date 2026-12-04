@@ -87,8 +87,8 @@ def go_to_step(
 
     # The axes redrawn once the task has ended, whatever its outcome: every
     # axis the scope has, which a refused or partial go-to may have moved.
-    # On the worker pool: the go-to waits on the IO lane and then the camera
-    # lane, and a lane's worker never waits on another lane.
+    # On the worker pool: the go-to waits on the MOTION and IO lanes and then
+    # the camera lane, and a lane's worker never waits on another lane.
     submit_move(
         'GO_TO_STEP',
         axes=ctx.scope.capabilities.axes,

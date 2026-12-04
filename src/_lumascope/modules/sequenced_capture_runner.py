@@ -1740,7 +1740,7 @@ class SequencedCaptureRunner:
         # step. After the position gate: an
         # unhomed scope is told to home first, and the home is refused for
         # the interlock in its own words. Asked of the board directly rather
-        # than queued behind a move or a home on the IO lane; the first open
+        # than queued behind a move or a home on the MOTION lane; the first open
         # one in the interlocks' list is the one told.
         open_interlocks = self._scope.motion.read_interlocks()
         for interlock, words in INTERLOCK_WORDS.items():

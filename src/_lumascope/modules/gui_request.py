@@ -137,9 +137,9 @@ def submit_reported(
 
     Where the call runs:
         lane: The one lane every member in *call* dispatches to (the camera
-            lane for camera members, the IO lane for motion and LED ones).
-            The call runs on that lane's worker, where its members run
-            inline, so a person's actions on one device run in the order
+            lane for camera members, the MOTION lane for motion ones, the IO
+            lane for LED ones). The call runs on that lane's worker, where its
+            members run inline, so a person's actions on one device run in the order
             they were made while the other device's lane keeps working -- a
             gain change does not wait behind a home. Only a call whose
             members all dispatch to this one lane may name it: a member
@@ -213,8 +213,8 @@ def press_stop(stop_motion: typing.Callable[[], object]) -> None:
 
     Sent on a thread of its own. Not the GUI thread: on a board that has
     stopped answering a STOP holds its exchange for seconds, and the window
-    would freeze for them. Not the IO lane or the worker pool: either may be
-    held by the very work the person is stopping. Every press sends; the API
+    would freeze for them. Not the MOTION lane or the worker pool: either may
+    be held by the very work the person is stopping. Every press sends; the API
     decides what a press stops and what it refuses.
     """
 

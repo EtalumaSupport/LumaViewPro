@@ -887,7 +887,7 @@ class ScopeSession:
         self.no_engineering = no_engineering
         # The session stops the bundle it holds at shutdown(), whoever built
         # it: a caller that hands one to the constructor hands it over. The
-        # IO and CAMERA lanes the bundle holds are the scope's, and stop
+        # IO, MOTION and CAMERA lanes the bundle holds are the scope's, and stop
         # when the scope disconnects.
         self.executor_bundle = executor_bundle
         # The one FILE lane, from the bundle: the run engine and
@@ -5241,7 +5241,7 @@ class ScopeSession:
     def _refuse_during_a_home(self, member: str) -> None:
         """Refuse a write the shown channel's camera or LED would take while a home holds the scope.
 
-        A home ends on the IO lane, which may not wait on the camera's, so
+        A home ends on the MOTION lane, which may not wait on the camera's, so
         a write held back during it could not be put on at its end; it is
         refused, as every other request during a home is.
 
@@ -7666,7 +7666,7 @@ class ScopeSession:
         # The bundle stops its consumers before the lanes they consume: a
         # consumer mid-iteration that finds its lane shut can hang on a
         # dispatch that never fires. The display thread consumes the CAMERA
-        # lane; the protocol thread drives the IO, CAMERA and FILE lanes.
+        # lane; the protocol thread drives the IO, MOTION, CAMERA and FILE lanes.
         self.executor_bundle.shutdown()
         # disconnect() shuts the scope's lanes first, so nothing still
         # queued on them runs after the off, then turns the LEDs off
@@ -7797,7 +7797,7 @@ class ScopeSession:
 
         # The whole motion is one home's taking, so no request lands between
         # its moves; the diagnostics worker carries it, because the moves
-        # themselves wait on the io lane.
+        # themselves wait on the MOTION lane.
         body, release_if_unrun, stop, taking = self.scope.motion.claim_home(startup_motion)
         waiter: concurrent.futures.Future[None] = concurrent.futures.Future()
         # Marked running before the lane holds it, so only the lane settles
@@ -7951,7 +7951,7 @@ class ScopeSession:
         Raises:
             BlockingCallRefusedError: ``'blocking_on_worker'``, called from
                 an executor's worker. The motion runs on the diagnostics
-                worker and waits on the io lane, so a worker waiting for it
+                worker and waits on the MOTION lane, so a worker waiting for it
                 can be waiting on itself; ``start_application_session`` is the
                 form a worker uses. Still a ``RuntimeError``.
                 ``'wait_on_ui_thread'``, called on the UI thread, whose form
