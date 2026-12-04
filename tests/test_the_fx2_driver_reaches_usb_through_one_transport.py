@@ -24,7 +24,7 @@ import pytest
 
 from _lumascope.drivers import fx2driver
 from _lumascope.drivers.camera import ImageHandlerBase
-from _lumascope.drivers.exceptions import CameraNoAnswerError, CameraStreamStartFailedError
+from _lumascope.drivers.exceptions import CameraStreamStartFailedError
 from _lumascope.drivers.usb_driver_binding import DeviceBinding
 from tests.camera_fakes import bundled_libusb_in_use, fx2_stream
 
@@ -292,9 +292,10 @@ def test_a_connection_that_cannot_connect_closes_its_transport_and_raises_its_ow
 # ---------------------------------------------------------------------------
 
 
-def test_a_stream_start_the_fx2_does_not_answer_is_no_answer(monkeypatch):
-    """START is a vendor write sent while the stream is being set up; a
-    timeout on it is the camera not answering, as on any other write."""
+def test_a_stream_start_the_fx2_does_not_answer_is_a_start_that_failed(monkeypatch):
+    """START is sent while the stream is being set up; a timeout on it is a
+    stream that did not start, the one fault ``enable_streaming`` declares
+    for a camera still present, as the Pylon and IDS starts answer it."""
     events = []
     conn = _connection_on_libusb(monkeypatch, events)
     handle = _IsoHandle(events)
@@ -307,8 +308,23 @@ def test_a_stream_start_the_fx2_does_not_answer_is_no_answer(monkeypatch):
     handle.controlWrite = start_unanswered
     monkeypatch.setattr(fx2driver.usb1, 'USBContext', lambda: _Context(handle))
 
-    with pytest.raises(CameraNoAnswerError, match='LIBUSB_ERROR_TIMEOUT'):
+    with pytest.raises(CameraStreamStartFailedError, match='LIBUSB_ERROR_TIMEOUT') as raised:
         conn.start_stream(ImageHandlerBase().hand_over)
+
+    assert raised.value.reason == 'camera_stream_start_failed'
+
+
+def test_a_device_gone_before_its_stream_handle_opens_is_a_start_that_failed(monkeypatch):
+    """The transport's own fault for a device that left the bus between the
+    find and the stream's open is a stream that did not start, never a
+    class ``enable_streaming`` does not declare."""
+    conn = _connection_on_libusb(monkeypatch, [])
+    monkeypatch.setattr(fx2driver.usb1, 'USBContext', lambda: _Context(None))
+
+    with pytest.raises(CameraStreamStartFailedError, match='left the bus') as raised:
+        conn.start_stream(ImageHandlerBase().hand_over)
+
+    assert raised.value.reason == 'camera_stream_start_failed'
 
 
 def test_a_libusb_start_whose_claim_fails_closes_the_handle_and_context_it_opened(monkeypatch):

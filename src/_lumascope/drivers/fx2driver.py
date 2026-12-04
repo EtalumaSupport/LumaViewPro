@@ -2367,19 +2367,16 @@ class _FX2Connection:
                 # so a reader left running would be reached by no stop, and
                 # the next start would open a second beside it.
                 self._transport.stop_stream()
-                # A transport's own typed fault, and anything that is not
-                # the USB library's, leaves as itself.
-                if not isinstance(error, _usb_errors()):
+                # What the USB library or the transport raised, a timeout or
+                # a device gone before its stream's handle opened among it,
+                # is a stream that did not start, as every camera's start
+                # says it; anything else is the driver's own defect and
+                # leaves as itself.
+                if not isinstance(error, (*_usb_errors(), HardwareError)):
                     raise
-                words = f'{type(error).__name__}: {error}'
-                if _is_usb_timeout(error):
-                    fault = CameraNoAnswerError(
-                        f'The camera did not answer the stream start: {words}'
-                    )
-                else:
-                    fault = CameraStreamStartFailedError(
-                        f'The camera stream did not start: {words}'
-                    )
+                fault = CameraStreamStartFailedError(
+                    f'The camera stream did not start: {type(error).__name__}: {error}'
+                )
                 self._raise_failed(fault, error, 'stream start')
             self._streaming = True
 
