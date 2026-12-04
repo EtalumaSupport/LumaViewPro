@@ -100,7 +100,7 @@ def test_a_refused_slider_write_shows_the_stored_value_again(monkeypatch, centre
 
     panel, _writes = _panel(monkeypatch, initializing=False, update_settings=_refuse)
     import ui.channel_control as channel_control
-    from ui.ui_helpers import run_reported
+    from _lumascope.modules.gui_request import run_reported
 
     # The write and its redraw run once the handler has returned, as on the
     # lane and then the GUI thread; inline, the handler's own text update

@@ -6449,8 +6449,8 @@ class BlockingCallRefusedError(Refusal, RuntimeError):
             a wait on the UI thread for an operation not yet done, which
             would hold the window until the operation ends; a done-callback
             is the UI thread's form. ``'blocking_inline'`` -- made inside
-            the GUI's inline boundary, whose thread draws the window;
-            ``submit_reported`` is that call's form. ``'swap_in_delivery'`` --
+            the GUI's inline boundary, whose thread draws the window; that
+            call is sent to its lane instead. ``'swap_in_delivery'`` --
             a UI dispatcher swap from a callback that dispatcher is
             delivering, which the swap would wait on.
         member: The member that was called.

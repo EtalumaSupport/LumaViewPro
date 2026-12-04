@@ -15,7 +15,8 @@ import _lumascope.modules.image_mode as image_mode
 from _lumascope.modules import gui_logger
 from _lumascope.modules.acquire_mode import AcquireMode
 from _lumascope.modules.protocol import CHANNEL_SETTING_KEYS
-from ui.ui_helpers import run_reported, show_on_slider, submit_reported, typed_number
+from _lumascope.modules.gui_request import run_reported, submit_reported
+from ui.ui_helpers import show_on_slider, typed_number
 
 logger = logging.getLogger('LVP.ui.channel_control')
 
@@ -641,6 +642,7 @@ class ChannelControl(BoxLayout):
             lambda: session.light_shown_channel(lit),
             _app_ctx.ctx.ui_listener_bridge.reconcile_led_buttons,
             f'LED_{self.channel}',
+            lane=_app_ctx.ctx.worker_pool,
         )
 
     def set_step_state(self, step: dict):
@@ -889,6 +891,7 @@ class ChannelControl(BoxLayout):
             lambda: session.show_channel(channel),
             None,
             f'SHOW_CHANNEL_{channel}',
+            lane=_app_ctx.ctx.worker_pool,
         )
         self.show_as_shown()
 

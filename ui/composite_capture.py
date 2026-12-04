@@ -19,14 +19,13 @@ if TYPE_CHECKING:
     from _lumascope.modules.operation import Operation
     from _lumascope.modules.run_outcome import RunOutcome
 from _lumascope.modules.run_events import RunEvents
-from ui.ui_helpers import (
+from _lumascope.modules.gui_request import (
     run_reported,
     run_unasked,
-    show_captured_frame,
-    show_captured_still,
     start_pressed_off_a_refused_edit,
     submit_reported,
 )
+from ui.ui_helpers import show_captured_frame, show_captured_still
 
 logger = logging.getLogger('LVP.ui.composite_capture')
 
@@ -107,6 +106,7 @@ class CompositeCapture(FloatLayout):
                 self._composite_request_done,
                 'COMPOSITE_CAPTURE',
                 stop=True,
+                lane=_app_ctx.ctx.worker_pool,
             )
             return
         if start_pressed_off_a_refused_edit('Composite', self._composite_request_done):
@@ -122,7 +122,9 @@ class CompositeCapture(FloatLayout):
             self._composite_run = started
             started.add_done_callback(show_merged_composite)
 
-        submit_reported(_start, self._composite_request_done, 'COMPOSITE_CAPTURE')
+        submit_reported(
+            _start, self._composite_request_done, 'COMPOSITE_CAPTURE', lane=_app_ctx.ctx.worker_pool
+        )
 
     def _composite_request_done(self):
         self.composite_pending = False

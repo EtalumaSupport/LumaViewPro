@@ -24,7 +24,7 @@ from _lumascope.modules.api_surface import api_fields
 from _lumascope.modules.exceptions import BlockingCallRefusedError
 
 
-@api_fields('schedule', 'thread')
+@api_fields('schedule', 'thread', 'input_count')
 @dataclasses.dataclass(frozen=True)
 class UiDispatcher:
     """How the GUI delivers a callback, and the thread it delivers on.
@@ -38,10 +38,17 @@ class UiDispatcher:
             func on the GUI thread. Typically Clock.schedule_once.
         thread: The thread ``schedule`` delivers on; None for a dispatcher
             that calls inline on the caller's thread.
+        input_count: The GUI's count of the input it is handling now (Kivy:
+            the frame count of its clock), read on the UI thread, so a button handled in
+            the same input as a refused edit knows of the refusal and does
+            not act on the value the person just tried to change. None for
+            a host with no inputs: no edit is ever taken as refused in the
+            input now being handled.
     """
 
     schedule: Callable[[Callable[[float], object], float], object]
     thread: threading.Thread | None
+    input_count: Callable[[], int] | None = None
 
 
 # Global UI dispatcher -- set by the GUI host at startup to
@@ -98,6 +105,14 @@ def ui_thread() -> threading.Thread | None:
     """The thread UI callbacks are delivered on, or None when they run inline."""
     dispatcher = _ui_dispatcher
     return None if dispatcher is None else dispatcher.thread
+
+
+def ui_input_count() -> int | None:
+    """The input the GUI is handling now, by its own count; None with no GUI or no count."""
+    dispatcher = _ui_dispatcher
+    if dispatcher is None or dispatcher.input_count is None:
+        return None
+    return dispatcher.input_count()
 
 
 def ui_backlog() -> int:

@@ -36,7 +36,15 @@ from kivy.uix.textinput import TextInput
 from kivy.uix.togglebutton import ToggleButton
 from _lumascope.modules.notification_center import notifications
 from _lumascope.modules.protocol import schedule_from_units
-from ui.ui_helpers import run_reported, start_pressed_off_a_refused_edit
+import threading
+from kivy.clock import Clock
+from _lumascope.modules.gui_request import run_reported, start_pressed_off_a_refused_edit
+from _lumascope.modules.scope_session import ScopeSession
+from _lumascope.modules.ui_queue import UiDispatcher
+# The GUI's input count, as the Kivy host gives it: one frame of its Clock.
+ScopeSession.set_ui_dispatcher(UiDispatcher(
+    schedule=Clock.schedule_once, thread=threading.main_thread(), input_count=lambda: Clock.frames
+))
 
 EventLoop.ensure_window()
 log = []

@@ -93,7 +93,7 @@ def go_to_step(
         'GO_TO_STEP',
         axes=ctx.scope.capabilities.axes,
         call=call,
-        lane=None,
+        lane=ctx.worker_pool,
         on_moved=on_moved,
     )
 

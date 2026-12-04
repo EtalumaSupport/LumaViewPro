@@ -249,7 +249,6 @@ class TestARefusalThatNamesItsRemedyIsAnOffer:
         the window's context, so an offer made during bring-up can be taken."""
         from kivy.app import App
 
-        import ui.ui_helpers as ui_helpers
         from _lumascope.modules.exceptions import FileWriterNotStuckError, Remedy
 
         # a stand-in by design: no test builds the App; its with_the_session
@@ -267,8 +266,7 @@ class TestARefusalThatNamesItsRemedyIsAnOffer:
         )
         submitted = []
         monkeypatch.setattr(
-            ui_helpers,
-            'submit_reported',
+            '_lumascope.modules.gui_request.submit_reported',
             lambda call, redraw, label, **kw: submitted.append((call, label)),
         )
 

@@ -709,8 +709,16 @@ class TestTheTakeBackPress:
         reported = []
         # a stand-in by design: Kivy is stubbed in the test process, and the
         # subject is the press's call, not the lane it runs on.
-        monkeypatch.setattr(app_context, 'ctx', SimpleNamespace(session=sim_session))
-        monkeypatch.setattr(ui_helpers, 'submit_reported', inline_submit_reported)
+        monkeypatch.setattr(
+            app_context,
+            'ctx',
+            SimpleNamespace(
+                session=sim_session, worker_pool=sim_session.executor_bundle.worker_pool
+            ),
+        )
+        monkeypatch.setattr(
+            '_lumascope.modules.gui_request.submit_reported', inline_submit_reported
+        )
         monkeypatch.setattr(
             notifications, 'report_outcome', lambda outcome, **kw: reported.append(outcome)
         )

@@ -238,13 +238,16 @@ def _open(n):
     def _take_remedy():
         from kivy.app import App
 
-        from ui.ui_helpers import submit_reported
+        from _lumascope.modules.gui_request import submit_reported
 
         # A bring-up popup's remedy can be confirmed before the window's
         # context exists: the session is taken from bring-up itself.
         App.get_running_app().with_the_session(
             lambda session: submit_reported(
-                lambda: session.apply_remedy(remedy.member), None, 'APPLY_REMEDY'
+                lambda: session.apply_remedy(remedy.member),
+                None,
+                'APPLY_REMEDY',
+                lane=session.executor_bundle.worker_pool,
             )
         )
 

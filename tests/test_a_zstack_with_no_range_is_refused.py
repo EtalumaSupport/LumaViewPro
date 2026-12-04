@@ -146,7 +146,7 @@ class TestTheRefusalReachesTheUser:
         An unsolicited notification is suppressed while a run is running,
         which is exactly when a user is most likely to be clicking.
         """
-        from ui.ui_helpers import run_reported
+        from _lumascope.modules.gui_request import run_reported
 
         run_reported(lambda: self._build(sim_scope), None, 'APPLY_ZSTACK')
 

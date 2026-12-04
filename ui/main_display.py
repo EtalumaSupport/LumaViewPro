@@ -13,12 +13,12 @@ from kivy.properties import BooleanProperty, NumericProperty
 import _lumascope.modules.app_context as _app_ctx
 from _lumascope.modules import gui_logger
 from _lumascope.modules.ui_queue import schedule_ui
-from ui.ui_helpers import (
+from _lumascope.modules.gui_request import (
     run_reported,
-    schedule_ui_interval,
     start_pressed_off_a_refused_edit,
     submit_reported,
 )
+from ui.ui_helpers import schedule_ui_interval
 from ui.composite_capture import CompositeCapture
 
 logger = logging.getLogger('LVP.ui.main_display')
@@ -95,7 +95,9 @@ class MainDisplay(CompositeCapture):  # i.e. global lumaview
 
         # On the worker pool: the controller's start opens the encoder and
         # probes disk, which must not stall the GUI thread.
-        submit_reported(_start, self._recording_request_done, 'RECORD')
+        submit_reported(
+            _start, self._recording_request_done, 'RECORD', lane=_app_ctx.ctx.worker_pool
+        )
 
     def _recording_request_done(self):
         self.draw_record_button()

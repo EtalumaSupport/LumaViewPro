@@ -576,15 +576,13 @@ from ui.shader import ShaderViewer
 from ui.bring_up_view import BringUpView
 from ui.stage import Stage
 from ui.tooltip import Tooltip, TooltipMixin
+from _lumascope.modules.gui_request import report_unasked, run_reported, run_unasked
 from ui.ui_helpers import (
     UI_HOLD_TICK_S,
     LoggedAccordionItem,
     _handle_ui_update_for_axis,
     draw_shared_run_displays,
     report_ui_thread_hold,
-    report_unasked,
-    run_reported,
-    run_unasked,
     schedule_ui_interval,
     work_item_text,
 )
@@ -987,8 +985,14 @@ class LumaViewProApp(TooltipMixin, App):
 
         from _lumascope.modules.ui_queue import UiDispatcher
 
+        # Kivy commits a focused field and runs the button that took the
+        # focus in one frame of its Clock: the frame is the input.
         ScopeSession.set_ui_dispatcher(
-            UiDispatcher(schedule=Clock.schedule_once, thread=threading.main_thread())
+            UiDispatcher(
+                schedule=Clock.schedule_once,
+                thread=threading.main_thread(),
+                input_count=lambda: Clock.frames,
+            )
         )
         # Half a second after the last resize, move, zoom or pan
         # (``_geometry_changed``), so a drag records where it settled, not

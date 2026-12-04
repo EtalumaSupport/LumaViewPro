@@ -31,7 +31,6 @@ import pandas as pd
 import pytest
 
 import ui.step_navigation as step_navigation
-import ui.ui_helpers as ui_helpers
 from _lumascope.modules.protocol import Protocol
 from _lumascope.modules.scope_session import ScopeSession
 from _lumascope.modules.sequential_io_executor import ENQUEUED
@@ -132,7 +131,7 @@ def nav_env(gui_ctx, monkeypatch):
     )
     # No Kivy app runs, so no lock record locks the controls.
     monkeypatch.setattr(sys.modules['kivy.app'].App, 'get_running_app', lambda: None)
-    monkeypatch.setattr(ui_helpers, '_schedule_ui', lambda fn: fn(0))
+    monkeypatch.setattr('_lumascope.modules.gui_request._schedule_ui', lambda fn: fn(0))
     monkeypatch.setattr(step_navigation, '_schedule_ui', lambda fn: fn(0))
     went = []
     real_go = ScopeSession.start_go_to_step

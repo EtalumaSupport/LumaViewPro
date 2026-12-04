@@ -17,7 +17,7 @@ from tests.ast_seams import find_def
 
 class TestRunUnasked:
     def test_a_draw_that_raises_is_reported_unasked_and_not_raised(self, monkeypatch):
-        from ui.ui_helpers import run_unasked
+        from _lumascope.modules.gui_request import run_unasked
 
         reports = []
         monkeypatch.setattr(
@@ -34,7 +34,7 @@ class TestRunUnasked:
         assert reports[0][1]['solicited'] is False, 'no person asked for a run-state redraw'
 
     def test_each_edge_draws_again_after_a_failed_one(self, monkeypatch):
-        from ui.ui_helpers import run_unasked
+        from _lumascope.modules.gui_request import run_unasked
 
         reports = []
         monkeypatch.setattr(

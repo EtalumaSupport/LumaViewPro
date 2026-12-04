@@ -63,7 +63,7 @@ from _lumascope.modules.scope_session import ScopeSession
 from tests.ast_seams import REPO_ROOT, direct_call_names, parse_module
 from tests.settings_fixtures import complete_settings
 from tests.installation_fixtures import copy_installation_files
-from ui.ui_helpers import run_reported
+from _lumascope.modules.gui_request import run_reported
 from ui.vertical_control import VerticalControl
 
 SHIPPED_TEMPLATE = REPO_ROOT / 'data' / 'settings.json'

@@ -44,7 +44,7 @@ def _refuse_through_the_protocols_api():
 @pytest.mark.parametrize('refuse', [_refuse_through_the_runner, _refuse_through_the_protocols_api])
 def test_a_funnel_refusal_is_one_warning_line_naming_its_reason(centre_posts, caplog, refuse):
     """Raised by the funnel, reported by the GUI's boundary a person's press sits behind."""
-    from ui.ui_helpers import run_reported
+    from _lumascope.modules.gui_request import run_reported
 
     refused = []
 

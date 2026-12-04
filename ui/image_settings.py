@@ -119,12 +119,13 @@ class ImageSettings(BoxLayout):
         refused show puts the drawer back on the channel the Session shows.
         """
         session = _app_ctx.ctx.session
-        from ui.ui_helpers import submit_reported
+        from _lumascope.modules.gui_request import submit_reported
 
         submit_reported(
             lambda: session.show_channel(channel),
             self.draw_shown_channel,
             f'SHOW_CHANNEL_{channel}',
+            lane=_app_ctx.ctx.worker_pool,
         )
 
     def show_drawers(self, identity) -> None:

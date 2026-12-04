@@ -23,15 +23,17 @@ from ui.step_navigation import go_to_step
 from _lumascope.modules.timedelta_formatter import strfdelta
 from _lumascope.modules import gui_logger, live_work, wall_time
 from _lumascope.modules.run_events import RunEvents
-from ui.ui_helpers import (
+from _lumascope.modules.gui_request import (
     refused_in_this_input,
-    reset_acquire_ui,
-    restore_display_after_run,
     run_reported,
     run_unasked,
+    submit_reported,
+)
+from ui.ui_helpers import (
+    reset_acquire_ui,
+    restore_display_after_run,
     schedule_ui_interval,
     show_captured_frame,
-    submit_reported,
     sync_channel_widgets_from_settings,
     typed_number,
 )
@@ -739,7 +741,7 @@ class ProtocolSettings(FloatLayout):
             self._show_schedule()
             self.update_step_ui()
 
-        submit_reported(_open, _show, 'LOAD_PROTOCOL')
+        submit_reported(_open, _show, 'LOAD_PROTOCOL', lane=_app_ctx.ctx.worker_pool)
 
     # Load Protocol from File
     def load_protocol(self, filepath: str, *, navigate: bool) -> None:
@@ -771,7 +773,10 @@ class ProtocolSettings(FloatLayout):
                 self._adopt_protocol(opened[0], navigate=navigate)
 
         submit_reported(
-            lambda: opened.append(ctx.session.open_protocol(filepath)), _adopt, 'LOAD_PROTOCOL'
+            lambda: opened.append(ctx.session.open_protocol(filepath)),
+            _adopt,
+            'LOAD_PROTOCOL',
+            lane=_app_ctx.ctx.worker_pool,
         )
 
     def _adopt_protocol(self, protocol: Protocol, *, navigate: bool) -> None:
@@ -1261,6 +1266,7 @@ class ProtocolSettings(FloatLayout):
             lambda: self._panel_request_done(trigger),
             _PANEL_RUN_BUTTONS[trigger].label,
             stop=stop,
+            lane=_app_ctx.ctx.worker_pool,
         )
 
     def _panel_request_done(self, trigger: str) -> None:

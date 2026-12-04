@@ -40,7 +40,6 @@ _real_base_module('kivy.uix.floatlayout', FloatLayout=_StubWidget)
 
 import _lumascope.modules.app_context as _app_ctx
 import ui.main_display as main_display
-import ui.ui_helpers as ui_helpers
 from _lumascope.modules.exceptions import RecordingRefusedError
 from _lumascope.modules.operation import Operation, join_callback_thread
 from tests.pool_fakes import run_task_now
@@ -105,7 +104,7 @@ def _make_display(monkeypatch, controller):
     # The recording poll's schedule: a handle the cleanup cancels, never ticked here.
     monkeypatch.setattr(main_display, 'schedule_ui_interval', lambda *a: object())
     monkeypatch.setattr(main_display.gui_logger, 'button', lambda *a, **kw: None)
-    monkeypatch.setattr(ui_helpers, '_schedule_ui', lambda fn: fn(0))
+    monkeypatch.setattr('_lumascope.modules.gui_request._schedule_ui', lambda fn: fn(0))
     ctx = MagicMock()
     ctx.session.manual_recording = controller
 

@@ -95,6 +95,8 @@ def test_a_binning_the_session_refuses_is_still_recorded(session, monkeypatch, c
     submitted = []
     monkeypatch.setattr(notifications, 'report_outcome', lambda exc, **_kw: reported.append(exc))
     monkeypatch.setattr(ms, 'submit_reported', lambda *args, **kwargs: submitted.append(args))
+    # The GUI's input: the pick, its refused preview and the apply it skips are one.
+    monkeypatch.setattr('_lumascope.modules.gui_request._input_frame', lambda: 41)
     monkeypatch.setattr(
         _app_ctx,
         'ctx',

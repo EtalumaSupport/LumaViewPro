@@ -10,13 +10,13 @@ from _lumascope.modules import gui_logger
 from _lumascope.modules.debounce import debounce
 from ui.image_settings import AccordionItemXyStageControl
 from _lumascope.modules.coord_transformations import PlateLocation
+from _lumascope.modules.gui_request import run_reported
 from ui.ui_helpers import (
     go_to_bookmark,
     move_home,
     jog,
     move_to_plate,
     resort_accordion,
-    run_reported,
     typed_number,
 )
 

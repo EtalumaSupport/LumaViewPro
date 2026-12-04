@@ -13465,7 +13465,7 @@ Add a widget at a mount point.
 <a id="UiDispatcher"></a>
 ## `lumascope.UiDispatcher`
 
-In-process only: `schedule`, `thread` have no wire form.  
+In-process only: `input_count`, `schedule`, `thread` have no wire form.  
 Taken by: [`ScopeSession.set_ui_dispatcher`](#ScopeSession.set_ui_dispatcher).
 
 How the GUI delivers a callback, and the thread it delivers on.
@@ -13476,6 +13476,7 @@ do would never return, and a run's waits refuse it.
 
 **Fields**
 
+- <a id="UiDispatcher.input_count"></a>`input_count`: `Callable[[], int] | None = None` -- The GUI's count of the input it is handling now (Kivy: the frame count of its clock), read on the UI thread, so a button handled in the same input as a refused edit knows of the refusal and does not act on the value the person just tried to change. None for a host with no inputs: no edit is ever taken as refused in the input now being handled.
 - <a id="UiDispatcher.schedule"></a>`schedule`: `Callable[[Callable[[float], object], float], object]` -- A function with signature (func, timeout) that schedules func on the GUI thread. Typically Clock.schedule_once.
 - <a id="UiDispatcher.thread"></a>`thread`: `Thread | None` -- The thread `schedule` delivers on; None for a dispatcher that calls inline on the caller's thread.
 
@@ -15157,7 +15158,7 @@ as it was documented.
 
 **Attributes**
 
-- `reason`: `'blocking_on_worker'` -- made on an executor's worker, whose own work it may queue behind. `'wait_on_ui_thread'` -- a wait on the UI thread for an operation not yet done, which would hold the window until the operation ends; a done-callback is the UI thread's form. `'blocking_inline'` -- made inside the GUI's inline boundary, whose thread draws the window; `submit_reported` is that call's form. `'swap_in_delivery'` -- a UI dispatcher swap from a callback that dispatcher is delivering, which the swap would wait on.
+- `reason`: `'blocking_on_worker'` -- made on an executor's worker, whose own work it may queue behind. `'wait_on_ui_thread'` -- a wait on the UI thread for an operation not yet done, which would hold the window until the operation ends; a done-callback is the UI thread's form. `'blocking_inline'` -- made inside the GUI's inline boundary, whose thread draws the window; that call is sent to its lane instead. `'swap_in_delivery'` -- a UI dispatcher swap from a callback that dispatcher is delivering, which the swap would wait on.
 - `member`: The member that was called.
 
 Reasons `blocking_inline`, `blocking_on_worker`, `swap_in_delivery`, `wait_on_ui_thread`: cause request, REST 422.

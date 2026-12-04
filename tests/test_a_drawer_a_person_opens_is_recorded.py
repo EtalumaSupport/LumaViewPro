@@ -125,16 +125,15 @@ def test_a_persons_open_asks_the_session_and_redraws_from_its_answer(monkeypatch
     lanes; whatever the answer, the drawers are redrawn from the store, so a
     refused show puts the drawer back."""
     import _lumascope.modules.app_context as _app_ctx
-    import ui.ui_helpers as ui_helpers
     from ui.image_settings import ImageSettings
 
     asked = []
     submits = []
     session = SimpleNamespace(show_channel=asked.append)
-    monkeypatch.setattr(_app_ctx, 'ctx', SimpleNamespace(session=session))
+    pool = object()
+    monkeypatch.setattr(_app_ctx, 'ctx', SimpleNamespace(session=session, worker_pool=pool))
     monkeypatch.setattr(
-        ui_helpers,
-        'submit_reported',
+        '_lumascope.modules.gui_request.submit_reported',
         lambda call, redraw, label, **kwargs: submits.append((redraw, label, kwargs)) or call(),
     )
     # a stand-in by design: Kivy is stubbed in the test process; the subject is the ask
@@ -143,4 +142,4 @@ def test_a_persons_open_asks_the_session_and_redraws_from_its_answer(monkeypatch
     ImageSettings._show_channel_for_person(panel, LED0)
 
     assert asked == [LED0]
-    assert submits == [(panel.draw_shown_channel, f'SHOW_CHANNEL_{LED0}', {})]
+    assert submits == [(panel.draw_shown_channel, f'SHOW_CHANNEL_{LED0}', {'lane': pool})]

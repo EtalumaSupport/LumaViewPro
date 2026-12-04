@@ -350,7 +350,7 @@ class TestSelectBinningHandler:
         from types import SimpleNamespace
 
         import _lumascope.modules.binning as binning_real
-        from ui.ui_helpers import refused_in_this_input, run_reported
+        from _lumascope.modules.gui_request import refused_in_this_input, run_reported
 
         submits = []
         previews = []
@@ -449,8 +449,11 @@ class TestSelectBinningHandler:
         submit['call']()
         assert applies == [2]
 
-    def test_a_refused_preview_is_reported_once_and_sends_no_apply(self, _reported):
+    def test_a_refused_preview_is_reported_once_and_sends_no_apply(self, _reported, monkeypatch):
         from _lumascope.modules.exceptions import CameraSettingUnsupportedError
+
+        # The GUI's input: the pick, its refused preview and the apply it skips are one.
+        monkeypatch.setattr('_lumascope.modules.gui_request._input_frame', lambda: 41)
 
         settings = {'binning': {'size': '1x1'}, 'frame': {'width': 1920, 'height': 1200}}
         refusal = CameraSettingUnsupportedError('binning', 2, [1], message='not offered')

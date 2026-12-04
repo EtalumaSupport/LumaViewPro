@@ -24,7 +24,7 @@ from _lumascope.modules.lumascope_api._lumascope import scope_lane_closed
 from _lumascope.modules.executor_registry import session_lane_closed
 from _lumascope.modules.sequential_io_executor import IOTask, SequentialIOExecutor, inline_outcome
 from ui import ui_helpers
-from ui.ui_helpers import run_reported, submit_reported
+from _lumascope.modules.gui_request import run_reported, submit_reported
 from tests.protocol_drives import run_identity
 from tests.stock_channels import LED0
 
@@ -47,7 +47,7 @@ def pool(monkeypatch):
     ex.start()
     monkeypatch.setattr(_app_ctx, 'ctx', types.SimpleNamespace(worker_pool=ex))
     # Headless: a scheduled redraw runs as soon as it is scheduled.
-    monkeypatch.setattr(ui_helpers, '_schedule_ui', lambda fn: fn(0))
+    monkeypatch.setattr('_lumascope.modules.gui_request._schedule_ui', lambda fn: fn(0))
     yield ex
     ex.shutdown(wait=False)
 
@@ -70,7 +70,7 @@ def _submit_and_wait(call, redraw, label):
         finally:
             done.set()
 
-    submit_reported(call, _redraw, label)
+    submit_reported(call, _redraw, label, lane=_app_ctx.ctx.worker_pool)
     assert done.wait(_WAIT_S)
 
 
@@ -159,7 +159,9 @@ class TestThePoolForm:
     def test_a_pool_that_takes_no_work_still_redraws(self, centre_posts, pool):
         pool.shutdown(wait=False)
         redrawn = []
-        submit_reported(lambda: None, lambda: redrawn.append(True), 'T')
+        submit_reported(
+            lambda: None, lambda: redrawn.append(True), 'T', lane=_app_ctx.ctx.worker_pool
+        )
         assert redrawn == [True]
 
     def test_a_stop_goes_ahead_of_queued_requests(self, centre_posts, pool):
@@ -171,11 +173,15 @@ class TestThePoolForm:
             started.set()
             release.wait(_WAIT_S)
 
-        submit_reported(_hold, None, 'HOLD')
+        submit_reported(_hold, None, 'HOLD', lane=_app_ctx.ctx.worker_pool)
         assert started.wait(_WAIT_S), 'the pool never ran the first request'
-        submit_reported(lambda: order.append('queued'), None, 'QUEUED')
+        submit_reported(
+            lambda: order.append('queued'), None, 'QUEUED', lane=_app_ctx.ctx.worker_pool
+        )
         done = threading.Event()
-        submit_reported(lambda: order.append('stop'), done.set, 'STOP', stop=True)
+        submit_reported(
+            lambda: order.append('stop'), done.set, 'STOP', stop=True, lane=_app_ctx.ctx.worker_pool
+        )
         release.set()
         assert done.wait(_WAIT_S)
         assert order[0] == 'stop', f'a Stop waited behind earlier requests: {order}'
@@ -191,7 +197,7 @@ class TestTheLaneForm:
 
     @pytest.fixture
     def headless(self, monkeypatch):
-        monkeypatch.setattr(ui_helpers, '_schedule_ui', lambda fn: fn(0))
+        monkeypatch.setattr('_lumascope.modules.gui_request._schedule_ui', lambda fn: fn(0))
 
     @pytest.fixture
     def claim(self, lane):

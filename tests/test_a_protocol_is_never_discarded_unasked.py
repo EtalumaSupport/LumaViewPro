@@ -276,9 +276,8 @@ class TestTheClose:
         assert panel.unsaved_changes_text() == 'The new protocol has changes that are not saved.'
 
     def test_a_refused_typed_period_stops_the_close(self, ctx, centre_posts, monkeypatch):
-        import ui.ui_helpers as ui_helpers
 
-        monkeypatch.setattr(ui_helpers, '_input_frame', lambda: 41)
+        monkeypatch.setattr('_lumascope.modules.gui_request._input_frame', lambda: 41)
         protocol = ctx.session.new_protocol()
         panel = _panel(ctx, protocol)
         self._typing(panel, 'capture_period', '0.005')

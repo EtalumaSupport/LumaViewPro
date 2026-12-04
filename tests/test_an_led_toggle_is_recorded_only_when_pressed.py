@@ -37,6 +37,7 @@ def layer(monkeypatch):
     context = SimpleNamespace(
         session=SimpleNamespace(light_shown_channel=MagicMock(), show_channel=MagicMock()),
         ui_listener_bridge=SimpleNamespace(reconcile_led_buttons=MagicMock()),
+        worker_pool=object(),
     )
     monkeypatch.setattr(_app_ctx, 'ctx', context)
     monkeypatch.setattr(channel_control, 'submit_reported', lambda call, *a, **kw: call())

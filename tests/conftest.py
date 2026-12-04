@@ -684,7 +684,7 @@ def _no_refused_edit_outlives_its_test():
     input" for every later test on the worker. Not imported here when no
     test has.
     """
-    helpers = sys.modules.get('ui.ui_helpers')
+    helpers = sys.modules.get('_lumascope.modules.gui_request')
     if helpers is not None:
         helpers._unanswered_frame = None
     yield

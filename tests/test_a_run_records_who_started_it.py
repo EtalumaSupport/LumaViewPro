@@ -31,6 +31,7 @@ from tests.settings_fixtures import complete_settings
 from tests.test_a_run_needs_every_axis_position import COMPLETION_TIMEOUT, _settings
 from tests.test_a_run_that_ends_mid_move_halts_the_stage import _HOLD_WAIT_S
 from tests.test_run_refusal_contract import _build_real_protocol, _make_single_step_protocol
+from _lumascope.modules import gui_request
 
 
 @pytest.fixture
@@ -134,7 +135,6 @@ class TestEachHostStampsItsThreads:
         assert asyncio.run(_call()) is Caller.REST
 
     def test_a_gui_request_runs_as_the_gui_on_its_lane(self, monkeypatch):
-        from ui import ui_helpers
 
         lane = SequentialIOExecutor(closed_answer=scope_lane_closed, name='probe_lane')
         lane.start()
@@ -146,7 +146,7 @@ class TestEachHostStampsItsThreads:
             ran.set()
 
         try:
-            ui_helpers.submit_reported(_call, None, 'probe', lane=lane)
+            gui_request.submit_reported(_call, None, 'probe', lane=lane)
             assert ran.wait(COMPLETION_TIMEOUT)
         finally:
             lane.shutdown()

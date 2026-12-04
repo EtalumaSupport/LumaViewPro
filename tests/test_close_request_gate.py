@@ -111,7 +111,7 @@ def test_the_close_watch_stops_the_app_when_the_popups_dismiss_raises(centre_pos
     """
     import types
 
-    from ui.ui_helpers import run_unasked
+    from _lumascope.modules.gui_request import run_unasked
 
     watch = _interval_callback(_method(_app_class(_module_tree()), '_run_the_close'))
     stopped = []

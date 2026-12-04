@@ -60,6 +60,7 @@ def ctx(monkeypatch):
         io_executor=object(),
         motion_executor=object(),
         camera_executor=object(),
+        worker_pool=object(),
         settings=stored,
         _settings=stored,
         session=SimpleNamespace(
@@ -93,7 +94,7 @@ def test_an_led_toggle_lights_the_shown_channel_through_the_session(
     channel_control.ChannelControl.led_toggle(widget)
 
     (submit,) = boundary.submits
-    assert submit.lane is None
+    assert submit.lane is ctx.worker_pool
     ctx.session.light_shown_channel.assert_called_once_with(lit)
     ctx.scope.illumination.led_on.assert_not_called()
     ctx.scope.illumination.led_off.assert_not_called()
@@ -119,7 +120,7 @@ def test_the_layer_apply_shows_the_layer_through_the_session(ctx, boundary, monk
     channel_control.ChannelControl.apply_settings(widget)
 
     (submit,) = boundary.submits
-    assert submit.lane is None
+    assert submit.lane is ctx.worker_pool
     ctx.session.show_channel.assert_called_once_with(LED1)
     assert ctx.scope.illumination.mock_calls == []
     assert ctx.scope.camera.mock_calls == []
@@ -194,9 +195,8 @@ def test_goto_focus_starts_the_sessions_go_to_focus_on_the_motion_lane(ctx, boun
     import sys
 
     import ui.channel_control as channel_control
-    import ui.ui_helpers as ui_helpers
 
-    monkeypatch.setattr(ui_helpers, 'submit_reported', boundary.submit_reported)
+    monkeypatch.setattr('_lumascope.modules.gui_request.submit_reported', boundary.submit_reported)
     monkeypatch.setattr(sys.modules['kivy.app'].App, 'get_running_app', lambda: None)
     monkeypatch.setattr(channel_control.gui_logger, 'button', MagicMock())
     ctx.session.start_go_to_channel_focus = MagicMock()

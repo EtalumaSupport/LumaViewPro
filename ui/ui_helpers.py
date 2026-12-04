@@ -9,7 +9,6 @@ re-exports everything for existing callers.
 
 import datetime
 import logging
-import threading
 import time
 import typing
 
@@ -17,9 +16,8 @@ from kivy.clock import Clock
 from kivy.properties import AliasProperty, StringProperty
 from kivy.uix.accordion import AccordionItem
 from kivy.uix.textinput import TextInput
-from _lumascope.modules import gui_logger, live_work, wall_time
+from _lumascope.modules import gui_logger, gui_request, live_work, wall_time
 from _lumascope.modules.acquire_mode import AcquireMode
-from _lumascope.modules.caller import Caller, calling
 from _lumascope.modules.ui_queue import schedule_ui as _schedule_ui
 from ui.scope_display import HeldFrame
 from ui.setting_controls import SettingControl, Toggle
@@ -89,180 +87,6 @@ def process_stopped_s(began: float, ended: float) -> float:
     return session.metrics_logger.stopped_within(began, ended)
 
 
-def run_reported(
-    call: typing.Callable[[], object],
-    redraw: typing.Callable[[], None] | None,
-    label: str,
-) -> None:
-    """Run an API call a person asked for, here, and report its outcome; then redraw.
-
-    The one place in the GUI where an API call's exception is caught. The
-    exception is the API's answer, and the reporter shows it as its type says
-    -- a refusal as a warning under its own title, a fault as an error -- so
-    no widget writes its own popup or decides what an outcome means. The
-    redraw then shows the scope's state read back from the API, whatever the
-    call did; a widget changes nothing ahead of that answer.
-
-    For members that do not wait on a lane: the call runs on this thread,
-    before the next thing this thread does, so a continuation that reads what
-    the call applied sees it. A member that waits on a lane raises here, by
-    name, instead of freezing the window; it goes through submit_reported.
-
-    A call that raises is also recorded against the frame it ran in, for
-    refused_in_this_input: a button whose own touch committed a refused
-    edit does not act on the value the person just tried to change.
-
-    Args:
-        call: The API call, closed over any value a widget holds. Its return
-            is ignored: nothing in the GUI branches on it.
-        redraw: Shows the API's state, or None when the call's own callback
-            already does.
-        label: The gesture's interaction-log label; the outcome's category.
-    """
-    from _lumascope.modules.sequential_io_executor import inline_outcome
-
-    global _unanswered_frame
-    with inline_outcome():
-        if not _reported(call, label):
-            _unanswered_frame = _input_frame()
-    _reported(redraw, label)
-
-
-# The frame in which run_reported last reported a call that raised.
-_unanswered_frame: int | None = None
-
-
-def _input_frame() -> int:
-    from kivy.clock import Clock
-
-    return Clock.frames
-
-
-def refused_in_this_input() -> bool:
-    """Whether a request made in the input now being handled was not taken.
-
-    Kivy commits a focused field on the touch that leaves it, before that
-    touch's button handler runs, and both happen in one frame. A button
-    pressed straight off an edit the API refused would otherwise act on the
-    value the person just tried to change, so a handler that acts on such a
-    value asks this first and does nothing when it is true.
-    """
-    return _unanswered_frame is not None and _unanswered_frame == _input_frame()
-
-
-def start_pressed_off_a_refused_edit(
-    starter: str, redraw: typing.Callable[[], None] | None
-) -> bool:
-    """Whether a run or capture button's press carried a refused edit, so it starts nothing.
-
-    Every starter asks this after its own Stop, which still stops: a start
-    would run on the stored value the person just tried to change, while
-    the refusal is shown. When it is true the press is logged as starting
-    nothing and the button is drawn again, ending whatever its press set
-    (a pending flag, the toggle Kivy flipped).
-
-    Args:
-        starter: What the button starts, as the log names it.
-        redraw: The button's own end-of-request redraw; None for a button
-            whose press sets nothing (the still's Capture).
-    """
-    if not refused_in_this_input():
-        return False
-    logger.info(f'[LVP Main  ] {starter} not started: the press left a refused edit')
-    if redraw is not None:
-        redraw()
-    return True
-
-
-def submit_reported(
-    call: typing.Callable[[], object],
-    redraw: typing.Callable[[], None] | None,
-    label: str,
-    *,
-    stop: bool = False,
-    lane: 'SequentialIOExecutor | None' = None,
-    budget_of: typing.Callable[..., object] | None = None,
-) -> None:
-    """Run an API call that may block off the GUI thread and report its outcome; then redraw.
-
-    run_reported's twin for members that wait on a lane (hardware, a lane's
-    answer). The redraw is scheduled back onto the GUI thread afterwards,
-    whatever the outcome. The call reads no widget and touches nothing in
-    the GUI: any value a widget holds is read before this is called and
-    closed over.
-
-    Where the call runs:
-        lane: The one lane every member in *call* dispatches to (the camera
-            lane for camera members, the IO lane for motion and LED ones).
-            The call runs on that lane's worker, where its members run
-            inline, so a person's actions on one device run in the order
-            they were made while the other device's lane keeps working -- a
-            gain change does not wait behind a home. Only a call whose
-            members all dispatch to this one lane may name it: a member
-            that dispatches elsewhere raises on the lane worker rather than
-            wait on another lane. Or an executor that is not a lane, for a
-            call that waits on several lanes for minutes (the support
-            report on ``diagnostics_executor``), so it holds neither a
-            device lane nor the worker pool a Stop goes through.
-        None: the GUI's worker pool, for a call that spans lanes (a run's
-            start or Stop). One worker, so actions run in the order they
-            were made, and a Stop submitted at high priority goes first.
-
-    The redraw runs exactly once per submit, whatever the outcome: the call
-    returned or raised, the lane refused the task at submit, while it was
-    queued or as it left the queue, or the executor was not taking work. A
-    widget that shows a request as pending is cleared only by its redraw,
-    so a lost redraw leaves it dead. An executor that is not taking work
-    (closing down, or fenced by a run for work the scope's claim admits)
-    never runs the task and answers nothing, so that one outcome is redrawn
-    from here; every other outcome reaches the task's callback once. On a
-    lane during a run, the claim refuses the gesture first and it is told
-    once as the run's refusal, as it is during a home. The executor's own
-    narration is the record of a refused or dropped call, under the
-    gesture's label.
-
-    One executor path runs no callback, so its redraw is lost: a task whose
-    worker was abandoned by wedge recovery while stuck inside it.
-
-    ``stop`` is for a Stop: it goes ahead of every queued request, so a
-    person stopping a run is never kept waiting behind work they asked for
-    before it.
-
-    ``budget_of`` is the API member *call* runs, when that member declares
-    how long it may legitimately take (``@slow_task_budget``): the task
-    carries the member's budget, so a member that runs for minutes is not
-    logged as a slow task each time it succeeds. The cost is the member's;
-    the GUI only says which member it called.
-    """
-    from _lumascope.modules.sequential_io_executor import (
-        PRIORITY_HIGH,
-        PRIORITY_MED,
-        SLOW_TASK_BUDGET_ATTR,
-        IOTask,
-    )
-
-    def _redraw():
-        _schedule_ui(lambda dt: _reported(redraw, label))
-
-    def _off_the_gui_thread():
-        # The GUI's request, on whichever worker or lane runs it.
-        with calling(Caller.GUI):
-            _reported(call, label)
-
-    # The executor names a refused task by its action, so the action carries
-    # the gesture's label rather than this wrapper's name.
-    _off_the_gui_thread.__name__ = _off_the_gui_thread.__qualname__ = f'UI:{label}'
-    budget = getattr(budget_of, SLOW_TASK_BUDGET_ATTR, None)
-    if budget is not None:
-        setattr(_off_the_gui_thread, SLOW_TASK_BUDGET_ATTR, budget)
-
-    executor = lane if lane is not None else _app_ctx.ctx.worker_pool
-    priority = PRIORITY_HIGH if stop else PRIORITY_MED
-    queued = executor.put(IOTask(action=_off_the_gui_thread, callback=_redraw, priority=priority))
-    if queued is None:
-        _redraw()
-
-
 def take_back_control() -> None:
     """A press of Take back control: the person at the scope takes control back.
 
@@ -270,7 +94,12 @@ def take_back_control() -> None:
     banner showed or one taken since, since control back is what was asked
     for; with none held, nothing is ended and nothing is said.
     """
-    submit_reported(_app_ctx.ctx.session.take_back_control, None, 'TAKE_BACK_CONTROL')
+    gui_request.submit_reported(
+        _app_ctx.ctx.session.take_back_control,
+        None,
+        'TAKE_BACK_CONTROL',
+        lane=_app_ctx.ctx.worker_pool,
+    )
 
 
 def stop_the_stage() -> None:
@@ -283,30 +112,7 @@ def stop_the_stage() -> None:
     decides what a press stops and what it refuses.
     """
 
-    def _press():
-        with calling(Caller.GUI):
-            _reported(_app_ctx.ctx.scope.motion.stop_motion, 'STOP')
-
-    threading.Thread(target=_press, name='STOP', daemon=True).start()
-
-
-def run_unasked(call: typing.Callable[[], object], label: str) -> bool:
-    """Run for an edge no person asked for; a raise is reported, not raised.
-
-    A run-state edge redraws on the clock, a step-list change redraws the
-    step editor, the application's close stops a live run. Nothing waits on
-    these calls, so a fault stops here -- reported as unasked, which an
-    unattended run's mute and the repeat window apply to -- and the next
-    edge runs again. The main loop's handler reports the same way what no
-    call caught, but only once the start has finished (before then the
-    raise ends the application), and a callback's remaining work is lost
-    with the raise; here the caller learns whether the call got through.
-
-    True when *call* returned, False when it raised and was reported: a
-    step that must follow whether or not the call got through runs on
-    False, without deciding what the outcome meant.
-    """
-    return _contained(call, label, solicited=False)
+    gui_request.press_stop(_app_ctx.ctx.scope.motion.stop_motion)
 
 
 def schedule_ui_interval(
@@ -330,7 +136,7 @@ def schedule_ui_interval(
 
     def _tick(dt: float) -> object:
         answered = []
-        _contained(lambda: answered.append(callback(dt)), label, solicited=False)
+        gui_request.run_unasked(lambda: answered.append(callback(dt)), label)
         return answered[0] if answered else None
 
     return Clock.schedule_interval(_tick, interval_s)
@@ -474,7 +280,9 @@ class SettingControls:
     def _write_setting_control(self, control: SettingControl, value: object, label: str) -> None:
         """Hand the value to the settings writer; the controls then show what is stored."""
         ctx = _app_ctx.ctx
-        run_reported(lambda: ctx.update_settings(control.path, value), self.show_controls, label)
+        gui_request.run_reported(
+            lambda: ctx.update_settings(control.path, value), self.show_controls, label
+        )
 
 
 def typed_number(
@@ -496,47 +304,6 @@ def typed_number(
     except ValueError:
         put_back()
         return None
-
-
-def _reported(fn: typing.Callable[[], object] | None, label: str) -> bool:
-    """Run *fn* and hand whatever it raises to the one reporter, as a person's request.
-
-    The reporting core both boundary forms share. A redraw goes through it
-    too, so a widget that fails to draw is reported as a fault rather than
-    exiting the app from a clock callback. True when *fn* returned.
-    """
-    return _contained(fn, label, solicited=True)
-
-
-def report_unasked(exception: Exception, label: str) -> None:
-    """Report a GUI fault no person asked for, under *label*.
-
-    The GUI's one spelling of an unasked report: ``_contained`` makes it
-    for a call it ran, and the main loop's handler for a raise no call
-    caught.
-    """
-    from _lumascope.modules.notification_center import notifications
-
-    notifications.report_outcome(exception, solicited=False, category=_category(label))
-
-
-def _category(label: str) -> str:
-    """A GUI outcome's category: its gesture's label under ``UI``."""
-    return f'UI:{label}'
-
-
-def _contained(fn: typing.Callable[[], object] | None, label: str, *, solicited: bool) -> bool:
-    """Run *fn* through the one reporter's routine, under the GUI's category for *label*.
-
-    The main loop's handler reports, through ``report_unasked``, what no
-    call caught. True when *fn* returned (or there was none), False when it
-    raised.
-    """
-    if fn is None:
-        return True
-    from _lumascope.modules.notification_center import notifications
-
-    return notifications.reported(fn, category=_category(label), solicited=solicited)
 
 
 # ============================================================================
@@ -695,7 +462,7 @@ def move_z(position: float):
     if _user_motion_locked('Z'):
         return
 
-    submit_reported(
+    gui_request.submit_reported(
         lambda: ctx.scope.motion.start_move_z(position),
         lambda: _handle_ui_update_for_axis(axis='Z'),
         'MOVE_Z',
@@ -772,7 +539,7 @@ def jog(axis: str, steps: float, coarse: bool):
     if _user_motion_locked(axis):
         return
     ctx = _app_ctx.ctx
-    submit_reported(
+    gui_request.submit_reported(
         lambda: ctx.scope.motion.start_jog(axis, steps, coarse),
         lambda: _handle_ui_update_for_axis(axis='Z' if axis == 'Z' else 'XY'),
         f'JOG_{axis}',
@@ -785,7 +552,7 @@ def submit_move(
     *,
     axes: typing.Iterable[str],
     call: typing.Callable[[], None],
-    lane: 'SequentialIOExecutor | None',
+    lane: 'SequentialIOExecutor',
     on_moved: typing.Callable[[], None] | None = None,
 ) -> None:
     """Run a person's move, redraw its axes, then its GUI work.
@@ -793,8 +560,8 @@ def submit_move(
     For a move an API member composes itself (a several-axis one asking
     about its axes once, ``MotionAPI.one_command``): the control-surface lock is
     enforced here, *call* runs as one task on *lane* (``submit_reported``'s:
-    the IO lane for a call of motion members alone, None for the worker pool
-    when the call also waits on another lane), the axes are redrawn once the
+    the IO lane for a call of motion members alone, the worker pool when
+    the call also waits on another lane), the axes are redrawn once the
     task has ended whatever its outcome, and *on_moved* runs on the GUI
     thread only when *call* returned. A gesture's moves are started, never
     waited on, so the task holds the lane only for the commands.
@@ -817,7 +584,7 @@ def submit_move(
         if moved and on_moved is not None:
             on_moved()
 
-    submit_reported(moving, redraw, label, lane=lane)
+    gui_request.submit_reported(moving, redraw, label, lane=lane)
 
 
 def _redraw_gesture_axes(axes: tuple[str, ...]) -> None:
@@ -849,12 +616,12 @@ def move_home(axis: str):
             lambda done: _schedule_ui(lambda _dt: _home_settled(done, axis))
         )
 
-    run_reported(start, None, f'HOME_{axis}')
+    gui_request.run_reported(start, None, f'HOME_{axis}')
 
 
 def _home_settled(done, axis: str) -> None:
     """Read the settled home on the Kivy thread: its failure to the reporter, then the redraw."""
-    run_reported(done.result, lambda: move_home_cb(axis), f'HOME_{axis}')
+    gui_request.run_reported(done.result, lambda: move_home_cb(axis), f'HOME_{axis}')
 
 
 def move_home_cb(axis):

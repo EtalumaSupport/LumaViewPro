@@ -14,10 +14,9 @@ from unittest.mock import MagicMock
 
 import pytest
 
-import _lumascope.modules.app_context as _app_ctx
-import ui.ui_helpers as ui_helpers
 from _lumascope.modules.operation import Operation
 from tests.pool_fakes import run_task_now
+from _lumascope.modules import gui_request
 
 
 @pytest.fixture
@@ -32,12 +31,13 @@ def stop(monkeypatch, centre_posts):
         return ENQUEUED
 
     pool.put.side_effect = _run_now
-    monkeypatch.setattr(ui_helpers, '_schedule_ui', lambda fn: fn(0))
-    monkeypatch.setattr(_app_ctx, 'ctx', SimpleNamespace(worker_pool=pool))
+    monkeypatch.setattr('_lumascope.modules.gui_request._schedule_ui', lambda fn: fn(0))
 
     def _stop(run):
         redraws = []
-        ui_helpers.submit_reported(run.stop, lambda: redraws.append(1), 'STOP', stop=True)
+        gui_request.submit_reported(
+            run.stop, lambda: redraws.append(1), 'STOP', stop=True, lane=pool
+        )
         return redraws
 
     return SimpleNamespace(submit=_stop, posts=centre_posts)

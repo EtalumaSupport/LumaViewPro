@@ -26,6 +26,7 @@ from _lumascope.modules.exceptions import AxisStateUnknownError, PositionOutOfRa
 from _lumascope.modules.notification_center import REFUSAL_OPERATION_KEY, Severity
 from _lumascope.modules.lumascope_api._lumascope import scope_lane_closed
 from _lumascope.modules.sequential_io_executor import IOTask, SequentialIOExecutor
+from _lumascope.modules import gui_request
 
 # Each case builds its refusal fresh, as a press does: an outcome is logged
 # once and shown at most once per exception object, so one object shared by
@@ -167,11 +168,10 @@ def test_a_one_axis_move_on_an_unhomed_scope_is_refused_as_not_homed(
     """The sim finding, end to end: a person's move on a scope that has not
     homed reaches them as the same refusal every gesture gives, naming every
     axis without a position, not only the one moved."""
-    from ui import ui_helpers
 
-    monkeypatch.setattr(ui_helpers, '_schedule_ui', lambda fn: fn(0))
+    monkeypatch.setattr('_lumascope.modules.gui_request._schedule_ui', lambda fn: fn(0))
 
-    ui_helpers.submit_reported(
+    gui_request.submit_reported(
         lambda: scope.motion.move_xy(y_um=1000.0),
         None,
         'MOVE_Y',
@@ -195,9 +195,8 @@ def test_a_gesture_a_run_refuses_on_its_lane_is_told_once_and_redrawn_once(
     """
     from _lumascope.modules.activity_claim import ActivityClaim
     from tests.protocol_drives import run_identity
-    from ui import ui_helpers
 
-    monkeypatch.setattr(ui_helpers, '_schedule_ui', lambda fn: fn(0))
+    monkeypatch.setattr('_lumascope.modules.gui_request._schedule_ui', lambda fn: fn(0))
     claim = ActivityClaim()
     lane = SequentialIOExecutor(closed_answer=scope_lane_closed, name='TEST_IO')
     lane.ask_claim(claim)
@@ -206,7 +205,7 @@ def test_a_gesture_a_run_refuses_on_its_lane_is_told_once_and_redrawn_once(
     lane.protocol_start(run)
     ran, redrawn = [], []
     try:
-        ui_helpers.submit_reported(
+        gui_request.submit_reported(
             lambda: ran.append('led_on'), lambda: redrawn.append(True), 'LED_ON', lane=lane
         )
     finally:

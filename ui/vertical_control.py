@@ -14,18 +14,13 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from _lumascope.modules.operation import Operation
 from _lumascope.modules.run_events import RunEvents
-from ui.ui_helpers import (
-    go_to_bookmark,
-    jog,
-    move_home,
-    move_z,
+from _lumascope.modules.gui_request import (
     run_reported,
     run_unasked,
-    show_captured_frame,
     start_pressed_off_a_refused_edit,
     submit_reported,
-    typed_number,
 )
+from ui.ui_helpers import go_to_bookmark, jog, move_home, move_z, show_captured_frame, typed_number
 
 logger = logging.getLogger('LVP.ui.vertical_control')
 
@@ -374,7 +369,7 @@ class VerticalControl(BoxLayout):
             setattr(self, focus.pending_attr, False)
             self.draw_focus_button(focus)
 
-        submit_reported(call, _done, focus.record, stop=stop)
+        submit_reported(call, _done, focus.record, stop=stop, lane=_app_ctx.ctx.worker_pool)
 
     def draw_focus_buttons(self) -> None:
         """Draw each focus button from its own run, on the run-state edge."""

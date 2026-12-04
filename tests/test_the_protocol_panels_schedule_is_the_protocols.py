@@ -57,7 +57,6 @@ for _name, _attr in (
         sys.modules[_name] = _mod
 
 import ui.protocol_settings as ps
-import ui.ui_helpers as ui_helpers
 from _lumascope.modules.notification_center import notifications
 from _lumascope.modules.acquire_mode import AcquireMode
 from _lumascope.modules.protocol import Protocol
@@ -259,7 +258,7 @@ class TestAClickAfterARefusedEdit:
 
     @pytest.fixture
     def same_input(self, monkeypatch):
-        monkeypatch.setattr(ui_helpers, '_input_frame', lambda: 41)
+        monkeypatch.setattr('_lumascope.modules.gui_request._input_frame', lambda: 41)
 
     def _refuse_an_edit(self, panel):
         panel.ids['capture_period'].text = '0.005'
@@ -303,7 +302,7 @@ class TestAClickAfterARefusedEdit:
         panel._submit_panel_request = lambda trigger, call, stop=False: starts.append(trigger)
         panel._protocol_start = lambda: lambda: None
         frame = iter([41, 42])
-        monkeypatch.setattr(ui_helpers, '_input_frame', lambda: next(frame))
+        monkeypatch.setattr('_lumascope.modules.gui_request._input_frame', lambda: next(frame))
 
         self._refuse_an_edit(panel)
         panel.run_protocol_from_ui()

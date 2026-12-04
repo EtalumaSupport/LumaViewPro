@@ -13,12 +13,14 @@ if TYPE_CHECKING:
     from _lumascope.modules.operation import Operation
 from _lumascope.modules.run_events import RunEvents
 from ui.setting_controls import ZSTACK
-from ui.ui_helpers import (
-    SettingControls,
+from _lumascope.modules.gui_request import (
     run_reported,
-    show_captured_frame,
     start_pressed_off_a_refused_edit,
     submit_reported,
+)
+from ui.ui_helpers import (
+    SettingControls,
+    show_captured_frame,
     sync_channel_widgets_from_settings,
     typed_number,
 )
@@ -152,6 +154,7 @@ class ZStack(FloatLayout, SettingControls):
                 self._zstack_request_done,
                 'ZSTACK',
                 stop=True,
+                lane=_app_ctx.ctx.worker_pool,
             )
             return
         if start_pressed_off_a_refused_edit('ZStack', self._zstack_request_done):
@@ -177,7 +180,7 @@ class ZStack(FloatLayout, SettingControls):
             )
             self._zstack_run = started
 
-        submit_reported(_start, self._zstack_request_done, 'ZSTACK')
+        submit_reported(_start, self._zstack_request_done, 'ZSTACK', lane=_app_ctx.ctx.worker_pool)
 
     def _zstack_request_done(self):
         self.zstack_pending = False

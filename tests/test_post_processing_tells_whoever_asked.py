@@ -37,6 +37,7 @@ from _lumascope.modules.protocol_post_processor import ProtocolPostProcessor
 from _lumascope.modules.protocol_post_processing_result import PostProcResult
 from tests.installation_fixtures import shipped_grids
 from _lumascope.modules.channel_record import release_colors
+from _lumascope.modules import gui_request
 
 
 class _Processor(ProtocolPostProcessor):
@@ -315,7 +316,6 @@ def test_report_outcome_hands_a_faults_operation_key_to_the_popup():
 
 def test_a_gui_build_that_raises_is_told_once_as_the_persons_request(monkeypatch):
     import ui.post_processing as post_processing
-    import ui.ui_helpers as ui_helpers
 
     reports = []
     monkeypatch.setattr(
@@ -323,7 +323,7 @@ def test_a_gui_build_that_raises_is_told_once_as_the_persons_request(monkeypatch
     )
 
     def _run_inline(call, redraw, label, **kw):
-        ui_helpers._reported(call, label)
+        gui_request._reported(call, label)
         redraw()
 
     monkeypatch.setattr(post_processing, 'submit_reported', _run_inline)

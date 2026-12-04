@@ -98,7 +98,7 @@ def test_a_gesture_is_refused_naming_every_unknown_axis(unhomed_scope, centre_po
 
 def test_a_person_is_shown_the_refusal_once_in_words_they_act_on(unhomed_scope, centre_posts):
     """Through the GUI's boundary, as a person's gesture meets it."""
-    from ui.ui_helpers import run_reported
+    from _lumascope.modules.gui_request import run_reported
 
     run_reported(
         lambda: unhomed_scope.motion.refuse_unknown_positions(

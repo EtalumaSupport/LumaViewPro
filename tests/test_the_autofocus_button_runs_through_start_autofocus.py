@@ -27,7 +27,6 @@ from unittest.mock import MagicMock
 import pytest
 
 
-import ui.ui_helpers as ui_helpers
 import ui.vertical_control as vc
 from _lumascope.modules.caller import Caller, current_caller
 from _lumascope.modules.protocol_runner import ProtocolRunner
@@ -78,7 +77,7 @@ def pressed(gui_ctx, monkeypatch, held, centre_posts):
     monkeypatch.setattr(gui_ctx.session.executor_bundle, 'worker_pool', pool)
     gui_ctx.image_settings = MagicMock()
     gui_ctx.session.set_engineering_mode(True)
-    monkeypatch.setattr(ui_helpers, '_schedule_ui', lambda fn: fn(0))
+    monkeypatch.setattr('_lumascope.modules.gui_request._schedule_ui', lambda fn: fn(0))
     monkeypatch.setattr(vc.gui_logger, 'button', lambda *a, **kw: None)
     asked = []
     started = []

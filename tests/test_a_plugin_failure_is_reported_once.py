@@ -303,7 +303,7 @@ def _crash_guard(session, *, started=False):
     reporter. The guard itself is a stand-in carrying only whether the
     start has finished, the one thing the body reads from it.
     """
-    from ui.ui_helpers import report_unasked
+    from _lumascope.modules.gui_request import report_unasked
 
     node = find_def('lumaviewpro.py', 'handle_exception', class_name='_PluginCrashGuard')
     assert node is not None, 'lumaviewpro.py: _PluginCrashGuard.handle_exception is gone'

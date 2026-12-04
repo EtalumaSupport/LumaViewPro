@@ -30,13 +30,8 @@ import _lumascope.modules.image_utils as image_utils
 import ui.image_utils_kivy as image_utils_kivy
 import _lumascope.modules.app_context as _app_ctx
 from ui.setting_controls import QUICK_ENHANCE
-from ui.ui_helpers import (
-    BRIEF_HOLD_S,
-    SettingControls,
-    run_reported,
-    run_unasked,
-    submit_reported,
-)
+from _lumascope.modules.gui_request import run_reported, run_unasked, submit_reported
+from ui.ui_helpers import BRIEF_HOLD_S, SettingControls
 
 logger = logging.getLogger('LVP.ui.post_processing')
 

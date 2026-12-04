@@ -24,7 +24,6 @@ from unittest.mock import MagicMock
 import pytest
 
 import ui.step_navigation as step_navigation
-import ui.ui_helpers as ui_helpers
 from _lumascope.modules.acquire_mode import AcquireMode
 from _lumascope.modules.lumascope_api.illumination import LedState
 from _lumascope.modules.sequential_io_executor import ENQUEUED
@@ -68,7 +67,7 @@ def stepnav_env(gui_ctx, monkeypatch):
     )
     # No Kivy app runs, so no lock record locks the controls.
     monkeypatch.setattr(sys.modules['kivy.app'].App, 'get_running_app', lambda: None)
-    monkeypatch.setattr(ui_helpers, '_schedule_ui', lambda fn: fn(0))
+    monkeypatch.setattr('_lumascope.modules.gui_request._schedule_ui', lambda fn: fn(0))
     monkeypatch.setattr(step_navigation, '_schedule_ui', lambda fn: fn(0))
     return SimpleNamespace(session=session, ctx=gui_ctx, channel_control=channel_control)
 

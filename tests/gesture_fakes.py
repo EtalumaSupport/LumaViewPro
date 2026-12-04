@@ -16,7 +16,7 @@ def inline_submit_reported(call, redraw, label, *, stop=False, lane=None, budget
     For a test of a handler's decision, where the lane the call runs on is
     not the subject; the real helper's contract is pinned by its own tests.
     """
-    from ui.ui_helpers import run_reported
+    from _lumascope.modules.gui_request import run_reported
 
     run_reported(call, redraw, label)
 
@@ -36,7 +36,7 @@ def worker_submit_reported(call, redraw, label, *, stop=False, lane=None, budget
     import threading
 
     from _lumascope.modules.caller import Caller, calling
-    from ui.ui_helpers import _reported
+    from _lumascope.modules.gui_request import _reported
 
     def off_the_gui_thread():
         with calling(Caller.GUI):

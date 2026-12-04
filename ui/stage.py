@@ -10,12 +10,8 @@ import _lumascope.modules.app_context as _app_ctx
 from _lumascope.modules import gui_logger
 from ui.step_navigation import go_to_step
 from _lumascope.modules.coord_transformations import PlateLocation
-from ui.ui_helpers import (
-    find_nearest_step,
-    move_to_plate_nearest,
-    run_unasked,
-    xy_gestures_offered,
-)
+from _lumascope.modules.gui_request import run_unasked
+from ui.ui_helpers import find_nearest_step, move_to_plate_nearest, xy_gestures_offered
 
 logger = logging.getLogger('LVP.ui.stage')
 

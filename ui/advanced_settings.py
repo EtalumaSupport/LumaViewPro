@@ -28,13 +28,8 @@ from _lumascope.modules import gui_logger
 from _lumascope.modules.config_helpers import get_manual_video_max_duration
 from _lumascope.modules.settings_paths import LIVE_VIEW_FPS_LIMIT, VIDEO_MAX_FPS_LIMIT
 from ui.setting_controls import ADVANCED_SETTINGS
-from ui.ui_helpers import (
-    SettingControls,
-    run_reported,
-    show_on_slider,
-    submit_reported,
-    typed_number,
-)
+from _lumascope.modules.gui_request import run_reported, submit_reported
+from ui.ui_helpers import SettingControls, show_on_slider, typed_number
 
 
 class AdvancedSettings(Popup, SettingControls):

@@ -15,14 +15,8 @@ from _lumascope.modules.notification_center import notifications
 import _lumascope.modules.image_mode as image_mode
 from _lumascope.modules.image_mode import ImageMode
 from ui.setting_controls import MICROSCOPE_SETTINGS
-from ui.ui_helpers import (
-    SettingControls,
-    refused_in_this_input,
-    run_reported,
-    show_on_slider,
-    submit_reported,
-    typed_number,
-)
+from _lumascope.modules.gui_request import refused_in_this_input, run_reported, submit_reported
+from ui.ui_helpers import SettingControls, show_on_slider, typed_number
 
 if TYPE_CHECKING:
     from ui.advanced_settings import AdvancedSettings

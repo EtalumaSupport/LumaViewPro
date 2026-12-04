@@ -52,7 +52,6 @@ for _name, _attr in (
 
 import _lumascope.modules.app_context as _app_ctx
 import ui.protocol_settings as ps
-import ui.ui_helpers as ui_helpers
 from _lumascope.modules import common_utils, live_work
 from _lumascope.modules.coord_transformations import PlateLocation
 from _lumascope.modules.caller import Caller, current_caller
@@ -168,7 +167,7 @@ def app_ctx(session, held, tmp_path, monkeypatch):
         return ENQUEUED
 
     pool.put.side_effect = _put
-    monkeypatch.setattr(ui_helpers, '_schedule_ui', lambda fn: fn(0))
+    monkeypatch.setattr('_lumascope.modules.gui_request._schedule_ui', lambda fn: fn(0))
     _app_ctx.ctx = SimpleNamespace(
         session=session,
         settings={'live_folder': str(tmp_path)},

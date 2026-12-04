@@ -73,7 +73,7 @@ def app_ctx(gui_ctx, held, monkeypatch):
     pool.put.side_effect = _put
     monkeypatch.setattr(gui_ctx.session.executor_bundle, 'worker_pool', pool)
     gui_ctx.ui_listener_bridge = MagicMock()
-    monkeypatch.setattr(ui_helpers, '_schedule_ui', lambda fn: fn(0))
+    monkeypatch.setattr('_lumascope.modules.gui_request._schedule_ui', lambda fn: fn(0))
     for channel in ('BF', LED1):
         gui_ctx.session.set_channel_settings(channel, acquire=AcquireMode.IMAGE)
     asked = []
