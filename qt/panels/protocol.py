@@ -52,6 +52,7 @@ from PySide6.QtWidgets import (
 from _lumascope.modules import common_utils, gui_logger, gui_request
 from _lumascope.modules.protocol import schedule_from_units
 from _lumascope.modules.ui_queue import schedule_ui_latest
+from qt.dispatch import leave_field
 from qt.panels import Dock, Panel, PanelContext
 from qt.panels.protocol_runs import ProtocolRuns
 from qt.panels.protocol_steps import StepTableModel
@@ -414,7 +415,18 @@ class ProtocolPanel(Panel):
 
     # ---- the file ----
 
-    def _unsaved_words(self) -> str | None:
+    def commit_typed_edits(self) -> None:
+        """Leave the protocol's own typed boxes, so each commits inline: the period, the duration, the capture root and the step name.
+
+        Only these, as Kivy's: a step number left in its box would move the
+        stage.
+        """
+        for box in (self.period, self.duration, self.capture_root, self.step_name):
+            if box is box.window().focusWidget():
+                leave_field(box)
+
+    def unsaved_changes_text(self) -> str | None:
+        """'<name> has changes that are not saved.' when the panel's protocol has; else None."""
         protocol = self.protocol
         if not protocol.has_unsaved_changes:
             return None
@@ -423,7 +435,7 @@ class ProtocolPanel(Panel):
 
     def _ask_before_replacing(self, replace: Callable[[], None]) -> None:
         """Run ``replace``, a New or a Load, once the person agrees to lose unsaved changes."""
-        unsaved = self._unsaved_words()
+        unsaved = self.unsaved_changes_text()
         if unsaved is None:
             replace()
             return

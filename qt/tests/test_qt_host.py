@@ -103,3 +103,49 @@ def test_a_take_back_that_raises_at_the_close_is_shown_and_the_window_still_clos
         assert post['solicited'] is False
     finally:
         installation.remove()
+
+
+def test_a_close_commits_the_typed_protocol_stops_on_a_refusal_and_names_unsaved_changes():
+    """A typed interval is committed before the close asks, and the question names the unsaved protocol.
+
+    A refused interval stops the close and asks nothing; after a press on
+    the panel's background, a later input, the close goes ahead, as Kivy's.
+    """
+    import os
+    import subprocess
+    import sys
+
+    installation = make_installation(prefix='lvp_qt_close_q_test_')
+    try:
+        environment = dict(os.environ)
+        environment.pop('PYTHONPATH', None)
+        done = subprocess.run(
+            [sys.executable, '-m', 'qt.tests.close_question_drive'],
+            cwd=installation.root,
+            env=environment,
+            capture_output=True,
+            text=True,
+            timeout=300,
+        )
+        assert done.returncode == 0, done.stderr[-4000:]
+        mark = 'CLOSE_QUESTION_REPORT '
+        line = next(line for line in done.stdout.splitlines() if line.startswith(mark))
+        report = json.loads(line[len(mark) :])
+        # The drive's own premise: the interval is the window's focus widget, as a person's typing leaves it.
+        assert report['focused'][0] is True
+
+        valid = report['valid']
+        assert valid['period_s'] == 240
+        (words,) = valid['asked']
+        assert 'has changes that are not saved. Exiting discards them.' in words
+        assert valid['closing'] is False
+        assert report['focused'] == [True, True, True]
+
+        assert report['refused'] == {'asked': [], 'closing': False}
+
+        after = report['after_background']
+        assert len(after['asked']) == 1
+        assert after['closing'] is True
+        assert report['exit'] == 0
+    finally:
+        installation.remove()

@@ -102,6 +102,23 @@ class Panel(QWidget):
         state draws it here. The default does nothing.
         """
 
+    def commit_typed_edits(self) -> None:
+        """Commit what the person typed in this panel's fields and has not left, as a close asks; on the UI thread.
+
+        A value typed and not yet committed is an edit the person made, so a
+        close commits it first, inside the close's own input; one the API
+        refuses is shown by its commit, and the close stops
+        (``gui_request.refused_in_this_input``). The default has nothing typed.
+        """
+
+    def unsaved_changes_text(self) -> str | None:
+        """The words naming what a close would discard from this panel; None when it would discard nothing.
+
+        The close's question names them beside the session's live work. The
+        default holds nothing unsaved.
+        """
+        return None
+
     def close_panel(self) -> None:
         """Called once, on the UI thread, as the window closes, before the session shuts down.
 

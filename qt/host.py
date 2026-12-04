@@ -313,7 +313,7 @@ class QtHost:
     # ---- the close ----
 
     def request_close(self) -> None:
-        """A person asked to close: confirm when the session is still doing something, then close.
+        """A person asked to close: commit what was typed, confirm when the session is still doing something or a protocol is unsaved, then close.
 
         The request is an input of its own, as a press is, so a refusal left
         by an earlier press is not taken as this input's.
@@ -329,17 +329,31 @@ class QtHost:
             self._prepare_the_close()
             self._show_close_dialog('Closing LumaViewPro once the scope is up.')
             return
+        # A value typed and not yet committed is an edit, so it is committed
+        # before the close asks anything; one the API refuses stops the close,
+        # its refusal shown, so nothing closes on a value the person did not get.
+        for panel in self.window.panels:
+            panel.commit_typed_edits()
+        if gui_request.refused_in_this_input():
+            logger.info('[LVP Qt    ] close stopped: a typed edit was refused')
+            return
+        unsaved = [text for panel in self.window.panels if (text := panel.unsaved_changes_text())]
+        if unsaved:
+            logger.info(f'[LVP Qt    ] close requested with unsaved changes: {" ".join(unsaved)}')
         session = self.session
         work = session.live_work.work
-        if work:
+        if work or unsaved:
             title = 'Confirm Exit'
-            words = (
-                'LumaViewPro is still doing:\n'
-                + '\n'.join(f'- {work_item_text(item)}' for item in work)
-                + '\n\nExiting stops a running protocol or recording, keeping what it '
-                'captured, and lets the rest finish before LumaViewPro closes.'
-                '\n\nAre you sure you want to exit?'
-            )
+            told = []
+            if work:
+                told.append(
+                    'LumaViewPro is still doing:\n'
+                    + '\n'.join(f'- {work_item_text(item)}' for item in work)
+                    + '\n\nExiting stops a running protocol or recording, keeping what it '
+                    'captured, and lets the rest finish before LumaViewPro closes.'
+                )
+            told.extend(f'{text} Exiting discards them.' for text in unsaved)
+            words = '\n\n'.join(told) + '\n\nAre you sure you want to exit?'
             gui_logger.dialog(title, words)
             answer = QMessageBox.question(self.window, title, words)
             confirmed = answer == QMessageBox.StandardButton.Yes
