@@ -91,6 +91,10 @@ WRITE_VERIFY_RETRIES = 3  # Attempts to write + verify a file
 # Chunk size for sending code to raw REPL (mpremote default)
 CODE_CHUNK_SIZE = 256
 
+# The base64 characters the board's write helper decodes at a time: a
+# multiple of 4, so every piece is whole groups.
+ENCODED_PIECE_SIZE = 1024
+
 
 def _drain_input(serial_port):
     """Drain all pending input from serial port (mpremote pattern).
@@ -428,10 +432,14 @@ def read_file(serial_port: serial.Serial, filename: str, verify: bool = True) ->
 def write_file(serial_port: serial.Serial, filename: str, data: bytes) -> bool:
     """Write a file to the board via raw REPL with full safety.
 
-    Uses binary stdin transfer: sends a small helper script that reads
-    raw bytes from ``sys.stdin.buffer``, then streams the file data
-    directly over the serial link. This avoids base64 encoding overhead
-    and large code compilation on the RP2040.
+    Sends a small helper script that reads the file from
+    ``sys.stdin.buffer`` as base64 text, whole, and then decodes it into
+    the file a piece at a time; then streams the encoded file over the
+    serial link. The board holds the text in memory, a third more than the
+    file's size. The runtime takes a
+    0x03 byte in its input as Ctrl-C, so a file is never sent as its own
+    bytes: a compiled ``.mpy`` holds them. ``read_file`` brings a file back
+    the same way.
 
     Safety measures (beyond what mpremote and Thonny do):
       1. Atomic write: writes to filename.tmp first
@@ -459,28 +467,37 @@ def write_file(serial_port: serial.Serial, filename: str, data: bytes) -> bool:
 
     expected_hash = hashlib.sha256(data).hexdigest()
     file_size = len(data)
+    encoded = base64.b64encode(data)
     logger.info(f'Writing {safe_name} ({file_size} bytes, SHA256={expected_hash[:16]}...)')
 
-    # Helper script runs on-device: reads binary data from stdin,
-    # writes to temp file, verifies SHA256, does atomic rename.
-    # Kept minimal to reduce code compilation time on RP2040.
+    # Helper script runs on-device: reads all of the base64 text from stdin
+    # before it writes anything, since a flash write stops the board taking
+    # input and a UART link has no flow control to hold the host back; then
+    # decodes it a piece at a time (a whole number of 4-character groups, so
+    # each piece decodes alone) into the temp file, so the file's bytes are
+    # never in memory whole beside their text; verifies SHA256, does atomic
+    # rename. Kept minimal to reduce code compilation time on RP2040.
     helper_code = (
         f'import sys,os\n'
         f'try:\n import hashlib as H\nexcept:\n import uhashlib as H\n'
         f'try:\n import binascii as B\nexcept:\n import ubinascii as B\n'
         f'try:\n os.remove({tmp_name!r})\nexcept:\n pass\n'
-        f'd=sys.stdin.buffer.read({file_size})\n'
-        f"f=open({tmp_name!r},'wb')\nf.write(d)\nf.close()\n"
-        f'h=H.sha256()\nh.update(d)\n'
+        f'e=sys.stdin.buffer.read({len(encoded)})\n'
+        f't=0\nh=H.sha256()\n'
+        f"f=open({tmp_name!r},'wb')\n"
+        f'for i in range(0,len(e),{ENCODED_PIECE_SIZE}):\n'
+        f' d=B.a2b_base64(e[i:i+{ENCODED_PIECE_SIZE}])\n'
+        f' f.write(d)\n h.update(d)\n t+=len(d)\n'
+        f'f.close()\n'
         f'x=B.hexlify(h.digest()).decode()\n'
-        f'if x=={expected_hash!r} and len(d)=={file_size}:\n'
+        f'if x=={expected_hash!r} and t=={file_size}:\n'
         f' try:\n  os.remove({bak_name!r})\n except:\n  pass\n'
         f' try:\n  os.rename({safe_name!r},{bak_name!r})\n except:\n  pass\n'
         f' os.rename({tmp_name!r},{safe_name!r})\n'
-        f" print('OK:'+x+':'+str(len(d)))\n"
+        f" print('OK:'+x+':'+str(t))\n"
         f'else:\n'
         f' try:\n  os.remove({tmp_name!r})\n except:\n  pass\n'
-        f" print('FAIL:'+x+':'+str(len(d)))\n"
+        f" print('FAIL:'+x+':'+str(t))\n"
     )
 
     for attempt in range(1, WRITE_VERIFY_RETRIES + 1):
@@ -505,9 +522,8 @@ def write_file(serial_port: serial.Serial, filename: str, data: bytes) -> bool:
                 time.sleep(DELAY_BETWEEN_RETRIES)
                 continue
 
-            # Stream raw binary data -- no encoding overhead
-            for i in range(0, file_size, 1024):
-                serial_port.write(data[i : i + 1024])
+            for i in range(0, len(encoded), 1024):
+                serial_port.write(encoded[i : i + 1024])
                 # Brief pause every 8KB for USB CDC flow control
                 if (i + 1024) % 8192 == 0:
                     time.sleep(0.005)

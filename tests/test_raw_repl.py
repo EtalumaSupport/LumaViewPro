@@ -9,8 +9,15 @@ The board answers code that raised with empty stdout and the traceback on
 stderr: read as stdout alone, a listing that raised would be a board with no
 files, and a file that could not be opened an empty file, which the firmware
 updater would back up and restore as the config.
+
+And a write (``raw_repl.write_file``): a file reaches the board as the bytes
+it holds, whatever they are. The runtime takes a 0x03 in its input as
+Ctrl-C, and a compiled ``.mpy`` holds them.
 """
 
+import contextlib
+import io
+import sys
 import time
 from types import SimpleNamespace
 
@@ -88,3 +95,62 @@ def test_three_reads_that_differ_raise_rather_than_keeping_one(monkeypatch):
     with pytest.raises(BoardReplyUnreadableError) as refused:
         raw_repl.read_file(board, 'motorconfig.json')
     assert refused.value.reason == 'board_reply_unreadable'
+
+
+class _BoardRunningTheHelper:
+    """A serial port whose board runs the write helper it is sent, in *folder*.
+
+    A stand-in by design: the wire simulator has no raw REPL (the simulator
+    gap). It does what a board's runtime does with the helper's input: a
+    0x03 among the bytes interrupts the helper, which then writes nothing.
+    """
+
+    _BEFORE_THE_CODE = raw_repl.CTRL_E + b'A\x01' + raw_repl.CTRL_C
+
+    def __init__(self, folder, monkeypatch):
+        self.timeout = 1
+        self._folder = folder
+        self._monkeypatch = monkeypatch
+        self._written = b''
+        self._helper = None
+        self._pending = b''
+
+    def write(self, data):
+        self._written += data
+        if self._helper is None and data.endswith(raw_repl.CTRL_D):
+            self._helper = self._written[len(self._BEFORE_THE_CODE) : -1].decode()
+            self._written = b''
+            self._pending = b'OK'
+        return len(data)
+
+    def flush(self):
+        helper, self._helper = self._helper, None
+        sent, self._written = self._written, b''
+        if raw_repl.CTRL_C in sent:
+            self._pending = b'\x04Traceback (most recent call last):\r\nKeyboardInterrupt: \r\n\x04'
+            return
+        printed = io.StringIO()
+        with self._monkeypatch.context() as board:
+            board.chdir(self._folder)
+            board.setattr(sys, 'stdin', SimpleNamespace(buffer=io.BytesIO(sent)))
+            with contextlib.redirect_stdout(printed):
+                exec(helper, {})
+        self._pending = printed.getvalue().encode() + b'\x04\x04'
+
+    def read(self, size):
+        reply, self._pending = self._pending[:size], self._pending[size:]
+        return reply
+
+
+def test_a_file_holding_ctrl_c_bytes_reaches_the_board_whole(tmp_path, monkeypatch):
+    monkeypatch.setattr(raw_repl, 'time', _NO_WAIT_TIME)
+    every_byte_value_past_one_piece = bytes(range(256)) * 5
+
+    written = raw_repl.write_file(
+        _BoardRunningTheHelper(tmp_path, monkeypatch),
+        'commands.mpy',
+        every_byte_value_past_one_piece,
+    )
+
+    assert written is True
+    assert (tmp_path / 'commands.mpy').read_bytes() == every_byte_value_past_one_piece
