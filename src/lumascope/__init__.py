@@ -256,6 +256,7 @@ from _lumascope.modules.lumascope_api.protocols import (
     TurretSlotQuestion,
 )
 from _lumascope.modules.lumascope_api.runtime_state import (
+    FramePointPlate,
     OpticsStatus,
     RuntimeState,
 )
@@ -535,6 +536,7 @@ __all__ = [
     'FrameChunk',
     'FrameDelivered',
     'FrameDepthError',
+    'FramePointPlate',
     'FrameRecord',
     'FrameRule',
     'FrameSize',

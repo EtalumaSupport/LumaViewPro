@@ -94,6 +94,34 @@ class OpticsStatus:
     )
 
 
+@api_fields('location')
+@dataclasses.dataclass(frozen=True)
+class FramePointPlate:
+    """The plate position of a point of the camera's frame, or why it is unknown (``RuntimeState.frame_point_plate``).
+
+    The state a display shows, read with no catch, as ``OpticsStatus`` is:
+    an unknown is answered as the refusal that says why, its reason and
+    sentence, never raised and never a bare None.
+
+    Attributes:
+        location: The ``PlateLocation``, in mm, ``z_um`` None; or the first
+            reason it is unknown, in this order: ``HardwareCommandRefusedError``,
+            ``'scope_disconnected'``, ``'not_connected'`` or
+            ``'axis_absent'``, the scope has no motor controller or no X or
+            Y; ``AxisStateUnknownError``, X or Y does not know its position,
+            homing or lost; then the field of view's refusal
+            (``OpticsStatus.field_of_view``).
+    """
+
+    location: (
+        coord_transformations.PlateLocation
+        | HardwareCommandRefusedError
+        | AxisStateUnknownError
+        | ObjectiveUnknownError
+        | PixelSizeUnknownError
+    )
+
+
 def slots_holding(objective_id: object, turret_config: dict) -> tuple[int, ...]:
     """The turret slots ``turret_config`` assigns ``objective_id``, ascending."""
     return tuple(sorted(slot for slot, held in turret_config.items() if held == objective_id))
@@ -468,15 +496,7 @@ class RuntimeState:
         return _distance_to(self.resolve_field_of_view(member), x_fraction, y_fraction)
 
     @api(reads=True)
-    def frame_point_plate(
-        self, x_fraction: float, y_fraction: float
-    ) -> (
-        coord_transformations.PlateLocation
-        | HardwareCommandRefusedError
-        | AxisStateUnknownError
-        | ObjectiveUnknownError
-        | PixelSizeUnknownError
-    ):
+    def frame_point_plate(self, x_fraction: float, y_fraction: float) -> FramePointPlate:
         """The plate position of a point of the camera's frame, or why it is unknown.
 
         Where the point is on the selected plate now: the stage's X and Y
@@ -493,13 +513,8 @@ class RuntimeState:
                 to 1.
 
         Returns:
-            The ``PlateLocation``, in mm, ``z_um`` None; or the first reason it is unknown,
-            in this order: ``HardwareCommandRefusedError``,
-            ``'scope_disconnected'``, ``'not_connected'`` or
-            ``'axis_absent'``, the scope has no motor controller or no X or
-            Y; ``AxisStateUnknownError``, X or Y does not know its position,
-            homing or lost; then the field of view's refusal
-            (``optics_status``).
+            The point's plate position, or the first reason it is unknown
+            (``FramePointPlate.location``).
 
         Raises:
             ArgumentRefusedError: ``'not_a_number'`` or ``'out_of_range'``,
@@ -510,6 +525,18 @@ class RuntimeState:
                 this scope.
         """
         refuse_unless_frame_point(x_fraction, y_fraction)
+        return FramePointPlate(self._frame_point_location(x_fraction, y_fraction))
+
+    def _frame_point_location(
+        self, x_fraction: float, y_fraction: float
+    ) -> (
+        coord_transformations.PlateLocation
+        | HardwareCommandRefusedError
+        | AxisStateUnknownError
+        | ObjectiveUnknownError
+        | PixelSizeUnknownError
+    ):
+        """``FramePointPlate.location`` for fractions already refused."""
         motion = self._scope.motion
         for axis in ('X', 'Y'):
             absent = motion.absent_refusal('frame_point_plate', axis)

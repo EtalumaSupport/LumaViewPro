@@ -119,6 +119,7 @@ NaN stays a NaN, and a key keeps its type.
 - [`Frame`](#Frame)
 - [`FrameCaptured`](#FrameCaptured)
 - [`FrameDelivered`](#FrameDelivered)
+- [`FramePointPlate`](#FramePointPlate)
 - [`FrameRecord`](#FrameRecord)
 - [`FrameRule`](#FrameRule)
 - [`FrameSize`](#FrameSize)
@@ -8201,11 +8202,7 @@ StageDistance: Positive `dx_um` for a point right of center, positive `dy_um` fo
 ### `RuntimeState.frame_point_plate`
 
 ```python
-def frame_point_plate(
-    self,
-    x_fraction: float,
-    y_fraction: float,
-) -> coord_transformations.PlateLocation | HardwareCommandRefusedError | AxisStateUnknownError | ObjectiveUnknownError | PixelSizeUnknownError
+def frame_point_plate(self, x_fraction: float, y_fraction: float) -> FramePointPlate
 ```
 
 Marks: reads (changes nothing).  
@@ -8228,7 +8225,7 @@ It answers mid-move, where the frame is that instant.
 
 **Returns**
 
-The `PlateLocation`, in mm, `z_um` None; or the first reason it is unknown, in this order: `HardwareCommandRefusedError`, `'scope_disconnected'`, `'not_connected'` or `'axis_absent'`, the scope has no motor controller or no X or Y; `AxisStateUnknownError`, X or Y does not know its position, homing or lost; then the field of view's refusal (`optics_status`).
+The point's plate position, or the first reason it is unknown (`FramePointPlate.location`).
 
 **Raises**
 
@@ -10147,6 +10144,22 @@ A frame the camera delivered.
 
 - <a id="FrameDelivered.frame"></a>`frame`: `Frame` -- The frame's `Frame` record: the read-only image, its arrival number and times, its depth, and its chunk data when the camera sends any.
 
+<a id="FramePointPlate"></a>
+## `lumascope.FramePointPlate`
+
+A record ([`to_dict()`](#to_dict)).  
+Returned by: [`RuntimeState.frame_point_plate`](#RuntimeState.frame_point_plate).
+
+The plate position of a point of the camera's frame, or why it is unknown (`RuntimeState.frame_point_plate`).
+
+The state a display shows, read with no catch, as `OpticsStatus` is:
+an unknown is answered as the refusal that says why, its reason and
+sentence, never raised and never a bare None.
+
+**Fields**
+
+- <a id="FramePointPlate.location"></a>`location`: `coord_transformations.PlateLocation | HardwareCommandRefusedError | AxisStateUnknownError | ObjectiveUnknownError | PixelSizeUnknownError` -- The `PlateLocation`, in mm, `z_um` None; or the first reason it is unknown, in this order: `HardwareCommandRefusedError`, `'scope_disconnected'`, `'not_connected'` or `'axis_absent'`, the scope has no motor controller or no X or Y; `AxisStateUnknownError`, X or Y does not know its position, homing or lost; then the field of view's refusal (`OpticsStatus.field_of_view`).
+
 <a id="FrameRecord"></a>
 ## `lumascope.FrameRecord`
 
@@ -10968,7 +10981,8 @@ One part of the scope at bring-up.
 ## `lumascope.PlateLocation`
 
 A record ([`to_dict()`](#to_dict)).  
-Returned by: [`MotionAPI.move_to_plate_nearest`](#MotionAPI.move_to_plate_nearest), [`MotionAPI.start_move_to_plate_nearest`](#MotionAPI.start_move_to_plate_nearest), [`RuntimeState.frame_point_plate`](#RuntimeState.frame_point_plate), [`RuntimeState.stage_to_plate`](#RuntimeState.stage_to_plate), [`ScopeSession.bookmark`](#ScopeSession.bookmark), [`ScopeSession.plate_position`](#ScopeSession.plate_position), [`ScopeSession.save_bookmark`](#ScopeSession.save_bookmark).  
+Returned by: [`MotionAPI.move_to_plate_nearest`](#MotionAPI.move_to_plate_nearest), [`MotionAPI.start_move_to_plate_nearest`](#MotionAPI.start_move_to_plate_nearest), [`RuntimeState.stage_to_plate`](#RuntimeState.stage_to_plate), [`ScopeSession.bookmark`](#ScopeSession.bookmark), [`ScopeSession.plate_position`](#ScopeSession.plate_position), [`ScopeSession.save_bookmark`](#ScopeSession.save_bookmark).  
+Held in: [`FramePointPlate.location`](#FramePointPlate.location).  
 Taken by: [`MotionAPI.move_to_plate`](#MotionAPI.move_to_plate), [`MotionAPI.move_to_plate_nearest`](#MotionAPI.move_to_plate_nearest), [`MotionAPI.start_move_to_plate`](#MotionAPI.start_move_to_plate), [`MotionAPI.start_move_to_plate_nearest`](#MotionAPI.start_move_to_plate_nearest), [`ScopeSession.add_step`](#ScopeSession.add_step).
 
 A place on a plate, focus included: X and Y in mm on the plate, Z in um.
@@ -14775,7 +14789,7 @@ Reason `axis_moving`: cause state, REST 409.
 ### `lumascope.AxisStateUnknownError`
 
 A refusal; bases `Refusal`, `Exception`.  
-Returned by: [`RuntimeState.frame_point_plate`](#RuntimeState.frame_point_plate).
+Held in: [`FramePointPlate.location`](#FramePointPlate.location).
 
 An axis whose position is not known was asked to move, or to be recorded.
 
@@ -15321,8 +15335,7 @@ Reason `frame_depth_exceeded`: no cause, REST 500.
 ### `lumascope.HardwareCommandRefusedError`
 
 A refusal; bases `Refusal`, `Exception`.  
-Returned by: [`RuntimeState.frame_point_plate`](#RuntimeState.frame_point_plate).  
-Held in: [`OpticsStatus.field_of_view`](#OpticsStatus.field_of_view).
+Held in: [`FramePointPlate.location`](#FramePointPlate.location), [`OpticsStatus.field_of_view`](#OpticsStatus.field_of_view).
 
 A hardware command was refused: something else has the scope, the lane is closed, or nothing is connected to take it.
 
@@ -15736,8 +15749,7 @@ it to None.
 ### `lumascope.ObjectiveUnknownError`
 
 A refusal; bases `Refusal`, `ConfigError`.  
-Returned by: [`RuntimeState.frame_point_plate`](#RuntimeState.frame_point_plate).  
-Held in: [`OpticsStatus.field_of_view`](#OpticsStatus.field_of_view), [`OpticsStatus.objective`](#OpticsStatus.objective).
+Held in: [`FramePointPlate.location`](#FramePointPlate.location), [`OpticsStatus.field_of_view`](#OpticsStatus.field_of_view), [`OpticsStatus.objective`](#OpticsStatus.objective).
 
 No one can say which objective is in the light path.
 
@@ -15787,8 +15799,7 @@ Reason `still_running`: cause state, REST 409.
 ### `lumascope.PixelSizeUnknownError`
 
 A refusal; bases `Refusal`, `Exception`.  
-Returned by: [`RuntimeState.frame_point_plate`](#RuntimeState.frame_point_plate).  
-Held in: [`OpticsStatus.field_of_view`](#OpticsStatus.field_of_view).
+Held in: [`FramePointPlate.location`](#FramePointPlate.location), [`OpticsStatus.field_of_view`](#OpticsStatus.field_of_view).
 
 The objective is known and a camera is connected, but no distance on the sample can be measured.
 

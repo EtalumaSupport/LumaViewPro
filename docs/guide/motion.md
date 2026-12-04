@@ -213,6 +213,7 @@ or `PixelSizeUnknownError` when no distance can be measured.
 `runtime_state.frame_point_distance(x_fraction, y_fraction)` answers the
 distance without moving, refusing as `start_center_on` does when it cannot be
 measured.
-`runtime_state.frame_point_plate(x_fraction, y_fraction)` answers the point's
-position on the plate, or the refusal that says why it is not known (no X or
-Y, X or Y not homed, no distance measurable), raised to no one.
+`runtime_state.frame_point_plate(x_fraction, y_fraction)` answers a
+`FramePointPlate` whose `location` is the point's position on the plate, or
+the refusal that says why it is not known (no X or Y, X or Y not homed, no
+distance measurable), raised to no one.

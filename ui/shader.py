@@ -115,7 +115,7 @@ def cursor_title(pixel: tuple[int, int] | None, plate: PlateLocation | Refusal |
 
     ``pixel`` is the sensor pixel under the cursor, None off the image;
     ``plate`` the API's answer for its plate position, in mm
-    (``RuntimeState.frame_point_plate``): the refusal that says why it is
+    (``FramePointPlate.location``): the refusal that says why it is
     not known, or None off the image, shows the pixel alone. Unpadded; the
     plate position to a hundredth of a mm, with no sign on a value that
     rounds to zero.
@@ -360,7 +360,9 @@ void main (void) {
                 pixel = (self._mouse_pixel_x, self._mouse_pixel_y)
                 # Anything that fails beyond the refusals the read answers
                 # is a fault, and is not hidden here.
-                plate = ctx.lumaview.scope.runtime_state.frame_point_plate(*self._mouse_fraction)
+                plate = ctx.lumaview.scope.runtime_state.frame_point_plate(
+                    *self._mouse_fraction
+                ).location
             work = ctx.session.live_work.work
             hold = ctx.scope_display_thread.named_hold
             doing = work_title(work, hold=hold)
