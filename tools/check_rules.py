@@ -74,6 +74,8 @@ Firmware-only (doc_status family):
     next_file_tiers -- every row of a docs/NEXT_*.md a commit touches
                 starts with its tier, (before 4.0), (after 4.0) or
                 (internal), and the rows run in that order (BLOCK)
+    next_row_length -- every row of a docs/NEXT_*.md a commit touches is
+                at most 150 words (BLOCK)
 
 Severities: 'block' fails the commit (exit 1); 'warn' prints to stderr
 but does not affect exit code.
@@ -1141,6 +1143,40 @@ def _check_next_file_tiers(content: str, path: str, added: set[int] | None) -> l
     return violations
 
 
+# A catchup reads the whole Next file, so a row is its open step and the
+# pointers to where its facts live; a step done, a ruling or the history
+# belongs in the plan's Status or the DAILY_LOG.
+_NEXT_ROW_MAX_WORDS = 150
+
+
+def _check_next_row_length(content: str, path: str, added: set[int] | None) -> list[Violation]:
+    """BLOCK a commit to a track's Next file holding a row over ``_NEXT_ROW_MAX_WORDS`` words.
+
+    Checked whole on any commit that touches the file, as the tiers are, so
+    a row grown at an earlier close is trimmed by the next one; an untouched
+    file stays silent.
+    """
+    if not _NEXT_FILE_RE.search(path.replace('\\', '/')) or not added:
+        return []
+    violations: list[Violation] = []
+    for ln, line in enumerate(content.splitlines(), start=1):
+        if not _NEXT_ROW_RE.match(line):
+            continue
+        words = len(line.split())
+        if words > _NEXT_ROW_MAX_WORDS:
+            violations.append(
+                Violation(
+                    path,
+                    ln,
+                    0,
+                    'next_row_length',
+                    f'Next row is {words} words, over {_NEXT_ROW_MAX_WORDS}: keep its open step and '
+                    'pointers; move done steps, rulings and history to the plan or the DAILY_LOG',
+                )
+            )
+    return violations
+
+
 def _check_daily_log_ordering(content: str, path: str) -> list[Violation]:
     """BLOCK a DAILY_LOG or RETROSPECTIVES shard whose entry dates are not newest-first.
 
@@ -1373,6 +1409,7 @@ def check_doc(
     violations.extend(_check_handover_shape(content, path, added))
     violations.extend(_check_handover_length(content, path, added))
     violations.extend(_check_next_file_tiers(content, path, added))
+    violations.extend(_check_next_row_length(content, path, added))
     return violations
 
 
