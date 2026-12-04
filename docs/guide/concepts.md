@@ -208,7 +208,9 @@ An outcome whose answer is your own call, such as a home before a move
 (`'position_unknown'`), has `remedy` None, and its words say what to do. Take a remedy through
 `session.apply_remedy(outcome.remedy.member)`, the one door to every remedy and the
 one place its name becomes an action. The remedy still decides whether it
-applies now.
+applies now. It answers a `RemedyAnswer`, the remedy's own answer in its own
+field: `images_given_up` for `recover_file_writer`, `usb_bindings` for
+`repair_camera_driver`.
 
 ## Bringing a session up
 

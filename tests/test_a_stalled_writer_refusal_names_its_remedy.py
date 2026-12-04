@@ -102,7 +102,7 @@ class TestTheSessionAppliesARemedyByName:
         batch = _draining(session, stalled=True, writes=2)
         refusal = _refused_start(session, tmp_path)
 
-        assert session.apply_remedy(refusal.remedy.member) == 2
+        assert session.apply_remedy(refusal.remedy.member).images_given_up == 2
         session.file_io_executor.replace_stuck_worker.assert_called_once()
         assert batch.outcome == 'incomplete'
 

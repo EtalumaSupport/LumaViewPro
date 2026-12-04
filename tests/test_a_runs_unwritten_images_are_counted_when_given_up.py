@@ -83,9 +83,9 @@ class TestRecoveringAStuckWriter:
             (images,) = session.live_work.work
             assert images.kind == live_work.WorkKind.RUN_FILES and images.stuck_write is not None
 
-            abandoned = session.apply_remedy(FileWriterStalledError.recovery(1).member)
+            answer = session.apply_remedy(FileWriterStalledError.recovery(1).member)
 
-            assert abandoned == 1
+            assert answer.images_given_up == 1
             assert not session.live_work.has(live_work.WorkKind.RUN_FILES)
             deadline = time.monotonic() + WAIT_S
             while not files and time.monotonic() < deadline:

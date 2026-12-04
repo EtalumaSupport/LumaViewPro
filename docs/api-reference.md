@@ -157,6 +157,7 @@ NaN stays a NaN, and a key keeps its type.
 - [`Reach`](#Reach)
 - [`RecordingFinished`](#RecordingFinished)
 - [`Remedy`](#Remedy)
+- [`RemedyAnswer`](#RemedyAnswer)
 - [`RunEnded`](#RunEnded)
 - [`RunEvents`](#RunEvents)
 - [`RunFiles`](#RunFiles)
@@ -726,7 +727,7 @@ Z and keeps its spacing. Returns how many steps took it.
 ### `ScopeSession.apply_remedy`
 
 ```python
-def apply_remedy(self, remedy: RemedyName) -> int | tuple[UsbIdentityBindings, ...]
+def apply_remedy(self, remedy: RemedyName) -> RemedyAnswer
 ```
 
 Marks: enters: `guarded_write`.  
@@ -745,7 +746,7 @@ whether it applies now, and refuses if not.
 
 **Returns**
 
-The remedy's own answer: `recover_file_writer` answers how many of the run's images it gave up on, `repair_camera_driver` the camera's USB identity bindings read after the repair.
+The remedy's answer, in its own field: `recover_file_writer`'s `images_given_up`, how many of the run's images it gave up on; `repair_camera_driver`'s `usb_bindings`, the camera's USB identity bindings read after the repair.
 
 **Raises**
 
@@ -12286,6 +12287,23 @@ live in one place.
 - <a id="Remedy.confirm_text"></a>`confirm_text`: `str` -- The words that take the remedy, naming what it costs.
 - <a id="Remedy.member"></a>`member`: `RemedyName` -- The remedy that answers the outcome, which the Session applies.
 
+<a id="RemedyAnswer"></a>
+## `lumascope.RemedyAnswer`
+
+A record ([`to_dict()`](#to_dict)).  
+Returned by: [`ScopeSession.apply_remedy`](#ScopeSession.apply_remedy).
+
+What a remedy taken through `ScopeSession.apply_remedy` answered.
+
+One record for every remedy, its own answer in its own field, so a
+remedy added later adds a field and changes no answer a caller reads.
+
+**Fields**
+
+- <a id="RemedyAnswer.images_given_up"></a>`images_given_up`: `int | None = None` -- `recover_file_writer`'s answer: how many of the run's images it gave up on; None for any other remedy.
+- <a id="RemedyAnswer.remedy"></a>`remedy`: `RemedyName` -- The remedy taken.
+- <a id="RemedyAnswer.usb_bindings"></a>`usb_bindings`: `tuple[UsbIdentityBindings, ...] | None = None` -- `repair_camera_driver`'s answer: the camera's USB identity bindings, read after the repair; None for any other remedy.
+
 <a id="RunEnded"></a>
 ## `lumascope.RunEnded`
 
@@ -13340,7 +13358,7 @@ One device of a USB identity and the driver Windows has bound to it.
 ## `lumascope.UsbIdentityBindings`
 
 A record ([`to_dict()`](#to_dict)).  
-Returned by: [`ScopeSession.apply_remedy`](#ScopeSession.apply_remedy).
+Held in: [`RemedyAnswer.usb_bindings`](#RemedyAnswer.usb_bindings).
 
 A USB identity of a Lumascope Classic and each of its devices' drivers.
 
@@ -14238,7 +14256,7 @@ itself: a REST problem carries it as `cause`.
 <a id="RemedyName"></a>
 ### `lumascope.RemedyName`
 
-Held in: [`Remedy.member`](#Remedy.member).  
+Held in: [`Remedy.member`](#Remedy.member), [`RemedyAnswer.remedy`](#RemedyAnswer.remedy).  
 Taken by: [`ScopeSession.apply_remedy`](#ScopeSession.apply_remedy).
 
 The remedies an outcome can name, each one the Session applies (`ScopeSession.apply_remedy`).

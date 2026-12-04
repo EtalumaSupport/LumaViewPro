@@ -105,6 +105,7 @@ from _lumascope.modules.ui_queue import UiDispatcher
 from _lumascope.modules.keep_awake import KeepAwake
 from _lumascope.modules.live_work import LiveWork, SessionLifecycle, WorkItem, WorkKind
 from _lumascope.modules.lumascope_api import AxisPosition, TurretStatus
+from _lumascope.modules.lumascope_api.diagnostics import UsbIdentityBindings
 from _lumascope.modules.lumascope_api.imaging import SlowCameraStop
 from _lumascope.modules.lumascope_api._constants import (
     SimulatorTier,
@@ -243,7 +244,6 @@ def _channel_value(block: dict, key: str) -> tuple[bool, object]:
 if TYPE_CHECKING:
     from _lumascope.modules.lumascope_api import Lumascope
     from _lumascope.modules.lumascope_api.bring_up import BringUpRecord, SettingsSetAside
-    from _lumascope.modules.lumascope_api.diagnostics import UsbIdentityBindings
     from _lumascope.modules.lumascope_api.camera import (
         AutoGainLock,
         AutoGainSettings,
@@ -678,6 +678,28 @@ class LiveFolderEntry:
     kind: EntryKind
     size_bytes: int
     modified: datetime.datetime
+
+
+@api_fields('remedy', 'images_given_up', 'usb_bindings')
+@dataclasses.dataclass(frozen=True)
+class RemedyAnswer:
+    """What a remedy taken through ``ScopeSession.apply_remedy`` answered.
+
+    One record for every remedy, its own answer in its own field, so a
+    remedy added later adds a field and changes no answer a caller reads.
+
+    Attributes:
+        remedy: The remedy taken.
+        images_given_up: ``recover_file_writer``'s answer: how many of the
+            run's images it gave up on; None for any other remedy.
+        usb_bindings: ``repair_camera_driver``'s answer: the camera's USB
+            identity bindings, read after the repair; None for any other
+            remedy.
+    """
+
+    remedy: RemedyName
+    images_given_up: int | None = None
+    usb_bindings: tuple[UsbIdentityBindings, ...] | None = None
 
 
 class _ReadOnlySettings(Mapping):
@@ -2588,7 +2610,7 @@ class ScopeSession:
         return after
 
     @api(admitted_by=(Admission.GUARDED_WRITE,))
-    def apply_remedy(self, remedy: RemedyName) -> 'int | tuple[UsbIdentityBindings, ...]':
+    def apply_remedy(self, remedy: RemedyName) -> RemedyAnswer:
         """Take the action an outcome named as its remedy, and return its answer.
 
         The GUI's offer and a REST caller answer an outcome through this,
@@ -2606,9 +2628,10 @@ class ScopeSession:
                 approval.
 
         Returns:
-            The remedy's own answer: ``recover_file_writer`` answers how many
-            of the run's images it gave up on, ``repair_camera_driver`` the
-            camera's USB identity bindings read after the repair.
+            The remedy's answer, in its own field: ``recover_file_writer``'s
+            ``images_given_up``, how many of the run's images it gave up on;
+            ``repair_camera_driver``'s ``usb_bindings``, the camera's USB
+            identity bindings read after the repair.
 
         Raises:
             HardwareCommandRefusedError: ``'exclusive_activity_running'``, the
@@ -2635,9 +2658,13 @@ class ScopeSession:
                 folder.
             CameraUsbLookupFailedError: The bindings could not be read.
         """
-        remedies: dict[RemedyName, Callable[[], int | tuple[UsbIdentityBindings, ...]]] = {
-            RemedyName.RECOVER_FILE_WRITER: self._recover_file_writer,
-            RemedyName.REPAIR_CAMERA_DRIVER: self._repair_camera_driver,
+        remedies: dict[RemedyName, Callable[[], RemedyAnswer]] = {
+            RemedyName.RECOVER_FILE_WRITER: lambda: RemedyAnswer(
+                remedy, images_given_up=self._recover_file_writer()
+            ),
+            RemedyName.REPAIR_CAMERA_DRIVER: lambda: RemedyAnswer(
+                remedy, usb_bindings=self._repair_camera_driver()
+            ),
         }
         return remedies[remedy]()
 
