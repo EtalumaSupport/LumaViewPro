@@ -143,20 +143,36 @@ class _InputCount(QObject):
 
     @staticmethod
     def _commit_the_field_left(window: QObject, event: QEvent) -> None:
-        focused = QApplication.focusWidget()
-        if not isinstance(focused, QLineEdit):
-            return
-        # The widget pressed, found in the window the press was handed to, at
-        # the press's own position there: never re-derived from the screen.
+        # The field and the widget pressed, found in the window the press was
+        # handed to, at the press's own position there: never re-derived from
+        # the screen or from which window is active.
         top = next(
             (top for top in QApplication.topLevelWidgets() if top.windowHandle() is window), None
         )
         if top is None:
             return
+        focused = top.focusWidget()
+        if not isinstance(focused, QLineEdit):
+            return
         pressed = top.childAt(event.position().toPoint()) or top
         if pressed is focused or focused.isAncestorOf(pressed):
             return
-        focused.clearFocus()
+        leave_field(focused)
+
+
+def leave_field(field: QLineEdit) -> None:
+    """Take the focus from ``field``, so what was typed there commits, as leaving a Kivy box does.
+
+    In the active window Qt's focus-out emits ``editingFinished``. A window
+    that is not active (a quit from the Dock while another application is in
+    front) keeps its focus widget but gets no focus-out from Qt: a value typed
+    there is committed as the focus-out would commit it. Kivy's focus is the
+    application's own, whichever window is active.
+    """
+    had_focus = field.hasFocus()
+    field.clearFocus()
+    if not had_focus and field.isModified():
+        field.editingFinished.emit()
 
 
 _input_count: _InputCount | None = None

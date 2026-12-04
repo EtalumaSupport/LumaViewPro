@@ -201,3 +201,47 @@ def test_a_press_past_the_screens_edge_commits_the_field_it_leaves(session):
         assert committed == ['2']
     finally:
         root.close()
+
+
+@pytest.mark.parametrize('active', [True, False])
+def test_leaving_an_edited_field_commits_it_once_whether_its_window_is_active_or_not(
+    session, active
+):
+    # parametrize-justified: the two cases take two paths, Qt's focus-out and the routine's own.
+    app, _session = session
+    if app.platformName() != 'offscreen':
+        pytest.skip("which window is active is the window system's to grant; offscreen grants it")
+    from PySide6.QtWidgets import QLineEdit
+
+    from qt.dispatch import leave_field
+
+    root = QWidget()
+    field = QLineEdit('1', root)
+    other = QWidget()
+    committed = []
+    field.editingFinished.connect(lambda: committed.append(field.text()))
+    root.show()
+    QTest.qWaitForWindowExposed(root)
+    if active:
+        root.activateWindow()
+        assert QTest.qWaitForWindowActive(root)
+    else:
+        other.show()
+        other.activateWindow()
+        assert QTest.qWaitForWindowActive(other)
+    try:
+        field.setFocus(Qt.FocusReason.MouseFocusReason)
+        app.processEvents()
+        field.selectAll()
+        QTest.keyClicks(field, '2')
+        app.processEvents()
+        assert root.focusWidget() is field
+        assert field.hasFocus() is active
+
+        leave_field(field)
+        app.processEvents()
+        assert committed == ['2']
+        assert root.focusWidget() is not field
+    finally:
+        root.close()
+        other.close()
