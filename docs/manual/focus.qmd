@@ -82,13 +82,23 @@ in the same way, and also saves it as every channel's saved focus, as
 [Autofocus]{.guilabel} finds the focus of the shown channel at the current
 stage position, using image contrast. It searches a range centered on the
 current focus, the size of the range set by the objective. Get the image close to focus before you start, so the true
-focus is within the range.
+focus is within the range, or use [Find Focus]{.guilabel}.
 
 While it's running, the button reads [Focusing...]{.guilabel}; click it
 again to stop, and the focus stays where it is. When autofocus finishes,
 the focus stays at the sharpest position, which is saved as the shown
 channel's focus (@sec-channel-focus). If no focus is found, the focus goes
 back to where it was.
+
+[Find Focus]{.guilabel}, beside [Autofocus]{.guilabel}, is for when you
+don't know where the focus is, or it's far from where you are. Wherever
+the focus is when you click it, it searches the whole height the objective
+can safely reach, from where the objective focuses on the stage floor up
+to the highest position that's safe for it. It then autofocuses at the
+sharpest position it found. It takes longer than [Autofocus]{.guilabel};
+otherwise it works the same way: it reads [Focusing...]{.guilabel} while
+it runs and stops when you click it again, it saves the focus it finds,
+and if it finds none, the focus goes back to where it was.
 
 To autofocus before each step of a protocol, see @sec-channel-protocol-settings.
 
