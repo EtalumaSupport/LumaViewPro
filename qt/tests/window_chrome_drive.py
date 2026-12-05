@@ -57,8 +57,19 @@ def _drive(host, arguments) -> None:
             # This drive replaces the automatic finish, so it closes the window itself.
             host.request_close()
 
-        session.take_control('a test client')
-        steps.wait(banner.isVisible, held)
+        def taken() -> bool:
+            """Take control as a client does: again while a setting or file write refuses it."""
+            from _lumascope.modules.exceptions import ControlSessionRefusedError
+
+            try:
+                session.take_control('a test client')
+            except ControlSessionRefusedError as refused:
+                if refused.reason != 'write_in_flight':
+                    raise
+                return False
+            return True
+
+        steps.wait(taken, lambda met: steps.wait(banner.isVisible, held))
 
     host.run_when_started(when_started)
 
