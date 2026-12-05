@@ -269,7 +269,6 @@ def test_the_window_is_laid_out_as_kivys_image_under_two_fold_tab_panels_and_the
             'XY Stage Control',
             'Protocol',
             'Post Processing',
-            'Object Analysis',
             'Session',
         ],
         'open_section': 'Microscope Settings',

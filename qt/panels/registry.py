@@ -15,7 +15,6 @@ PANELS: list[str] = [
     'qt.panels.illumination:IlluminationPanel',
     'qt.panels.motion:MotionPanel',
     'qt.panels.post_processing:PostProcessingPanel',
-    'qt.panels.post_processing_cell_count:CellCountPanel',
     'qt.panels.settings:MicroscopeSettingsPanel',
     'qt.panels.protocol:ProtocolPanel',
     # -- add one line per panel above this marker --

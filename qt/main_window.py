@@ -30,7 +30,6 @@ from PySide6.QtWidgets import (
     QProgressBar,
     QScrollArea,
     QStackedWidget,
-    QToolBox,
     QToolButton,
     QVBoxLayout,
     QWidget,
@@ -43,6 +42,7 @@ from _lumascope.modules.coord_transformations import PlateLocation
 from qt.control_banner import ControlBanner
 from qt.dispatch import QtScheduler
 from qt.live_view import LiveView
+from qt.logged_sections import LoggedSections
 from qt.objective_question import ObjectiveAsker
 from qt.panels import Panel, PanelContext, Place, Section
 from qt.panels.motion_stage_map import StageMap
@@ -215,41 +215,20 @@ class Canvas(QWidget):
             )
 
 
-class LeftSections(QToolBox):
-    """The left panel's accordion: Kivy's sections in Kivy's order, one open at a time.
+class LeftSections(LoggedSections):
+    """The left panel's accordion: Kivy's sections in Kivy's order, recorded as ``SETTINGS_SECTION``.
 
-    A person's open of a section is recorded as Kivy's ``LoggedAccordionItem``
-    records it (``SETTINGS_SECTION``, the section's item); the window's own
-    choice (``choose``) records nothing. The window's one plate map goes
-    into the open section's holder, and off screen when it has none, as
-    Kivy's ``accordion_collapse`` moves its one stage widget.
+    The window's one plate map goes into the open section's holder, and off
+    screen when it has none, as Kivy's ``accordion_collapse`` moves its one
+    stage widget.
     """
 
     def __init__(self, sections: list[Section], stage_map: StageMap) -> None:
-        super().__init__()
-        self._sections = sections
         self._stage_map = stage_map
-        self._choosing = False
-        for section in sections:
-            self.addItem(_scrolled(section.widget), section.title)
-        self.currentChanged.connect(self._opened)
+        super().__init__('SETTINGS_SECTION', sections, page=_scrolled)
         self._place_map()
 
-    def choose(self, title: str) -> bool:
-        """Open the section titled ``title``, as the window chooses; False when none has that title."""
-        for index, section in enumerate(self._sections):
-            if section.title == title:
-                self._choosing = True
-                try:
-                    self.setCurrentIndex(index)
-                finally:
-                    self._choosing = False
-                return True
-        return False
-
-    def _opened(self, index: int) -> None:
-        if not self._choosing and index >= 0:
-            gui_logger.select('SETTINGS_SECTION', self._sections[index].log_item)
+    def opened(self, index: int) -> None:
         self._place_map()
 
     def _place_map(self) -> None:

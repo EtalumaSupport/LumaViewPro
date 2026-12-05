@@ -62,7 +62,6 @@ def main() -> None:
         from qt.objective_question import ObjectiveAsker
         from qt.panels.motion_stage_map import StageMap
         from qt.panels.post_processing import PostProcessingPanel
-        from qt.panels.post_processing_cell_count import CellCountPanel
 
         question = session.objective_question
         if question is not None:
@@ -91,8 +90,13 @@ def main() -> None:
         panel = PostProcessingPanel(context)
         panel.resize(460, 900)
         panel.show()
+        tools = panel.tools
+        sections = [(section.title, section.log_item) for section in tools.sections]
+        open_at_start = tools.itemText(tools.currentIndex())
 
         panel.folder.set_folder(run_dir)
+        # Each build as a person reaches it: its section opened, then its button.
+        tools.setCurrentIndex(3)
         _press(panel, 'Z-Project')
         projected = _wait_for(app, lambda: bool(panel.work.said()), 120)
         projection_said = panel.work.said()
@@ -122,13 +126,12 @@ def main() -> None:
         _press(panel, 'Z-Project')
         refused_cleared = _wait_for(app, lambda: panel.work._detail is None, 30)
         refused_said = panel.work.said()
-        panel.close_panel()
 
-        # Object Analysis: a threshold set on the slider, the method saved
-        # and loaded back, then the stack's folder counted by it.
-        counting = CellCountPanel(context)
-        counting.resize(460, 900)
-        counting.show()
+        # Object Analysis, Post Processing's sixth section: a threshold set on
+        # the slider, the method saved and loaded back, then the stack's
+        # folder counted by it.
+        tools.setCurrentIndex(5)
+        counting = panel.object_analysis
         counting._threshold.setValue(35)
         method_file = ROOT / 'method_35.json'
         from _lumascope.modules import gui_request
@@ -151,12 +154,14 @@ def main() -> None:
         _wait_for(app, lambda: False, 0.3)
         counting.grab().save(str(SHOT.with_name(SHOT.stem + '_cell_count.png')))
         results = run_dir / 'results.csv'
-        counting.close_panel()
+        panel.close_panel()
         scheduler.shutdown()
         print(
             json.dumps(
                 {
                     'run_dir': str(run_dir),
+                    'sections': sections,
+                    'open_at_start': open_at_start,
                     'slices': [p.name for p in slices],
                     'projected': projected,
                     'projection_said': projection_said,

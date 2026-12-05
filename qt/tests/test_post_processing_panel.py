@@ -1,12 +1,12 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""The Post-processing and Object Analysis panels build from a simulated capture's files, through the API.
+"""Post Processing's sections, Object Analysis among them, build from a simulated capture's files, through the API.
 
 The drive (``post_processing_drive.py``) runs in a process of its own, in an
 installation of its own, since it brings a session up from that folder: a
-five-slice brightfield z-stack is saved, then each panel's buttons are
-pressed on the offscreen platform. What lands on disk is the API's; what the
-panel shows is its answer. The window check runs both panels in the real
-window on the native platform.
+five-slice brightfield z-stack is saved, then each section's buttons are
+pressed on the offscreen platform, its section opened first. What lands on
+disk is the API's; what the panel shows is its answer. The window check
+runs the panel in the real window on the native platform.
 """
 
 import json
@@ -57,6 +57,16 @@ def test_the_panels_build_count_and_report_on_a_saved_z_stack():
     installation = make_installation(prefix='lvp_qt_pp_test_')
     try:
         shown = _drive(installation)
+        # Kivy's six sections, in Kivy's order under Kivy's records, Create Video open at start.
+        assert shown['sections'] == [
+            ['Create Video', 'VIDEO'],
+            ['Stitch', 'STITCH'],
+            ['Composite Generation', 'COMPOSITE'],
+            ['Z-Projection', 'Z_PROJECTION'],
+            ['Quick Enhance', 'QUICK_ENHANCE'],
+            ['Object Analysis', 'OBJECT_ANALYSIS'],
+        ]
+        assert shown['open_at_start'] == 'Create Video'
         assert len(shown['slices']) == 5
         assert shown['projected'] and shown['projection_said']
         assert shown['projections'] == ['ZProject/ZStack_BF_0000_zproj_max.tiff']
@@ -85,11 +95,12 @@ def test_the_panels_build_count_and_report_on_a_saved_z_stack():
 
 
 @pytest.mark.native_windows
-def test_both_panels_open_in_the_window_and_it_closes_cleanly():
-    """Registered, both panels are built over the live session and brought to the front without a raise."""
+def test_post_processing_opens_in_the_window_and_it_closes_cleanly():
+    """Registered, Post Processing (Object Analysis among its sections) is built over the live session
+    and opened without a raise."""
     installation = make_installation(prefix='lvp_qt_pp_win_')
     try:
-        for title in ('Post-processing', 'Object Analysis'):
+        for title in ('Post Processing',):
             done = installation.run_host(
                 '--simulate', '--no-engineering', '--quit-after=4', f'--show-panel={title}'
             )

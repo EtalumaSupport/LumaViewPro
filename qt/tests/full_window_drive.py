@@ -142,17 +142,18 @@ def _scenario(host, report: dict):
     press(post, 'Z-Project')
     yield (lambda: bool(post.work.said()), 120)
     note('zproject', said=post.work.said(), folder=str(post.folder.folder()))
-    shot('post_processing', 'Post-processing')
+    shot('post_processing', 'Post Processing')
 
     # ---- Object Analysis ----
-    counting = panels['Object Analysis']
-    window.select_panel('Object Analysis')
+    counting = panels['Post Processing'].object_analysis
+    window.select_panel('Post Processing')
+    panels['Post Processing'].tools.choose('Object Analysis')
     counting._threshold.setValue(35)
     press(counting, 'Last saved')
     press(counting, 'Count folder')
     yield (lambda: bool(counting.work.said()), 120)
     note('count', said=counting.work.said())
-    shot('object_analysis', 'Object Analysis')
+    shot('object_analysis')
 
     # ---- Protocol: two steps, one scan ----
     window.select_panel('Protocol')

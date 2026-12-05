@@ -1,11 +1,17 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""The Post-processing panel: builds over a folder of captures, and Quick Enhance.
+"""The Post Processing section: builds over a folder of captures, Quick Enhance and Object Analysis.
 
-What the Kivy window's post-processing accordion offers, in one tab:
-z-projection, stitch (quality and fast preview), composites, video, and
+Kivy's ``PostProcessingAccordion``: a nested accordion of six sections in
+Kivy's order, Create Video open at start, a person's open of each recorded
+as Kivy's (``POST_PROCESSING_TOOL``, the section's item): Create Video,
+Stitch (quality and fast preview), Composite Generation, Z-Projection,
 Quick Enhance of an image or a folder, each one call to
-``session.post_processing``. Opening the last save folder is the Capture
-panel's, as it is the Kivy window's main controls'.
+``session.post_processing``, and Object Analysis
+(``qt.panels.post_processing_cell_count``). Opening the last save folder is
+the camera row's, as it is the Kivy window's.
+
+The builds are greyed while the session locks the controls; Object Analysis
+draws its own lock, as Kivy's stays live through a recording.
 
 Every build runs on the post-processing lane, where its member runs inline,
 as the Kivy window runs it, so a build that takes minutes holds neither the
@@ -24,16 +30,13 @@ from __future__ import annotations
 import pathlib
 
 import numpy as np
-from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QFileDialog,
-    QFormLayout,
-    QGroupBox,
     QHBoxLayout,
+    QLabel,
     QLineEdit,
-    QScrollArea,
     QVBoxLayout,
     QWidget,
 )
@@ -42,7 +45,9 @@ from _lumascope.modules import gui_logger, gui_request
 from _lumascope.modules.post_processing_api import ZProject
 from _lumascope.modules.stitch_mode import StitchMode
 from _lumascope.modules.ui_queue import schedule_ui, schedule_ui_latest
-from qt.panels import Panel, PanelContext
+from qt.logged_sections import LoggedSections
+from qt.panels import Panel, PanelContext, Section
+from qt.panels.post_processing_cell_count import CellCountPanel
 from qt.panels.post_processing_work import BuildWork, FolderField, button, dialog_start
 
 # How long an enhanced image stays in the live view as it is saved.
@@ -84,6 +89,23 @@ _STITCH_TIPS = {
         'Source pixels and colors are preserved either way.'
     ),
 }
+
+
+# Tall enough for the open section under the six titles.
+TOOLS_MIN_HEIGHT = 420
+
+
+def _page(*rows) -> QWidget:
+    """A section's page: ``rows`` (widgets or layouts) one under another, the rest of its height empty."""
+    page = QWidget()
+    layout = QVBoxLayout(page)
+    for row in rows:
+        if isinstance(row, QWidget):
+            layout.addWidget(row)
+        else:
+            layout.addLayout(row)
+    layout.addStretch(1)
+    return page
 
 
 class PostProcessingPanel(Panel):
@@ -150,16 +172,13 @@ class PostProcessingPanel(Panel):
         video_row.addWidget(self._overlay, 1)
         video_row.addWidget(video)
 
-        builds_box = QGroupBox('Build from the folder')
-        builds = QFormLayout(builds_box)
-        builds.addRow('Z-Projection', zproject_row)
-        builds.addRow('Stitch', stitch_row)
-        builds.addRow('Composite', composite)
-        builds.addRow('Video frames/s', self._fps)
-        builds.addRow('Video', video_row)
+        video_page = _page(QLabel('Frames/s'), self._fps, video_row)
+        stitch_page = _page(stitch_row)
+        composite_page = _page(composite)
+        zproject_page = _page(zproject_row)
 
-        enhance_box = QGroupBox('Quick Enhance')
-        enhance = QVBoxLayout(enhance_box)
+        enhance_page = QWidget()
+        enhance = QVBoxLayout(enhance_page)
         self._switches: dict[str, QCheckBox] = {}
         for step, words, tip in _ENHANCE_SWITCHES:
             switch = QCheckBox(words)
@@ -179,27 +198,36 @@ class PostProcessingPanel(Panel):
             )
         )
         enhance.addLayout(enhance_row)
+        enhance.addStretch(1)
 
-        # Everything a person works; greyed together while the session locks it.
-        self._controls = QWidget()
-        controls = QVBoxLayout(self._controls)
-        controls.setContentsMargins(0, 0, 0, 0)
-        controls.addWidget(self.folder)
-        controls.addWidget(builds_box)
-        controls.addWidget(enhance_box)
+        self.object_analysis = CellCountPanel(context)
+        self.tools = LoggedSections(
+            'POST_PROCESSING_TOOL',
+            [
+                Section('Create Video', 'VIDEO', video_page),
+                Section('Stitch', 'STITCH', stitch_page),
+                Section('Composite Generation', 'COMPOSITE', composite_page),
+                Section('Z-Projection', 'Z_PROJECTION', zproject_page),
+                Section('Quick Enhance', 'QUICK_ENHANCE', enhance_page),
+                Section('Object Analysis', 'OBJECT_ANALYSIS', self.object_analysis),
+            ],
+        )
+        self.tools.setMinimumHeight(TOOLS_MIN_HEIGHT)
+        # What a person works, greyed together while the session locks it.
+        self._locked = (
+            self.folder,
+            video_page,
+            stitch_page,
+            composite_page,
+            zproject_page,
+            enhance_page,
+        )
 
-        body = QWidget()
-        layout = QVBoxLayout(body)
-        layout.addWidget(self._controls)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(self.folder)
+        layout.addWidget(self.tools, 1)
         layout.addWidget(self.work)
-        layout.addStretch(1)
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        scroll.setWidget(body)
-        outer = QVBoxLayout(self)
-        outer.setContentsMargins(0, 0, 0, 0)
-        outer.addWidget(scroll)
 
         self.session.add_status_listener(self._status_edge)
         self.session.add_settings_listener(self._settings_stored)
@@ -305,13 +333,15 @@ class PostProcessingPanel(Panel):
 
     def redraw(self) -> None:
         session = self.session
-        lock = session.controls_lock
-        self._controls.setEnabled(not lock.controls_locked)
+        locked = session.controls_lock.controls_locked
+        for widget in self._locked:
+            widget.setEnabled(not locked)
         for step, switch in self._switches.items():
             switch.setChecked(bool(session.setting(f'quick_enhance.{step}')))
 
         self.work.redraw()
 
     def close_panel(self) -> None:
+        self.object_analysis.close_panel()
         self.session.remove_status_listener(self._status_edge)
         self.session.remove_settings_listener(self._settings_stored)
