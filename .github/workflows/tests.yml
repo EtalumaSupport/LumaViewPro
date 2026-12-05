@@ -89,6 +89,10 @@ jobs:
       # skips a line whose marker is false on its own host, so on this Linux
       # runner it would never audit pywin32 or the kivy-deps the Windows
       # installer ships. --no-deps: each lock already names every package.
+      # A package the lock forks by marker (kivy-deps-angle, one version below
+      # Python 3.14 and one from it) is two lines once the markers go, and
+      # pip-audit refuses a file naming a package twice, so the lines are
+      # audited in rounds: a package's Nth line goes in round N.
       # Only the nightly's call passes a ref, so only it audits the dev lock.
       - name: Audit
         run: |
@@ -96,9 +100,12 @@ jobs:
           if [ -n "${{ inputs.ref }}" ]; then files="$files requirements-dev.txt"; fi
           rc=0
           for f in $files; do
-            grep -E '^[A-Za-z0-9]' "$f" | sed -E 's/ *;.*$//' > "$RUNNER_TEMP/$f"
-            echo "== $f: $(wc -l < "$RUNNER_TEMP/$f") packages"
-            pip-audit --no-deps --disable-pip -r "$RUNNER_TEMP/$f" || rc=1
+            grep -E '^[A-Za-z0-9]' "$f" | sed -E 's/ *;.*$//' \
+              | awk -v out="$RUNNER_TEMP/$f" '{name = tolower($0); sub(/==.*/, "", name); print > (out "." (++seen[name]))}'
+            for part in "$RUNNER_TEMP/$f".*; do
+              echo "== $f, round ${part##*.}: $(wc -l < "$part") packages"
+              pip-audit --no-deps --disable-pip -r "$part" || rc=1
+            done
           done
           exit $rc
 
