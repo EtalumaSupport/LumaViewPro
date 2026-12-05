@@ -24,11 +24,13 @@ from __future__ import annotations
 
 import dataclasses
 import math
+from pathlib import Path
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from PySide6.QtWidgets import QLabel, QPushButton, QVBoxLayout, QWidget
 
+from _lumascope.lib.build_files import build_file
 from _lumascope.modules import gui_logger, gui_request, live_work, wall_time
 from _lumascope.modules.run_events import RunEvents
 from _lumascope.modules.timedelta_formatter import strfdelta
@@ -40,6 +42,9 @@ if TYPE_CHECKING:
     from _lumascope.modules.protocol import Protocol
     from _lumascope.modules.sequenced_capture_runner import RunProgress
     from qt.panels.protocol import ProtocolPanel
+
+# A running scan's or protocol's background, as Kivy's.
+_ABORT_BACKGROUND = Path(build_file('data/icons/abort_protocol_background.png')).as_posix()
 
 # How often the buttons are redrawn while one of this panel's runs is live
 # or its files drain: the countdown's and the pending count's tick.
@@ -56,6 +61,7 @@ class _RunButton:
     running_text: str
     tooltip: str
     height: int
+    abort_background: bool  # drawn red while running, as Kivy's abort texture
 
 
 # In Kivy's footer order, top to bottom; the Execute Protocol heading goes above Run One Scan.
@@ -69,6 +75,7 @@ _BUTTONS = (
         'Running Autofocus Scan',
         'Perform autofocus on all Steps\nand save focus for each Step\nno images are saved ',
         30,
+        False,
     ),
     _RunButton(
         'scan',
@@ -79,6 +86,7 @@ _BUTTONS = (
         'Abort One Scan',
         'Acquire one Interval of data',
         30,
+        True,
     ),
     _RunButton(
         'protocol',
@@ -89,6 +97,7 @@ _BUTTONS = (
         '',
         'Initiate complete Protocol for the full Duration',
         60,
+        True,
     ),
 )
 
@@ -155,6 +164,11 @@ class ProtocolRuns(QWidget):
             button.setCheckable(True)
             button.setToolTip(look.tooltip)
             button.setFixedHeight(look.height)
+            if look.abort_background:
+                # Checked is running: Kivy's red abort texture behind the words.
+                button.setStyleSheet(
+                    f'QPushButton:checked {{ border-image: url({_ABORT_BACKGROUND}); }}'
+                )
             button.clicked.connect(lambda _checked=False, look=look: self._pressed(look))
             self._buttons[look.trigger] = button
             column.addWidget(narrow(button))

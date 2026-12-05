@@ -238,6 +238,14 @@ def main() -> None:
         report['editing_locked_while_live'] = not panel.add_button.isEnabled()
         report['protocol_button_while_scan'] = panel.runs._buttons['protocol'].isEnabled()
         page.grab().save(str(SHOTS / 'protocol_panel_running.png'))
+
+        # The running button's colour, at its left edge, clear of the words.
+        def edge_colour(button) -> list[int]:
+            pixel = button.grab().toImage().pixelColor(4, button.height() // 2)
+            return [pixel.red(), pixel.green(), pixel.blue()]
+
+        report['scan_edge_while_live'] = edge_colour(panel.runs._buttons['scan'])
+        report['autofocus_edge_idle'] = edge_colour(panel.runs._buttons['autofocus_scan'])
         report['scan_ended'] = pump_until(
             lambda: panel.runs._buttons['scan'].text() == 'Run One Scan', 120
         )

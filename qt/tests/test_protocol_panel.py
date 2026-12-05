@@ -162,6 +162,11 @@ def test_the_protocol_panel_edits_saves_runs_and_stops_through_the_session():
         assert report['scan_text_while_live'].startswith('Abort One Scan')
         assert report['editing_locked_while_live']
         assert not report['protocol_button_while_scan']
+        # A running scan's button is drawn red, Kivy's abort texture (P61); an idle one is not.
+        red, green, blue = report['scan_edge_while_live']
+        assert red > 150 and red > 2 * green and red > 2 * blue
+        red, green, blue = report['autofocus_edge_idle']
+        assert not (red > 150 and red > 2 * green and red > 2 * blue)
         assert report['scan_ended']
         # The run's end is the engine's to tell; one that ended as asked is told nothing.
         assert report['scan_status'] == 'completed' and report['scan_outcomes'] == []
