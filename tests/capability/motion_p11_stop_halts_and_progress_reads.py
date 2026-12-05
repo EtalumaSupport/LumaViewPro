@@ -154,7 +154,8 @@ def _stop_mid_move(session):
     part_way = low + 0.3 * (target - low)
     reached = threading.Event()
 
-    def seen(axis, position):
+    def seen(changed):
+        axis, position = changed.axis, changed.axis_position
         if axis == 'X' and position.position_um is not None and position.position_um > part_way:
             reached.set()
 

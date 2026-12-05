@@ -297,7 +297,8 @@ Each change the scope makes is delivered to the listeners registered for it,
 and over REST as an event on the event stream -- but a live frame, which the
 live view carries, and a run's `frame_captured`, whose images are its files. The
 [events table](../api-reference.md#events) lists every event, the member that
-delivers it, its record (the callback's arguments, in order) and how it
+delivers it, its record (the one argument a listener is handed; the run
+state's listener is handed none and reads `status`) and how it
 reaches a REST client. Each `add_*_listener` has its `remove_*_listener`.
 
 ```python
@@ -305,8 +306,8 @@ import threading
 
 settled = threading.Event()
 
-def on_position(axis, at):
-    if axis == 'Z' and at.state == 'idle':
+def on_position(changed):
+    if changed.axis == 'Z' and changed.axis_position.state == 'idle':
         settled.set()
 
 scope.motion.add_position_listener(on_position)

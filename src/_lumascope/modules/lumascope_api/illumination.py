@@ -1904,20 +1904,16 @@ class IlluminationAPI:
 
     # --- Listeners ---
     @api(in_process=True, event=LedReading)
-    def add_led_listener(
-        self, listener: Callable[[int, str | None, LedState, float | None], None]
-    ) -> None:
+    def add_led_listener(self, listener: Callable[[LedReading], None]) -> None:
         """Register a callback for LED state changes.
 
-        The listener is called with the changed address's reading,
-        ``(address, channel, state, illumination_ma)`` as ``LedReading``
-        holds them, whenever any LED address changes state. It fires from
-        the thread that caused the change, so listeners **must** hand any
-        UI work to their own UI thread.
+        The listener is called with the changed address's ``LedReading``
+        whenever any LED address changes state. It fires from the thread
+        that caused the change, so listeners **must** hand any UI work to
+        their own UI thread.
 
         Args:
-            listener: ``callable(address: int, channel: str | None, state:
-                LedState, illumination_ma: float | None)``
+            listener: ``callable(reading: LedReading)``
 
         Raises:
             Nothing.
@@ -1926,9 +1922,7 @@ class IlluminationAPI:
             self._led_listeners.append(listener)
 
     @api(in_process=True)
-    def remove_led_listener(
-        self, listener: Callable[[int, str | None, LedState, float | None], None]
-    ) -> None:
+    def remove_led_listener(self, listener: Callable[[LedReading], None]) -> None:
         """Unregister an LED listener.
 
         Args:
@@ -1950,11 +1944,4 @@ class IlluminationAPI:
 
         with self._led_listeners_lock:
             listeners = list(self._led_listeners)
-        notifications.tell_listeners(
-            listeners,
-            reading.address,
-            reading.channel,
-            reading.state,
-            reading.illumination_ma,
-            category='Illumination',
-        )
+        notifications.tell_listeners(listeners, reading, category='Illumination')

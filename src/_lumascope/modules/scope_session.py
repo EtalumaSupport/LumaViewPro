@@ -4738,7 +4738,9 @@ class ScopeSession:
         from _lumascope.modules.notification_center import notifications
 
         notifications.tell_listeners(
-            list(self._shown_channel_listeners), channel, lit, category='Illumination'
+            list(self._shown_channel_listeners),
+            ShownChannel(channel=channel, lit=lit),
+            category='Illumination',
         )
 
     def _step_lit_by_run(self, channel: str) -> None:
@@ -4965,17 +4967,18 @@ class ScopeSession:
         return self.shown_channel
 
     @api(in_process=True, event=SettingsChanged)
-    def add_settings_listener(self, listener: Callable[[tuple[str, ...]], None]) -> None:
-        """Call ``listener(paths)`` after each write that stores settings.
+    def add_settings_listener(self, listener: Callable[[SettingsChanged], None]) -> None:
+        """Call ``listener(changed)`` after each write that stores settings.
 
         Whoever wrote them -- the GUI, a client, a script, the camera
         storing what it applied.
 
         Args:
-            listener: Called as ``listener(paths)``, ``paths`` every
-                dotted path that write stored: a member that writes several
-                settings calls once. Called on the writer's thread, outside
-                the settings lock, so a GUI listener schedules its drawing.
+            listener: Called as ``listener(changed)``, a ``SettingsChanged``
+                whose ``paths`` are every dotted path that write stored: a
+                member that writes several settings calls once. Called on
+                the writer's thread, outside the settings lock, so a GUI
+                listener schedules its drawing.
 
         Raises:
             Nothing.
@@ -4983,7 +4986,7 @@ class ScopeSession:
         self._settings_listeners.append(listener)
 
     @api(in_process=True)
-    def remove_settings_listener(self, listener: Callable[[tuple[str, ...]], None]) -> None:
+    def remove_settings_listener(self, listener: Callable[[SettingsChanged], None]) -> None:
         """Stop telling ``listener``; a listener never added is a no-op.
 
         Args:
@@ -4998,11 +5001,13 @@ class ScopeSession:
     def _tell_settings_changed(self, paths: tuple[str, ...]) -> None:
         from _lumascope.modules.notification_center import notifications
 
-        notifications.tell_listeners(list(self._settings_listeners), paths, category='Settings')
+        notifications.tell_listeners(
+            list(self._settings_listeners), SettingsChanged(paths), category='Settings'
+        )
 
     @api(in_process=True, event=ShownChannel)
-    def add_shown_channel_listener(self, listener: Callable[[str, bool], None]) -> None:
-        """Tell ``listener`` ``(channel, lit)`` each time the shown channel moves, or the session lights or darkens it.
+    def add_shown_channel_listener(self, listener: Callable[[ShownChannel], None]) -> None:
+        """Tell ``listener`` the ``ShownChannel`` each time the shown channel moves, or the session lights or darkens it.
 
         The session's own acts are told: ``show_channel``,
         ``light_shown_channel`` and ``go_to_step``, and a run's step when it
@@ -5011,9 +5016,9 @@ class ScopeSession:
         (``scope.illumination.add_led_listener``).
 
         Args:
-            listener: Called as ``listener(channel, lit)``, the channel now
-                shown and whether its LED is lit, on the thread that changed
-                it, so a GUI listener schedules its drawing.
+            listener: Called as ``listener(shown)``, the ``ShownChannel``
+                now shown and whether its LED is lit, on the thread that
+                changed it, so a GUI listener schedules its drawing.
 
         Raises:
             Nothing.
@@ -5021,7 +5026,7 @@ class ScopeSession:
         self._shown_channel_listeners.append(listener)
 
     @api(in_process=True)
-    def remove_shown_channel_listener(self, listener: Callable[[str, bool], None]) -> None:
+    def remove_shown_channel_listener(self, listener: Callable[[ShownChannel], None]) -> None:
         """Stop telling ``listener``; a listener never added is a no-op.
 
         Args:

@@ -118,7 +118,6 @@ NaN stays a NaN, and a key keeps its type.
 - [`FocusFailure`](#FocusFailure)
 - [`Frame`](#Frame)
 - [`FrameCaptured`](#FrameCaptured)
-- [`FrameDelivered`](#FrameDelivered)
 - [`FramePointPlate`](#FramePointPlate)
 - [`FrameRecord`](#FrameRecord)
 - [`FrameRule`](#FrameRule)
@@ -376,8 +375,8 @@ Session things are its members; hardware is `scope`
 |---|---|
 | [`acting_in_control`](#ScopeSession.acting_in_control) | Act in the control session named by its id for the length of a `with` block. |
 | [`add_outcome_listener`](#ScopeSession.add_outcome_listener) | Hear every outcome the scope reports from now on. |
-| [`add_settings_listener`](#ScopeSession.add_settings_listener) | Call `listener(paths)` after each write that stores settings. |
-| [`add_shown_channel_listener`](#ScopeSession.add_shown_channel_listener) | Tell `listener` `(channel, lit)` each time the shown channel moves, or the session lights or darkens it. |
+| [`add_settings_listener`](#ScopeSession.add_settings_listener) | Call `listener(changed)` after each write that stores settings. |
+| [`add_shown_channel_listener`](#ScopeSession.add_shown_channel_listener) | Tell `listener` the `ShownChannel` each time the shown channel moves, or the session lights or darkens it. |
 | [`add_status_listener`](#ScopeSession.add_status_listener) | Call `listener()` once now and again at each change of `status`'s run state. |
 | [`add_step`](#ScopeSession.add_step) | Add a step to `protocol` from this session's settings and live position. |
 | [`app_version`](#ScopeSession.app_version) | The application's version, `4.0.0-beta36`; None where the build has none. |
@@ -556,32 +555,32 @@ per process. `shutdown()` removes the listener.
 ### `ScopeSession.add_settings_listener`
 
 ```python
-def add_settings_listener(self, listener: Callable[[tuple[str, ...]], None]) -> None
+def add_settings_listener(self, listener: Callable[[SettingsChanged], None]) -> None
 ```
 
 Marks: in-process; event: [`SettingsChanged`](#SettingsChanged).  
 Raises nothing.
 
-Call `listener(paths)` after each write that stores settings.
+Call `listener(changed)` after each write that stores settings.
 
 Whoever wrote them -- the GUI, a client, a script, the camera
 storing what it applied.
 
 **Args**
 
-- `listener`: Called as `listener(paths)`, `paths` every dotted path that write stored: a member that writes several settings calls once. Called on the writer's thread, outside the settings lock, so a GUI listener schedules its drawing.
+- `listener`: Called as `listener(changed)`, a `SettingsChanged` whose `paths` are every dotted path that write stored: a member that writes several settings calls once. Called on the writer's thread, outside the settings lock, so a GUI listener schedules its drawing.
 
 <a id="ScopeSession.add_shown_channel_listener"></a>
 ### `ScopeSession.add_shown_channel_listener`
 
 ```python
-def add_shown_channel_listener(self, listener: Callable[[str, bool], None]) -> None
+def add_shown_channel_listener(self, listener: Callable[[ShownChannel], None]) -> None
 ```
 
 Marks: in-process; event: [`ShownChannel`](#ShownChannel).  
 Raises nothing.
 
-Tell `listener` `(channel, lit)` each time the shown channel moves, or the session lights or darkens it.
+Tell `listener` the `ShownChannel` each time the shown channel moves, or the session lights or darkens it.
 
 The session's own acts are told: `show_channel`,
 `light_shown_channel` and `go_to_step`, and a run's step when it
@@ -591,7 +590,7 @@ LED write, a run's light, its end policy -- is an `led` event
 
 **Args**
 
-- `listener`: Called as `listener(channel, lit)`, the channel now shown and whether its LED is lit, on the thread that changed it, so a GUI listener schedules its drawing.
+- `listener`: Called as `listener(shown)`, the `ShownChannel` now shown and whether its LED is lit, on the thread that changed it, so a GUI listener schedules its drawing.
 
 <a id="ScopeSession.add_status_listener"></a>
 ### `ScopeSession.add_status_listener`
@@ -2493,7 +2492,7 @@ Stop `listener` hearing outcomes; a listener never added is a no-op.
 ### `ScopeSession.remove_settings_listener`
 
 ```python
-def remove_settings_listener(self, listener: Callable[[tuple[str, ...]], None]) -> None
+def remove_settings_listener(self, listener: Callable[[SettingsChanged], None]) -> None
 ```
 
 Marks: in-process.  
@@ -2509,7 +2508,10 @@ Stop telling `listener`; a listener never added is a no-op.
 ### `ScopeSession.remove_shown_channel_listener`
 
 ```python
-def remove_shown_channel_listener(self, listener: Callable[[str, bool], None]) -> None
+def remove_shown_channel_listener(
+    self,
+    listener: Callable[[ShownChannel], None],
+) -> None
 ```
 
 Marks: in-process.  
@@ -6132,10 +6134,7 @@ listener registry.
 ### `IlluminationAPI.add_led_listener`
 
 ```python
-def add_led_listener(
-    self,
-    listener: Callable[[int, str | None, LedState, float | None], None],
-) -> None
+def add_led_listener(self, listener: Callable[[LedReading], None]) -> None
 ```
 
 Marks: in-process; event: [`LedReading`](#LedReading).  
@@ -6143,15 +6142,14 @@ Raises nothing.
 
 Register a callback for LED state changes.
 
-The listener is called with the changed address's reading,
-`(address, channel, state, illumination_ma)` as `LedReading`
-holds them, whenever any LED address changes state. It fires from
-the thread that caused the change, so listeners **must** hand any
-UI work to their own UI thread.
+The listener is called with the changed address's `LedReading`
+whenever any LED address changes state. It fires from the thread
+that caused the change, so listeners **must** hand any UI work to
+their own UI thread.
 
 **Args**
 
-- `listener`: `callable(address: int, channel: str | None, state: LedState, illumination_ma: float | None)`
+- `listener`: `callable(reading: LedReading)`
 
 <a id="IlluminationAPI.led_off"></a>
 ### `IlluminationAPI.led_off`
@@ -6287,10 +6285,7 @@ nothing is believed lit.
 ### `IlluminationAPI.remove_led_listener`
 
 ```python
-def remove_led_listener(
-    self,
-    listener: Callable[[int, str | None, LedState, float | None], None],
-) -> None
+def remove_led_listener(self, listener: Callable[[LedReading], None]) -> None
 ```
 
 Marks: in-process.  
@@ -6369,7 +6364,7 @@ def add_frame_listener(
 ) -> None
 ```
 
-Marks: in-process; event: [`FrameDelivered`](#FrameDelivered).
+Marks: in-process; event: [`Frame`](#Frame).
 
 Call `listener(frame)` with every frame the camera delivers.
 
@@ -6687,10 +6682,7 @@ form, `move_*` or `home`, waits and is in-process only.
 ### `MotionAPI.add_position_listener`
 
 ```python
-def add_position_listener(
-    self,
-    listener: Callable[[StageAxis, AxisPosition], None],
-) -> None
+def add_position_listener(self, listener: Callable[[PositionChanged], None]) -> None
 ```
 
 Marks: in-process; event: [`PositionChanged`](#PositionChanged).  
@@ -6698,8 +6690,8 @@ Raises nothing.
 
 Register a callback for position/state changes on a stage axis: X, Y or Z.
 
-The listener is called with `(axis, AxisPosition)` whenever the
-position cache or axis state changes: the axis's state and its
+The listener is called with a `PositionChanged` whenever the
+position cache or axis state changes: the axis, its state and its
 polled position as `axis_positions` answers them then, from the
 same snapshot -- not the target, and no position (None) while the
 axis is HOMING or UNKNOWN. The turret's changes go to
@@ -6709,13 +6701,13 @@ hand any UI work to their own UI thread.
 
 **Args**
 
-- `listener`: `callable(axis: StageAxis, at: AxisPosition)`
+- `listener`: `callable(changed: PositionChanged)`
 
 <a id="MotionAPI.add_turret_listener"></a>
 ### `MotionAPI.add_turret_listener`
 
 ```python
-def add_turret_listener(self, listener: Callable[[TurretStatus], None]) -> None
+def add_turret_listener(self, listener: Callable[[TurretChanged], None]) -> None
 ```
 
 Marks: in-process; event: [`TurretChanged`](#TurretChanged).  
@@ -6723,18 +6715,19 @@ Raises nothing.
 
 Register a callback for each change of the turret's state or slot.
 
-The listener is called with the `TurretStatus` that
-`turret_status` answers then: on each change of the turret's state
-(homing, moving, idle, unknown), on each read the motion monitor
-makes of it while it turns, and once the slot a turret command
-reached is recorded, which is after the turret says idle. It fires
+The listener is called with a `TurretChanged` holding the
+`TurretStatus` that `turret_status` answers then: on each
+change of the turret's state (homing, moving, idle, unknown), on
+each read the motion monitor makes of it while it turns, and once
+the slot a turret command reached is recorded, which is after the
+turret says idle. It fires
 from the thread that caused the change, so listeners **must**
 hand any UI work to their own UI thread. Never called on a
 scope with no turret.
 
 **Args**
 
-- `listener`: `callable(at: TurretStatus)`
+- `listener`: `callable(changed: TurretChanged)`
 
 <a id="MotionAPI.axes_without_position"></a>
 ### `MotionAPI.axes_without_position`
@@ -7784,10 +7777,7 @@ frozenset[Interlock]: The open interlocks.
 ### `MotionAPI.remove_position_listener`
 
 ```python
-def remove_position_listener(
-    self,
-    listener: Callable[[StageAxis, AxisPosition], None],
-) -> None
+def remove_position_listener(self, listener: Callable[[PositionChanged], None]) -> None
 ```
 
 Marks: in-process.  
@@ -7803,7 +7793,7 @@ Unregister a position listener.
 ### `MotionAPI.remove_turret_listener`
 
 ```python
-def remove_turret_listener(self, listener: Callable[[TurretStatus], None]) -> None
+def remove_turret_listener(self, listener: Callable[[TurretChanged], None]) -> None
 ```
 
 Marks: in-process.  
@@ -9319,8 +9309,7 @@ An axis's travel, in um: a move outside it is refused.
 
 A record ([`to_dict()`](#to_dict)).  
 Returned by: [`MotionAPI.axis_positions`](#MotionAPI.axis_positions).  
-Held in: [`PositionChanged.axis_position`](#PositionChanged.axis_position), [`Status.axes`](#Status.axes).  
-Handed to a callback of: [`MotionAPI.add_position_listener`](#MotionAPI.add_position_listener), [`MotionAPI.remove_position_listener`](#MotionAPI.remove_position_listener).
+Held in: [`PositionChanged.axis_position`](#PositionChanged.axis_position), [`Status.axes`](#Status.axes).
 
 One stage axis's state and its position, read together: X, Y or Z.
 
@@ -10094,9 +10083,9 @@ One step whose autofocus did not focus; the run went on at its fallback Z.
 ## `lumascope.Frame`
 
 In-process only: `image` has no wire form.  
-Held in: [`FrameDelivered.frame`](#FrameDelivered.frame).  
 Taken by: [`ImagingAPI.judge_frame`](#ImagingAPI.judge_frame), [`SimulationAPI.exposed_under`](#SimulationAPI.exposed_under).  
-Handed to a callback of: [`ImagingAPI.add_frame_listener`](#ImagingAPI.add_frame_listener), [`ImagingAPI.remove_frame_listener`](#ImagingAPI.remove_frame_listener), [`LiveProcessingRegistry.register`](#LiveProcessingRegistry.register).
+Handed to a callback of: [`ImagingAPI.remove_frame_listener`](#ImagingAPI.remove_frame_listener), [`LiveProcessingRegistry.register`](#LiveProcessingRegistry.register).  
+Delivered by: [`ImagingAPI.add_frame_listener`](#ImagingAPI.add_frame_listener).
 
 One delivered frame and the facts known when it was stored.
 
@@ -10131,18 +10120,6 @@ A `frame_captured` event, sent for each frame whose write the run's writer has t
 - <a id="FrameCaptured.frame_significant_bits"></a>`frame_significant_bits`: `int` -- The depth each summed frame was delivered at; with `frames_summed` it gives the sum's depth and full scale.
 - <a id="FrameCaptured.frames_summed"></a>`frames_summed`: `int` -- How many frames are summed into `image`; 1 for a single frame.
 - <a id="FrameCaptured.image"></a>`image`: `np.ndarray` -- The frame as its file gets it, a sum when summing; read-only.
-
-<a id="FrameDelivered"></a>
-## `lumascope.FrameDelivered`
-
-In-process only: `Frame.image` has no wire form.  
-Delivered by: [`ImagingAPI.add_frame_listener`](#ImagingAPI.add_frame_listener).
-
-A frame the camera delivered.
-
-**Fields**
-
-- <a id="FrameDelivered.frame"></a>`frame`: `Frame` -- The frame's `Frame` record: the read-only image, its arrival number and times, its depth, and its chunk data when the camera sends any.
 
 <a id="FramePointPlate"></a>
 ## `lumascope.FramePointPlate`
@@ -10523,6 +10500,7 @@ peripheral).
 A record ([`to_dict()`](#to_dict)).  
 Returned by: [`IlluminationAPI.led_states`](#IlluminationAPI.led_states).  
 Taken by: [`IlluminationAPI.restore_led_state`](#IlluminationAPI.restore_led_state).  
+Handed to a callback of: [`IlluminationAPI.remove_led_listener`](#IlluminationAPI.remove_led_listener).  
 Delivered by: [`IlluminationAPI.add_led_listener`](#IlluminationAPI.add_led_listener).
 
 One LED address: the channel it lights, what it is doing, and its current.
@@ -11110,6 +11088,7 @@ A loaded plugin, for health reports.
 ## `lumascope.PositionChanged`
 
 A record ([`to_dict()`](#to_dict)).  
+Handed to a callback of: [`MotionAPI.remove_position_listener`](#MotionAPI.remove_position_listener).  
 Delivered by: [`MotionAPI.add_position_listener`](#MotionAPI.add_position_listener).
 
 A position event: a stage axis, and its state and position as `axis_positions` answers.
@@ -12708,6 +12687,7 @@ Serve on this thread until the close: SIGINT, SIGTERM or `close()`, on the socke
 ## `lumascope.SettingsChanged`
 
 A record ([`to_dict()`](#to_dict)).  
+Handed to a callback of: [`ScopeSession.remove_settings_listener`](#ScopeSession.remove_settings_listener).  
 Delivered by: [`ScopeSession.add_settings_listener`](#ScopeSession.add_settings_listener).
 
 Settings one write stored, told once the write has finished.
@@ -12737,6 +12717,7 @@ save over the file until the person decides what happens to it.
 
 A record ([`to_dict()`](#to_dict)).  
 Returned by: [`ScopeSession.light_shown_channel`](#ScopeSession.light_shown_channel), [`ScopeSession.show_channel`](#ScopeSession.show_channel), [`ScopeSession.shown_channel`](#ScopeSession.shown_channel).  
+Handed to a callback of: [`ScopeSession.remove_shown_channel_listener`](#ScopeSession.remove_shown_channel_listener).  
 Delivered by: [`ScopeSession.add_shown_channel_listener`](#ScopeSession.add_shown_channel_listener).
 
 The channel the scope shows: the channel whose camera settings are on
@@ -13185,6 +13166,7 @@ The tiling grids an installation offers.
 ## `lumascope.TurretChanged`
 
 A record ([`to_dict()`](#to_dict)).  
+Handed to a callback of: [`MotionAPI.remove_turret_listener`](#MotionAPI.remove_turret_listener).  
 Delivered by: [`MotionAPI.add_turret_listener`](#MotionAPI.add_turret_listener).
 
 A turret event: its state and slot as `turret_status` answers.
@@ -13221,8 +13203,7 @@ to one of these steps are refused.
 
 A record ([`to_dict()`](#to_dict)).  
 Returned by: [`MotionAPI.turret_status`](#MotionAPI.turret_status).  
-Held in: [`Status.turret`](#Status.turret), [`TurretChanged.status`](#TurretChanged.status).  
-Handed to a callback of: [`MotionAPI.add_turret_listener`](#MotionAPI.add_turret_listener), [`MotionAPI.remove_turret_listener`](#MotionAPI.remove_turret_listener).
+Held in: [`Status.turret`](#Status.turret), [`TurretChanged.status`](#TurretChanged.status).
 
 The turret's state and the slot in the light path, read together.
 
@@ -14027,8 +14008,7 @@ all (the FX2's LED peripheral) answers None.
 <a id="LedState"></a>
 ### `lumascope.LedState`
 
-Held in: [`LedReading.state`](#LedReading.state).  
-Handed to a callback of: [`IlluminationAPI.add_led_listener`](#IlluminationAPI.add_led_listener), [`IlluminationAPI.remove_led_listener`](#IlluminationAPI.remove_led_listener).
+Held in: [`LedReading.state`](#LedReading.state).
 
 What an LED address is doing, as far as the API can vouch for it.
 
@@ -14411,8 +14391,7 @@ The slide a simulated scope is brought up with.
 
 Returned by: [`MotionAPI.axis_positions`](#MotionAPI.axis_positions), [`MotionAPI.positions_to_keep`](#MotionAPI.positions_to_keep), [`MotionAPI.target_positions`](#MotionAPI.target_positions).  
 Held in: [`MissingPart.axis`](#MissingPart.axis), [`PositionChanged.axis`](#PositionChanged.axis), [`Status.axes`](#Status.axes).  
-Taken by: [`MotionAPI.jog_step_um`](#MotionAPI.jog_step_um), [`MotionAPI.positions_to_keep`](#MotionAPI.positions_to_keep), [`MotionAPI.start_jog`](#MotionAPI.start_jog), [`ScopeSession.save_bookmark`](#ScopeSession.save_bookmark), [`ScopeSession.start_go_to_bookmark`](#ScopeSession.start_go_to_bookmark).  
-Handed to a callback of: [`MotionAPI.add_position_listener`](#MotionAPI.add_position_listener), [`MotionAPI.remove_position_listener`](#MotionAPI.remove_position_listener).
+Taken by: [`MotionAPI.jog_step_um`](#MotionAPI.jog_step_um), [`MotionAPI.positions_to_keep`](#MotionAPI.positions_to_keep), [`MotionAPI.start_jog`](#MotionAPI.start_jog), [`ScopeSession.save_bookmark`](#ScopeSession.save_bookmark), [`ScopeSession.start_go_to_bookmark`](#ScopeSession.start_go_to_bookmark).
 
 A stage axis, X, Y or Z: an axis with a position in um.
 
@@ -17084,12 +17063,12 @@ Each member's route. The server's own (jobs, handles, events, the live view, fil
 
 How a listener is registered is in [Events and listeners](guide/python.md#events-and-listeners), and how REST carries an event in [The event stream](guide/rest.md#the-event-stream).
 
-Each event, the member or `RunEvents` field that delivers it, its record (whose fields are the callback's arguments, in order), and what carries it to a REST client.
+Each event, the member or `RunEvents` field that delivers it, its record (the one argument its callback is handed; the status listener's is handed none and reads `status`), and what carries it to a REST client.
 
 | Event | Delivered by | Record | Over REST |
 |---|---|---|---|
 | `files_written` | [`RunEvents.files_written`](#RunEvents.files_written) | [`FilesWritten`](#FilesWritten) | event stream |
-| `frame` | [`ImagingAPI.add_frame_listener`](#ImagingAPI.add_frame_listener) | [`FrameDelivered`](#FrameDelivered) | live view ([The live view and files](guide/rest.md#the-live-view-and-files)) |
+| `frame` | [`ImagingAPI.add_frame_listener`](#ImagingAPI.add_frame_listener) | [`Frame`](#Frame) | live view ([The live view and files](guide/rest.md#the-live-view-and-files)) |
 | `frame_captured` | [`RunEvents.frame_captured`](#RunEvents.frame_captured) | [`FrameCaptured`](#FrameCaptured) | not sent; a run's images are its files ([The live view and files](guide/rest.md#the-live-view-and-files)) |
 | `led` | [`IlluminationAPI.add_led_listener`](#IlluminationAPI.add_led_listener) | [`LedReading`](#LedReading) | event stream |
 | `outcome` | [`ScopeSession.add_outcome_listener`](#ScopeSession.add_outcome_listener) | [`Notification`](#Notification) | event stream |

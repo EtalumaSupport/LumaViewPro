@@ -44,7 +44,9 @@ class TestLEDListener:
 
     def test_listener_fires_on_led_on(self, scope):
         events = []
-        scope.illumination.add_led_listener(lambda a, n, st, m: events.append((a, n, st, m)))
+        scope.illumination.add_led_listener(
+            lambda r: events.append((r.address, r.channel, r.state, r.illumination_ma))
+        )
         scope.illumination.led_on_by_address(0, 100)
         assert len(events) == 1
         address, _name, state, illumination_ma = events[0]
@@ -53,7 +55,9 @@ class TestLEDListener:
     def test_listener_fires_on_led_off(self, scope):
         events = []
         scope.illumination.led_on_by_address(0, 100)
-        scope.illumination.add_led_listener(lambda a, n, st, m: events.append((a, n, st, m)))
+        scope.illumination.add_led_listener(
+            lambda r: events.append((r.address, r.channel, r.state, r.illumination_ma))
+        )
         scope.illumination.led_off_by_address(0)
         assert len(events) == 1
         assert (events[0][0], events[0][2]) == (0, LedState.DARK)
@@ -62,7 +66,9 @@ class TestLEDListener:
         events = []
         scope.illumination.led_on_by_address(0, 100)
         scope.illumination.led_on_by_address(1, 50)
-        scope.illumination.add_led_listener(lambda a, n, st, m: events.append((a, n, st, m)))
+        scope.illumination.add_led_listener(
+            lambda r: events.append((r.address, r.channel, r.state, r.illumination_ma))
+        )
         scope.illumination.leds_off()
         # One event per board address, every one dark.
         board = [r.address for r in scope.illumination.led_states]
@@ -73,13 +79,15 @@ class TestLEDListener:
         """When led_on is called with same params (skip-check), no listener fires."""
         scope.illumination.led_on_by_address(0, 100)
         events = []
-        scope.illumination.add_led_listener(lambda a, n, st, m: events.append((a, n, st, m)))
+        scope.illumination.add_led_listener(
+            lambda r: events.append((r.address, r.channel, r.state, r.illumination_ma))
+        )
         scope.illumination.led_on_by_address(0, 100)  # redundant -- should skip
         assert len(events) == 0
 
     def test_remove_listener(self, scope):
         events = []
-        listener = lambda a, n, st, m: events.append((a, n, st, m))
+        listener = lambda r: events.append((r.address, r.channel, r.state, r.illumination_ma))
         scope.illumination.add_led_listener(listener)
         scope.illumination.remove_led_listener(listener)
         scope.illumination.led_on_by_address(0, 100)
@@ -88,7 +96,7 @@ class TestLEDListener:
     def test_listener_exception_does_not_propagate(self, scope):
         """A broken listener must not prevent the LED command from succeeding."""
 
-        def bad_listener(a, n, st, m):
+        def bad_listener(reading):
             raise RuntimeError('broken listener')
 
         scope.illumination.add_led_listener(bad_listener)
@@ -103,7 +111,7 @@ class TestLEDListener:
         events = []
         lock = threading.Lock()
 
-        def listener(a, n, st, m):
+        def listener(reading):
             with lock:
                 events.append(threading.current_thread().name)
 

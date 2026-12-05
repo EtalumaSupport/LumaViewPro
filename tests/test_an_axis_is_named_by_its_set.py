@@ -35,7 +35,7 @@ def session(tmp_path):
 def test_the_answers_name_their_axes_by_the_members(session):
     motion = session.scope.motion
     seen = []
-    motion.add_position_listener(lambda axis, at: seen.append(axis))
+    motion.add_position_listener(lambda changed: seen.append(changed.axis))
     motion.move_z(motion.target_positions['Z'] + 1.0)
     motion.wait_until_finished_moving()
 

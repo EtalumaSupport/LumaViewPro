@@ -143,7 +143,8 @@ def test_a_stop_during_the_put_back_leaves_every_axis_known(session):
     scope.motion._driver.set_timing_mode('realistic')
     seen = []
 
-    def stop_once_the_put_back_moves(axis, at):
+    def stop_once_the_put_back_moves(changed):
+        axis, at = changed.axis, changed.axis_position
         # Z goes HOMING for the home, then MOVING only for the put-back: the
         # Stop lands while that move is in flight, on the event, not a clock.
         if axis != 'Z':

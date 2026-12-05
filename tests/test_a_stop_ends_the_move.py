@@ -222,7 +222,8 @@ def test_a_moves_stop_once_another_move_has_its_axis_leaves_that_move_driving(se
     first = motion.start_move_xy(x_um=first_target_um)
     retargeting = threading.Event()
 
-    def stop_the_first_as_the_second_is_told(axis, at):
+    def stop_the_first_as_the_second_is_told(changed):
+        axis, at = changed.axis, changed.axis_position
         if (
             axis == 'X'
             and at.state == AxisState.MOVING
@@ -395,7 +396,8 @@ def test_a_stop_on_firmware_without_stop_leaves_the_stage_short_and_at_rest(fiel
     start = motion.get_current_position('X')
     part_way = threading.Event()
 
-    def seen(axis, position):
+    def seen(changed):
+        axis, position = changed.axis, changed.axis_position
         if (
             axis == 'X'
             and position.position_um is not None

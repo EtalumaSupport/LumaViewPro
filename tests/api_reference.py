@@ -925,8 +925,9 @@ def _events_table(index: _Index) -> str:
     ]
     own = [f'| `{name}` | {words} |' for name, words in sorted(STREAM_EVENTS.items())]
     return (
-        'Each event, the member or `RunEvents` field that delivers it, its record (whose fields are '
-        "the callback's arguments, in order), and what carries it to a REST client.\n\n"
+        'Each event, the member or `RunEvents` field that delivers it, its record (the one argument '
+        "its callback is handed; the status listener's is handed none and reads `status`), and what "
+        'carries it to a REST client.\n\n'
         '| Event | Delivered by | Record | Over REST |\n|---|---|---|---|\n'
         + '\n'.join(lines)
         + '\n\nThe events the event stream sends of its own, which no member delivers.\n\n'

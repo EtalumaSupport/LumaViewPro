@@ -510,7 +510,7 @@ A listener hears every accepted write, with the paths it changed:
 changed = []
 session.add_settings_listener(changed.append)
 session.update_settings('video.max_fps', 60)
-assert ('video.max_fps',) in changed
+assert ('video.max_fps',) in [c.paths for c in changed]
 session.remove_settings_listener(changed.append)
 ```
 

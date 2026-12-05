@@ -421,20 +421,6 @@ class _BudgetedHandler:
         )
 
 
-@api_fields('frame')
-@dataclasses.dataclass(frozen=True)
-class FrameDelivered:
-    """A frame the camera delivered.
-
-    Attributes:
-        frame: The frame's ``Frame`` record: the read-only image, its arrival
-            number and times, its depth, and its chunk data when the camera
-            sends any.
-    """
-
-    frame: Frame
-
-
 class ImagingAPI:
     """Live frames: frame listeners, streaming on and off, the delivered
     rate, and whether a frame counts after a change. A still is
@@ -2899,7 +2885,7 @@ class ImagingAPI:
         """
         return self._slow_camera_stop
 
-    @api(in_process=True, event=FrameDelivered)
+    @api(in_process=True, event=Frame)
     def add_frame_listener(
         self,
         listener: Callable[[Frame], None],

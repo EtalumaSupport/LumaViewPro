@@ -33,7 +33,7 @@ def scope():
 
 def _heard(scope) -> list[LedReading]:
     heard: list[LedReading] = []
-    scope.illumination.add_led_listener(lambda *reading: heard.append(LedReading(*reading)))
+    scope.illumination.add_led_listener(heard.append)
     return heard
 
 

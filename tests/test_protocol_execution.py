@@ -2208,9 +2208,7 @@ class TestProtocolLedNoFlash:
 
         events = []
         scope.illumination.add_led_listener(
-            lambda address, name, state, illumination_ma: events.append(
-                (name, state is LedState.LIT)
-            )
+            lambda reading: events.append((reading.channel, reading.state is LedState.LIT))
         )
 
         protocol = _make_single_step_protocol(color=LED1, illumination=60.0)
@@ -2237,7 +2235,7 @@ class TestProtocolLedNoFlash:
 
         events = []
         scope.illumination.add_led_listener(
-            lambda address, name, state, m: events.append((name, state is LedState.LIT))
+            lambda reading: events.append((reading.channel, reading.state is LedState.LIT))
         )
 
         protocol = _make_single_step_protocol(color=color, illumination=illumination_ma)

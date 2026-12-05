@@ -107,7 +107,8 @@ def _x_moving(motion):
     """An event set the moment X reads MOVING, told by motion's own position listener."""
     moving = threading.Event()
 
-    def heard(axis, at):
+    def heard(changed):
+        axis, at = changed.axis, changed.axis_position
         if axis == 'X' and at.state == AxisState.MOVING:
             moving.set()
 
@@ -492,7 +493,9 @@ class TestAStartedMoveIsAnOperation:
         motion = session.scope.motion
         target = _z_target(motion)
         told = []
-        motion.add_position_listener(lambda axis, at: told.append((axis, at.state)))
+        motion.add_position_listener(
+            lambda changed: told.append((changed.axis, changed.axis_position.state))
+        )
 
         def then(op):
             assert op.exception() is None
@@ -551,7 +554,8 @@ class TestAStartedMoveIsAnOperation:
         target = _z_target(motion)
         raised = []
 
-        def listener(axis, at):
+        def listener(changed):
+            axis, at = changed.axis, changed.axis_position
             if axis == 'Z' and at.state == AxisState.IDLE and not raised:
                 raised.append(True)
                 raise _EndsTheThread()

@@ -2081,11 +2081,11 @@ class MotionAPI:
             return self._axis_state.get(axis, AxisState.UNKNOWN)
 
     @api(in_process=True, event=PositionChanged)
-    def add_position_listener(self, listener: Callable[[StageAxis, AxisPosition], None]) -> None:
+    def add_position_listener(self, listener: Callable[[PositionChanged], None]) -> None:
         """Register a callback for position/state changes on a stage axis: X, Y or Z.
 
-        The listener is called with ``(axis, AxisPosition)`` whenever the
-        position cache or axis state changes: the axis's state and its
+        The listener is called with a ``PositionChanged`` whenever the
+        position cache or axis state changes: the axis, its state and its
         polled position as ``axis_positions`` answers them then, from the
         same snapshot -- not the target, and no position (None) while the
         axis is HOMING or UNKNOWN. The turret's changes go to
@@ -2094,7 +2094,7 @@ class MotionAPI:
         hand any UI work to their own UI thread.
 
         Args:
-            listener: ``callable(axis: StageAxis, at: AxisPosition)``
+            listener: ``callable(changed: PositionChanged)``
 
         Raises:
             Nothing.
@@ -2103,7 +2103,7 @@ class MotionAPI:
             self._position_listeners.append(listener)
 
     @api(in_process=True)
-    def remove_position_listener(self, listener: Callable[[StageAxis, AxisPosition], None]) -> None:
+    def remove_position_listener(self, listener: Callable[[PositionChanged], None]) -> None:
         """Unregister a position listener.
 
         Args:
@@ -2121,20 +2121,21 @@ class MotionAPI:
                 pass
 
     @api(in_process=True, event=TurretChanged)
-    def add_turret_listener(self, listener: Callable[[TurretStatus], None]) -> None:
+    def add_turret_listener(self, listener: Callable[[TurretChanged], None]) -> None:
         """Register a callback for each change of the turret's state or slot.
 
-        The listener is called with the ``TurretStatus`` that
-        ``turret_status`` answers then: on each change of the turret's state
-        (homing, moving, idle, unknown), on each read the motion monitor
-        makes of it while it turns, and once the slot a turret command
-        reached is recorded, which is after the turret says idle. It fires
+        The listener is called with a ``TurretChanged`` holding the
+        ``TurretStatus`` that ``turret_status`` answers then: on each
+        change of the turret's state (homing, moving, idle, unknown), on
+        each read the motion monitor makes of it while it turns, and once
+        the slot a turret command reached is recorded, which is after the
+        turret says idle. It fires
         from the thread that caused the change, so listeners **must**
         hand any UI work to their own UI thread. Never called on a
         scope with no turret.
 
         Args:
-            listener: ``callable(at: TurretStatus)``
+            listener: ``callable(changed: TurretChanged)``
 
         Raises:
             Nothing.
@@ -2143,7 +2144,7 @@ class MotionAPI:
             self._turret_listeners.append(listener)
 
     @api(in_process=True)
-    def remove_turret_listener(self, listener: Callable[[TurretStatus], None]) -> None:
+    def remove_turret_listener(self, listener: Callable[[TurretChanged], None]) -> None:
         """Unregister a turret listener.
 
         Args:
@@ -2182,19 +2183,19 @@ class MotionAPI:
             self._fire_turret_listeners()
             return
         stage_axis = StageAxis(axis)
-        at = self.axis_positions[stage_axis]
+        changed = PositionChanged(stage_axis, self.axis_positions[stage_axis])
         with self._position_listeners_lock:
             listeners = list(self._position_listeners)
-        notifications.tell_listeners(listeners, stage_axis, at, category='Motion')
+        notifications.tell_listeners(listeners, changed, category='Motion')
 
     def _fire_turret_listeners(self):
         """Notify all turret listeners of the turret's state and slot, as ``turret_status`` answers them."""
-        at = self.turret_status
-        if at is None:
+        status = self.turret_status
+        if status is None:
             return
         with self._position_listeners_lock:
             listeners = list(self._turret_listeners)
-        notifications.tell_listeners(listeners, at, category='Motion')
+        notifications.tell_listeners(listeners, TurretChanged(status), category='Motion')
 
     def is_any_axis_moving(self) -> bool:
         """Check if any axis is currently MOVING or HOMING.

@@ -84,12 +84,11 @@ field judged.
 An event declares its record where it is delivered: a listener member as
 ``@api(event=Record)``, a ``RunEvents`` field through
 ``event_metadata(Record)``.
-The record is published, its fields name the callback's arguments in
-order, and a host that carries the event elsewhere -- the REST server's
-stream -- builds the record from the arguments, so no second table of
-each signature exists. A callback with one argument that is itself a
-record declares that record; a callback with no arguments declares the
-record its host reads when the event is sent.
+The record is published and is the callback's one argument, so a host
+that carries the event elsewhere -- the REST server's stream -- sends the
+record it is handed, and no second table of each signature exists. The
+status listener's callback takes no argument and declares the record its
+host reads when the event is sent.
 
 No project imports: every module that declares API imports this one.
 """

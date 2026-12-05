@@ -164,7 +164,7 @@ def test_a_still_pressed_as_the_shown_layer_changes_is_one_layers(session):
     the still holds the new layer itself."""
     pressed = []
 
-    def press(layer, _lit):
+    def press(_shown):
         pressed.append(session.manual_capture.start_save_still())
 
     session.add_shown_channel_listener(press)

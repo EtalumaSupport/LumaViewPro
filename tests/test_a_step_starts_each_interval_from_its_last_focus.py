@@ -77,7 +77,8 @@ def _run_two_intervals(tmp_path, *, first_pattern='focus_target'):
                 camera.set_test_pattern(True, 'focus_target')
             lowest[started.scan_index] = float('inf')
 
-        def on_position(axis, at):
+        def on_position(changed):
+            axis, at = changed.axis, changed.axis_position
             if axis is StageAxis.Z and lowest and at.state is AxisState.IDLE:
                 interval = max(lowest)
                 lowest[interval] = min(lowest[interval], at.position_um)

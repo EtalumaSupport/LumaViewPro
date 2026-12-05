@@ -35,7 +35,7 @@ def test_the_session_comes_up_showing_bf_dark(session):
 
 def test_showing_a_channel_keeps_it_dark_until_it_is_lit(session):
     heard = []
-    session.add_shown_channel_listener(lambda layer, lit: heard.append((layer, lit)))
+    session.add_shown_channel_listener(lambda shown: heard.append((shown.channel, shown.lit)))
 
     assert session.show_channel(LED0) == ShownChannel(LED0, lit=False)
     assert _lit(session) == set()
@@ -91,7 +91,7 @@ def test_a_runs_step_shows_its_layer_lit_only_when_its_led_is(tmp_path):
     try:
         home_sim_scope(built.scope)
         heard = []
-        built.add_shown_channel_listener(lambda layer, lit: heard.append((layer, lit)))
+        built.add_shown_channel_listener(lambda shown: heard.append((shown.channel, shown.lit)))
         lumi = dict(_make_single_step_protocol(color='Lumi').step_row(step_index=0))
         bf = {**dict(_make_single_step_protocol(color='BF').step_row(step_index=0)), 'Name': 'b'}
         bf['Step Index'] = 1
@@ -171,8 +171,8 @@ def test_a_runs_end_shows_the_layer_shown_before_it(tmp_path):
 def test_a_write_during_a_run_to_the_layer_shown_before_it_is_on_the_camera_after(tmp_path):
     built = _session_showing_bf(tmp_path)
 
-    def write_while_the_step_is_lit(layer, _lit):
-        if layer == LED0:
+    def write_while_the_step_is_lit(shown):
+        if shown.channel == LED0:
             built.set_channel_settings('BF', exposure_ms=7.0)
 
     built.add_shown_channel_listener(write_while_the_step_is_lit)
