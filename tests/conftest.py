@@ -150,7 +150,7 @@ def install_mock_deps():
         # would compare unequal to every real value and false-negative --
         # or, gated the other way, mark every headless popup pre-mainloop.
         'kivy.base': MagicMock(EventLoop=MagicMock(status='started')),
-        'kivy.app': MagicMock(),
+        'kivy.app': MagicMock(App=StubApp),
         # FX2 / libusb -- skipped when --run-fx2-hardware is set. A typed
         # stub: the driver tells a timeout from a removal by these
         # libraries' exception classes.
@@ -207,6 +207,24 @@ class StubWidget:
 
     def __init__(self, **kwargs):
         pass
+
+
+class StubApp:
+    """The stand-in for kivy.app.App: no test builds the app, and the
+    running app answers as one MagicMock, as the bare module mock did.
+
+    A class with the member defined, never a MagicMock attribute: pytest
+    9.2's monkeypatch undo deletes an attribute the target's own __dict__
+    did not hold, and a MagicMock's auto-made child lives outside it, so
+    after one test patched get_running_app every later test on the worker
+    found it gone.
+    """
+
+    _running_app = MagicMock()
+
+    @staticmethod
+    def get_running_app():
+        return StubApp._running_app
 
 
 def _install_kivy_uix_stubs():
