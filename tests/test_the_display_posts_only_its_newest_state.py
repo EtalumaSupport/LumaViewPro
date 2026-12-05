@@ -28,6 +28,7 @@ from _lumascope.lib.build_files import build_file
 from _lumascope.modules.ui_queue import UiDispatcher, ui_backlog
 from _lumascope.modules.lumascope_api._lumascope import Lumascope
 from _lumascope.modules.scope_display_thread import STATUS_NOT_READY, STATUS_OK
+from _lumascope.modules.run_events import FrameCaptured
 from _lumascope.modules.scope_session import ScopeSession
 from ui.scope_display import HeldFrame, ScopeDisplay
 
@@ -324,7 +325,7 @@ def test_a_runs_saved_frame_is_held_a_second_from_its_draw(gui_ctx, display, hel
     from ui.ui_helpers import show_captured_frame
 
     gui_ctx.scope_display = display
-    show_captured_frame(_frame(9), 1, 8, 'BF')
+    show_captured_frame(FrameCaptured(_frame(9), 1, 8, 'BF'))
     _render_held(gui_ctx, display, monkeypatch)
     clock = _hold_clock(monkeypatch)
     held.run()
@@ -339,7 +340,7 @@ def test_a_still_is_held_the_users_time_from_its_draw(gui_ctx, display, held, mo
 
     gui_ctx.scope_display = display
     gui_ctx.session.update_settings('capture_shown_s', 5)
-    show_captured_still(_frame(11), 1, 8, 'BF')
+    show_captured_still(FrameCaptured(_frame(11), 1, 8, 'BF'))
     _render_held(gui_ctx, display, monkeypatch)
     clock = _hold_clock(monkeypatch)
     held.run()

@@ -38,7 +38,7 @@ def _one_run(tmp_path, caplog):
                 [_step('C1', 0, x=20.0, gain=1.0), _step('C2', 1, x=20.0, gain=1.0)]
             ),
             parent_dir=str(tmp_path / 'runs'),
-            events=RunEvents(files_written=lambda run_dir, _files: files.append(run_dir)),
+            events=RunEvents(files_written=lambda written: files.append(written.run_dir)),
         )
         assert outcome.result(timeout=WAIT_S) is not None
         deadline = time.monotonic() + WAIT_S

@@ -190,78 +190,75 @@ class RunEvents:
     the run's scope, and a ``run_ended`` or ``files_written`` failure is
     shown. No handler needs to guard itself.
 
+    Each handler is called with one argument, its event's record, so a
+    field the record gains later reaches every handler unchanged.
+
     Attributes:
-        scan_started: ``(scan_index, scans_remaining, period_s)`` as a scan
-            begins: the scan's index from 0, how many scans remain with
-            this one, and the run's period in seconds, None for a run of
-            one scan.
-        scan_ended: ``(scan_index, scans_remaining, period_s)`` as a scan
-            ends, a stopped one included: how many remain after it.
-        step_started: ``(step_index)`` as each step begins, step 0 included,
-            the index read at the step.
-        frame_captured: ``(image, frames_summed, frame_significant_bits,
-            channel)`` for each captured frame whose write was handed to the
-            run's writer, once it was: the frame as the file gets it (a sum
-            when summing), read-only, and the channel it was taken for.
+        scan_started: Handed a ``ScanStarted`` as a scan begins.
+        scan_ended: Handed a ``ScanEnded`` as a scan ends, a stopped one
+            included.
+        step_started: Handed a ``StepStarted`` as each step begins, step 0
+            included.
+        frame_captured: Handed a ``FrameCaptured`` for each captured frame
+            whose write was handed to the run's writer, once it was.
             Delivered on the run's own thread, which waits for it, so it
             must not block; a GUI renders and shows it.
-        video_progress: ``(progress)``, a ``VideoProgress``, as a video step
-            records and writes.
-        run_ended: ``(outcome, run_dir, protocol)`` once the run has let go
-            of the scope and its outcome has settled: for every run at the
+        video_progress: Handed a ``VideoProgress`` as a video step records
+            and writes.
+        run_ended: Handed a ``RunEnded`` once the run has let go of the
+            scope and its outcome has settled: for every run at the
             release, for a composite once its merge settles, which may be
-            before or after its ``files_written``. ``run_dir`` is None for a run that
-            saved nothing.
-        files_written: ``(run_dir, outcome)`` once the run's last image write
-            has landed: ``outcome`` is ``FilesOutcome.WRITTEN``, or
-            ``INCOMPLETE`` when some of its images are not on disk.
+            before or after its ``files_written``.
+        files_written: Handed a ``FilesWritten`` once the run's last image
+            write has landed.
         on_ui_thread: Whether the handlers above but ``frame_captured``
             run on the UI dispatcher's thread. A GUI sets it for handlers
             that draw; the default runs each on the sending thread.
 
-    Each handler field declares its event's record (``ScanStarted``, ...), whose
-    fields name the handler's arguments in order; a host that carries the
-    event elsewhere builds the record from them.
+    Each handler field declares its event's record (``ScanStarted``, ...),
+    the one argument its handler is handed; a host that carries the event
+    elsewhere sends that record.
     """
 
-    scan_started: Callable[[int, int, float | None], object] | None = dataclasses.field(
+    scan_started: Callable[[ScanStarted], object] | None = dataclasses.field(
         default=None, metadata=event_metadata(ScanStarted)
     )
-    scan_ended: Callable[[int, int, float | None], object] | None = dataclasses.field(
+    scan_ended: Callable[[ScanEnded], object] | None = dataclasses.field(
         default=None, metadata=event_metadata(ScanEnded)
     )
-    step_started: Callable[[int], object] | None = dataclasses.field(
+    step_started: Callable[[StepStarted], object] | None = dataclasses.field(
         default=None, metadata=event_metadata(StepStarted)
     )
-    frame_captured: Callable[[np.ndarray, int, int, str], object] | None = dataclasses.field(
+    frame_captured: Callable[[FrameCaptured], object] | None = dataclasses.field(
         default=None, metadata=event_metadata(FrameCaptured)
     )
     video_progress: Callable[[VideoProgress], object] | None = dataclasses.field(
         default=None, metadata=event_metadata(VideoProgress)
     )
-    run_ended: Callable[[RunOutcome, pathlib.Path | None, Protocol], object] | None = (
-        dataclasses.field(default=None, metadata=event_metadata(RunEnded))
+    run_ended: Callable[[RunEnded], object] | None = dataclasses.field(
+        default=None, metadata=event_metadata(RunEnded)
     )
-    files_written: Callable[[pathlib.Path | None, FilesOutcome], object] | None = dataclasses.field(
+    files_written: Callable[[FilesWritten], object] | None = dataclasses.field(
         default=None, metadata=event_metadata(FilesWritten)
     )
     on_ui_thread: bool = False
 
 
-def _handle(handler: Callable[..., object], event: str, args: tuple) -> None:
-    """Call ``handler(*args)``; a raise is reported under the event's name."""
+def _handle(handler: Callable[[object], object], event: str, record: object) -> None:
+    """Call ``handler(record)``; a raise is reported under the event's name."""
     from _lumascope.modules.notification_center import notifications
 
-    notifications.reported(lambda: handler(*args), category=event)
+    notifications.reported(lambda: handler(record), category=event)
 
 
 def deliver(
     events: RunEvents,
     event: str,
-    *args: object,
+    record: object,
+    *,
     delivery: contextlib.AbstractContextManager = contextlib.nullcontext(),
 ) -> None:
-    """Call *events*' ``event`` handler with ``args`` where the run asked; report its exception once.
+    """Hand *events*' ``event`` handler its ``record`` where the run asked; report its exception once.
 
     On the sending thread, or through the UI dispatcher when *events* says
     ``on_ui_thread``. The one reporter of a handler's failure, whatever the
@@ -281,7 +278,7 @@ def deliver(
 
     def _deliver(dt: float) -> None:
         with delivery:
-            _handle(handler, event, args)
+            _handle(handler, event, record)
 
     if not events.on_ui_thread:
         _deliver(0)
@@ -294,8 +291,8 @@ def deliver(
         raise
 
 
-def deliver_here(handler: Callable[..., object] | None, event: str, *args: object) -> None:
-    """Call ``handler(*args)`` on this thread; report its exception once."""
+def deliver_here(handler: Callable[[object], object] | None, event: str, record: object) -> None:
+    """Hand ``handler`` its ``record`` on this thread; report its exception once."""
     if handler is None:
         return
-    _handle(handler, event, args)
+    _handle(handler, event, record)

@@ -57,6 +57,7 @@ from _lumascope.modules.coord_transformations import PlateLocation
 from _lumascope.modules.caller import Caller, current_caller
 from _lumascope.modules.exceptions import ProtocolRunRefusedError
 from _lumascope.modules.live_work import LiveWork, SessionLifecycle, WorkItem
+from _lumascope.modules.run_events import RunEnded, ScanEnded
 from _lumascope.modules.run_outcome import PendingRunOutcome
 from _lumascope.modules.protocol_image_writer import RunWriteBatch
 from _lumascope.modules.sequenced_capture_runner import EngineRun, RunProgress
@@ -536,7 +537,7 @@ def test_a_scan_between_iterations_redraws_rather_than_drawing_idle(app_ctx, eng
     panel.run_scan_from_ui()
     scan_ended = engine.prepare.call_args.kwargs['events'].scan_ended
 
-    scan_ended(1, 1, 300.0)
+    scan_ended(ScanEnded(scan_index=1, scans_remaining=1, period_s=300.0))
 
     button = panel.ids['run_scan_btn']
     assert (button.state, button.text) == ('down', 'Abort One Scan'), (
@@ -697,6 +698,6 @@ def test_the_step_editor_shows_the_focus_an_autofocus_scan_wrote(
     scanned = protocol.copy_for_execution()
     scanned.modify_step_z_height(step_index=0, z=4991.0)
     protocol.adopt_focus_from(scanned)
-    events.run_ended(MagicMock(), None, protocol)
+    events.run_ended(RunEnded(outcome=MagicMock(), run_dir=None, protocol=protocol))
 
     assert panel.ids['step_focus_z_label'].text == '4991 um'

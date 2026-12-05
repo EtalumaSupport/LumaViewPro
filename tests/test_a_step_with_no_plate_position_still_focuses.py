@@ -52,7 +52,7 @@ def _run_and_wait_for_files(session, tmp_path, protocol):
         protocol=protocol,
         sequence_name='zonly',
         parent_dir=str(tmp_path),
-        events=RunEvents(files_written=lambda run_dir, files: files_written.set()),
+        events=RunEvents(files_written=lambda _written: files_written.set()),
     )
     assert files_written.wait(COMPLETION_TIMEOUT), 'the run never finished its files'
     assert run.result(timeout=COMPLETION_TIMEOUT) is not None

@@ -167,8 +167,8 @@ class ZStack(FloatLayout, SettingControls):
             frame_captured=show_captured_frame,
             # Each slice redraws the button, which reads the step from the
             # engine: a redraw from any other edge draws the same thing.
-            step_started=lambda step_index: self.draw_zstack_button(),
-            run_ended=lambda *ended: sync_channel_widgets_from_settings(),
+            step_started=lambda _started: self.draw_zstack_button(),
+            run_ended=lambda _ended: sync_channel_widgets_from_settings(),
             on_ui_thread=True,
         )
 

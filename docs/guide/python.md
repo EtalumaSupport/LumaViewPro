@@ -332,9 +332,11 @@ records and writes. `run_ended` comes once the run has let go of the scope, and
 `files_written` once its images are on disk: chain the next work from
 `files_written`, not from `run_ended`. A composite's `run_ended` comes once its
 merge settles, which may be after its `files_written`. A handler's raise is
-reported under its event's name. A `frame_captured` handler takes four
-arguments, `(image, frames_summed, frame_significant_bits, channel)`, the last
-the channel the frame was taken for. A still (`manual_capture.start_save_still`) takes
+reported under its event's name. Each handler is handed one argument, its
+event's record: `scan_started` a `ScanStarted`, `frame_captured` a
+`FrameCaptured` (`image`, `frames_summed`, `frame_significant_bits` and
+`channel`, the channel the frame was taken for), and so on, as `RunEvents`
+names each. A still (`manual_capture.start_save_still`) takes
 `events` as well and sends `frame_captured` alone, once its file is written.
 
 **Levels and edges.** `session.add_status_listener` is a level: its listener
@@ -378,7 +380,7 @@ session.set_protocol_schedule(protocol, period_s=600.0, duration_s=3600.0)
 runner = session.protocol_runner()
 
 ended = threading.Event()
-events = RunEvents(run_ended=lambda outcome, run_dir, protocol: ended.set())
+events = RunEvents(run_ended=lambda run_ended: ended.set())
 running = runner.start_protocol(protocol, sequence_name='guide_stopped', events=events)
 running.stop()
 assert ended.wait(timeout=60)

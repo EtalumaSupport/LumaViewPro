@@ -112,7 +112,7 @@ class TestARunWhoseSaveFails:
             outcome = runner.start_single_scan(
                 protocol=_protocol([_step('C1', 0, x=20.0, gain=1.0)]),
                 parent_dir=str(tmp_path / 'runs'),
-                events=RunEvents(files_written=lambda _run_dir, files_: files.append(files_)),
+                events=RunEvents(files_written=lambda written: files.append(written.outcome)),
             )
             assert outcome.result(timeout=WAIT_S) is not None
             _wait_for(files)

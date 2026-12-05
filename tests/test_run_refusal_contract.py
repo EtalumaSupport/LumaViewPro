@@ -436,7 +436,7 @@ class TestLateFailurePreservesNothingAndLeavesNoOrphan:
             executor,
             _make_single_step_protocol(),
             tmp_path,
-            events=RunEvents(run_ended=lambda outcome, *_: completions.append(outcome)),
+            events=RunEvents(run_ended=lambda ended: completions.append(ended.outcome)),
         )
         executor.start(plan)
 
@@ -478,7 +478,7 @@ class TestLateFailurePreservesNothingAndLeavesNoOrphan:
             executor,
             _make_single_step_protocol(),
             tmp_path,
-            events=RunEvents(run_ended=lambda outcome, *_: completions.append(outcome)),
+            events=RunEvents(run_ended=lambda ended: completions.append(ended.outcome)),
         )
 
         def _refused(file_path):
@@ -648,7 +648,7 @@ class TestStartCannotSilentlyHalfStart:
                 executor,
                 _make_single_step_protocol(),
                 tmp_path,
-                events=RunEvents(run_ended=lambda outcome, *_: completions.append(outcome)),
+                events=RunEvents(run_ended=lambda ended: completions.append(ended.outcome)),
             )
             executor.start(plan)
 

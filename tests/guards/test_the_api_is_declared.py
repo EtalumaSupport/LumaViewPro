@@ -1242,7 +1242,6 @@ OPEN_STRINGS: dict[str, str] = {
     'Reach.url return': _URL,
     'Remedy.cancel_text field': _PROSE,
     'Remedy.confirm_text field': _PROSE,
-    'RunEvents.frame_captured field': _CHANNEL,
     'RunFiles.not_written_reason field': _REASON,
     'RunOutcome.cleanup_failures field': _PROSE,
     'RunOutcome.merge_failure field': _REASON,

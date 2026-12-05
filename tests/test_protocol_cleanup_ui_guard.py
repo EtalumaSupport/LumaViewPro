@@ -23,7 +23,15 @@ import pytest
 from _lumascope.modules import ui_queue
 from _lumascope.modules.exceptions import ProtocolRunRefusedError, RunCleanupFailedError
 from _lumascope.modules.notification_center import notifications
-from _lumascope.modules.run_events import RunEvents, deliver
+from _lumascope.modules.run_events import (
+    FilesWritten,
+    RunEnded,
+    RunEvents,
+    ScanStarted,
+    StepStarted,
+    deliver,
+)
+from _lumascope.modules.run_outcome import FilesOutcome
 from _lumascope.modules.scope_session import ScopeSession
 
 
@@ -62,8 +70,13 @@ def _on_ui(event, handler):
     return RunEvents(**{event: handler}, on_ui_thread=True)
 
 
+def _run_ended():
+    """A run_ended record; the handlers here raise without reading it."""
+    return RunEnded(outcome=None, run_dir=None, protocol=None)
+
+
 def _raise(ex):
-    def _handler(*_args):
+    def _handler(_record):
         raise ex
 
     return _handler
@@ -72,7 +85,7 @@ def _raise(ex):
 def test_a_raising_handler_does_not_reach_the_event_loop(immediate_gui_dispatcher, reported):
     """This is the crash: the exception used to escape to Kivy and exit."""
     deliver(
-        _on_ui('run_ended', _raise(RuntimeError('handler exploded'))), 'run_ended', None, None, None
+        _on_ui('run_ended', _raise(RuntimeError('handler exploded'))), 'run_ended', _run_ended()
     )
 
 
@@ -80,7 +93,11 @@ def test_a_fault_is_reported_once_as_that_fault_under_the_events_name(
     immediate_gui_dispatcher, reported
 ):
     fault = RuntimeError('handler exploded')
-    deliver(_on_ui('files_written', _raise(fault)), 'files_written', None, 'written')
+    deliver(
+        _on_ui('files_written', _raise(fault)),
+        'files_written',
+        FilesWritten(run_dir=None, outcome=FilesOutcome.WRITTEN),
+    )
 
     assert len(reported) == 1, reported
     ex, _args, kwargs = reported[0]
@@ -91,7 +108,7 @@ def test_a_fault_is_reported_once_as_that_fault_under_the_events_name(
 
 def test_a_refusal_is_reported_once_as_that_refusal(immediate_gui_dispatcher, reported):
     refusal = ProtocolRunRefusedError(reason='already_running', message='No.')
-    deliver(_on_ui('run_ended', _raise(refusal)), 'run_ended', None, None, None)
+    deliver(_on_ui('run_ended', _raise(refusal)), 'run_ended', _run_ended())
 
     assert [ex for ex, _a, _k in reported] == [refusal]
 
@@ -100,7 +117,7 @@ def test_a_handler_that_raises_after_the_scheduling_returned_is_still_caught(
     deferring_gui_dispatcher, reported
 ):
     fault = RuntimeError('raised on a later tick')
-    deliver(_on_ui('step_started', _raise(fault)), 'step_started', 0)
+    deliver(_on_ui('step_started', _raise(fault)), 'step_started', StepStarted(step_index=0))
     assert reported == [], 'nothing has run yet: the dispatcher deferred it'
 
     (queued,) = deferring_gui_dispatcher
@@ -109,13 +126,12 @@ def test_a_handler_that_raises_after_the_scheduling_returned_is_still_caught(
     assert [ex for ex, _a, _k in reported] == [fault]
 
 
-def test_a_healthy_handler_runs_with_its_arguments(immediate_gui_dispatcher, reported):
+def test_a_healthy_handler_runs_with_its_record(immediate_gui_dispatcher, reported):
     seen = []
-    deliver(
-        _on_ui('scan_started', lambda *args: seen.append(args)), 'scan_started', 1, 2, 'interval'
-    )
+    started = ScanStarted(scan_index=1, scans_remaining=2, period_s=60.0)
+    deliver(_on_ui('scan_started', seen.append), 'scan_started', started)
 
-    assert seen == [(1, 2, 'interval')]
+    assert len(seen) == 1 and seen[0] is started, seen
     assert reported == []
 
 
@@ -133,9 +149,7 @@ def test_the_delivery_is_left_once_the_handler_and_its_report_are_done(
     deliver(
         _on_ui('run_ended', _raise(RuntimeError('x'))),
         'run_ended',
-        None,
-        None,
-        None,
+        _run_ended(),
         delivery=_delivery(),
     )
     assert marks == [], 'the delivery is entered on the thread that runs the handler'
@@ -152,7 +166,7 @@ def test_no_handler_still_enters_and_leaves_the_delivery(reported):
         yield
         marks.append('left')
 
-    deliver(RunEvents(), 'run_ended', None, None, None, delivery=_delivery())
+    deliver(RunEvents(), 'run_ended', _run_ended(), delivery=_delivery())
     assert marks == ['entered', 'left'], 'a wait must never wait on a delivery that will not come'
 
 

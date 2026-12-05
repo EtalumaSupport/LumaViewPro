@@ -447,8 +447,8 @@ def _scans_held_at_their_first_step(session, monkeypatch):
     real = runner.start_single_scan
 
     def held(*args, events, **kwargs):
-        def step_started(index):
-            events.step_started(index)
+        def step_started(started):
+            events.step_started(started)
             reached.set()
             release.wait(30)
 

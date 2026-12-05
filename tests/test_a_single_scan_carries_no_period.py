@@ -52,14 +52,14 @@ def _periods_seen(tmp_path, start_name, duration):
     handle = {}
     started = threading.Event()
 
-    def scan_started(_index, _remaining, period_s):
+    def scan_started(scan):
         # The operation is the caller's once the start returns; the scan
         # runs on the run's thread meanwhile.
         assert started.wait(WAIT_S), 'the start never returned its operation'
-        seen.append((period_s, handle['run'].progress().period_s))
+        seen.append((scan.period_s, handle['run'].progress().period_s))
 
-    def scan_ended(_index, _remaining, period_s):
-        ended.append(period_s)
+    def scan_ended(scan):
+        ended.append(scan.period_s)
 
     with open_composite_session(headless_settings(tmp_path)) as (_session, runner):
         run = getattr(runner, start_name)(

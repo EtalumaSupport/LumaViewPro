@@ -153,9 +153,7 @@ class TestARunWithFailedCapturesEndsIncomplete:
                 runner,
                 tmp_path / 'runs',
                 _two_steps(),
-                events=RunEvents(
-                    run_ended=lambda outcome, run_dir, protocol: seen.append(outcome.status)
-                ),
+                events=RunEvents(run_ended=lambda ended: seen.append(ended.outcome.status)),
             )
         assert (outcome.status, outcome.reason) == ('incomplete', 'captures_failed'), outcome
         assert (outcome.captures.asked, outcome.captures.captured) == (2, 0), outcome.captures
@@ -175,9 +173,9 @@ class TestARunWithFailedCapturesEndsIncomplete:
             camera = session.scope._camera_driver
             real_grab = camera.grab_new_capture
 
-            def step_started(step_index):
+            def step_started(started):
                 # Every step, step 0 included, before it captures.
-                camera.grab_new_capture = _no_frame if step_index % 2 == 0 else real_grab
+                camera.grab_new_capture = _no_frame if started.step_index % 2 == 0 else real_grab
 
             steps = [_step(f'C{i}', i, x=20.0 + i, gain=1.0) for i in range(8)]
             outcome = _run(
@@ -297,7 +295,7 @@ class TestTheFileCountCountsImages:
                 runner,
                 tmp_path / 'runs',
                 _two_steps(),
-                events=RunEvents(files_written=lambda run_dir, written: files.append(written)),
+                events=RunEvents(files_written=lambda written: files.append(written.outcome)),
             )
             _files_written(files)
         assert files == ['written'], files
@@ -328,7 +326,7 @@ class TestTheFileCountCountsImages:
                 runner,
                 tmp_path / 'runs',
                 _two_steps(),
-                events=RunEvents(files_written=lambda run_dir, written: files.append(written)),
+                events=RunEvents(files_written=lambda written: files.append(written.outcome)),
             )
             _files_written(files)
             batch = runner._executor.write_batch()
@@ -359,7 +357,7 @@ class TestTheFileCountCountsImages:
                 runner,
                 tmp_path / 'runs',
                 _two_steps(),
-                events=RunEvents(files_written=lambda run_dir, written: files.append(written)),
+                events=RunEvents(files_written=lambda written: files.append(written.outcome)),
             )
             _files_written(files)
         assert (outcome.status, outcome.reason) == ('failed', 'disk_space_critical'), outcome
@@ -468,7 +466,7 @@ class TestAVideoStepIsOneCapture:
                 runner,
                 tmp_path / 'runs',
                 [_video('V1', 0)],
-                events=RunEvents(files_written=lambda run_dir, written: files.append(written)),
+                events=RunEvents(files_written=lambda written: files.append(written.outcome)),
             )
             _files_written(files)
             batch = runner._executor.write_batch()
@@ -612,7 +610,7 @@ class TestTheFilesLineAndItsReport:
                 runner,
                 tmp_path / 'runs',
                 _two_steps(),
-                events=RunEvents(files_written=lambda run_dir, written: files.append(written)),
+                events=RunEvents(files_written=lambda written: files.append(written.outcome)),
             )
             _files_written(files)
         assert files == ['incomplete'], files
@@ -636,7 +634,7 @@ class TestTheFilesLineAndItsReport:
                 runner,
                 tmp_path / 'runs',
                 _two_steps(),
-                events=RunEvents(files_written=lambda run_dir, written: files.append(written)),
+                events=RunEvents(files_written=lambda written: files.append(written.outcome)),
             )
             _files_written(files)
             batch = runner._executor.write_batch()

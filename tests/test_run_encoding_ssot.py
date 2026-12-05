@@ -203,7 +203,7 @@ def _spy_save_image(monkeypatch, tmp_path):
 def _run_one_still(executor, tmp_path, config):
     done = threading.Event()
 
-    def on_ended(outcome, run_dir, protocol):
+    def on_ended(_ended):
         done.set()
 
     plan = executor.prepare(

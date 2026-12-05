@@ -199,8 +199,8 @@ def _run_protocol(executor, protocol, tmp_path):
     done = threading.Event()
     result_holder: dict = {}
 
-    def on_ended(outcome, run_dir, protocol):
-        result_holder.update(outcome=outcome, run_dir=run_dir, protocol=protocol)
+    def on_ended(ended):
+        result_holder.update(outcome=ended.outcome, run_dir=ended.run_dir, protocol=ended.protocol)
         done.set()
 
     plan = executor.prepare(

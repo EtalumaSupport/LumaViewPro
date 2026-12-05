@@ -11234,7 +11234,7 @@ Another program's share of the CPU over the startup.
 
 A wire client holds one as a handle: `/api/v1/handles/Protocol/{handle_id}/`.  
 Returned by: [`ScopeSession.create_empty_protocol`](#ScopeSession.create_empty_protocol), [`ScopeSession.load_protocol`](#ScopeSession.load_protocol), [`ScopeSession.new_protocol`](#ScopeSession.new_protocol).  
-Held in: [`RunEnded.protocol`](#RunEnded.protocol), [`RunEvents.run_ended`](#RunEvents.run_ended).  
+Held in: [`RunEnded.protocol`](#RunEnded.protocol).  
 Taken by: [`ProtocolRunner.run_autofocus_all_steps`](#ProtocolRunner.run_autofocus_all_steps), [`ProtocolRunner.run_protocol`](#ProtocolRunner.run_protocol), [`ProtocolRunner.run_single_scan`](#ProtocolRunner.run_single_scan), [`ProtocolRunner.start_autofocus_all_steps`](#ProtocolRunner.start_autofocus_all_steps), [`ProtocolRunner.start_protocol`](#ProtocolRunner.start_protocol), [`ProtocolRunner.start_single_scan`](#ProtocolRunner.start_single_scan), [`ScopeSession.add_step`](#ScopeSession.add_step), [`ScopeSession.apply_focus_to_channel_steps`](#ScopeSession.apply_focus_to_channel_steps), [`ScopeSession.apply_tiling`](#ScopeSession.apply_tiling), [`ScopeSession.apply_zstacking`](#ScopeSession.apply_zstacking), [`ScopeSession.delete_step`](#ScopeSession.delete_step), [`ScopeSession.go_to_step`](#ScopeSession.go_to_step), [`ScopeSession.point_steps_at_turret_slot`](#ScopeSession.point_steps_at_turret_slot), [`ScopeSession.protocol_size_advisory`](#ScopeSession.protocol_size_advisory), [`ScopeSession.rename_step`](#ScopeSession.rename_step), [`ScopeSession.save_protocol`](#ScopeSession.save_protocol), [`ScopeSession.set_protocol_capture_root`](#ScopeSession.set_protocol_capture_root), [`ScopeSession.set_protocol_labware`](#ScopeSession.set_protocol_labware), [`ScopeSession.set_protocol_schedule`](#ScopeSession.set_protocol_schedule), [`ScopeSession.set_step_autofocus`](#ScopeSession.set_step_autofocus), [`ScopeSession.start_go_to_step`](#ScopeSession.start_go_to_step), [`ScopeSession.turret_slot_questions`](#ScopeSession.turret_slot_questions), [`ScopeSession.update_step`](#ScopeSession.update_step).
 
 A protocol: its steps, its plate and its schedule, and the file it is read from and written to.
@@ -12369,20 +12369,23 @@ run a `step_started` or `frame_captured` failure is logged, muted by
 the run's scope, and a `run_ended` or `files_written` failure is
 shown. No handler needs to guard itself.
 
-Each handler field declares its event's record (`ScanStarted`, ...), whose
-fields name the handler's arguments in order; a host that carries the
-event elsewhere builds the record from them.
+Each handler is called with one argument, its event's record, so a
+field the record gains later reaches every handler unchanged.
+
+Each handler field declares its event's record (`ScanStarted`, ...),
+the one argument its handler is handed; a host that carries the event
+elsewhere sends that record.
 
 **Fields**
 
-- <a id="RunEvents.files_written"></a>`files_written`: `Callable[[pathlib.Path | None, FilesOutcome], object] | None = None` -- `(run_dir, outcome)` once the run's last image write has landed: `outcome` is `FilesOutcome.WRITTEN`, or `INCOMPLETE` when some of its images are not on disk.
-- <a id="RunEvents.frame_captured"></a>`frame_captured`: `Callable[[np.ndarray, int, int, str], object] | None = None` -- `(image, frames_summed, frame_significant_bits, channel)` for each captured frame whose write was handed to the run's writer, once it was: the frame as the file gets it (a sum when summing), read-only, and the channel it was taken for. Delivered on the run's own thread, which waits for it, so it must not block; a GUI renders and shows it.
+- <a id="RunEvents.files_written"></a>`files_written`: `Callable[[FilesWritten], object] | None = None` -- Handed a `FilesWritten` once the run's last image write has landed.
+- <a id="RunEvents.frame_captured"></a>`frame_captured`: `Callable[[FrameCaptured], object] | None = None` -- Handed a `FrameCaptured` for each captured frame whose write was handed to the run's writer, once it was. Delivered on the run's own thread, which waits for it, so it must not block; a GUI renders and shows it.
 - <a id="RunEvents.on_ui_thread"></a>`on_ui_thread`: `bool = False` -- Whether the handlers above but `frame_captured` run on the UI dispatcher's thread. A GUI sets it for handlers that draw; the default runs each on the sending thread.
-- <a id="RunEvents.run_ended"></a>`run_ended`: `Callable[[RunOutcome, pathlib.Path | None, Protocol], object] | None = None` -- `(outcome, run_dir, protocol)` once the run has let go of the scope and its outcome has settled: for every run at the release, for a composite once its merge settles, which may be before or after its `files_written`. `run_dir` is None for a run that saved nothing.
-- <a id="RunEvents.scan_ended"></a>`scan_ended`: `Callable[[int, int, float | None], object] | None = None` -- `(scan_index, scans_remaining, period_s)` as a scan ends, a stopped one included: how many remain after it.
-- <a id="RunEvents.scan_started"></a>`scan_started`: `Callable[[int, int, float | None], object] | None = None` -- `(scan_index, scans_remaining, period_s)` as a scan begins: the scan's index from 0, how many scans remain with this one, and the run's period in seconds, None for a run of one scan.
-- <a id="RunEvents.step_started"></a>`step_started`: `Callable[[int], object] | None = None` -- `(step_index)` as each step begins, step 0 included, the index read at the step.
-- <a id="RunEvents.video_progress"></a>`video_progress`: `Callable[[VideoProgress], object] | None = None` -- `(progress)`, a `VideoProgress`, as a video step records and writes.
+- <a id="RunEvents.run_ended"></a>`run_ended`: `Callable[[RunEnded], object] | None = None` -- Handed a `RunEnded` once the run has let go of the scope and its outcome has settled: for every run at the release, for a composite once its merge settles, which may be before or after its `files_written`.
+- <a id="RunEvents.scan_ended"></a>`scan_ended`: `Callable[[ScanEnded], object] | None = None` -- Handed a `ScanEnded` as a scan ends, a stopped one included.
+- <a id="RunEvents.scan_started"></a>`scan_started`: `Callable[[ScanStarted], object] | None = None` -- Handed a `ScanStarted` as a scan begins.
+- <a id="RunEvents.step_started"></a>`step_started`: `Callable[[StepStarted], object] | None = None` -- Handed a `StepStarted` as each step begins, step 0 included.
+- <a id="RunEvents.video_progress"></a>`video_progress`: `Callable[[VideoProgress], object] | None = None` -- Handed a `VideoProgress` as a video step records and writes.
 
 <a id="RunFiles"></a>
 ## `lumascope.RunFiles`
@@ -12406,7 +12409,7 @@ The run's batch's own account, read when it completed.
 
 A record ([`to_dict()`](#to_dict)).  
 Returned by: [`ProtocolRunner.run_autofocus`](#ProtocolRunner.run_autofocus), [`ProtocolRunner.run_autofocus_all_steps`](#ProtocolRunner.run_autofocus_all_steps), [`ProtocolRunner.run_composite`](#ProtocolRunner.run_composite), [`ProtocolRunner.run_protocol`](#ProtocolRunner.run_protocol), [`ProtocolRunner.run_single_scan`](#ProtocolRunner.run_single_scan), [`ProtocolRunner.run_zstack`](#ProtocolRunner.run_zstack), [`ProtocolRunner.start_autofocus`](#ProtocolRunner.start_autofocus), [`ProtocolRunner.start_autofocus_all_steps`](#ProtocolRunner.start_autofocus_all_steps), [`ProtocolRunner.start_composite`](#ProtocolRunner.start_composite), [`ProtocolRunner.start_protocol`](#ProtocolRunner.start_protocol), [`ProtocolRunner.start_single_scan`](#ProtocolRunner.start_single_scan), [`ProtocolRunner.start_zstack`](#ProtocolRunner.start_zstack), [`ScopeSession.last_run`](#ScopeSession.last_run).  
-Held in: [`RunEnded.outcome`](#RunEnded.outcome), [`RunEvents.run_ended`](#RunEvents.run_ended).
+Held in: [`RunEnded.outcome`](#RunEnded.outcome).
 
 How a run ended, and what it produced.
 
@@ -13858,7 +13861,7 @@ What a live-folder listing's entry is.
 <a id="FilesOutcome"></a>
 ### `lumascope.FilesOutcome`
 
-Held in: [`FilesWritten.outcome`](#FilesWritten.outcome), [`RunEvents.files_written`](#RunEvents.files_written), [`RunFiles.outcome`](#RunFiles.outcome).
+Held in: [`FilesWritten.outcome`](#FilesWritten.outcome), [`RunFiles.outcome`](#RunFiles.outcome).
 
 What became of a run's images once its writes are done.
 

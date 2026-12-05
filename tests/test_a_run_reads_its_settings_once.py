@@ -140,7 +140,7 @@ def test_a_layers_autofocus_switched_during_a_run_is_still_switched_after_it(ses
         parent_dir=str(tmp_path),
         events=RunEvents(
             scan_started=users_switch,
-            files_written=lambda run_dir, files: files_written.set(),
+            files_written=lambda _written: files_written.set(),
         ),
     )
     assert files_written.wait(COMPLETION_TIMEOUT), 'the run never finished its files'

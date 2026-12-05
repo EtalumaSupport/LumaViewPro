@@ -113,10 +113,10 @@ class StepHeartbeat:
         self._inner = inner
         self._last = time.monotonic()
 
-    def __call__(self, step_index):
+    def __call__(self, started):
         self._last = time.monotonic()
         if self._inner is not None:
-            self._inner(step_index)
+            self._inner(started)
 
     def idle_s(self) -> float:
         return time.monotonic() - self._last

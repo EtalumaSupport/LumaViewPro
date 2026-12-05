@@ -206,8 +206,8 @@ def test_every_event_of_a_run_names_the_run_its_call_handed_out(client, session,
     def returns_after_the_first_event(*args, events, **kwargs):
         told = threading.Event()
 
-        def scan_started(*a):
-            events.scan_started(*a)
+        def scan_started(started):
+            events.scan_started(started)
             told.set()
 
         run = real(*args, events=dataclasses.replace(events, scan_started=scan_started), **kwargs)

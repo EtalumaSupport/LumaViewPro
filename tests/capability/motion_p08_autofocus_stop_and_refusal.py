@@ -26,7 +26,7 @@ def body(s):
     #     starting thread, a script ('api') where none did.
     seen = {}
 
-    def on_ended(outcome, run_dir, protocol):
+    def on_ended(_ended):
         seen['ended'] = True
 
     pending = runner.start_autofocus(channel='BF', events=RunEvents(run_ended=on_ended))

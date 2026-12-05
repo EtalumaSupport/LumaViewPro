@@ -34,7 +34,7 @@ try:
     banner('1. AF-all-steps write-back')
     seen = {}
 
-    def on_ended(outcome, run_dir, ended_protocol):
+    def on_ended(_ended):
         seen['z_on_mine'] = protocol.steps()['Z'].tolist()
 
     z_in = protocol.steps()['Z'].tolist()

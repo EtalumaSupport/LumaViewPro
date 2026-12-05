@@ -355,8 +355,8 @@ def _run_protocol(
     done = threading.Event()
     ended: list = []
 
-    def on_ended(outcome, run_dir, protocol):
-        ended.append(outcome)
+    def on_ended(run_ended):
+        ended.append(run_ended.outcome)
         done.set()
 
     plan = runner.prepare(
@@ -654,8 +654,8 @@ def _lit_as_each_autofocus_scan_step_starts(scope, runner, tmp_path, specs, **kw
 
     lit_at = {}
 
-    def seen(step_index):
-        lit_at[step_index] = {
+    def seen(started):
+        lit_at[started.step_index] = {
             r.channel for r in scope.illumination.led_states if r.state is LedState.LIT
         }
 

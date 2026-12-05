@@ -70,7 +70,7 @@ class _StepGate:
     def events(self):
         return RunEvents(step_started=self._on_step)
 
-    def _on_step(self, _step_idx):
+    def _on_step(self, _started):
         self.reached.set()
         self.release.wait(timeout=60)
 

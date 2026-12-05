@@ -43,9 +43,9 @@ def _camera_lost_as_the_first_step_starts(tmp_path):
     with _focusing_session(tmp_path) as (session, runner):
         started = []
 
-        def _step_started(index):
-            started.append(index)
-            if index == 0:
+        def _step_started(step):
+            started.append(step.step_index)
+            if step.step_index == 0:
                 session.scope.simulation.remove_camera()
 
         yield runner, started, RunEvents(step_started=_step_started)
@@ -119,8 +119,8 @@ class TestTheCleanupSendsNothingToAPartTheEndingNamesGone:
             ) as (session, runner),
         ):
 
-            def _step_started(index):
-                if index == 0:
+            def _step_started(step):
+                if step.step_index == 0:
                     session.scope.simulation.unplug(Board.MOTOR)
 
             outcome = runner.start_zstack(
@@ -146,8 +146,8 @@ class TestTheCleanupSendsNothingToAPartTheEndingNamesGone:
         ):
             # Pulled while the first slice's light is on: a board pulled
             # before any light ends the run dark, with nothing to put back.
-            def _step_started(index):
-                if index == 1:
+            def _step_started(step):
+                if step.step_index == 1:
                     session.scope.simulation.unplug(Board.LED)
 
             outcome = runner.start_zstack(

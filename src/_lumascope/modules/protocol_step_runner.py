@@ -43,7 +43,7 @@ from _lumascope.modules.sequential_io_executor import IOTask, PROTOCOL_ENQUEUED
 if TYPE_CHECKING:
     from _lumascope.modules.sequenced_capture_runner import SequencedCaptureRunner
 
-from _lumascope.modules.run_events import deliver
+from _lumascope.modules.run_events import StepStarted, deliver
 
 
 def _ending_of_a_failed_autofocus(failed: BaseException) -> RunEnding:
@@ -597,7 +597,7 @@ class ProtocolStepRunner:
         p._step_start_time = time.monotonic()
         if p._aborted.is_set():
             return
-        deliver(p._events, 'step_started', step_index)
+        deliver(p._events, 'step_started', StepStarted(step_index))
 
         # The targets a person's navigation to this step computes too, with
         # the offset this run started with.

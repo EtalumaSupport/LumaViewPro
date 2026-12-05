@@ -76,7 +76,7 @@ class TestRecoveringAStuckWriter:
                 runner,
                 run_parent,
                 'C1',
-                RunEvents(files_written=lambda _run_dir, files_: files.append(files_)),
+                RunEvents(files_written=lambda written: files.append(written.outcome)),
             )
             assert started.acquire(timeout=WAIT_S)
             time.sleep(0.5)

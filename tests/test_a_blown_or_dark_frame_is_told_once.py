@@ -155,8 +155,8 @@ def test_a_step_is_told_once_a_run_though_its_scan_was_run_again(tmp_path, monke
             protocol=_protocol(steps, 2),
             parent_dir=str(tmp_path / 'runs'),
             events=RunEvents(
-                scan_started=lambda index, _left, _period: attempts.append(index),
-                step_started=step_now.append,
+                scan_started=lambda started: attempts.append(started.scan_index),
+                step_started=lambda started: step_now.append(started.step_index),
             ),
         )
         outcome = pending.result(timeout=WAIT_S)

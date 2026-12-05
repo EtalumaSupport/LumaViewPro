@@ -284,9 +284,17 @@ class TestTheStillSendsItsSavedFrame:
         settings['BF']['sum'] = 3
         sent = []
 
-        def _captured(image, frames_summed, bits, channel):
+        def _captured(captured):
             written = sorted((tmp_path / 'Manual').glob('live_*'))
-            sent.append((image, frames_summed, bits, channel, written))
+            sent.append(
+                (
+                    captured.image,
+                    captured.frames_summed,
+                    captured.frame_significant_bits,
+                    captured.channel,
+                    written,
+                )
+            )
 
         with _open_session(settings) as session:
             (still,) = _capture(session, events=RunEvents(frame_captured=_captured))
@@ -312,7 +320,7 @@ class TestTheStillSendsItsSavedFrame:
         )
         failure = ValueError('a display that cannot draw it')
 
-        def _captured(*_frame):
+        def _captured(_captured):
             raise failure
 
         stills = _capture(session, events=RunEvents(frame_captured=_captured))

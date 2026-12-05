@@ -4,8 +4,8 @@ After every saved protocol frame the GUI holds that frame on screen for a
 moment, so the user sees what was saved before the live preview overwrites
 it. The writer used to find the display by reading the GUI's application
 context from inside the engine; then it called a hold hook the GUI handed in
-by name. Now the run publishes ``frame_captured(image, frames_summed,
-frame_significant_bits, channel)`` once the frame's write is the batch's, and every GUI
+by name. Now the run publishes ``frame_captured`` with a ``FrameCaptured`` (image,
+frames_summed, frame_significant_bits, channel) once the frame's write is the batch's, and every GUI
 run starter subscribes ``show_captured_frame``, which hands the frame to the
 display to render on its own thread and hold. The engine names no display. The dead ``update_scope_display``
 field, which nothing read, stays gone.
@@ -26,7 +26,7 @@ from _lumascope.modules.protocol_image_writer import RunWriteBatch
 import _lumascope.modules.app_context as _app_ctx
 from _lumascope.modules.image_mode import ImageCaptureConfig
 from _lumascope.modules.protocol_image_writer import ProtocolImageWriter
-from _lumascope.modules.run_events import RunEvents
+from _lumascope.modules.run_events import FrameCaptured, RunEvents
 from tests.ast_seams import iter_package_modules, parse_module
 from tests.stock_channels import LED0
 from tests.scope_fakes import spec_scope
@@ -126,9 +126,15 @@ class TestFrameCapturedCarriesTheSavedFrame:
         seen = []
         writer = _writer(None)
 
-        def _captured(image, frames_summed, bits, channel):
+        def _captured(captured):
             seen.append(
-                (image, frames_summed, bits, channel, writer._write_batch._executor.put.called)
+                (
+                    captured.image,
+                    captured.frames_summed,
+                    captured.frame_significant_bits,
+                    captured.channel,
+                    writer._write_batch._executor.put.called,
+                )
             )
 
         writer._events = RunEvents(frame_captured=_captured)
@@ -147,7 +153,7 @@ class TestFrameCapturedCarriesTheSavedFrame:
         it returns read-only), never a writeable copy a handler could
         change."""
         seen = []
-        writer = _writer(RunEvents(frame_captured=lambda image, *_: seen.append(image)))
+        writer = _writer(RunEvents(frame_captured=lambda captured: seen.append(captured.image)))
 
         _capture_one_still(writer)
 
@@ -177,7 +183,7 @@ class TestFrameCapturedCarriesTheSavedFrame:
         monkeypatch.setattr(notifications, 'report_outcome', lambda e, **k: reported.append((e, k)))
         failure = FrameDepthError(4095, 8)
 
-        def _captured(image, frames_summed, bits, channel):
+        def _captured(_captured):
             raise failure
 
         writer = _writer(RunEvents(frame_captured=_captured))
@@ -215,7 +221,7 @@ class TestTheGuiHandlerLooksTheDisplayUpLate:
         monkeypatch.setattr(_app_ctx, 'ctx', SimpleNamespace(scope_display=display))
         image = np.full((2, 2), 200, dtype=np.uint8)
 
-        show_captured_frame(image, 1, 8, LED0)
+        show_captured_frame(FrameCaptured(image, 1, 8, LED0))
 
         ((held, frames_summed, bits), kw) = display.hold_protocol_saved_image.call_args
         assert held is image, 'the frame is handed over as saved, unrendered'

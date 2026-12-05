@@ -22,7 +22,7 @@ if TYPE_CHECKING:
 from ui.step_navigation import go_to_step
 from _lumascope.modules.timedelta_formatter import strfdelta
 from _lumascope.modules import gui_logger, live_work, wall_time
-from _lumascope.modules.run_events import RunEvents
+from _lumascope.modules.run_events import RunEnded, RunEvents, ScanEnded, ScanStarted
 from _lumascope.modules.gui_request import (
     refused_in_this_input,
     run_reported,
@@ -1296,7 +1296,7 @@ class ProtocolSettings(FloatLayout):
         button = 'autofocus_scan'
         protocol = self._protocol
 
-        def _ended(*_ended):
+        def _ended(_ended: RunEnded):
             self.reset_autofocus_ui()
             sync_channel_widgets_from_settings()
             # The scan wrote each step's Z into the panel's protocol before
@@ -1305,9 +1305,11 @@ class ProtocolSettings(FloatLayout):
 
         events = RunEvents(
             frame_captured=show_captured_frame,
-            scan_started=lambda *_scan: self._run_scan_pre_callback(),
-            scan_ended=lambda *_scan: self.draw_protocol_buttons(),
-            step_started=lambda step_index: go_to_step(protocol, step_index, include_move=False),
+            scan_started=lambda _started: self._run_scan_pre_callback(),
+            scan_ended=lambda _ended: self.draw_protocol_buttons(),
+            step_started=lambda started: go_to_step(
+                protocol, started.step_index, include_move=False
+            ),
             run_ended=_ended,
             on_ui_thread=True,
         )
@@ -1334,8 +1336,8 @@ class ProtocolSettings(FloatLayout):
             start_run=ctx.session.protocol_runner().start_single_scan,
             button='scan',
             protocol=self._protocol.copy_for_execution(),
-            scan_started=lambda *_scan: self._run_scan_pre_callback(),
-            scan_ended=lambda *_scan: self.draw_protocol_buttons(),
+            scan_started=lambda _started: self._run_scan_pre_callback(),
+            scan_ended=lambda _ended: self.draw_protocol_buttons(),
         )
 
     def run_protocol_from_ui(self):
@@ -1352,7 +1354,7 @@ class ProtocolSettings(FloatLayout):
         # not the run's to change.
         protocol = self._protocol.copy_for_execution()
 
-        def _scan_started(*_scan):
+        def _scan_started(_started: ScanStarted):
             self.draw_protocol_buttons()
             self._run_scan_pre_callback()
 
@@ -1386,8 +1388,8 @@ class ProtocolSettings(FloatLayout):
         button: str,
         protocol: Protocol,
         *,
-        scan_started: typing.Callable[..., object],
-        scan_ended: typing.Callable[..., object] | None = None,
+        scan_started: typing.Callable[[ScanStarted], object],
+        scan_ended: typing.Callable[[ScanEnded], object] | None = None,
     ) -> typing.Callable[[], None]:
         """Read a Scan or Protocol run's inputs from the panel; return the call that starts it.
 
@@ -1401,7 +1403,7 @@ class ProtocolSettings(FloatLayout):
         """
         logger.info('[LVP Main  ] ProtocolSettings._sequenced_capture_start()')
 
-        def _ended(*ended):
+        def _ended(_ended: RunEnded):
             self.reset_autofocus_ui()
             restore_display_after_run()
 
@@ -1409,7 +1411,9 @@ class ProtocolSettings(FloatLayout):
             frame_captured=show_captured_frame,
             scan_started=scan_started,
             scan_ended=scan_ended,
-            step_started=lambda step_index: go_to_step(protocol, step_index, include_move=False),
+            step_started=lambda started: go_to_step(
+                protocol, started.step_index, include_move=False
+            ),
             run_ended=_ended,
             on_ui_thread=True,
         )

@@ -269,7 +269,7 @@ class TestHeadlessProtocolExecution:
 
                 done = threading.Event()
 
-                def on_ended(outcome, run_dir, protocol):
+                def on_ended(_ended):
                     done.set()
 
                 autogain_settings = {

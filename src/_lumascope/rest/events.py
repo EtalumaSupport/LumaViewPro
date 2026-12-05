@@ -343,12 +343,11 @@ class RunTag:
 
     def events(self) -> RunEvents:
         """The ``RunEvents`` that send each event but the frame events."""
-        handlers = {name: self._handler(name, record) for name, record in _run_events().items()}
+        handlers = {name: self._handler(name) for name in _run_events()}
         return RunEvents(**handlers)
 
-    def _handler(self, name: str, record: type) -> Callable[..., None]:
-        def heard(*args: object) -> None:
-            built = self._stream._record(record, args)
+    def _handler(self, name: str) -> Callable[[object], None]:
+        def heard(built: object) -> None:
             with self._lock:
                 if self._held is not None:
                     self._held.append((name, built))

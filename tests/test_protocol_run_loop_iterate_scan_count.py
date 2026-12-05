@@ -107,7 +107,7 @@ def test_iterate_callback_reports_per_scan_remaining_count():
     for cb in deferred:
         cb(0)
 
-    reported = [call.args[1] for call in p._events.scan_started.call_args_list]
+    reported = [call.args[0].scans_remaining for call in p._events.scan_started.call_args_list]
     assert reported == [2, 1]
 
 
@@ -117,8 +117,8 @@ def test_each_scan_event_names_its_scan_by_its_index_from_0():
 
     ProtocolRunLoop(p)._run_loop_inner(PendingRunOutcome())
 
-    started = [call.args[0] for call in p._events.scan_started.call_args_list]
-    ended = [call.args[0] for call in p._events.scan_ended.call_args_list]
+    started = [call.args[0].scan_index for call in p._events.scan_started.call_args_list]
+    ended = [call.args[0].scan_index for call in p._events.scan_ended.call_args_list]
     assert (started, ended) == ([0, 1], [0, 1])
 
 
