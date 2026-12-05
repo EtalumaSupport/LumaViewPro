@@ -6957,7 +6957,7 @@ The route answers `202` with the operation's job. An outcome below is the route'
 ### `MotionAPI.jog_step_um`
 
 ```python
-def jog_step_um(self, axis: StageAxis, coarse: bool) -> float
+def jog_step_um(self, axis: StageAxis, *, coarse: bool) -> float
 ```
 
 Marks: reads (changes nothing).  
@@ -7245,7 +7245,7 @@ The route answers `202` with the operation's job. An outcome below is the route'
 ### `MotionAPI.move_turret`
 
 ```python
-def move_turret(self, slot: int, restore_z: bool = True) -> None
+def move_turret(self, slot: int, *, restore_z: bool = True) -> None
 ```
 
 Marks: in-process; enters: `lane_call`.
@@ -7285,7 +7285,7 @@ its own.
 ### `MotionAPI.start_move_turret`
 
 ```python
-def start_move_turret(self, slot: int, restore_z: bool = True) -> Operation[None]
+def start_move_turret(self, slot: int, *, restore_z: bool = True) -> Operation[None]
 ```
 
 Marks: stopped by [`Operation.stop`](#Operation.stop); enters: `lane_submit`.  
@@ -7326,6 +7326,7 @@ def move_xy(
     self,
     x_um: float | None = None,
     y_um: float | None = None,
+    *,
     ignore_limits: bool = False,
 ) -> None
 ```
@@ -7374,6 +7375,7 @@ def start_move_xy(
     self,
     x_um: float | None = None,
     y_um: float | None = None,
+    *,
     ignore_limits: bool = False,
 ) -> Operation[None]
 ```
@@ -7941,7 +7943,7 @@ The route answers `202` with the operation's job. An outcome below is the route'
 ### `MotionAPI.start_jog`
 
 ```python
-def start_jog(self, axis: StageAxis, steps: float, coarse: bool) -> Operation[None]
+def start_jog(self, axis: StageAxis, steps: float, *, coarse: bool) -> Operation[None]
 ```
 
 Marks: stopped by [`Operation.stop`](#Operation.stop); enters: `lane_call`.  

@@ -1709,7 +1709,7 @@ class MotionAPI:
         self._fire_turret_listeners()
 
     @api(reads=True)
-    def jog_step_um(self, axis: StageAxis, coarse: bool) -> float:
+    def jog_step_um(self, axis: StageAxis, *, coarse: bool) -> float:
         """The jog step for ``axis`` under the active objective.
 
         A jog's size scales with the objective, so the active objective's
@@ -3492,6 +3492,7 @@ class MotionAPI:
         self,
         x_um: float | None = None,
         y_um: float | None = None,
+        *,
         ignore_limits: bool = False,
     ) -> Operation[None]:
         """Start X and Y moving to a place, in um, each that is given; return the started moves.
@@ -3550,6 +3551,7 @@ class MotionAPI:
         self,
         x_um: float | None = None,
         y_um: float | None = None,
+        *,
         ignore_limits: bool = False,
     ) -> None:
         """Move X and Y to a place, in um, each that is given, and return once they have arrived.
@@ -3885,7 +3887,7 @@ class MotionAPI:
         ).result()
 
     @api(stop='Operation.stop', admitted_by=(Admission.LANE_CALL,))
-    def start_jog(self, axis: StageAxis, steps: float, coarse: bool) -> Operation[None]:
+    def start_jog(self, axis: StageAxis, steps: float, *, coarse: bool) -> Operation[None]:
         """Start ``axis`` moving by ``steps`` of the active objective's jog step; return the started move.
 
         A jog is a move by a distance (``start_move_z_by``, or
@@ -3943,7 +3945,7 @@ class MotionAPI:
         self.refuse_absent('start_jog', axis)
         refuse_unless_finite_number(steps, 'steps')
         self._pre_drive('start_jog')
-        distance = steps * self.jog_step_um(axis, coarse)
+        distance = steps * self.jog_step_um(axis, coarse=coarse)
         if axis == StageAxis.Z:
             return self._move_z_by_impl(distance, False)
         if axis == StageAxis.X:
@@ -4285,7 +4287,7 @@ class MotionAPI:
         return body, release_if_unrun, stop, held if held is not None else current
 
     @api(in_process=True, admitted_by=(Admission.LANE_CALL,))
-    def move_turret(self, slot: int, restore_z: bool = True) -> None:
+    def move_turret(self, slot: int, *, restore_z: bool = True) -> None:
         """Move the turret to a slot, and wait for it; a turret already there is not moved.
 
         Three moves -- the Z park, the turret move itself and the Z restore
@@ -4334,7 +4336,7 @@ class MotionAPI:
         )
 
     @api(stop='Operation.stop', admitted_by=(Admission.LANE_SUBMIT,))
-    def start_move_turret(self, slot: int, restore_z: bool = True) -> Operation[None]:
+    def start_move_turret(self, slot: int, *, restore_z: bool = True) -> Operation[None]:
         """Start the turret change ``move_turret`` makes, without waiting for it; returns its ``Operation``.
 
         For a caller that must not block for the three moves of a turret

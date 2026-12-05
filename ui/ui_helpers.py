@@ -539,7 +539,7 @@ def jog(axis: str, steps: float, coarse: bool):
         return
     ctx = _app_ctx.ctx
     gui_request.submit_reported(
-        lambda: ctx.scope.motion.start_jog(axis, steps, coarse),
+        lambda: ctx.scope.motion.start_jog(axis, steps, coarse=coarse),
         lambda: _handle_ui_update_for_axis(axis='Z' if axis == 'Z' else 'XY'),
         f'JOG_{axis}',
         lane=ctx.motion_executor,
