@@ -196,9 +196,9 @@ def main() -> None:
 
         # Objective Control's Autofocus, on the same window's context (its held
         # frames go to this live view): Focusing..., then Autofocus again.
-        from qt.panels.motion_autofocus import AutofocusButton
+        from qt.panels.motion_autofocus import AUTOFOCUS, FocusButton
 
-        autofocus = AutofocusButton(panel.context)
+        autofocus = FocusButton(panel.context, AUTOFOCUS)
         autofocus.click()
         report['autofocus_live'] = pump_until(lambda: autofocus.text() != 'Autofocus', 20)
         report['autofocus_text_while_live'] = autofocus.text()

@@ -112,14 +112,18 @@ def _scenario(host, report: dict):
     capture._record.click()
     yield (lambda: not session.manual_recording.is_recording and idle(), 30)
     note('recording_stopped', checked=capture._record.isChecked())
-    motion._autofocus.click()
+    motion._focus_buttons[0].click()
     yield 1.0
-    note('autofocus_running', button=motion._autofocus.text())
+    note('autofocus_running', button=motion._focus_buttons[0].text())
     yield (
-        lambda: idle() and motion._autofocus.isEnabled() and not motion._autofocus.isChecked(),
+        lambda: (
+            idle()
+            and motion._focus_buttons[0].isEnabled()
+            and not motion._focus_buttons[0].isChecked()
+        ),
         180,
     )
-    note('autofocus_done', button=motion._autofocus.text())
+    note('autofocus_done', button=motion._focus_buttons[0].text())
 
     # ---- Protocol: a z-stack first, for the post-processing panels ----
     protocol = panels['Protocol']

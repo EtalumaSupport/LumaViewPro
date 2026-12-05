@@ -318,6 +318,36 @@ def main() -> None:
         pump_until(lambda: at('Z') is not None and abs(at('Z') - z_set) < 0.5 and idle(), 20)
         report['bookmark_z'] = {'set': z_set, 'away': z_away, 'back': at('Z')}
 
+        # Find Focus: its sweep starts at the stage floor, wherever Z stands; while it
+        # runs Autofocus beside it is held; a second press stops it.
+        autofocus_button, find_focus_button = panel._focus_buttons
+        z_before_find = at('Z')
+        records_before = len(recorded)
+        find_focus_button.click()
+        live = pump_until(lambda: find_focus_button.text() == 'Focusing...', 20)
+        nearest = [at('Z')]
+
+        def reached_the_floor() -> bool:
+            nearest.append(at('Z'))
+            return abs(nearest[-1] - motion.floor_focus_z_um) <= 1
+
+        pump_until(reached_the_floor, 60)
+        report['find_focus'] = {
+            'live': live,
+            'floor': motion.floor_focus_z_um,
+            'before': z_before_find,
+            'reached': min(nearest, key=lambda z: abs(z - motion.floor_focus_z_um)),
+            'autofocus_enabled_while_live': autofocus_button.isEnabled(),
+        }
+        find_focus_button.click()
+        report['find_focus']['stopped'] = pump_until(
+            lambda: find_focus_button.run is not None and find_focus_button.run.done(), 60
+        )
+        pump_until(lambda: False, 0.5)
+        report['find_focus']['text_after'] = find_focus_button.text()
+        report['find_focus']['autofocus_enabled_after'] = autofocus_button.isEnabled()
+        report['find_focus']['records'] = [r for r in recorded[records_before:] if r[0] == 'button']
+
         # A click on the plate map at well C4's centre: the stage goes there,
         # and the panel names the well.
         labware = scope.labware(session.labware_id)

@@ -163,10 +163,15 @@ def test_on_a_scope_without_a_turret_every_stage_control_moves_the_stage_and_sho
         ('QPushButton', 'Set All Z', 'Store Z-value\nfor all channels'),
         ('QPushButton', 'Go to Set Z', 'Go to stored Z-value'),
         (
-            'AutofocusButton',
+            'FocusButton',
             'Autofocus',
             'Autofocus live image, make sure objective is set correctly and the starting focus '
             'is within a reasonable range of the true focus',
+        ),
+        (
+            'FocusButton',
+            'Find Focus',
+            "Find focus from the stage floor up\nto the objective's safe height,\nthen autofocus there",
         ),
         ('QPushButton', '20x Oly', ''),
     ]
@@ -237,3 +242,17 @@ def test_a_wheel_notch_on_the_armed_z_slider_moves_z_kivys_tenth_of_a_um():
     wheel = report['wheel_z']
     assert wheel['armed']
     assert wheel['after'] - wheel['before'] == pytest.approx(0.1, abs=0.03)
+
+
+def test_find_focus_sweeps_from_the_floor_holds_autofocus_and_stops_on_a_second_press():
+    """Kivy's Find Focus: the same run as Autofocus started from the stage floor, wherever Z stands."""
+    report, _errors = _drive('LS850')
+    find = report['find_focus']
+    assert find['live']
+    # Z stood far from the floor focus, and the sweep went to it.
+    assert abs(find['before'] - find['floor']) > 100
+    assert find['reached'] == pytest.approx(find['floor'], abs=1)
+    assert find['autofocus_enabled_while_live'] is False
+    assert find['stopped'] and find['text_after'] == 'Find Focus'
+    assert find['autofocus_enabled_after'] is True
+    assert find['records'] == [['button', 'FIND_FOCUS'], ['button', 'FIND_FOCUS']]
