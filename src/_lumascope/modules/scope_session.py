@@ -7986,9 +7986,9 @@ class ScopeSession:
         # home's own, for motion that could never have been correct.
         try:
             # The plain home: every session starts on slot 1 with Z at the
-            # bottom, whatever the person's put-back setting says; a scope
+            # bottom, whatever the person's restore setting says; a scope
             # already homed at connect would otherwise have Z driven back up.
-            self.scope.motion.home(HomeTarget.ALL, put_back=False)
+            self.scope.motion.home(HomeTarget.ALL, restore=False)
         except (HomingFailedError, HardwareCommandRefusedError) as e:
             # A refusal for the hardware's state (no board, the lid open, the
             # stage unpowered) is the scope's to report; any other is a defect.

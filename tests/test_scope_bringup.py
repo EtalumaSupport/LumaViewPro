@@ -73,8 +73,8 @@ class TestDispatchInvariant:
         construct_session(settings={}, scope=scope, executor_bundle=real_executor_bundle())
 
         # The plain home: the session here holds no settings to read the
-        # put-back from, and the lane it runs on is all this test asks.
-        scope.motion.home('Z', put_back=False)
+        # restore from, and the lane it runs on is all this test asks.
+        scope.motion.home('Z', restore=False)
         assert motion_ex.submitted, (
             "a session-composed scope must dispatch through the scope's own "
             'lane; the session composing around it must not reroute it'

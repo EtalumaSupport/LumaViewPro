@@ -868,7 +868,7 @@ def _bad_rows() -> list[Bad]:
             lambda s: s.session.scope.motion.home('Q'),
             ArgumentRefusedError,
             'not_offered',
-            ('/api/v1/scope/motion/start_home', lambda s: {'axis': 'Q'}),
+            ('/api/v1/scope/motion/start_home', lambda s: {'target': 'Q'}),
         ),
         Bad(
             'move_z past the travel',
@@ -1038,7 +1038,7 @@ def _fault_rows() -> list[Fault]:
             lambda s: s.session.scope.motion.home('Z'),
             HomingFaultError,
             None,
-            ('/api/v1/scope/motion/start_home', lambda s: {'axis': 'Z'}),
+            ('/api/v1/scope/motion/start_home', lambda s: {'target': 'Z'}),
         ),
         Fault(
             'home with the lid open',

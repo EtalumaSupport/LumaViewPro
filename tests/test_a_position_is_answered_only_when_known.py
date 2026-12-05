@@ -91,7 +91,7 @@ class TestAHomeReadsBeforeItSaysKnown:
             return real_target_pos(axis)
 
         driver.target_pos = spy
-        scope.motion.home(axis='Z')
+        scope.motion.home(target='Z')
         assert ('Z', AxisState.HOMING) in seen
         assert scope.motion.get_axis_state('Z') == AxisState.IDLE
 
@@ -118,7 +118,7 @@ class TestAFailedReadLeavesTheAxisUnknown:
         scope.simulation.drop_replies('motor', count=None, command='TARGET_RZ')
 
         with pytest.raises(HomingFailedError):
-            scope.motion.home(axis='Z')
+            scope.motion.home(target='Z')
 
         assert scope.motion.get_axis_state('Z') == AxisState.UNKNOWN
         assert scope.motion.get_axis_state('X') == AxisState.IDLE
@@ -129,7 +129,7 @@ class TestAFailedReadLeavesTheAxisUnknown:
         scope.simulation.drop_replies('motor', count=None, command='TARGET_RT')
 
         with pytest.raises(HomingFailedError):
-            scope.motion.home(axis='T')
+            scope.motion.home(target='T')
 
         assert scope.motion.get_axis_state('T') == AxisState.UNKNOWN
         assert scope.motion._last_turret_position is None

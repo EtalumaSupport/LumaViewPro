@@ -4,7 +4,7 @@
 the firmware's home ends it -- for ``'ALL'``, at the position after home its
 board's configuration sets, which differs by model, and for ``'Z'``, at 0,
 the bottom. Z is first moved off both
-(``--z``), then each home runs with ``put_back=False`` and
+(``--z``), then each home runs with ``restore=False`` and
 ``axis_positions`` is read after it, ``--trials`` times each:
 
 1. ``home('ALL')``: the figure ``all.<trial>``, every axis's state and
@@ -54,7 +54,7 @@ def _measure(session, args):
     after_all = None
     for trial in range(args.trials):
         m.move_z(args.z)
-        m.home('ALL', put_back=False)
+        m.home('ALL', restore=False)
         positions = _positions(m)
         figure(f'all.{trial}', positions)
         z = positions['Z']['um']
@@ -68,7 +68,7 @@ def _measure(session, args):
         )
 
         m.move_z(args.z)
-        m.home('Z', put_back=False)
+        m.home('Z', restore=False)
         positions = _positions(m)
         figure(f'z.{trial}', positions)
         z = positions['Z']['um']

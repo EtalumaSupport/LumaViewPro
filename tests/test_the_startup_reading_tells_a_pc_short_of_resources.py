@@ -644,7 +644,7 @@ def test_a_start_that_is_refused_reads_nothing_and_leaves_the_reading_open(monke
         def holding_home(target):
             held.set()
             assert release.wait(SETTLED_S)
-            real_home(target, put_back=False)
+            real_home(target, restore=False)
 
         stand_in_startup_motion(monkeypatch, session, home=holding_home)
         first = session.start_application_session()

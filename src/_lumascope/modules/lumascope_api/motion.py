@@ -1274,7 +1274,7 @@ class MotionAPI:
 
     @slow_task_budget(_HOMING_SLOW_TASK_S)
     @_home_runs_its_own_moves
-    def _home_impl(self, put_back: bool = False) -> None:
+    def _home_impl(self, restore: bool = False) -> None:
         """Home every axis the motor board has.
 
         This is the unified "home everything" entry point used by
@@ -1286,9 +1286,9 @@ class MotionAPI:
         Returns only when every homed axis has a known position.
 
         Args:
-            put_back: When True, the turret goes back on the slot it was on
+            restore: When True, the turret goes back on the slot it was on
                 and Z back to its target once the home has succeeded (see
-                ``_put_back``); X and Y stay where the home left them.
+                ``_restore_after_home``); X and Y stay where the home left them.
 
         Raises:
             HardwareCommandRefusedError: ``'not_connected'`` or
@@ -1302,8 +1302,8 @@ class MotionAPI:
                 motor board is no longer connected; ``'lid_open'``, the lid
                 was opened while the home moved.
             HomingStoppedError: ``'stopped'``, a Stop ended it.
-            MoveNotCompletedError, HardwareCommandRefusedError: the put-back,
-                as ``_put_back`` raises; every axis keeps the position the
+            MoveNotCompletedError, HardwareCommandRefusedError: the restore,
+                as ``_restore_after_home`` raises; every axis keeps the position the
                 home established.
         """
         # Asked before the driver: without it, a home with no controller
@@ -1380,10 +1380,10 @@ class MotionAPI:
                 raise
             finally:
                 _api_log.info('home DONE')
-            # After the try, not in it: a put-back's own failure is a move's,
+            # After the try, not in it: a restore's own failure is a move's,
             # and the catch-all above would make every homed axis unknown.
-            if put_back and not self._stopped_since(stop_generation):
-                self._put_back(turret_before if 'T' in present_axes else None, z_before)
+            if restore and not self._stopped_since(stop_generation):
+                self._restore_after_home(turret_before if 'T' in present_axes else None, z_before)
 
     def _known_target(self, axis: str, states: Mapping[str, str]) -> float | None:
         """``axis``'s target when ``states`` holds it IDLE, else None: a home puts back only a number that was true."""
@@ -1391,7 +1391,7 @@ class MotionAPI:
             return None
         return self._target_position(axis)
 
-    def _put_back(self, slot: int | None, z_um: float | None) -> None:
+    def _restore_after_home(self, slot: int | None, z_um: float | None) -> None:
         """After a home, put the turret back on ``slot``, then Z back at ``z_um``; None leaves that axis where the home left it.
 
         Nothing is put back while an axis of the scope has no known
@@ -1484,15 +1484,15 @@ class MotionAPI:
 
     @slow_task_budget(_HOMING_SLOW_TASK_S)
     @_home_runs_its_own_moves
-    def _home_turret_impl(self, put_back: bool = False) -> None:
+    def _home_turret_impl(self, restore: bool = False) -> None:
         """Home the turret axis. Moves Z to 0 during turret motion for safety.
 
         Returns when the turret is homed.
 
         Args:
-            put_back: When True, the turret goes back on the slot it was on
+            restore: When True, the turret goes back on the slot it was on
                 once the home has succeeded, a turret change with its own Z
-                park and restore (see ``_put_back``). Z is back already: the
+                park and restore (see ``_restore_after_home``). Z is back already: the
                 home restores it.
 
         Raises:
@@ -1518,8 +1518,8 @@ class MotionAPI:
                 UNKNOWN.
             MoveStoppedError: a Stop ended the Z park or the Z restore,
                 with the turret as for ``MoveFaultError``.
-            MoveNotCompletedError, HardwareCommandRefusedError: the put-back,
-                as ``_put_back`` raises; the turret was homed.
+            MoveNotCompletedError, HardwareCommandRefusedError: the restore,
+                as ``_restore_after_home`` raises; the turret was homed.
         """
         # Asked before the Z park: a scope with no turret would otherwise
         # park and restore Z and record slot 1 for a turret it does not
@@ -1593,11 +1593,11 @@ class MotionAPI:
             finally:
                 _api_log.info('T home DONE')
             # After the try and after slot 1 is recorded, not inside the
-            # home's park: there a refused put-back would make the turret
+            # home's park: there a refused restore would make the turret
             # unknown, slot 1 would be recorded over it, and a Stop would be
             # refused on a board that cannot stop a home.
-            if put_back and not self._stopped_since(stop_generation):
-                self._put_back(turret_before, None)
+            if restore and not self._stopped_since(stop_generation):
+                self._restore_after_home(turret_before, None)
 
     @slow_task_budget(_TURRET_MOVE_SLOW_TASK_S)
     def _move_turret_impl(self, slot: int, restore_z: bool = True) -> None:
@@ -2290,14 +2290,14 @@ class MotionAPI:
 
     @slow_task_budget(_HOMING_SLOW_TASK_S)
     @_home_runs_its_own_moves
-    def _zhome_impl(self, put_back: bool = False) -> None:
+    def _zhome_impl(self, restore: bool = False) -> None:
         """Home the Z axis (focus).
 
         Returns when Z is homed and its position read.
 
         Args:
-            put_back: When True, Z goes back to its target once the home has
-                succeeded (see ``_put_back``).
+            restore: When True, Z goes back to its target once the home has
+                succeeded (see ``_restore_after_home``).
 
         Raises:
             HardwareCommandRefusedError: ``'not_connected'`` or
@@ -2312,8 +2312,8 @@ class MotionAPI:
                 connected; ``'lid_open'``, the lid was opened while the home
                 moved.
             HomingStoppedError: ``'stopped'``, a Stop ended it.
-            MoveNotCompletedError, HardwareCommandRefusedError: the put-back,
-                as ``_put_back`` raises; Z keeps the position the home
+            MoveNotCompletedError, HardwareCommandRefusedError: the restore,
+                as ``_restore_after_home`` raises; Z keeps the position the home
                 established.
         """
         # Asked before the driver, as the full home does: its
@@ -2328,7 +2328,7 @@ class MotionAPI:
         stop_generation = self._stop_generation
         stops_asked = self._stops_asked
         self._scope._frame_validity.invalidate(FrameValiditySource.Z_MOVE, began_ns=None)
-        # One command around the home and its put-back, so no frame is
+        # One command around the home and its restore, so no frame is
         # counted at the home's height on the way back.
         with self._command():
             try:
@@ -2363,9 +2363,9 @@ class MotionAPI:
                 raise
             finally:
                 _api_log.info('Z home DONE')
-            # After the try, as the whole-scope home's put-back is.
-            if put_back and not self._stopped_since(stop_generation):
-                self._put_back(None, z_before)
+            # After the try, as the whole-scope home's restore is.
+            if restore and not self._stopped_since(stop_generation):
+                self._restore_after_home(None, z_before)
 
     @api
     @property
@@ -2618,7 +2618,7 @@ class MotionAPI:
         its backlash leg runs, the final target it will write once the leg
         arrives (``_Move.pending``): a move in its leg is going there, and
         every reader -- the published targets, the turret's Z restore, a
-        home's put-back, a relative move's base -- answers that one place.
+        home's restore, a relative move's base -- answers that one place.
 
         Called with ``_axis_state_lock`` held, so the move cannot be settled
         between the tests. An UNKNOWN after an arrival leaves the move
@@ -2640,7 +2640,7 @@ class MotionAPI:
         """One axis's target by the rule ``target_positions`` uses, read from the axis store as it stands; None for an axis with no hardware behind it (``_has_position``).
 
         Unlike the published read, an axis whose position is not known
-        answers its cached number: the home's put-back and the turret's Z
+        answers its cached number: the home's restore and the turret's Z
         restore read it, and each judges the axis's state itself.
         """
         if not self._has_position(axis):
@@ -4036,8 +4036,8 @@ class MotionAPI:
             return self._move_xy_by_impl(distance.dx_um, distance.dy_um)
 
     @api(in_process=True, admitted_by=(Admission.LANE_CALL,))
-    def home(self, axis: HomeTarget = HomeTarget.ALL, put_back: bool | None = None) -> None:
-        """Home the given axis set, and wait for it.
+    def home(self, target: HomeTarget = HomeTarget.ALL, restore: bool | None = None) -> None:
+        """Home the given target, and wait for it.
 
         Returns only when the home established a reference: every homed
         axis has a known position (for ``'ALL'``, the axes the board has).
@@ -4061,13 +4061,13 @@ class MotionAPI:
         runs as that activity's work and takes no claim of its own.
 
         Args:
-            axis: ``'Z'`` homes the Z axis only. ``'T'`` homes the turret
+            target: ``'Z'`` homes the Z axis only. ``'T'`` homes the turret
                 (parks Z at 0, homes T, restores Z), and is refused while
                 any axis has no known position, since its park is a move.
                 ``'ALL'`` (default) homes every axis the board has; the
                 firmware routine homes Z, then T, then X/Y. ``'ALL'`` and
                 ``'Z'`` run whatever the axes' state.
-            put_back: Whether the home puts the turret and Z back; None
+            restore: Whether the home puts the turret and Z back; None
                 (default) as the stored setting ``motion.restore_after_home``
                 says, read when the home is asked.
 
@@ -4075,7 +4075,7 @@ class MotionAPI:
             BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on the
                 UI thread; nothing was started (``start_home`` is the form
                 for a button).
-            ArgumentRefusedError: ``'not_offered'``, ``axis`` is not
+            ArgumentRefusedError: ``'not_offered'``, ``target`` is not
                 ``'Z'``, ``'T'`` or ``'ALL'``; nothing was asked of the scope.
             HardwareCommandRefusedError: ``'not_connected'`` or
                 ``'axis_absent'``, no motor controller, or no Z or turret to
@@ -4085,7 +4085,7 @@ class MotionAPI:
                 has not ended; ``'lid_open_before_motion'``, the stage's
                 lid is open, or ``'stage_unpowered_before_motion'``, the stage
                 has no power, and nothing moves. After a home that succeeded,
-                the put-back's move refused before it drove
+                the restore's move refused before it drove
                 (``'lid_open_before_motion'``, ``'monitor_ended'``). For
                 ``'T'``, the Z park before the turret's home refused before
                 Z moved (``'monitor_ended'``, or an interlock reason), the
@@ -4110,22 +4110,22 @@ class MotionAPI:
                 ``start_move_z``. The turret keeps its state
                 and slot when it was never driven, else it is UNKNOWN. A
                 park refused before Z moved is a ``HardwareCommandRefusedError``,
-                above. After a home that succeeded, the put-back's turret
+                above. After a home that succeeded, the restore's turret
                 change or Z move did not arrive; every homed axis keeps the
                 position the home established.
             MoveStoppedError: for ``'T'``, ``'stopped'``, a Stop ended the Z
                 park or the Z restore, or ``'lid_open_mid_move'``, the lid was
                 opened while Z moved, the turret as for ``MoveFaultError``; or
-                either ended the put-back after a home that succeeded, every
+                either ended the restore after a home that succeeded, every
                 homed axis keeping the position the home established. The
                 home holds the scope, so no other move takes Z from it.
-            ConfigurationDefectError: ``'scope_not_composed'``, ``put_back``
+            ConfigurationDefectError: ``'scope_not_composed'``, ``restore``
                 is None on a scope no session composes, which has no setting
                 to read; nothing was asked of the scope.
         """
         refuse_waiting_on_ui_thread('home')
-        impl = self._home_body(axis)
-        body, release_if_unrun, _stop, taking = self.claim_home(self._homing(impl, put_back))
+        impl = self._home_body(target)
+        body, release_if_unrun, _stop, taking = self.claim_home(self._homing(impl, restore))
         try:
             with acting(taking):
                 self._dispatch_motion(
@@ -4140,7 +4140,7 @@ class MotionAPI:
 
     @api(stop='Operation.stop', admitted_by=(Admission.LANE_SUBMIT,))
     def start_home(
-        self, axis: HomeTarget = HomeTarget.ALL, put_back: bool | None = None
+        self, target: HomeTarget = HomeTarget.ALL, restore: bool | None = None
     ) -> Operation[None]:
         """Start the home ``home`` runs, without waiting for it; returns its ``Operation``.
 
@@ -4154,13 +4154,13 @@ class MotionAPI:
         a home, and nothing once the home has ended.
 
         Args:
-            axis: What to home: ``'Z'``, ``'T'`` (the turret) or ``'ALL'``, every axis
+            target: What to home: ``'Z'``, ``'T'`` (the turret) or ``'ALL'``, every axis
                 the scope has.
-            put_back: Whether the home puts the turret and Z back, as for
+            restore: Whether the home puts the turret and Z back, as for
                 ``home``.
 
         Raises:
-            ArgumentRefusedError: ``'not_offered'``, ``axis`` is not
+            ArgumentRefusedError: ``'not_offered'``, ``target`` is not
                 ``'Z'``, ``'T'`` or ``'ALL'``; nothing was asked of the scope.
             HardwareCommandRefusedError: ``'not_connected'``, no motor
                 controller, or ``'axis_absent'``, no turret for ``'T'``,
@@ -4169,13 +4169,13 @@ class MotionAPI:
                 as ``home`` is refused.
             ConfigurationDefectError: ``'scope_not_composed'``, as for ``home``.
         """
-        impl = self._home_body(axis)
+        impl = self._home_body(target)
         # Asked at the call, before the scope is taken, as every motion
         # command asks it before the lane: a missing board or turret is
         # refused to the caller, not an operation that fails. The body asks
         # again, for a board lost while the home is queued.
-        self.refuse_absent('start_home', None if axis == HomeTarget.ALL else axis)
-        body, release_if_unrun, stop, taking = self.claim_home(self._homing(impl, put_back))
+        self.refuse_absent('start_home', None if target == HomeTarget.ALL else target)
+        body, release_if_unrun, stop, taking = self.claim_home(self._homing(impl, restore))
         waiter: concurrent.futures.Future[None] = concurrent.futures.Future()
         # Marked running before the lane holds it, so only the lane settles
         # it and nothing cancels it beside the claim.
@@ -4192,27 +4192,27 @@ class MotionAPI:
             raise
         return Operation.following(waiter, stop=stop, first=release_if_unrun)
 
-    def _home_body(self, axis: HomeTarget) -> Callable[..., None]:
-        """The home body for ``axis``."""
-        if axis == HomeTarget.Z:
+    def _home_body(self, target: HomeTarget) -> Callable[..., None]:
+        """The home body for ``target``."""
+        if target == HomeTarget.Z:
             return self._zhome_impl
-        if axis == HomeTarget.T:
+        if target == HomeTarget.T:
             return self._home_turret_impl
         return self._home_impl
 
-    def _homing(self, impl: Callable[..., None], put_back: bool | None) -> Callable[[], None]:
-        """The home body ``impl``, putting back as ``put_back`` says, or as the stored setting does when it is None.
+    def _homing(self, impl: Callable[..., None], restore: bool | None) -> Callable[[], None]:
+        """The home body ``impl``, putting back as ``restore`` says, or as the stored setting does when it is None.
 
         Wrapped so the lane still names the task and reads its slow-task
         budget from the body; ``_home_moves_turret`` is asked of the body
         itself, never of this.
         """
-        if put_back is None:
-            put_back = self._scope.read_setting('motion.restore_after_home')
+        if restore is None:
+            restore = self._scope.read_setting('motion.restore_after_home')
 
         @functools.wraps(impl)
         def homing() -> None:
-            impl(put_back=put_back)
+            impl(restore=restore)
 
         return homing
 

@@ -129,7 +129,7 @@ class TestLumascopeHome:
 
         t0 = time.monotonic()
         with pytest.raises(HardwareCommandRefusedError) as refused:
-            scope.motion.home(axis=axis)
+            scope.motion.home(target=axis)
         elapsed = time.monotonic() - t0
 
         assert elapsed < 0.5, (
@@ -145,9 +145,9 @@ class TestLumascopeHome:
         parameter has no legacy callers to serve."""
         scope = build_scope(simulate=True)
         with pytest.raises(ValueError):
-            scope.motion.home(axis='Q')
+            scope.motion.home(target='Q')
         with pytest.raises(ValueError):
-            scope.motion.home(axis='XY')
+            scope.motion.home(target='XY')
 
     def test_home_axis_vocabulary_selects_the_right_body(self):
         """'Z' | 'T' | 'ALL' route to the Z / turret / full-home bodies
@@ -155,12 +155,12 @@ class TestLumascopeHome:
         scope = build_scope(simulate=True)
         bind_settings_like_a_session(scope)
         ran = []
-        scope.motion._zhome_impl = lambda put_back: ran.append('Z') or True
-        scope.motion._home_turret_impl = lambda put_back: ran.append('T') or True
-        scope.motion._home_impl = lambda put_back: ran.append('ALL') or True
+        scope.motion._zhome_impl = lambda restore: ran.append('Z') or True
+        scope.motion._home_turret_impl = lambda restore: ran.append('T') or True
+        scope.motion._home_impl = lambda restore: ran.append('ALL') or True
 
-        scope.motion.home(axis='Z')
-        scope.motion.home(axis='T')
+        scope.motion.home(target='Z')
+        scope.motion.home(target='T')
         scope.motion.home()
         assert ran == ['Z', 'T', 'ALL']
 
@@ -273,11 +273,11 @@ class TestFrameValidityDuringHoming:
         scope._motion_driver.zhome = fake_zhome
         before = validity.invalidation_counts
 
-        scope.motion.home(axis='Z')
+        scope.motion.home(target='Z')
 
         assert captured['z_state'] == AxisState.HOMING
         assert _grew(before, captured['counts'], 'z_move'), (
-            "home(axis='Z') must invalidate 'z_move' so a capture waits for the home (#609)"
+            "home(target='Z') must invalidate 'z_move' so a capture waits for the home (#609)"
         )
         assert captured['in_force'] is False, (
             'a frame must not count while Z is homing -- '
@@ -351,7 +351,7 @@ class TestFrameValidityDuringHoming:
 
     def test_thome_marks_frame_invalid_during_motion(self):
         # A turret-equipped sim (LS850T): an LS850 has no T axis, and
-        # `home(axis='T')` correctly no-ops there.
+        # `home(target='T')` correctly no-ops there.
         scope = build_scope(simulate=True, sim_model='LS850T')
         bind_settings_like_a_session(scope)
         validity = scope.imaging._frame_validity
@@ -371,11 +371,11 @@ class TestFrameValidityDuringHoming:
         scope._motion_driver.thome = spy_thome
         before = validity.invalidation_counts
 
-        scope.motion.home(axis='T')
+        scope.motion.home(target='T')
 
         assert captured['t_state'] == AxisState.HOMING
         assert _grew(before, captured['counts'], 'turret'), (
-            "home(axis='T') must invalidate 'turret' so the frame valid marker "
+            "home(target='T') must invalidate 'turret' so the frame valid marker "
             'goes red while the turret is rotating (#609)'
         )
         assert captured['in_force'] is False

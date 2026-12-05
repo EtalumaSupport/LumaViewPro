@@ -847,6 +847,6 @@ def stand_in_startup_motion(monkeypatch, session, *, home, turret=None):
     turret to; None leaves the scope's own move.
     """
     motion = session.scope.motion
-    monkeypatch.setattr(motion, 'home', lambda target, put_back=None: home(target))
+    monkeypatch.setattr(motion, 'home', lambda target, restore=None: home(target))
     if turret is not None:
         monkeypatch.setattr(motion, 'move_turret', lambda slot: turret(slot))

@@ -283,7 +283,7 @@ SETTING_MEANINGS: typing.Final[dict[str, str]] = {
     'motion.restore_after_home': (
         'A home puts the turret back on its slot and Z at its target, each when its position '
         'was known before the home; X and Y are never put back. Read when a home names no '
-        '`put_back`.'
+        '`restore`.'
     ),
     'video.max_fps': (
         "The highest rate a recording, manual or a run's, samples at, in frames per second; 0 "

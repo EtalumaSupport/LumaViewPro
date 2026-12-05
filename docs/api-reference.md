@@ -6646,7 +6646,7 @@ form, `move_*` or `home`, waits and is in-process only.
 | [`axis_limits`](#MotionAPI.axis_limits) | Get the travel limits for an axis, in um. |
 | [`axis_positions`](#MotionAPI.axis_positions) | Every stage axis's state and its position, or None where the position is not known. |
 | [`floor_focus_z_um`](#MotionAPI.floor_focus_z_um) | The Z, in um, at which the optics focus on the stage floor. |
-| [`home`](#MotionAPI.home) | Home the given axis set, and wait for it. |
+| [`home`](#MotionAPI.home) | Home the given target, and wait for it. |
 | [`start_home`](#MotionAPI.start_home) | Start the home `home` runs, without waiting for it; returns its `Operation`. |
 | [`jog_step_um`](#MotionAPI.jog_step_um) | The jog step for `axis` under the active objective. |
 | [`move_to_plate`](#MotionAPI.move_to_plate) | Move X and Y to `at` on the selected plate, and return once they have arrived. |
@@ -6849,12 +6849,12 @@ to focus on lies below it, so a focus search starts here, and
 ### `MotionAPI.home`
 
 ```python
-def home(self, axis: HomeTarget = HomeTarget.ALL, put_back: bool | None = None) -> None
+def home(self, target: HomeTarget = HomeTarget.ALL, restore: bool | None = None) -> None
 ```
 
 Marks: in-process; enters: `lane_call`.
 
-Home the given axis set, and wait for it.
+Home the given target, and wait for it.
 
 Returns only when the home established a reference: every homed
 axis has a known position (for `'ALL'`, the axes the board has).
@@ -6879,20 +6879,20 @@ runs as that activity's work and takes no claim of its own.
 
 **Args**
 
-- `axis`: `'Z'` homes the Z axis only. `'T'` homes the turret (parks Z at 0, homes T, restores Z), and is refused while any axis has no known position, since its park is a move. `'ALL'` (default) homes every axis the board has; the firmware routine homes Z, then T, then X/Y. `'ALL'` and `'Z'` run whatever the axes' state.
-- `put_back`: Whether the home puts the turret and Z back; None (default) as the stored setting `motion.restore_after_home` says, read when the home is asked.
+- `target`: `'Z'` homes the Z axis only. `'T'` homes the turret (parks Z at 0, homes T, restores Z), and is refused while any axis has no known position, since its park is a move. `'ALL'` (default) homes every axis the board has; the firmware routine homes Z, then T, then X/Y. `'ALL'` and `'Z'` run whatever the axes' state.
+- `restore`: Whether the home puts the turret and Z back; None (default) as the stored setting `motion.restore_after_home` says, read when the home is asked.
 
 **Raises**
 
 - `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread; nothing was started (`start_home` is the form for a button).
-- `ArgumentRefusedError`: `'not_offered'`, `axis` is not `'Z'`, `'T'` or `'ALL'`; nothing was asked of the scope.
-- `HardwareCommandRefusedError`: `'not_connected'` or `'axis_absent'`, no motor controller, or no Z or turret to home; `'exclusive_activity_running'`, a run, a diagnostic or a recording holds the scope; `'home_in_flight'`, a home asked earlier, by any caller, has not ended; `'lid_open_before_motion'`, the stage's lid is open, or `'stage_unpowered_before_motion'`, the stage has no power, and nothing moves. After a home that succeeded, the put-back's move refused before it drove (`'lid_open_before_motion'`, `'monitor_ended'`). For `'T'`, the Z park before the turret's home refused before Z moved (`'monitor_ended'`, or an interlock reason), the turret as it was.
+- `ArgumentRefusedError`: `'not_offered'`, `target` is not `'Z'`, `'T'` or `'ALL'`; nothing was asked of the scope.
+- `HardwareCommandRefusedError`: `'not_connected'` or `'axis_absent'`, no motor controller, or no Z or turret to home; `'exclusive_activity_running'`, a run, a diagnostic or a recording holds the scope; `'home_in_flight'`, a home asked earlier, by any caller, has not ended; `'lid_open_before_motion'`, the stage's lid is open, or `'stage_unpowered_before_motion'`, the stage has no power, and nothing moves. After a home that succeeded, the restore's move refused before it drove (`'lid_open_before_motion'`, `'monitor_ended'`). For `'T'`, the Z park before the turret's home refused before Z moved (`'monitor_ended'`, or an interlock reason), the turret as it was.
 - `HomingFaultError`: the home was driven and did not establish a reference: `'driver_failed'`, the driver raised; `'board_lost'`, the motor board is no longer connected; `'position_unread_after_move'`, a homed axis's position could not be read; `'lid_open'`, the lid was opened while the home moved. The axes it names are UNKNOWN.
 - `HomingStoppedError`: a Stop ended the home. The axes it names are UNKNOWN; none, when the Stop landed before the home was driven.
 - `AxisStateUnknownError`: for `'T'`, an axis of the scope has no known position; nothing was driven. `'ALL'` recovers it.
-- `MoveFaultError`: for `'T'`, `'driver_failed'`, the board did not take a command; or the Z park before the turret's home or the Z restore after it did not arrive and Z is UNKNOWN, the motion monitor's `'stalled'`, `'board_lost'`, `'position_unread_after_move'`, `'status_unread'` or `'monitor_ended_mid_move'`, or `'faulted'`; see `start_move_z`. The turret keeps its state and slot when it was never driven, else it is UNKNOWN. A park refused before Z moved is a `HardwareCommandRefusedError`, above. After a home that succeeded, the put-back's turret change or Z move did not arrive; every homed axis keeps the position the home established.
-- `MoveStoppedError`: for `'T'`, `'stopped'`, a Stop ended the Z park or the Z restore, or `'lid_open_mid_move'`, the lid was opened while Z moved, the turret as for `MoveFaultError`; or either ended the put-back after a home that succeeded, every homed axis keeping the position the home established. The home holds the scope, so no other move takes Z from it.
-- `ConfigurationDefectError`: `'scope_not_composed'`, `put_back` is None on a scope no session composes, which has no setting to read; nothing was asked of the scope.
+- `MoveFaultError`: for `'T'`, `'driver_failed'`, the board did not take a command; or the Z park before the turret's home or the Z restore after it did not arrive and Z is UNKNOWN, the motion monitor's `'stalled'`, `'board_lost'`, `'position_unread_after_move'`, `'status_unread'` or `'monitor_ended_mid_move'`, or `'faulted'`; see `start_move_z`. The turret keeps its state and slot when it was never driven, else it is UNKNOWN. A park refused before Z moved is a `HardwareCommandRefusedError`, above. After a home that succeeded, the restore's turret change or Z move did not arrive; every homed axis keeps the position the home established.
+- `MoveStoppedError`: for `'T'`, `'stopped'`, a Stop ended the Z park or the Z restore, or `'lid_open_mid_move'`, the lid was opened while Z moved, the turret as for `MoveFaultError`; or either ended the restore after a home that succeeded, every homed axis keeping the position the home established. The home holds the scope, so no other move takes Z from it.
+- `ConfigurationDefectError`: `'scope_not_composed'`, `restore` is None on a scope no session composes, which has no setting to read; nothing was asked of the scope.
 
 **Outcomes**
 
@@ -6914,8 +6914,8 @@ runs as that activity's work and takes no claim of its own.
 ```python
 def start_home(
     self,
-    axis: HomeTarget = HomeTarget.ALL,
-    put_back: bool | None = None,
+    target: HomeTarget = HomeTarget.ALL,
+    restore: bool | None = None,
 ) -> Operation[None]
 ```
 
@@ -6935,12 +6935,12 @@ a home, and nothing once the home has ended.
 
 **Args**
 
-- `axis`: What to home: `'Z'`, `'T'` (the turret) or `'ALL'`, every axis the scope has.
-- `put_back`: Whether the home puts the turret and Z back, as for `home`.
+- `target`: What to home: `'Z'`, `'T'` (the turret) or `'ALL'`, every axis the scope has.
+- `restore`: Whether the home puts the turret and Z back, as for `home`.
 
 **Raises**
 
-- `ArgumentRefusedError`: `'not_offered'`, `axis` is not `'Z'`, `'T'` or `'ALL'`; nothing was asked of the scope.
+- `ArgumentRefusedError`: `'not_offered'`, `target` is not `'Z'`, `'T'` or `'ALL'`; nothing was asked of the scope.
 - `HardwareCommandRefusedError`: `'not_connected'`, no motor controller, or `'axis_absent'`, no turret for `'T'`, asked before the scope is taken; `'home_in_flight'`, while a home asked earlier has not ended; or the home was refused as `home` is refused.
 - `ConfigurationDefectError`: `'scope_not_composed'`, as for `home`.
 
@@ -17204,7 +17204,7 @@ Every setting a new install holds, by its path: its value on a new install, its 
 | <a id="setting.quick_enhance.sharpen_enabled"></a>`quick_enhance.sharpen_enabled` | `true` | bool | true or false | [`update_settings`](#ScopeSession.update_settings) | Quick Enhance sharpens the signal with an unsharp mask, leaving the background as it is. |
 | <a id="setting.video_recording_format"></a>`video_recording_format` | `"mp4"` | string | one of `mp4`, `frames`, `hyperstack` | [`update_settings`](#ScopeSession.update_settings) | How a recording, manual or a run's, is saved: `mp4` one video; `frames` a folder of frame files and their manifest; `hyperstack` the frames and an OME-TIFF hyperstack built from them. |
 | <a id="setting.motion.acceleration_max_pct"></a>`motion.acceleration_max_pct` | `100` | number | a whole number between 1 and 100 | the application hosting the scope only | -- |
-| <a id="setting.motion.restore_after_home"></a>`motion.restore_after_home` | `false` | bool | true or false | [`update_settings`](#ScopeSession.update_settings) | A home puts the turret back on its slot and Z at its target, each when its position was known before the home; X and Y are never put back. Read when a home names no `put_back`. |
+| <a id="setting.motion.restore_after_home"></a>`motion.restore_after_home` | `false` | bool | true or false | [`update_settings`](#ScopeSession.update_settings) | A home puts the turret back on its slot and Z at its target, each when its position was known before the home; X and Y are never put back. Read when a home names no `restore`. |
 | <a id="setting.video.max_fps"></a>`video.max_fps` | `0` | number | between 0 and 200 | [`update_settings`](#ScopeSession.update_settings) | The highest rate a recording, manual or a run's, samples at, in frames per second; 0 keeps every frame the camera delivers. |
 | <a id="setting.video.max_duration_s"></a>`video.max_duration_s` | `300` | number | between 1 and 3600 | [`update_settings`](#ScopeSession.update_settings) | How long a manual recording runs before it stops, in seconds; a run's recording takes its step's own. |
 | <a id="setting.video.timestamp_overlay"></a>`video.timestamp_overlay` | `true` | bool | true or false | [`update_settings`](#ScopeSession.update_settings) | Each frame's time burned into a recording saved as MP4, manual or a run's; frames saved as files carry none. |

@@ -703,10 +703,10 @@ class TestAxisState:
         assert state in (AxisState.MOVING, AxisState.IDLE)
 
     def test_axis_state_homing_zhome(self, sim_scope):
-        """After home(axis='Z'), Z axis should be IDLE (homing is blocking)."""
+        """After home(target='Z'), Z axis should be IDLE (homing is blocking)."""
         from _lumascope.modules.axes import AxisState
 
-        sim_scope.motion.home(axis='Z')
+        sim_scope.motion.home(target='Z')
         assert sim_scope.motion.get_axis_state('Z') == AxisState.IDLE
 
     def test_axis_state_homing_home(self, sim_scope):
@@ -719,7 +719,7 @@ class TestAxisState:
             assert sim_scope.motion.get_axis_state(ax) == AxisState.IDLE
 
     def test_thome_on_no_turret_scope_is_refused(self):
-        """Audit B4: home(axis='T') on a scope without a turret is refused
+        """Audit B4: home(target='T') on a scope without a turret is refused
         and leaves T in UNKNOWN state -- there is no phantom T axis to
         transition.
 
@@ -736,7 +736,7 @@ class TestAxisState:
             assert 'T' not in tuple(scope._motion_driver.detect_present_axes())
             assert 'T' not in scope.capabilities.axes
             with pytest.raises(HardwareCommandRefusedError) as caught:
-                scope.motion.home(axis='T')
+                scope.motion.home(target='T')
             assert caught.value.reason == 'axis_absent'
             assert scope.motion.get_axis_state('T') == AxisState.UNKNOWN
         finally:
@@ -746,7 +746,7 @@ class TestAxisState:
         """is_any_axis_moving() returns False when all axes are IDLE."""
         sim_scope._motion_driver.set_timing_mode('instant')
         # Home all axes to set them IDLE
-        sim_scope.motion.home(axis='Z')
+        sim_scope.motion.home(target='Z')
         sim_scope.motion.home()
         assert not sim_scope.motion.is_any_axis_moving()
 
@@ -765,7 +765,7 @@ class TestAxisState:
         """After disconnect, all axes should be UNKNOWN."""
         from _lumascope.modules.axes import AxisState
 
-        sim_scope.motion.home(axis='Z')  # Set to IDLE first
+        sim_scope.motion.home(target='Z')  # Set to IDLE first
         sim_scope.disconnect()
         for ax in ('X', 'Y', 'Z', 'T'):
             assert sim_scope.motion.get_axis_state(ax) == AxisState.UNKNOWN
@@ -1225,7 +1225,7 @@ class TestSetBinningSizeAnswersByRaising:
 
 
 class TestHomeRaises:
-    """The blocking home(axis=) member returns when the driver homed and
+    """The blocking home(target=) member returns when the driver homed and
     raises HomingFailedError when it did not, for every axis selector,
     posting nothing itself; MotorBoard / SimulatedMotorBoard raise
     HardwareError on no-response / firmware-error paths.
@@ -1256,7 +1256,7 @@ class TestHomeRaises:
 
     def test_zhome_returns_when_the_driver_homed(self, sim_scope, monkeypatch, centre_posts):
         monkeypatch.setattr(sim_scope._motion_driver, 'zhome', lambda: None)
-        sim_scope.motion.home(axis='Z')
+        sim_scope.motion.home(target='Z')
         errors = self._errors(centre_posts)
         assert errors == [], f'success path must not notify; got {errors}'
 
@@ -1268,7 +1268,7 @@ class TestHomeRaises:
 
         monkeypatch.setattr(sim_scope._motion_driver, 'zhome', boom)
         with pytest.raises(HomingFailedError):
-            sim_scope.motion.home(axis='Z')
+            sim_scope.motion.home(target='Z')
         errors = self._errors(centre_posts)
         assert errors == [], f'the home raises and posts nothing; got {errors}'
 
@@ -1293,7 +1293,7 @@ class TestHomeRaises:
     def test_thome_returns_when_the_driver_homed(self, sim_scope, monkeypatch, centre_posts):
         sim_scope._motion_driver.set_timing_mode('instant')
         monkeypatch.setattr(sim_scope._motion_driver, 'thome', lambda: None)
-        sim_scope.motion.home(axis='T')
+        sim_scope.motion.home(target='T')
         errors = self._errors(centre_posts)
         assert errors == [], f'success path must not notify; got {errors}'
 
@@ -1307,7 +1307,7 @@ class TestHomeRaises:
 
         monkeypatch.setattr(sim_scope._motion_driver, 'thome', boom)
         with pytest.raises(HomingFailedError, match='Turret homing'):
-            sim_scope.motion.home(axis='T')
+            sim_scope.motion.home(target='T')
         errors = self._errors(centre_posts)
         assert errors == [], f'the home raises and posts nothing; got {errors}'
 
@@ -1322,7 +1322,7 @@ class TestHomeRaises:
 
         monkeypatch.setattr(sim_scope._motion_driver, 'thome', boom)
         with pytest.raises(HomingFailedError):
-            sim_scope.motion.home(axis='T')
+            sim_scope.motion.home(target='T')
         assert sim_scope.motion._arrival_events['T'].is_set()
 
     def test_homing_docstrings_document_raises(self):

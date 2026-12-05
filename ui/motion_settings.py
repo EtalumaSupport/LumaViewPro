@@ -398,6 +398,6 @@ class XYStageControl(BoxLayout):
         logger.info('[LVP Main  ] XYStageControl.home()')
         # The home's display shows every axis, the turret included: the
         # home leaves it on position 1, or back on its slot when the
-        # put-back setting is on. With no motor controller the home's own
+        # restore setting is on. With no motor controller the home's own
         # refusal is what the person is shown.
         run_reported(lambda: move_home(axis='ALL'), None, 'HOME_XY')

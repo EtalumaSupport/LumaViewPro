@@ -22,7 +22,7 @@ scope.motion.home()                         # every axis; 'Z' or 'T' homes one
 assert scope.motion.axes_without_position == {}
 ```
 
-`start_home(axis)` starts the same home and returns its `Operation` at once. A
+`start_home(target)` starts the same home and returns its `Operation` at once. A
 home holds the scope ([The holders](concepts.md#the-holders)), its `holder`
 `home`, and a second home is refused `'home_in_flight'`. Only the LS720's
 board can stop a home. On every other, a stop while the home drives is refused (`'home_not_stoppable'`) and the home runs
@@ -33,12 +33,12 @@ A home leaves each axis where the board's home ends it, and the turret on slot
 Advanced Settings' *Restore Focus and Objective After Home*), it then puts the
 turret back on its slot and Z back at its target. Each is put back only when
 its position was known before the home, and nothing is while any axis has none.
-X and Y stay where the home left them. `home(axis, put_back=True)` or `put_back=False`
-decides one home whatever the setting says. A put-back that fails raises its
+X and Y stay where the home left them. `home(target, restore=True)` or `restore=False`
+decides one home whatever the setting says. A restore that fails raises its
 move's error, with every homed axis known.
 
 ```python
-scope.motion.home(put_back=True)            # back on its objective, Z where it was
+scope.motion.home(restore=True)             # back on its objective, Z where it was
 ```
 
 ### A position to keep is read at rest

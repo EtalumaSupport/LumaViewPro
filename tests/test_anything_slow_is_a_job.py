@@ -609,7 +609,7 @@ def test_a_stop_the_scope_refuses_is_the_deletes_answer(tmp_path, monkeypatch):
     monkeypatch.setattr(scope._motion_driver, 'zhome', announced)
     try:
         with TestClient(build_app(session)) as client:
-            job = client.post('/api/v1/scope/motion/start_home', json={'axis': 'Z'}).json()
+            job = client.post('/api/v1/scope/motion/start_home', json={'target': 'Z'}).json()
             assert homing.wait(30)
 
             refused = client.delete(f'/api/v1/jobs/{job["id"]}')
