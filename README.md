@@ -249,6 +249,8 @@ bash scripts/install_mac.sh        # or scripts/install_linux.sh; on Windows, sc
 
 A source run whose installed packages are not the ones `requirements.txt` pins does not start: it names each package, the version installed and the version pinned, and the command that fixes it.
 
+`requirements.txt` states the exact version of every package an install puts in place, the ones LumaViewPro's packages pull in included, so every install of a commit is the same. It is generated: the file edited by hand is `requirements.in`, which names each package LumaViewPro needs at the lowest version it accepts, and `python tools/lock_requirements.py` (with the development requirements installed) makes `requirements.txt`, `requirements-build.txt` and `requirements-dev.txt` from it and the other two `.in` files. Commit the `.in` and `.txt` files together; `python tools/lock_requirements.py --upgrade` moves every package to its newest release the `.in` files allow.
+
 ## License
 
 Copyright 2023-2026, Etaluma, Inc. MIT License. See [docs/LICENSE](docs/LICENSE) for details.

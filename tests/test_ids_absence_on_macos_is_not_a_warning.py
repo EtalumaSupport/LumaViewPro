@@ -50,11 +50,10 @@ def test_requirements_pin_the_ids_libraries_on_exactly_the_hosts_they_have_wheel
     from packaging.requirements import Requirement
 
     lines = pathlib.Path(__file__).resolve().parents[1].joinpath('requirements.txt').read_text()
+    # The lock is what pip installs; the libraries it pulls in (ids-peak-common)
+    # carry the same marker, so every IDS line is judged.
     requirements = [Requirement(raw) for raw in lines.splitlines() if raw.startswith('ids-peak')]
-    assert sorted(r.name for r in requirements) == [
-        'ids-peak',
-        'ids-peak-ipl',
-    ]
+    assert {'ids-peak', 'ids-peak-ipl'} <= {r.name for r in requirements}
     covered = [('win32', 'AMD64'), ('linux', 'x86_64'), ('linux', 'aarch64')]
     uncovered = [('darwin', 'arm64'), ('darwin', 'x86_64'), ('linux', 'armv7l'), ('win32', 'ARM64')]
     for requirement in requirements:

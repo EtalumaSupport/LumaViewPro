@@ -1,0 +1,60 @@
+# What LumaViewPro needs to run: each package it imports, at the lowest
+# version it accepts. This is the file edited by hand.
+# requirements.txt, the file every install reads, is generated from it by
+# tools/lock_requirements.py and states the exact version of every package a
+# run installs, the ones these pull in included, so every machine on every
+# day installs the same environment until a commit changes it. After an edit
+# here, run the tool and commit both files.
+
+Kivy>=2.3.1
+imagecodecs>=2026.5.10
+matplotlib>=3.10.9
+numpy>=2.4.6
+opencv-python-headless>=4.13.0.92
+pandas>=3.0.3
+pypylon>=26.10
+pyserial>=3.5
+scikit-image>=0.26.0
+scipy>=1.17.1
+tifffile>=2026.5.15
+platformdirs>=4.9.6
+# IDS peak Python bindings. ipl provides ConvertTo. Both ship wheels for
+# Windows AMD64 and Linux x86_64 / aarch64 only; the marker lists those
+# hosts, so the install succeeds elsewhere (every Mac) and the driver
+# reports IDS absent there; macOS dev envs run the tests against stubs.
+ids-peak>=1.15.0.0.8; (sys_platform == "win32" and platform_machine == "AMD64") or (sys_platform == "linux" and (platform_machine == "x86_64" or platform_machine == "aarch64"))
+ids-peak-ipl>=1.17.2.0.7; (sys_platform == "win32" and platform_machine == "AMD64") or (sys_platform == "linux" and (platform_machine == "x86_64" or platform_machine == "aarch64"))
+psutil>=7.2.2
+av>=17.0.1
+# The support report reads a Windows host's CPU, memory, disks and display
+# through WMI (tech_support_report._read_windows_system_classes), since
+# current Windows 11 has no `wmic`, and the session reads whether Windows
+# Update can stop a run through its COM interfaces (windows_update). Kivy
+# installs it today (through pypiwin32); it is named here because LVP
+# imports it directly.
+pywin32>=312; sys_platform == "win32"
+# The startup check of the installed packages against requirements.txt
+# (src/_lumascope/lib/installed_packages.py) parses it. matplotlib and
+# scikit-image install it today; it is named here because LVP imports it
+# directly.
+packaging>=26.3
+
+# The REST server (src/_lumascope/rest/): FastAPI served by uvicorn. pydantic and
+# starlette come with FastAPI and are named beside it because src/_lumascope/rest/
+# imports them directly. The GUI serves src/_lumascope/rest/ beside its window when
+# rest_api.enabled is set, so all four are packed into the installer.
+fastapi>=0.143.0
+uvicorn>=0.54.0
+pydantic>=2.14.0
+starlette>=1.7.0
+
+# FX2 (LVC LS460/LS560/LS620/LS720) USB driver bindings and the native
+# libusb-1.0 they run on. libusb-package carries the native library
+# itself, so no host copy (Homebrew, distro, a DLL) is ever used; the
+# marker lists the hosts it has wheels for, so the install still succeeds
+# elsewhere and the FX2 gate (src/_lumascope/drivers/fx2driver.py) says
+# why FX2 is off. Windows is not among them: it runs on the DLL in
+# src/_lumascope/drivers/libusb_windows/ (that folder's README says why).
+pyusb>=1.3.1
+libusb1>=3.4.0
+libusb-package>=1.0.30.0; sys_platform == "darwin" or (sys_platform == "linux" and (platform_machine == "x86_64" or platform_machine == "aarch64"))
