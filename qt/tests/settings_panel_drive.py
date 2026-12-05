@@ -1,9 +1,10 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""Pictures of the settings panel, Advanced Settings and the control banner over a simulated session, offscreen.
+"""Pictures of the settings panel, Advanced Settings and the panel under a control session over a simulated session, offscreen.
 
 Run from the checkout: ``.venv-qt/bin/python qt/tests/settings_panel_drive.py``.
 Writes ``qt/_shots/settings_panel_full.png``, ``settings_advanced.png`` and
-``settings_control_banner.png``. The panel is drawn in a main window of its
+``settings_under_control.png`` (the panel greyed; the banner is the window's,
+``qt.control_banner``). The panel is drawn in a main window of its
 own with a stand-in live view, since the offscreen platform has no OpenGL.
 """
 
@@ -77,7 +78,7 @@ def main() -> None:
 
         session.take_control('a REST client')
         _pump(app, 1.0)
-        window.grab().save(str(SHOTS / 'settings_control_banner.png'))
+        window.grab().save(str(SHOTS / 'settings_under_control.png'))
         session.take_back_control()
         _pump(app, 0.5)
 

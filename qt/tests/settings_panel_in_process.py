@@ -88,7 +88,7 @@ def test_the_panel_shows_the_store_and_writes_each_change_through_the_api(sessio
             objective=ObjectiveAsker(session, None),
         )
     )
-    # A main window of its own, for the menus and the control banner.
+    # A main window of its own, as the panel's boxes open over its window.
     window = QMainWindow()
     window.setCentralWidget(panel)
     window.show()
@@ -149,16 +149,10 @@ def test_the_panel_shows_the_store_and_writes_each_change_through_the_api(sessio
         _pump_until(app, lambda: session.setting('video.max_duration_s') == 120)
         dialog.close()
 
-        # A client's control session shows the banner and greys the panel;
-        # Take back control ends it.
-        actions = panel._window_actions
-        assert not actions._banner.isVisible()
+        # A client's control session greys the panel; its end frees it.
         session.take_control('a test client')
-        _pump_until(app, lambda: actions._banner.isVisible())
-        assert 'a test client' in actions._banner_text.text()
-        assert not panel._settings_box.isEnabled()
-        actions.take_back_button.click()
-        _pump_until(app, lambda: session.control is None and not actions._banner.isVisible())
+        _pump_until(app, lambda: not panel._settings_box.isEnabled())
+        session.take_back_control()
         _pump_until(app, lambda: panel._settings_box.isEnabled())
     finally:
         panel.close_panel()

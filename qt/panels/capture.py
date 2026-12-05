@@ -19,8 +19,8 @@ What it offers, each a request to the API and nothing decided here:
 - STOP: ``stop_motion``, lit while the session says a press has something
   to stop, shown on a scope with a motorised axis.
 
-The Take back control banner is the window's (``qt.panels.settings_window``),
-shown over every tab while a client holds the control session.
+The Take back control banner is the window's (``qt.control_banner``), over
+the image's top centre while a client holds the control session.
 
 Whether a press means Stop is the API's answer (is this button's run still
 live, is a recording open), never the button's checked state, which Qt

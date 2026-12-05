@@ -7,7 +7,10 @@ closes it, and is fitted over the session once bring-up hands it over.
 
 The status line is the Kivy viewer's, read at 10 Hz: the camera's delivered
 rate, the display's drawn rate, the cursor's sensor pixel and plate
-position, then what the session is doing.
+position, then what the session is doing. The control banner lies over the
+image's top centre while a client holds the scope (``qt.control_banner``).
+The window has no menu bar, as Kivy's has none: the support report, the logs
+zip and Advanced Settings are the Settings panel's buttons.
 """
 
 from __future__ import annotations
@@ -38,6 +41,7 @@ from PySide6.QtWidgets import (
 from _lumascope.modules import gui_logger
 from _lumascope.modules.coord_transformations import PlateLocation
 
+from qt.control_banner import ControlBanner
 from qt.dispatch import QtScheduler
 from qt.live_view import LiveView
 from qt.objective_question import ObjectiveAsker
@@ -138,6 +142,7 @@ class MainWindow(QMainWindow):
         self.live_view: LiveView | None = None
         self.panels: list[Panel] = []
         self.objective: ObjectiveAsker | None = None
+        self.control_banner: ControlBanner | None = None
         self._session: ScopeSession | None = None
         self._ticks: list[object] = []
         self._pixel: tuple[int, int] | None = None
@@ -175,6 +180,8 @@ class MainWindow(QMainWindow):
         live_view.cursorPixelChanged.connect(self._cursor_moved)
         live_view.start()
 
+        # Over the image's top centre, as Kivy's banner is.
+        self.control_banner = ControlBanner(session, self._stack)
         self.objective = ObjectiveAsker(session, self)
         context = PanelContext(
             session=session,
@@ -304,6 +311,8 @@ class MainWindow(QMainWindow):
         for handle in self._ticks:
             self.scheduler.unschedule(handle)
         self._ticks.clear()
+        if self.control_banner is not None:
+            self.control_banner.release()
         if self.objective is not None:
             self.objective.release()
         for panel in self.panels:

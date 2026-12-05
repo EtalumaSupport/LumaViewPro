@@ -4,9 +4,8 @@
 The everyday rows of the Kivy panel (``ui/microscope_settings.py``); the
 rarely touched ones are in the Advanced Settings dialog
 (``qt.panels.settings_advanced``), opened from the button at the panel's
-foot or the window's Settings menu, which ``qt.panels.settings_window``
-mounts with the support report, the logs zip, About and the control
-banner.
+foot, beside the support report and the logs zip
+(``qt.panels.settings_support``), as Kivy's.
 
 Every row shows what the API holds, read again at each redraw; a change
 goes to the API's writer for it (``update_settings``, or the setting's own
@@ -22,7 +21,7 @@ from __future__ import annotations
 
 import typing
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QRegularExpressionValidator
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -51,7 +50,7 @@ from qt.panels.settings_controls import (
     SettingRows,
     show_row,
 )
-from qt.panels.settings_window import WindowActions
+from qt.panels.settings_support import SupportActions
 
 if typing.TYPE_CHECKING:
     from _lumascope.modules.scope_session import ScopeSession
@@ -122,7 +121,7 @@ class MicroscopeSettingsPanel(Panel):
         self._binning_labels: list[str] = []
         self._mode_values: list[str] = []
         self._advanced = None
-        self._window_actions = WindowActions(self.session, self, self.open_advanced_settings)
+        self._support = SupportActions(self.session, self)
 
         outer = QVBoxLayout(self)
         self._settings_box = QWidget()
@@ -138,9 +137,6 @@ class MicroscopeSettingsPanel(Panel):
 
         self.session.add_settings_listener(self._settings_changed)
         self.session.add_status_listener(self._status_edge)
-        # Mounted once the window has docked this panel: before that it has
-        # no main window to mount the menus and banner on.
-        QTimer.singleShot(0, self._window_actions.mount)
 
     # ---- building ----
 
@@ -304,9 +300,9 @@ class MicroscopeSettingsPanel(Panel):
         self._advanced_button = QPushButton('Advanced Settings...')
         self._advanced_button.clicked.connect(self.open_advanced_settings)
         report = QPushButton('Generate Support Report...')
-        report.clicked.connect(self._window_actions.generate_support_report)
+        report.clicked.connect(self._support.generate_support_report)
         zip_logs = QPushButton('Zip Logs Only')
-        zip_logs.clicked.connect(self._window_actions.zip_logs_only)
+        zip_logs.clicked.connect(self._support.zip_logs_only)
         for button in (self._advanced_button, report, zip_logs):
             column.addWidget(button)
         return actions
@@ -456,7 +452,6 @@ class MicroscopeSettingsPanel(Panel):
         show_tips = bool(session.setting('show_tooltips'))
         for widget, text in self._tips:
             widget.setToolTip(text if show_tips else '')
-        self._window_actions.redraw()
 
     def _show_labware(self) -> None:
         # A scope with no XY stage has the one plate it sits on, so the row
@@ -503,4 +498,4 @@ class MicroscopeSettingsPanel(Panel):
         self.session.remove_status_listener(self._status_edge)
         if self._advanced is not None:
             self._advanced.close_dialog()
-        self._window_actions.unmount()
+        self._support.close_boxes()

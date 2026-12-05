@@ -195,3 +195,40 @@ def test_a_turreted_start_with_the_slot_unknown_shows_the_question_once_and_open
         assert questions['posted'] >= 1 and questions['solicited'] == [], report
         assert questions['shown'] == 1, report
         assert report[moment]['opened'] == 1, report
+
+
+def test_the_window_has_no_menu_bar_and_shows_the_control_banner_over_the_image():
+    """As Kivy's window: no menus, and while a client holds the scope a banner over the image's top centre."""
+    import os
+    import subprocess
+    import sys
+
+    installation = make_installation(prefix='lvp_qt_chrome_test_')
+    try:
+        environment = dict(os.environ)
+        environment.pop('PYTHONPATH', None)
+        done = subprocess.run(
+            [sys.executable, '-m', 'qt.tests.window_chrome_drive'],
+            cwd=installation.root,
+            env=environment,
+            capture_output=True,
+            text=True,
+            timeout=300,
+        )
+        assert done.returncode == 0, done.stderr[-4000:]
+        mark = 'WINDOW_CHROME_REPORT '
+        line = next(line for line in done.stdout.splitlines() if line.startswith(mark))
+        report = json.loads(line[len(mark) :])
+    finally:
+        installation.remove()
+    assert report == {
+        'exit': 0,
+        'menus': [],
+        'hidden_at_start': True,
+        'shown': True,
+        'over_the_image': True,
+        'words': 'Under remote control: a test client',
+        'top_centre': True,
+        'image_kept_its_size': True,
+        'hidden_after': True,
+    }
