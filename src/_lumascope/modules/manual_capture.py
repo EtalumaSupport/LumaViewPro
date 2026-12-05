@@ -234,7 +234,7 @@ class ManualCaptureController:
                 scope ``'slot_unknown'``, ``'slot_unassigned'`` or
                 ``'not_in_catalog'``, the slot in the light path is not known,
                 has no objective, or has one the catalog lacks; without a
-                turret ``'none_selected'``, no objective has been confirmed.
+                turret ``'objective_not_confirmed'``, no objective has been confirmed.
                 Nothing is captured; the operation raises it, never the call.
                 Also ``'slot_unknown'`` when a turret change begins as the
                 frame is taken: the frame is not saved.

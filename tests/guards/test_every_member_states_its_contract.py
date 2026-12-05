@@ -319,7 +319,7 @@ class _Planted:
 
         Raises:
             ObjectiveUnknownError: ``'slot_unknown'``, the turret is lost;
-                ``none_selected``, no objective is chosen. ``slot`` is the
+                ``objective_not_confirmed``, no objective is chosen. ``slot`` is the
                 slot asked.
         """
 
@@ -337,7 +337,7 @@ class _Planted:
         """A start whose waiting form has drifted from it.
 
         Raises:
-            ObjectiveUnknownError: ``'none_selected'``, no objective is chosen.
+            ObjectiveUnknownError: ``'objective_not_confirmed'``, no objective is chosen.
         """
 
     @api(reads=True)
@@ -353,7 +353,7 @@ class _Planted:
         """A start quoting one reason.
 
         Raises:
-            ObjectiveUnknownError: ``'none_selected'``, no objective is chosen.
+            ObjectiveUnknownError: ``'objective_not_confirmed'``, no objective is chosen.
         """
 
     @api(reads=True)
@@ -392,7 +392,7 @@ def test_the_checks_name_what_they_refuse():
         '_Planted.nothing_and_an_entry: ConfigError',
     ]
     assert _unread_reasons(planted) == [
-        "_Planted.unread_and_read: ObjectiveUnknownError ['none_selected']"
+        "_Planted.unread_and_read: ObjectiveUnknownError ['objective_not_confirmed']"
     ]
     assert _foreign_reasons(planted) == [
         "_Planted.a_foreign_reason: MoveFaultError ['monitor_ended']"

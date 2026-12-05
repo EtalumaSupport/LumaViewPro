@@ -107,14 +107,14 @@ class ProtocolRunner:
                 ``'channel_unknown'``, ``'disk_space_insufficient'``,
                 ``'empty_protocol'``, ``'exclusive_activity_running'``,
                 ``'files_writing'``, ``'files_writing_stalled'``,
-                ``'frame_size_unknown'``, ``'lid_open_before_motion'``,
+                ``'frame_size_unread'``, ``'lid_open_before_motion'``,
                 ``'not_connected'``, ``'not_on_this_scope'``,
                 ``'objective_not_mounted'``, ``'objectives_require_turret'``,
                 ``'position_unknown'``, ``'positions_outside_travel'``,
                 ``'positions_unreachable'``, ``'post_processing_running'``,
                 ``'recording_active'``, ``'sequence_name_invalid'``,
                 ``'stage_unpowered_before_motion'``, ``'step_position_missing'``,
-                ``'turret_objectives_unassigned'``, ``'turret_slot_ambiguous'``,
+                ``'turret_objectives_unassigned'``, ``'objective_in_several_slots'``,
                 ``'turret_slot_reassigned'`` or ``'validation_failed'``.
             HardwareCommandRefusedError: ``'not_connected'``, the motor
                 controller is gone.
@@ -180,14 +180,14 @@ class ProtocolRunner:
                 ``'channel_unknown'``, ``'disk_space_insufficient'``,
                 ``'empty_protocol'``, ``'exclusive_activity_running'``,
                 ``'files_writing'``, ``'files_writing_stalled'``,
-                ``'frame_size_unknown'``, ``'lid_open_before_motion'``,
+                ``'frame_size_unread'``, ``'lid_open_before_motion'``,
                 ``'not_connected'``, ``'not_on_this_scope'``,
                 ``'objective_not_mounted'``, ``'objectives_require_turret'``,
                 ``'position_unknown'``, ``'positions_outside_travel'``,
                 ``'positions_unreachable'``, ``'post_processing_running'``,
                 ``'recording_active'``, ``'sequence_name_invalid'``,
                 ``'stage_unpowered_before_motion'``, ``'step_position_missing'``,
-                ``'turret_objectives_unassigned'``, ``'turret_slot_ambiguous'``,
+                ``'turret_objectives_unassigned'``, ``'objective_in_several_slots'``,
                 ``'turret_slot_reassigned'`` or ``'validation_failed'``.
             HardwareCommandRefusedError: ``'not_connected'``, the motor
                 controller is gone.
@@ -255,7 +255,7 @@ class ProtocolRunner:
                 turret scope ``'slot_unknown'``, ``'slot_unassigned'`` or
                 ``'not_in_catalog'``: the slot in the light path is not
                 known, has no objective, or has one the catalog lacks.
-                Without a turret ``'none_selected'``: no objective has been
+                Without a turret ``'objective_not_confirmed'``: no objective has been
                 confirmed. Nothing is started.
             ProtocolRunRefusedError: The run was refused before any state
                 was committed. A composite is refused besides for
@@ -269,14 +269,14 @@ class ProtocolRunner:
                 ``'channel_unknown'``, ``'disk_space_insufficient'``,
                 ``'empty_protocol'``, ``'exclusive_activity_running'``,
                 ``'files_writing'``, ``'files_writing_stalled'``,
-                ``'frame_size_unknown'``, ``'lid_open_before_motion'``,
+                ``'frame_size_unread'``, ``'lid_open_before_motion'``,
                 ``'not_connected'``, ``'not_on_this_scope'``,
                 ``'objective_not_mounted'``, ``'objectives_require_turret'``,
                 ``'position_unknown'``, ``'positions_outside_travel'``,
                 ``'positions_unreachable'``, ``'post_processing_running'``,
                 ``'recording_active'``, ``'sequence_name_invalid'``,
                 ``'stage_unpowered_before_motion'``, ``'step_position_missing'``,
-                ``'turret_objectives_unassigned'``, ``'turret_slot_ambiguous'``,
+                ``'turret_objectives_unassigned'``, ``'objective_in_several_slots'``,
                 ``'turret_slot_reassigned'`` or ``'validation_failed'``.
             RunCheckFailedError: ``'validation_crashed'``, the protocol's
                 validation failed inside LumaViewPro.
@@ -409,7 +409,7 @@ class ProtocolRunner:
                 On a turret scope ``'slot_unknown'``, ``'slot_unassigned'``
                 or ``'not_in_catalog'``: the slot in the light path is not
                 known, has no objective, or has one the catalog lacks.
-                Without a turret ``'none_selected'``: no objective has been
+                Without a turret ``'objective_not_confirmed'``: no objective has been
                 confirmed. Nothing is started.
             ProtocolRunRefusedError: The runner refused the request; no
                 state was committed. Any run is refused for
@@ -419,14 +419,14 @@ class ProtocolRunner:
                 ``'channel_unknown'``, ``'disk_space_insufficient'``,
                 ``'empty_protocol'``, ``'exclusive_activity_running'``,
                 ``'files_writing'``, ``'files_writing_stalled'``,
-                ``'frame_size_unknown'``, ``'lid_open_before_motion'``,
+                ``'frame_size_unread'``, ``'lid_open_before_motion'``,
                 ``'no_room_above_the_floor'``, ``'not_connected'``, ``'not_on_this_scope'``,
                 ``'objective_not_mounted'``, ``'objectives_require_turret'``,
                 ``'position_unknown'``, ``'positions_outside_travel'``,
                 ``'positions_unreachable'``, ``'post_processing_running'``,
                 ``'recording_active'``, ``'sequence_name_invalid'``,
                 ``'stage_unpowered_before_motion'``, ``'step_position_missing'``,
-                ``'turret_objectives_unassigned'``, ``'turret_slot_ambiguous'``,
+                ``'turret_objectives_unassigned'``, ``'objective_in_several_slots'``,
                 ``'turret_slot_reassigned'`` or ``'validation_failed'``.
             RunCheckFailedError: ``'validation_crashed'``, the protocol's
                 validation failed inside LumaViewPro.
@@ -533,14 +533,14 @@ class ProtocolRunner:
                 ``'channel_unknown'``, ``'disk_space_insufficient'``,
                 ``'empty_protocol'``, ``'exclusive_activity_running'``,
                 ``'files_writing'``, ``'files_writing_stalled'``,
-                ``'frame_size_unknown'``, ``'lid_open_before_motion'``,
+                ``'frame_size_unread'``, ``'lid_open_before_motion'``,
                 ``'not_connected'``, ``'not_on_this_scope'``,
                 ``'objective_not_mounted'``, ``'objectives_require_turret'``,
                 ``'position_unknown'``, ``'positions_outside_travel'``,
                 ``'positions_unreachable'``, ``'post_processing_running'``,
                 ``'recording_active'``, ``'sequence_name_invalid'``,
                 ``'stage_unpowered_before_motion'``, ``'step_position_missing'``,
-                ``'turret_objectives_unassigned'``, ``'turret_slot_ambiguous'``,
+                ``'turret_objectives_unassigned'``, ``'objective_in_several_slots'``,
                 ``'turret_slot_reassigned'`` or ``'validation_failed'``.
             HardwareCommandRefusedError: ``'not_connected'``, the motor
                 controller is gone.
@@ -639,7 +639,7 @@ class ProtocolRunner:
                 turret scope ``'slot_unknown'``, ``'slot_unassigned'`` or
                 ``'not_in_catalog'``: the slot in the light path is not
                 known, has no objective, or has one the catalog lacks.
-                Without a turret ``'none_selected'``: no objective has been
+                Without a turret ``'objective_not_confirmed'``: no objective has been
                 confirmed. Nothing is started.
             ProtocolRunRefusedError: The runner refused the request; no
                 state was committed. The stack is refused as it is built,
@@ -652,14 +652,14 @@ class ProtocolRunner:
                 ``'channel_unknown'``, ``'disk_space_insufficient'``,
                 ``'empty_protocol'``, ``'exclusive_activity_running'``,
                 ``'files_writing'``, ``'files_writing_stalled'``,
-                ``'frame_size_unknown'``, ``'lid_open_before_motion'``,
+                ``'frame_size_unread'``, ``'lid_open_before_motion'``,
                 ``'not_connected'``, ``'not_on_this_scope'``,
                 ``'objective_not_mounted'``, ``'objectives_require_turret'``,
                 ``'position_unknown'``, ``'positions_outside_travel'``,
                 ``'positions_unreachable'``, ``'post_processing_running'``,
                 ``'recording_active'``, ``'sequence_name_invalid'``,
                 ``'stage_unpowered_before_motion'``, ``'step_position_missing'``,
-                ``'turret_objectives_unassigned'``, ``'turret_slot_ambiguous'``,
+                ``'turret_objectives_unassigned'``, ``'objective_in_several_slots'``,
                 ``'turret_slot_reassigned'`` or ``'validation_failed'``.
             RunCheckFailedError: ``'validation_crashed'``, the protocol's
                 validation failed inside LumaViewPro.
@@ -758,14 +758,14 @@ class ProtocolRunner:
                 ``'channel_unknown'``, ``'disk_space_insufficient'``,
                 ``'empty_protocol'``, ``'exclusive_activity_running'``,
                 ``'files_writing'``, ``'files_writing_stalled'``,
-                ``'frame_size_unknown'``, ``'lid_open_before_motion'``,
+                ``'frame_size_unread'``, ``'lid_open_before_motion'``,
                 ``'not_connected'``, ``'not_on_this_scope'``,
                 ``'objective_not_mounted'``, ``'objectives_require_turret'``,
                 ``'position_unknown'``, ``'positions_outside_travel'``,
                 ``'positions_unreachable'``, ``'post_processing_running'``,
                 ``'recording_active'``, ``'sequence_name_invalid'``,
                 ``'stage_unpowered_before_motion'``, ``'step_position_missing'``,
-                ``'turret_objectives_unassigned'``, ``'turret_slot_ambiguous'``,
+                ``'turret_objectives_unassigned'``, ``'objective_in_several_slots'``,
                 ``'turret_slot_reassigned'`` or ``'validation_failed'``.
             HardwareCommandRefusedError: ``'not_connected'``, as
                 ``start_single_scan``.
@@ -832,14 +832,14 @@ class ProtocolRunner:
                 ``'channel_unknown'``, ``'disk_space_insufficient'``,
                 ``'empty_protocol'``, ``'exclusive_activity_running'``,
                 ``'files_writing'``, ``'files_writing_stalled'``,
-                ``'frame_size_unknown'``, ``'lid_open_before_motion'``,
+                ``'frame_size_unread'``, ``'lid_open_before_motion'``,
                 ``'not_connected'``, ``'not_on_this_scope'``,
                 ``'objective_not_mounted'``, ``'objectives_require_turret'``,
                 ``'position_unknown'``, ``'positions_outside_travel'``,
                 ``'positions_unreachable'``, ``'post_processing_running'``,
                 ``'recording_active'``, ``'sequence_name_invalid'``,
                 ``'stage_unpowered_before_motion'``, ``'step_position_missing'``,
-                ``'turret_objectives_unassigned'``, ``'turret_slot_ambiguous'``,
+                ``'turret_objectives_unassigned'``, ``'objective_in_several_slots'``,
                 ``'turret_slot_reassigned'`` or ``'validation_failed'``.
             HardwareCommandRefusedError: ``'not_connected'``, as
                 ``start_protocol``.
@@ -916,7 +916,7 @@ class ProtocolRunner:
                 ``'activity_ended'``, as ``start_autofocus``. Nothing was
                 started.
             ObjectiveUnknownError: ``'slot_unknown'``, ``'slot_unassigned'``,
-                ``'not_in_catalog'`` or ``'none_selected'``, as
+                ``'not_in_catalog'`` or ``'objective_not_confirmed'``, as
                 ``start_autofocus``. Nothing was started.
             ProtocolRunRefusedError: As ``start_autofocus``; nothing was
                 started: ``'already_running'``, ``'autofocus_running'``,
@@ -925,14 +925,14 @@ class ProtocolRunner:
                 ``'channel_unknown'``, ``'disk_space_insufficient'``,
                 ``'empty_protocol'``, ``'exclusive_activity_running'``,
                 ``'files_writing'``, ``'files_writing_stalled'``,
-                ``'frame_size_unknown'``, ``'lid_open_before_motion'``,
+                ``'frame_size_unread'``, ``'lid_open_before_motion'``,
                 ``'no_room_above_the_floor'``, ``'not_connected'``, ``'not_on_this_scope'``,
                 ``'objective_not_mounted'``, ``'objectives_require_turret'``,
                 ``'position_unknown'``, ``'positions_outside_travel'``,
                 ``'positions_unreachable'``, ``'post_processing_running'``,
                 ``'recording_active'``, ``'sequence_name_invalid'``,
                 ``'stage_unpowered_before_motion'``, ``'step_position_missing'``,
-                ``'turret_objectives_unassigned'``, ``'turret_slot_ambiguous'``,
+                ``'turret_objectives_unassigned'``, ``'objective_in_several_slots'``,
                 ``'turret_slot_reassigned'`` or ``'validation_failed'``.
             RunCheckFailedError: ``'validation_crashed'``, as ``start_autofocus``.
             CameraReadFailedError: ``'camera_read_failed'``, as ``start_autofocus``.
@@ -990,14 +990,14 @@ class ProtocolRunner:
                 ``'channel_unknown'``, ``'disk_space_insufficient'``,
                 ``'empty_protocol'``, ``'exclusive_activity_running'``,
                 ``'files_writing'``, ``'files_writing_stalled'``,
-                ``'frame_size_unknown'``, ``'lid_open_before_motion'``,
+                ``'frame_size_unread'``, ``'lid_open_before_motion'``,
                 ``'not_connected'``, ``'not_on_this_scope'``,
                 ``'objective_not_mounted'``, ``'objectives_require_turret'``,
                 ``'position_unknown'``, ``'positions_outside_travel'``,
                 ``'positions_unreachable'``, ``'post_processing_running'``,
                 ``'recording_active'``, ``'sequence_name_invalid'``,
                 ``'stage_unpowered_before_motion'``, ``'step_position_missing'``,
-                ``'turret_objectives_unassigned'``, ``'turret_slot_ambiguous'``,
+                ``'turret_objectives_unassigned'``, ``'objective_in_several_slots'``,
                 ``'turret_slot_reassigned'`` or ``'validation_failed'``.
             HardwareCommandRefusedError: ``'not_connected'``, as
                 ``start_autofocus_all_steps``.
@@ -1063,7 +1063,7 @@ class ProtocolRunner:
             HardwareCommandRefusedError: ``'not_connected'``, as
                 ``start_zstack``. Nothing was started.
             ObjectiveUnknownError: ``'slot_unknown'``, ``'slot_unassigned'``,
-                ``'not_in_catalog'`` or ``'none_selected'``, as
+                ``'not_in_catalog'`` or ``'objective_not_confirmed'``, as
                 ``start_zstack``. Nothing was started.
             ProtocolRunRefusedError: As ``start_zstack``; nothing was
                 started: ``'zstack_not_configured'``, ``'zslices_outside_travel'``,
@@ -1073,14 +1073,14 @@ class ProtocolRunner:
                 ``'channel_unknown'``, ``'disk_space_insufficient'``,
                 ``'empty_protocol'``, ``'exclusive_activity_running'``,
                 ``'files_writing'``, ``'files_writing_stalled'``,
-                ``'frame_size_unknown'``, ``'lid_open_before_motion'``,
+                ``'frame_size_unread'``, ``'lid_open_before_motion'``,
                 ``'not_connected'``, ``'not_on_this_scope'``,
                 ``'objective_not_mounted'``, ``'objectives_require_turret'``,
                 ``'position_unknown'``, ``'positions_outside_travel'``,
                 ``'positions_unreachable'``, ``'post_processing_running'``,
                 ``'recording_active'``, ``'sequence_name_invalid'``,
                 ``'stage_unpowered_before_motion'``, ``'step_position_missing'``,
-                ``'turret_objectives_unassigned'``, ``'turret_slot_ambiguous'``,
+                ``'turret_objectives_unassigned'``, ``'objective_in_several_slots'``,
                 ``'turret_slot_reassigned'`` or ``'validation_failed'``.
             RunCheckFailedError: ``'validation_crashed'``, as ``start_zstack``.
             CameraReadFailedError: ``'camera_read_failed'``, as ``start_zstack``.
@@ -1172,14 +1172,14 @@ class ProtocolRunner:
                 ``'channel_unknown'``, ``'disk_space_insufficient'``,
                 ``'empty_protocol'``, ``'exclusive_activity_running'``,
                 ``'files_writing'``, ``'files_writing_stalled'``,
-                ``'frame_size_unknown'``, ``'lid_open_before_motion'``,
+                ``'frame_size_unread'``, ``'lid_open_before_motion'``,
                 ``'not_connected'``, ``'not_on_this_scope'``,
                 ``'objective_not_mounted'``, ``'objectives_require_turret'``,
                 ``'position_unknown'``, ``'positions_outside_travel'``,
                 ``'positions_unreachable'``, ``'post_processing_running'``,
                 ``'recording_active'``, ``'sequence_name_invalid'``,
                 ``'stage_unpowered_before_motion'``, ``'step_position_missing'``,
-                ``'turret_objectives_unassigned'``, ``'turret_slot_ambiguous'``,
+                ``'turret_objectives_unassigned'``, ``'objective_in_several_slots'``,
                 ``'turret_slot_reassigned'`` or ``'validation_failed'``.
             RunCheckFailedError: ``'validation_crashed'``, as ``start_composite``.
             CameraReadFailedError: ``'camera_read_failed'``, as ``start_composite``.
@@ -1193,7 +1193,7 @@ class ProtocolRunner:
             HardwareCommandRefusedError: ``'not_connected'``, as
                 ``start_composite``. Nothing was started.
             ObjectiveUnknownError: ``'slot_unknown'``, ``'slot_unassigned'``,
-                ``'not_in_catalog'`` or ``'none_selected'``, as
+                ``'not_in_catalog'`` or ``'objective_not_confirmed'``, as
                 ``start_composite``. Nothing was started.
             CompositeFailedError: no composite was produced, so a caller can
                 tell an aborted run from a failed merge:

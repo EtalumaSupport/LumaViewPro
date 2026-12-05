@@ -408,7 +408,7 @@ def hardware_session(objective=None, needs=()):
     result they do not shape: it runs on the objective as it stands, states
     it as the `objective` figure, and confirms nothing. Unconfirmed, the
     objective is unknown, and a capture is refused for it
-    (`ObjectiveUnknownError`, `'none_selected'` or `'slot_unassigned'`).
+    (`ObjectiveUnknownError`, `'objective_not_confirmed'` or `'slot_unassigned'`).
 
     Only under `--hardware`. The settings are the installation's own
     `current.json`, read from the root the app reads: a root without one is

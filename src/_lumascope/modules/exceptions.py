@@ -2005,7 +2005,7 @@ class ObjectiveUnknownError(Refusal, ConfigError):
             ``'slot_unassigned'`` -- the slot in the light path has no
             objective assigned. ``'not_in_catalog'`` -- the slot in the
             light path is assigned an objective that is not in the objective
-            catalog. ``'none_selected'`` -- no objective has been
+            catalog. ``'objective_not_confirmed'`` -- no objective has been
             confirmed, as on a scope with no turret before a person says
             which objective is installed; ``ScopeSession.confirm_objective``
             answers it.
@@ -2026,7 +2026,7 @@ class ObjectiveUnknownError(Refusal, ConfigError):
             'turret slot {slot} is assigned an objective that is not in the catalog'
             ' -- assign the objective installed there'
         ),
-        'none_selected': 'no objective has been confirmed -- confirm the installed objective',
+        'objective_not_confirmed': 'no objective has been confirmed -- confirm the installed objective',
     }
     causes: ClassVar[dict[str, RefusalCause | None]] = dict.fromkeys(_SENTENCES, RefusalCause.STATE)
 
@@ -2058,8 +2058,6 @@ class PixelSizeUnknownError(Refusal, Exception):
             not reported the size of its frames.
     """
 
-    title = 'Pixel Size Unknown'
-
     _SENTENCES: ClassVar[dict[str, str]] = {
         'optics_undeclared': (
             'this scope does not declare its optics, so no distance on the sample can be'
@@ -2072,6 +2070,10 @@ class PixelSizeUnknownError(Refusal, Exception):
         'optics_undeclared': RefusalCause.REQUEST,
         'binning_unread': RefusalCause.STATE,
         'frame_size_unread': RefusalCause.STATE,
+    }
+    titles: ClassVar[dict[str, str]] = {
+        **dict.fromkeys(causes, 'Pixel Size Unknown'),
+        'frame_size_unread': 'Frame Size Unknown',
     }
 
     def __init__(self, reason: str):
@@ -2180,7 +2182,8 @@ class SettingRefusedError(Refusal, ConfigError):
             ``bool``, NaN or an infinity, as an argument is refused for it
             (``ArgumentRefusedError``). ``'wrong_kind'`` -- the value is
             not the other kind the setting holds, or is a number with a
-            fraction where the setting holds a whole number.
+            fraction where the setting holds a whole number, or is a folder's
+            path no file system can name (a NUL byte).
             ``'out_of_range'`` -- the value is outside the setting's range.
             ``'model_named_by_board'`` -- the scope model was chosen on a
             scope whose board names its own, which it runs as at every
@@ -2188,7 +2191,8 @@ class SettingRefusedError(Refusal, ConfigError):
             ``'not_offered'`` -- the setting holds a closed set (a
             ``StrEnum``, such as ``image_mode``'s ``ImageMode``, or the log
             level's names, taken in any case) and the value is not one of
-            its values.
+            its values. ``'capture_location_unusable'`` -- the live folder
+            given cannot be created (``ScopeSession.set_live_folder``).
         path: The dotted path that was written.
         detail: Why, as a clause about the value (``'it must be above 0,
             not 0'``), for a caller that names the setting its own way: a
@@ -2234,9 +2238,11 @@ class SettingRefusedError(Refusal, ConfigError):
             'model_named_by_board',
         ),
         RefusalCause.REQUEST,
-    )
+    ) | {'capture_location_unusable': RefusalCause.STATE}
+    same_fact_as = (LiveFolderPathRefusedError,)
     titles: ClassVar[dict[str, str]] = {
         **dict.fromkeys(causes, 'Setting Not Changed'),
+        'capture_location_unusable': LiveFolderPathRefusedError.titles['capture_location_unusable'],
         'out_of_range': 'Value Out of Range',
         'not_a_number': 'Not a Number',
         'wrong_kind': 'Wrong Kind of Value',
@@ -2532,8 +2538,8 @@ class ProtocolRunRefusedError(Refusal, ProtocolError):
             of the camera's was measured within the run start's wait, so
             the disk the step will write cannot be sized;
             ``ImagingAPI.enable_streaming``, or a ``video.max_fps``, answers it.
-            ``'frame_size_unknown'`` -- the run saves images and the
-            camera's frame size or depth is not known, so what it will
+            ``'frame_size_unread'`` -- the run saves images and the
+            camera has not reported its frame size or depth, so what it will
             write cannot be sized. ``'disk_space_insufficient'`` -- free space
             at the save location is below what starting needs: what the
             whole run will write, and never less than the floor every start
@@ -2555,7 +2561,7 @@ class ProtocolRunRefusedError(Refusal, ProtocolError):
             more than one transmitted channel set to capture.
             ``'composite_video_channel'`` -- a composite run has a channel
             set to capture video; a composite merges still images.
-            ``'turret_slot_ambiguous'`` -- a step recorded no turret slot,
+            ``'objective_in_several_slots'`` -- a step recorded no turret slot,
             and its objective is assigned to two or more; answered by
             ``point_steps_at_turret_slot``.
             ``'turret_slot_reassigned'`` -- the turret slot a step recorded
@@ -2669,13 +2675,13 @@ class ProtocolRunRefusedError(Refusal, ProtocolError):
         'lid_open_before_motion': RefusalCause.STATE,
         'stage_unpowered_before_motion': RefusalCause.STATE,
         'capture_location_unusable': RefusalCause.STATE,
-        'frame_size_unknown': RefusalCause.STATE,
+        'frame_size_unread': RefusalCause.STATE,
         'disk_space_insufficient': RefusalCause.STATE,
         'no_acquiring_channel': RefusalCause.STATE,
         'channel_already_in_add': RefusalCause.REQUEST,
         'composite_two_transmitted_channels': RefusalCause.REQUEST,
         'composite_video_channel': RefusalCause.REQUEST,
-        'turret_slot_ambiguous': RefusalCause.STATE,
+        'objective_in_several_slots': RefusalCause.STATE,
         'turret_slot_reassigned': RefusalCause.STATE,
         'turret_objectives_unassigned': RefusalCause.STATE,
         'objective_not_mounted': RefusalCause.STATE,
@@ -2706,6 +2712,7 @@ class ProtocolRunRefusedError(Refusal, ProtocolError):
     same_fact_as = (
         LiveFolderPathRefusedError,
         CatalogNameRefusedError,
+        PixelSizeUnknownError,
     )
 
     # Keyed as ``causes`` is. The three step refusals share one heading: the
@@ -2725,13 +2732,13 @@ class ProtocolRunRefusedError(Refusal, ProtocolError):
         'lid_open_before_motion': INTERLOCK_TITLES['lid_open'],
         'stage_unpowered_before_motion': INTERLOCK_TITLES['stage_unpowered'],
         'capture_location_unusable': LiveFolderPathRefusedError.titles['capture_location_unusable'],
-        'frame_size_unknown': 'Frame Size Not Known',
+        'frame_size_unread': PixelSizeUnknownError.titles['frame_size_unread'],
         'disk_space_insufficient': 'Not Enough Disk Space',
         'no_acquiring_channel': 'No Channel Set to Acquire',
         'channel_already_in_add': 'Step Not Saved',
         'composite_two_transmitted_channels': 'One Transmitted Channel',
         'composite_video_channel': 'No Video in a Composite',
-        'turret_slot_ambiguous': 'Turret Slot Not Chosen',
+        'objective_in_several_slots': 'Objective in Several Slots',
         'turret_slot_reassigned': 'Turret Slot Reassigned',
         'turret_objectives_unassigned': 'Turret Configuration Required',
         'objective_not_mounted': 'Objective Not Mounted',
@@ -5217,7 +5224,7 @@ class ArgumentRefusedError(Refusal, ValueError):
             '{argument} must be a slot holding the objective, one of {offered}; {value!r} is not.',
         ),
         'objective_in_several_slots': (
-            'Objective in Several Slots',
+            ProtocolRunRefusedError.titles['objective_in_several_slots'],
             '{value!r} is in turret slots {offered}; turn the turret to the slot to use.',
         ),
         'turret_objectives_unassigned': (
@@ -5240,11 +5247,13 @@ class ArgumentRefusedError(Refusal, ValueError):
         ),
     }
     titles: ClassVar[dict[str, str]] = {reason: title for reason, (title, _) in _WORDS.items()}
-    # Every reason is the request's but one: an objective no slot holds is
-    # the turret's assignment, which the scope's state holds and a retry
-    # after assigning it meets, as a run's start is refused for it.
+    # Every reason is the request's but two: an objective no slot holds, or
+    # two or more hold, is the turret's assignment, which the scope's state
+    # holds and a retry after assigning it meets, as a run's start is
+    # refused for it.
     causes: ClassVar[dict[str, RefusalCause | None]] = {
         **dict.fromkeys(_WORDS, RefusalCause.REQUEST),
+        'objective_in_several_slots': RefusalCause.STATE,
         'turret_objectives_unassigned': RefusalCause.STATE,
     }
     same_fact_as = (

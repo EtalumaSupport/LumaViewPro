@@ -808,7 +808,9 @@ RUNNER_REFUSAL_COVERAGE = {
     # Raised at prepare() only on a turret scope whose steps cannot say
     # which slot they mean; its owner's test drives prepare() and the step
     # navigation alike.
-    'turret_slot_ambiguous': ('tests/test_a_step_records_its_turret_slot.py::TestOldProtocols'),
+    'objective_in_several_slots': (
+        'tests/test_a_step_records_its_turret_slot.py::TestOldProtocols'
+    ),
     'turret_slot_reassigned': ('tests/test_a_step_records_its_turret_slot.py::TestAReassignedSlot'),
     # Raised at prepare() only for a composite run, like the channel floor.
     'composite_two_transmitted_channels': (
@@ -833,7 +835,7 @@ RUNNER_REFUSAL_COVERAGE = {
     'disk_space_insufficient': (
         'tests/test_write_size.py::test_a_run_too_big_for_its_disk_is_refused_at_its_start'
     ),
-    'frame_size_unknown': (
+    'frame_size_unread': (
         'tests/test_write_size.py::test_a_run_whose_camera_frame_size_is_unknown_is_refused'
     ),
 }

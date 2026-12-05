@@ -379,7 +379,7 @@ class ManualRecordingController:
                 On a turret scope ``'slot_unknown'``, ``'slot_unassigned'``
                 or ``'not_in_catalog'``: the slot in the light path is not
                 known, has no objective, or has one the catalog lacks.
-                Without a turret ``'none_selected'``: no objective has been
+                Without a turret ``'objective_not_confirmed'``: no objective has been
                 confirmed. Nothing is committed.
             CameraReadFailedError: The camera did not answer the read of its
                 frame size, or the latch of its clock the recording maps

@@ -78,7 +78,7 @@ class OpticsStatus:
     Attributes:
         objective: The active objective's id, or ``ObjectiveUnknownError``:
             ``'slot_unknown'``, ``'slot_unassigned'``, ``'not_in_catalog'``
-            or ``'none_selected'``.
+            or ``'objective_not_confirmed'``.
         field_of_view: The frame's extent on the sample, or the first reason
             it is unknown, in this order: the objective's
             ``ObjectiveUnknownError``; ``HardwareCommandRefusedError``,
@@ -175,7 +175,7 @@ class RuntimeState:
                 (``'slot_unknown'``), it has no assignment
                 (``'slot_unassigned'``), or its assignment is not in the
                 catalog (``'not_in_catalog'``); with no turret, no person
-                has confirmed the selected objective (``'none_selected'``).
+                has confirmed the selected objective (``'objective_not_confirmed'``).
         """
         objective_id, objective, unknown = self._derive_current_objective()
         if unknown is not None:
@@ -227,7 +227,7 @@ class RuntimeState:
             # what is mounted. Bring-up replaced such an id, and the one
             # writer (ScopeSession.select_objective) refuses one too.
             if not self.objective_confirmed():
-                return None, None, ObjectiveUnknownError('none_selected')
+                return None, None, ObjectiveUnknownError('objective_not_confirmed')
             objective_id = self._scope.read_setting('objective_id')
             objective = self._scope.objective_helper.get_objective_info(objective_id=objective_id)
             return objective_id, objective, None
@@ -289,7 +289,7 @@ class RuntimeState:
 
         Raises:
             ObjectiveUnknownError: ``'slot_unknown'``, ``'slot_unassigned'``,
-                ``'not_in_catalog'`` or ``'none_selected'``, no objective is
+                ``'not_in_catalog'`` or ``'objective_not_confirmed'``, no objective is
                 known, as ``ScopeSession.objective_id``.
             HardwareCommandRefusedError: ``'not_connected'``, no camera is
                 connected; ``'scope_disconnected'``, after the scope's shutdown.
@@ -318,7 +318,7 @@ class RuntimeState:
 
         Raises:
             ObjectiveUnknownError: ``'slot_unknown'``, ``'slot_unassigned'``,
-                ``'not_in_catalog'`` or ``'none_selected'``, as
+                ``'not_in_catalog'`` or ``'objective_not_confirmed'``, as
                 ``pixel_size_um``.
             HardwareCommandRefusedError: ``'not_connected'`` or
                 ``'scope_disconnected'``, as ``pixel_size_um``.
@@ -365,7 +365,7 @@ class RuntimeState:
 
         Raises:
             ObjectiveUnknownError: ``'slot_unknown'``, ``'slot_unassigned'``,
-                ``'not_in_catalog'`` or ``'none_selected'``, as
+                ``'not_in_catalog'`` or ``'objective_not_confirmed'``, as
                 ``field_of_view``.
             HardwareCommandRefusedError: ``'not_connected'`` or
                 ``'scope_disconnected'``, as ``field_of_view``.
@@ -461,7 +461,7 @@ class RuntimeState:
             ArgumentRefusedError: ``'not_a_number'`` or ``'out_of_range'``,
                 a fraction that is not a number from 0 to 1.
             ObjectiveUnknownError: ``'slot_unknown'``, ``'slot_unassigned'``,
-                ``'not_in_catalog'`` or ``'none_selected'``, as
+                ``'not_in_catalog'`` or ``'objective_not_confirmed'``, as
                 ``OpticsStatus.field_of_view`` holds them.
             HardwareCommandRefusedError: ``'not_connected'`` or
                 ``'scope_disconnected'``, as ``OpticsStatus.field_of_view``

@@ -289,7 +289,7 @@ class ObjectiveLoader:
         an objective here.
 
         Raises:
-            ObjectiveUnknownError: ``'none_selected'``, a null identifier.
+            ObjectiveUnknownError: ``'objective_not_confirmed'``, a null identifier.
             CatalogNameRefusedError: ``'objective_not_in_catalog'``, a
                 non-string or a key the catalog does not hold; ``offered``
                 carries the keys it has.
@@ -302,7 +302,7 @@ class ObjectiveLoader:
             # A stored `objective_id` of null is a legal value on disk: the
             # settings shape gate passes null through deliberately, so this
             # has to be the settings failure it actually is.
-            raise ObjectiveUnknownError('none_selected')
+            raise ObjectiveUnknownError('objective_not_confirmed')
 
         # Exact key only. A prefix match used to stand in for a near miss, and
         # with '10x Oly' and '10x Phase' both in the catalogue an id of '10x'

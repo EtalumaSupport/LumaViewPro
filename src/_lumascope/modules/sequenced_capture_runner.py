@@ -153,10 +153,11 @@ RUN_REFUSAL_REASONS = (
     'exclusive_activity_running',
     'files_writing',
     'files_writing_stalled',
-    'frame_size_unknown',
+    'frame_size_unread',
     'lid_open_before_motion',
     'not_connected',
     'not_on_this_scope',
+    'objective_in_several_slots',
     'objective_not_mounted',
     'objectives_require_turret',
     'position_unknown',
@@ -168,7 +169,6 @@ RUN_REFUSAL_REASONS = (
     'stage_unpowered_before_motion',
     'step_position_missing',
     'turret_objectives_unassigned',
-    'turret_slot_ambiguous',
     'turret_slot_reassigned',
     'validation_failed',
 )
@@ -1826,7 +1826,7 @@ class SequencedCaptureRunner:
             )
             if frame_sizing is None:
                 self._refuse(
-                    reason='frame_size_unknown',
+                    reason='frame_size_unread',
                     message=(
                         "The camera's frame size is not known, so the disk this run will "
                         "write cannot be sized. Start the camera's live feed and try again."

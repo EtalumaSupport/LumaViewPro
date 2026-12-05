@@ -93,7 +93,7 @@ def test_an_unconfirmed_objective_with_no_turret_refuses_and_moves_nothing(tmp_p
         with pytest.raises(ObjectiveUnknownError) as refused:
             motion.start_center_on(0.9, 0.9)
 
-        assert refused.value.reason == 'none_selected'
+        assert refused.value.reason == 'objective_not_confirmed'
         assert _xy(motion) == before
     finally:
         session.shutdown()

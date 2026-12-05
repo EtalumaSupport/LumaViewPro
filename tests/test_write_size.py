@@ -343,7 +343,7 @@ def test_a_run_whose_camera_frame_size_is_unknown_is_refused(executor, tmp_path,
     with pytest.raises(ProtocolRunRefusedError) as refusal:
         _prepare(executor, tmp_path, _make_single_step_protocol())
 
-    assert refusal.value.reason == 'frame_size_unknown'
+    assert refusal.value.reason == 'frame_size_unread'
 
 
 # --- the per-write check -----------------------------------------------------

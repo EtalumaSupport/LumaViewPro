@@ -9,7 +9,7 @@ now ``CatalogNameRefusedError``, still a ``ConfigError`` for the callers
 that recover from a bad stored name, with a reason, the owner's parameter as
 ``argument`` and the catalogue's keys as ``offered``, refused before anything
 is stored. A null objective is the scope's "nothing selected"
-(``ObjectiveUnknownError('none_selected')``) where a stored objective is read,
+(``ObjectiveUnknownError('objective_not_confirmed')``) where a stored objective is read,
 and a turret slot is refused by one check wherever it is taken. A null asked
 of a member that names an objective to act on, or a slot that is no whole
 number, is the ``@api`` door's
@@ -149,7 +149,7 @@ def test_no_objective_is_none_selected_where_a_stored_one_is_read(session):
     before = _selection(session)
     with pytest.raises(ObjectiveUnknownError) as refused:
         OBJECTIVE_MEMBERS['get_objective_info'](session, None)
-    assert refused.value.reason == 'none_selected'
+    assert refused.value.reason == 'objective_not_confirmed'
     assert refused.value.cause == RefusalCause.STATE
     assert _selection(session) == before
 

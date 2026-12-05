@@ -19,7 +19,11 @@ import json
 
 import pytest
 
-from _lumascope.modules.exceptions import ArgumentRefusedError, HardwareCommandRefusedError
+from _lumascope.modules.exceptions import (
+    ArgumentRefusedError,
+    HardwareCommandRefusedError,
+    RefusalCause,
+)
 from _lumascope.modules.scope_session import ScopeSession
 from tests.installation_fixtures import copy_installation_files
 from tests.scope_fakes import TEST_TURRET_OBJECTIVES, home_sim_scope
@@ -121,6 +125,9 @@ class TestPickingAnObjectiveTurnsTheTurret:
                 session.select_objective('10x Oly')
 
             assert excinfo.value.reason == 'objective_in_several_slots'
+            # The turret's assignment, a state a retry after reassigning meets,
+            # as a run's start is refused for it: REST answers 409, not 422.
+            assert excinfo.value.cause == RefusalCause.STATE
             assert excinfo.value.offered == (2, 3)
             assert session.scope.motion.turret_status.slot == 1
         finally:
