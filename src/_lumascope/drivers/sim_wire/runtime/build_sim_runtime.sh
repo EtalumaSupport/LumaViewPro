@@ -2,7 +2,12 @@
 # Build the MicroPython runtimes the simulated boards run in, from pinned
 # upstream source (MIT licensed; no Etaluma firmware is involved).
 #
-#   src/_lumascope/drivers/sim_wire/runtime/build_sim_runtime.sh   build for this machine
+#   src/_lumascope/drivers/sim_wire/runtime/build_sim_runtime.sh            every pinned runtime, for this machine
+#   src/_lumascope/drivers/sim_wire/runtime/build_sim_runtime.sh v1.29.0    that runtime alone
+#
+# A build's bytes are its own: the runtime states its build date and its
+# compiler. So a change to one runtime builds that one by its tag, and the
+# other committed binaries stay as they are.
 #
 # One runtime per MicroPython version in src/_lumascope/drivers/sim_wire/runtime/MICROPYTHON_PIN
 # (the one place the versions live): each firmware dialect runs on the
@@ -136,8 +141,14 @@ build_one() {
     echo "$OUT/micropython-$tag"
 }
 
+ONLY="${1:-}"
+if [ -n "$ONLY" ] && ! grep -v '^#' "$PIN_FILE" | awk -v tag="$ONLY" '$2 == tag { found = 1 } END { exit !found }'; then
+    echo "$ONLY is not a tag in $PIN_FILE" >&2
+    exit 1
+fi
+
 grep -v '^#' "$PIN_FILE" | while read -r _dialect tag commit; do
-    if [ -n "$tag" ]; then
+    if [ -n "$tag" ] && { [ -z "$ONLY" ] || [ "$tag" = "$ONLY" ]; }; then
         build_one "$tag" "$commit"
     fi
 done
