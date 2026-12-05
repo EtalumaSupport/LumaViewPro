@@ -29,15 +29,13 @@ import os
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import QLocale
+from PySide6.QtCore import QLocale, QSize, Qt
 from PySide6.QtGui import QIntValidator
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
     QComboBox,
     QFileDialog,
-    QFormLayout,
-    QGroupBox,
     QHBoxLayout,
     QHeaderView,
     QLabel,
@@ -53,9 +51,11 @@ from _lumascope.modules import common_utils, gui_logger, gui_request
 from _lumascope.modules.protocol import schedule_from_units
 from _lumascope.modules.ui_queue import schedule_ui_latest
 from qt.dispatch import leave_field
+from qt.icon_button import icon_button
 from qt.panels import Panel, PanelContext, Section
 from qt.panels.protocol_runs import ProtocolRuns
 from qt.panels.protocol_steps import StepTableModel
+from qt.panels.rows import heading
 
 if TYPE_CHECKING:
     from _lumascope.modules.protocol import Protocol
@@ -63,13 +63,27 @@ if TYPE_CHECKING:
 logger = logging.getLogger('LVP.qt.protocol')
 
 
+# Kivy's step arrows: 30 dp square.
+_STEP_ARROW = QSize(30, 30)
+
+
 def _row(*widgets: QWidget) -> QWidget:
+    """One of Kivy's 30 dp rows, ``widgets`` left to right, 5 dp apart."""
     holder = QWidget()
     layout = QHBoxLayout(holder)
     layout.setContentsMargins(0, 0, 0, 0)
+    layout.setSpacing(5)
     for widget in widgets:
         layout.addWidget(widget)
     return holder
+
+
+def _label(text: str, tooltip: str, width: int = 75) -> QLabel:
+    """A row's label at Kivy's fixed width."""
+    label = QLabel(text)
+    label.setToolTip(tooltip)
+    label.setFixedWidth(width)
+    return label
 
 
 def _button(text: str, tip: str, pressed: Callable[[], None]) -> QPushButton:
@@ -103,63 +117,53 @@ class ProtocolPanel(Panel):
         self._closed = False
 
         outer = QVBoxLayout(self)
+        outer.setSpacing(5)
 
-        # ---- the file ----
-        file_box = QGroupBox('Protocol file')
-        file_form = QFormLayout(file_box)
-        # Fields take the panel's width: the macOS default keeps a line edit
-        # at its hint, too narrow for a step name or a prefix.
-        file_form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
-        self.new_button = _button(
-            'New',
-            'A new protocol at every well of the plate, for each channel set to acquire',
-            self._new_pressed,
-        )
-        self.load_button = _button('Load', 'Load a saved protocol', self._load_pressed)
-        self.save_button = _button('Save', 'Save the protocol to its file', self._save_pressed)
-        self.save_as_button = _button(
-            'Save As', 'Save the protocol to a new file', self._save_as_pressed
-        )
-        file_form.addRow(
-            _row(self.new_button, self.load_button, self.save_button, self.save_as_button)
-        )
-        self.file_name = QLabel('')
-        self.file_name.setObjectName('protocol_file_name')
-        # No word wrap: a wrapped label in a form under a scroll area is laid
-        # out one line tall and its second line clipped; the unsaved mark is
-        # its own line instead.
-        file_form.addRow('Protocol', self.file_name)
-        self.capture_root = QLineEdit()
-        self.capture_root.setPlaceholderText('Filename prefix')
-        self.capture_root.setToolTip('Prefix of the saved files')
-        self.capture_root.editingFinished.connect(self._capture_root_typed)
-        file_form.addRow('Root', self.capture_root)
-        self.labware = QComboBox()
-        self.labware.setToolTip('The plate the protocol is on')
-        for plate in session.scope.all_labware:
-            self.labware.addItem(plate.id)
-        self.labware.activated.connect(self._labware_chosen)
-        if capabilities.has_xy_stage:
-            file_form.addRow('Labware', self.labware)
-        else:
-            self.labware.hide()
+        # ---- time settings ----
+        outer.addWidget(heading('Time Settings', 'Set Interval and Duration for time lapse'))
         self.period = QLineEdit()
-        self.period.setToolTip('Interval between scans, in minutes')
         self.period.editingFinished.connect(
             lambda: self._schedule_typed('period', self.period, 'PROTOCOL_PERIOD')
         )
         self.duration = QLineEdit()
-        self.duration.setToolTip('Total length of the protocol, in hours')
         self.duration.editingFinished.connect(
             lambda: self._schedule_typed('duration', self.duration, 'PROTOCOL_DURATION')
         )
-        file_form.addRow('Interval (min)', self.period)
-        file_form.addRow('Duration (h)', self.duration)
+        for words, tip, box, unit in (
+            ('Interval', 'Interval between acquisitions', self.period, 'minutes'),
+            ('Duration', 'Total length of Protocol', self.duration, 'hours'),
+        ):
+            box.setAlignment(Qt.AlignmentFlag.AlignRight)
+            outer.addWidget(_row(_label(words, tip, 95), box, _label(unit, '', 95)))
+        self.labware = QComboBox()
+        self.labware.setToolTip('Select Labware to be used in the Protocol')
+        for plate in session.scope.all_labware:
+            self.labware.addItem(plate.id)
+        self.labware.activated.connect(self._labware_chosen)
+        if capabilities.has_xy_stage:
+            outer.addWidget(self.labware)
+        else:
+            self.labware.hide()
+
+        # ---- the file ----
+        self.new_button = _button(
+            'New',
+            'Create a New Protocol with the existing current Labware, Objective, and Channels '
+            'set to acquire',
+            self._new_pressed,
+        )
+        self.load_button = _button('Load', 'Load saved Protocol', self._load_pressed)
+        self.save_button = _button('Save', 'Save Protocol', self._save_pressed)
+        self.save_as_button = _button(
+            'Save As', 'Save Protocol with a new filename', self._save_as_pressed
+        )
+        outer.addWidget(
+            _row(self.new_button, self.load_button, self.save_button, self.save_as_button)
+        )
         self.advisory = QLabel('')
         self.advisory.setWordWrap(True)
         self.advisory.setStyleSheet('color: #c80;')
-        file_form.addRow(self.advisory)
-        outer.addWidget(file_box)
+        outer.addWidget(self.advisory)
 
         # Where the window puts its plate map while Protocol is open, under
         # the file's rows, as Kivy's ``protocol_stage_holder_id``.
@@ -167,20 +171,21 @@ class ProtocolPanel(Panel):
         QVBoxLayout(self._map_holder).setContentsMargins(0, 0, 0, 0)
         outer.addWidget(self._map_holder)
 
-        # ---- the runs ----
-        # Under the file, so the buttons, a run's progress and its outcome
-        # are in view without scrolling past the steps.
-        runs_box = QGroupBox('Run')
-        runs_layout = QVBoxLayout(runs_box)
-        self.runs = ProtocolRuns(self)
-        if not capabilities.has_focus:
-            self.runs.hide_button('autofocus_scan')
-        runs_layout.addWidget(self.runs)
-        outer.addWidget(runs_box)
+        # The protocol's file name, shown in a box nobody types in, as Kivy's.
+        self.file_name = QLineEdit('')
+        self.file_name.setObjectName('protocol_file_name')
+        self.file_name.setPlaceholderText('Protocol Filename')
+        self.file_name.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.file_name.setEnabled(False)
+        outer.addWidget(_row(_label('Protocol', 'Current Protocol loaded'), self.file_name))
+        self.capture_root = QLineEdit()
+        self.capture_root.setPlaceholderText('Filename prefix')
+        self.capture_root.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.capture_root.editingFinished.connect(self._capture_root_typed)
+        outer.addWidget(_row(_label('Root', 'Prefix of saved files'), self.capture_root))
 
         # ---- the steps ----
-        steps_box = QGroupBox('Steps')
-        steps_layout = QVBoxLayout(steps_box)
+        # The step table, the one departure from Kivy's layout Eric chose (P7).
         self.steps_model = StepTableModel()
         self.steps_view = QTableView()
         self.steps_view.setModel(self.steps_model)
@@ -193,83 +198,107 @@ class ProtocolPanel(Panel):
         self.steps_view.verticalHeader().setDefaultSectionSize(20)
         self.steps_view.setMinimumHeight(180)
         self.steps_view.clicked.connect(self._row_clicked)
-        steps_layout.addWidget(self.steps_view)
+        outer.addWidget(self.steps_view)
 
-        self.prev_button = _button('<', 'Go to the previous step', self._prev_pressed)
-        self.next_button = _button('>', 'Go to the next step', self._next_pressed)
+        self.step_name = QLineEdit()
+        self.step_name.setPlaceholderText('Step Name')
+        self.step_name.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.step_name.editingFinished.connect(self._step_name_typed)
+        outer.addWidget(
+            _row(_label('Step Name', 'Label and Image filename for current Step'), self.step_name)
+        )
+        self.prev_button = icon_button(
+            'L_normal', 'Move to previous Step', down='L_down', size=_STEP_ARROW
+        )
+        self.prev_button.clicked.connect(lambda _checked=False: self._prev_pressed())
+        self.next_button = icon_button(
+            'R_normal', 'Move to next Step', down='R_down', size=_STEP_ARROW
+        )
+        self.next_button.clicked.connect(lambda _checked=False: self._next_pressed())
         self.step_number = QLineEdit()
         self.step_number.setValidator(QIntValidator(self))
         self.step_number.validator().setLocale(QLocale.c())
-        self.step_number.setMaximumWidth(60)
-        self.step_number.setToolTip('The step to go to')
+        self.step_number.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.step_number.setToolTip('Enter desired Step ID number')
         self.step_number.editingFinished.connect(self._step_number_typed)
-        self.step_total = QLabel('of 0')
-        steps_layout.addWidget(
+        self.step_total = QLineEdit('0')
+        self.step_total.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.step_total.setToolTip('Total number of Steps')
+        self.step_total.setEnabled(False)
+        outer.addWidget(
             _row(
-                QLabel('Step'),
+                _label('Step', 'Step ID number in Protocol'),
                 self.prev_button,
                 self.step_number,
+                QLabel('of'),
                 self.step_total,
                 self.next_button,
             )
         )
-
-        editor = QFormLayout()
-        editor.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
-        self.step_name = QLineEdit()
-        self.step_name.setPlaceholderText('Step Name')
-        self.step_name.setToolTip("The step's label; blank keeps its name")
-        self.step_name.editingFinished.connect(self._step_name_typed)
-        editor.addRow('Step name', self.step_name)
         self.focus_z = QLabel('')
-        self.focus_z.setToolTip("The step's Z. To set it, go to the step, focus, and press Change.")
         if capabilities.has_focus:
-            editor.addRow('Focus', self.focus_z)
-        steps_layout.addLayout(editor)
-        self.delete_button = _button('Delete', 'Delete the current step', self._delete_pressed)
+            outer.addWidget(
+                _row(
+                    _label(
+                        'Focus',
+                        'Z position for this step. To set it, select the step, focus, and click '
+                        'Change; Save Focus changes no step.',
+                    ),
+                    self.focus_z,
+                )
+            )
+        self.delete_button = _button('Delete', 'Delete current Step', self._delete_pressed)
         self.change_button = _button(
             'Change',
-            'Rewrite the current step from the shown channel, the stage position and the name',
+            'Update settings for current Step including XYZ location,AF,AG/AE,Channel,turret '
+            'position, and Step label',
             self._change_pressed,
         )
-        self.add_button = _button(
-            'Add', 'Add steps here, after the current step', self._add_pressed
-        )
-        steps_layout.addWidget(_row(self.delete_button, self.change_button, self.add_button))
-        outer.addWidget(steps_box)
+        self.add_button = _button('Add', 'Add Step after current Step', self._add_pressed)
+        outer.addWidget(_row(self.delete_button, self.change_button, self.add_button))
 
         # ---- tiling and z-stacking ----
-        build_box = QGroupBox('Tiling and Z-stacking')
-        build_form = QFormLayout(build_box)
         self.tiling = QComboBox()
         self.tiling.setToolTip('The tile grid New and Apply use')
         tiling_config = session.tiling_config
         self.tiling.addItems(list(tiling_config.available))
         self.tiling.setCurrentText(tiling_config.default)
         self.tiling.activated.connect(
-            lambda index: gui_logger.select('TILING_SIZE', self.tiling.itemText(index))
+            lambda index: gui_logger.select('TILING', self.tiling.itemText(index))
         )
         self.apply_tiling_button = _button(
             'Apply', 'Tile the steps not yet tiled', self._apply_tiling_pressed
         )
-        build_form.addRow('Tiling', _row(self.tiling, self.apply_tiling_button))
+        self.apply_tiling_button.setFixedWidth(50)
+        outer.addWidget(
+            _row(
+                _label('Tiling', 'The tile grid New and Apply use'),
+                self.tiling,
+                self.apply_tiling_button,
+            )
+        )
+        self.apply_zstack_button = _button(
+            'Apply', 'Create Z-stack around unstacked Steps', self._apply_zstacking_pressed
+        )
+        self.apply_zstack_button.setFixedWidth(50)
         self.use_zstack = QCheckBox('Enable Z-Stack')
         self.use_zstack.setToolTip(
-            'New and Add make each step a z-stack of the stored Z-stack settings'
+            'Use the Z-stack settings in Objective Control\nwhen New or Add makes steps'
         )
         self.use_zstack.toggled.connect(
             lambda checked: gui_logger.toggle('ACQUIRE_ZSTACK', checked)
         )
-        self.apply_zstack_button = _button(
-            'Apply',
-            'Make a z-stack around each step not yet stacked',
-            self._apply_zstacking_pressed,
-        )
         if capabilities.has_focus:
-            build_form.addRow('Z-Stacking', _row(self.use_zstack, self.apply_zstack_button))
-        outer.addWidget(build_box)
+            stacking = _label('Z-Stacking', 'Use the Z-stack settings in Objective Control')
+            outer.addWidget(_row(stacking, QWidget(), self.apply_zstack_button))
+            outer.addWidget(self.use_zstack)
 
         outer.addStretch(1)
+
+        # ---- the runs: the section's footer, in view whatever the scroll ----
+        self.runs = ProtocolRuns(self)
+        if not capabilities.has_focus:
+            self.runs.hide_button('autofocus_scan')
 
         self._editing_widgets: tuple[QWidget, ...] = (
             self.new_button,
@@ -308,7 +337,7 @@ class ProtocolPanel(Panel):
             schedule_ui_latest((self, 'labware'), lambda dt: self._draw_labware())
 
     def sections(self) -> list[Section]:
-        return [Section(self.title, self.log_item, self, self._map_holder)]
+        return [Section(self.title, self.log_item, self, self._map_holder, self.runs)]
 
     def start_questions_settled(self) -> None:
         """Open the protocol the last session left, once the start's questions are settled.
@@ -789,12 +818,8 @@ class ProtocolPanel(Panel):
         if self._in_flight:
             return
         protocol = self.protocol
-        if protocol.file_path is not None:
-            name = protocol.file_path.name
-        else:
-            name = self._kept_name or '(new protocol, not saved)'
-        if protocol.has_unsaved_changes:
-            name += '\n(unsaved changes)'
+        # A new protocol's box is blank, under its hint, as Kivy's.
+        name = protocol.file_path.name if protocol.file_path is not None else self._kept_name
         if self.file_name.text() != name:
             self.file_name.setText(name)
             gui_logger.display('PROTOCOL_FILE', name)
@@ -829,7 +854,7 @@ class ProtocolPanel(Panel):
         """Show the step the pointer names: its number, name, focus and row."""
         protocol = self.protocol
         num_steps = protocol.num_steps
-        self.step_total.setText(f'of {num_steps}')
+        self.step_total.setText(str(num_steps))
         if not self.step_number.hasFocus():
             self.step_number.setText(str(self.curr_step + 1))
         if num_steps <= 0 or not 0 <= self.curr_step < num_steps:

@@ -127,6 +127,19 @@ def _scrolled(widget: QWidget) -> QScrollArea:
     return scroller
 
 
+def _section_page(section: Section) -> QWidget:
+    """A left section's page: its widget scrolled, and its footer, if any, in view under it."""
+    if section.footer is None:
+        return _scrolled(section.widget)
+    page = QWidget()
+    column = QVBoxLayout(page)
+    column.setContentsMargins(0, 0, 0, 0)
+    column.setSpacing(0)
+    column.addWidget(_scrolled(section.widget), 1)
+    column.addWidget(section.footer)
+    return page
+
+
 class SidePanel(QWidget):
     """A panel over one side of the image with its fold tab, as Kivy's ``MotionSettings`` and ``ImageSettings``.
 
@@ -235,7 +248,7 @@ class LeftSections(LoggedSections):
 
     def __init__(self, sections: list[Section], stage_map: StageMap) -> None:
         self._stage_map = stage_map
-        super().__init__('SETTINGS_SECTION', sections, page=_scrolled)
+        super().__init__('SETTINGS_SECTION', sections, page=_section_page)
         self._place_map()
 
     def opened(self, index: int) -> None:

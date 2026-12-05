@@ -92,6 +92,8 @@ def test_every_starter_pressed_off_a_refused_edit_starts_nothing(session, monkey
     layout.addWidget(find_focus)
     layout.addWidget(zstack)
     layout.addWidget(protocol)
+    # The protocol section's run footer, placed beside it as the window places it under it.
+    layout.addWidget(protocol.sections()[0].footer)
     root.resize(1400, 1600)
     root.show()
     QTest.qWaitForWindowExposed(root)

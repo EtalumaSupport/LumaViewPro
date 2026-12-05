@@ -93,8 +93,33 @@ def main() -> None:
                 protocol_editor=lambda: None,
             )
         )
-        panel.resize(760, 1250)
-        panel.show()
+        # The section's page as the window builds it: the panel, its runs footer under it.
+        from PySide6.QtWidgets import QAbstractButton, QLabel, QVBoxLayout, QWidget
+
+        [section] = panel.sections()
+        page = QWidget()
+        column = QVBoxLayout(page)
+        column.addWidget(section.widget, 1)
+        column.addWidget(section.footer)
+        page.resize(760, 1400)
+        page.show()
+
+        def controls(holder) -> list:
+            """Each label and button shown, as (kind, words, tooltip), read down then left to right."""
+            shown = [
+                w
+                for w in [*holder.findChildren(QLabel), *holder.findChildren(QAbstractButton)]
+                if w.isVisibleTo(holder)
+            ]
+
+            def place(w):
+                corner = w.mapTo(holder, w.rect().topLeft())
+                return (corner.y(), corner.x())
+
+            return [(type(w).__name__, w.text(), w.toolTip()) for w in sorted(shown, key=place)]
+
+        report['section_controls'] = controls(section.widget)
+        report['footer_controls'] = controls(section.footer)
 
         def settled() -> bool:
             return panel._in_flight == 0
@@ -157,7 +182,8 @@ def main() -> None:
         report['file_after_save'] = panel.file_name.text()
         report['remembered_after_save'] = session.setting('protocol.filepath')
 
-        # Run One Scan: the button follows the run, frames are held, the outcome is shown.
+        # Run One Scan: the button follows the run, frames are held, the engine reports the end.
+        outcomes_before = len(report['outcomes'])
         panel.runs.press('scan')
         report['scan_went_live'] = pump_until(
             lambda: 'Abort' in panel.runs._buttons['scan'].text(), 30
@@ -165,10 +191,12 @@ def main() -> None:
         report['scan_text_while_live'] = panel.runs._buttons['scan'].text()
         report['editing_locked_while_live'] = not panel.add_button.isEnabled()
         report['protocol_button_while_scan'] = panel.runs._buttons['protocol'].isEnabled()
-        panel.grab().save(str(SHOTS / 'protocol_panel_running.png'))
-        report['scan_ended'] = pump_until(lambda: bool(panel.runs._outcome.text()), 120)
-        report['scan_outcome'] = panel.runs._outcome.text()
-        pump_until(lambda: panel.runs._buttons['scan'].text() == 'Run One Scan', 60)
+        page.grab().save(str(SHOTS / 'protocol_panel_running.png'))
+        report['scan_ended'] = pump_until(
+            lambda: panel.runs._buttons['scan'].text() == 'Run One Scan', 120
+        )
+        report['scan_status'] = str(panel.runs._started['scan'].result().status)
+        report['scan_outcomes'] = [o['title'] for o in report['outcomes'][outcomes_before:]]
         report['scan_text_after'] = panel.runs._buttons['scan'].text()
         report['held_frames'] = live_view.held
         report['scan_files'] = sorted(
@@ -182,9 +210,9 @@ def main() -> None:
         panel.apply_zstack_button.click()
         pump_until(settled, 20)
         report['steps_after_zstacking'] = panel.protocol.num_steps
-        report['unsaved_after_zstacking'] = panel.file_name.text()
 
         # Run Full Protocol, then its Stop.
+        outcomes_before = len(report['outcomes'])
         panel.runs.press('protocol')
         report['protocol_went_live'] = pump_until(
             lambda: 'remaining' in panel.runs._buttons['protocol'].text(), 30
@@ -192,13 +220,14 @@ def main() -> None:
         report['protocol_text_while_live'] = panel.runs._buttons['protocol'].text()
         pump_until(lambda: 'Next scan' in panel.runs._buttons['protocol'].text(), 60)
         report['protocol_text_between_scans'] = panel.runs._buttons['protocol'].text()
-        panel.grab().save(str(SHOTS / 'protocol_panel_full_run.png'))
+        page.grab().save(str(SHOTS / 'protocol_panel_full_run.png'))
         panel.runs.press('protocol')
         report['protocol_text_after_stop_press'] = panel.runs._buttons['protocol'].text()
         report['protocol_stopped'] = pump_until(
             lambda: panel.runs._buttons['protocol'].text() == 'Run Full Protocol', 120
         )
-        report['protocol_outcome'] = panel.runs._outcome.text()
+        report['protocol_status'] = str(panel.runs._started['protocol'].result().status)
+        report['protocol_outcomes'] = [o['title'] for o in report['outcomes'][outcomes_before:]]
 
         # Load the saved file back: two steps, its name, no unsaved changes.
         panel.load(str(saved), navigate=True)
@@ -216,7 +245,7 @@ def main() -> None:
         report['file_after_new'] = panel.file_name.text()
         report['table_rows_after_new'] = panel.steps_model.rowCount()
         pump_until(lambda: False, 0.5)
-        panel.grab().save(str(SHOTS / 'protocol_panel.png'))
+        page.grab().save(str(SHOTS / 'protocol_panel.png'))
         panel.close_panel()
         scheduler.shutdown()
     print('PROTOCOL_PANEL_REPORT ' + json.dumps(report, default=str))

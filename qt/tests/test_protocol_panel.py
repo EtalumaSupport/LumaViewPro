@@ -57,6 +57,70 @@ def test_the_protocol_panel_edits_saves_runs_and_stops_through_the_session():
 
         # The start opens the remembered (template, empty) protocol.
         assert report['started_settled']
+        # Kivy's section, top to bottom (the step table, Eric's one chosen departure, above Step Name),
+        # and its run footer, pinned under the scroll.
+        words = [tuple(row) for row in report['section_controls'] if row[1] or row[2]]
+        assert words == [
+            ('QLabel', 'Time Settings', 'Set Interval and Duration for time lapse'),
+            ('QLabel', 'Interval', 'Interval between acquisitions'),
+            ('QLabel', 'minutes', ''),
+            ('QLabel', 'Duration', 'Total length of Protocol'),
+            ('QLabel', 'hours', ''),
+            (
+                'QPushButton',
+                'New',
+                'Create a New Protocol with the existing current Labware, Objective, and '
+                'Channels set to acquire',
+            ),
+            ('QPushButton', 'Load', 'Load saved Protocol'),
+            ('QPushButton', 'Save', 'Save Protocol'),
+            ('QPushButton', 'Save As', 'Save Protocol with a new filename'),
+            ('QLabel', 'Protocol', 'Current Protocol loaded'),
+            ('QLabel', 'Root', 'Prefix of saved files'),
+            ('QLabel', 'Step Name', 'Label and Image filename for current Step'),
+            ('QLabel', 'Step', 'Step ID number in Protocol'),
+            ('QToolButton', '', 'Move to previous Step'),
+            ('QLabel', 'of', ''),
+            ('QToolButton', '', 'Move to next Step'),
+            (
+                'QLabel',
+                'Focus',
+                'Z position for this step. To set it, select the step, focus, and click '
+                'Change; Save Focus changes no step.',
+            ),
+            ('QPushButton', 'Delete', 'Delete current Step'),
+            (
+                'QPushButton',
+                'Change',
+                'Update settings for current Step including XYZ location,AF,AG/AE,Channel,'
+                'turret position, and Step label',
+            ),
+            ('QPushButton', 'Add', 'Add Step after current Step'),
+            ('QLabel', 'Tiling', 'The tile grid New and Apply use'),
+            ('QPushButton', 'Apply', 'Tile the steps not yet tiled'),
+            ('QLabel', 'Z-Stacking', 'Use the Z-stack settings in Objective Control'),
+            ('QPushButton', 'Apply', 'Create Z-stack around unstacked Steps'),
+            (
+                'QCheckBox',
+                'Enable Z-Stack',
+                'Use the Z-stack settings in Objective Control\nwhen New or Add makes steps',
+            ),
+        ]
+        assert [tuple(row) for row in report['footer_controls']] == [
+            (
+                'QPushButton',
+                'Autofocus All Steps',
+                'Perform autofocus on all Steps\nand save focus for each Step\nno images are saved ',
+            ),
+            ('QLabel', 'Execute Protocol', ''),
+            ('QPushButton', 'Run One Scan', 'Acquire one Interval of data'),
+            (
+                'QPushButton',
+                'Run Full Protocol',
+                'Initiate complete Protocol for the full Duration',
+            ),
+        ]
+
         assert report['file_after_start'] == 'new_default_protocol.tsv'
         assert report['steps_after_start'] == 0
 
@@ -86,8 +150,9 @@ def test_the_protocol_panel_edits_saves_runs_and_stops_through_the_session():
         assert report['scan_text_while_live'].startswith('Abort One Scan')
         assert report['editing_locked_while_live']
         assert not report['protocol_button_while_scan']
-        assert report['scan_outcome'].startswith('Run One Scan: Protocol Complete')
-        assert report['scan_text_after'] == 'Run One Scan'
+        assert report['scan_ended']
+        # The run's end is the engine's to tell; one that ended as asked is told nothing.
+        assert report['scan_status'] == 'completed' and report['scan_outcomes'] == []
         assert len(report['scan_files']) == 2
         assert report['held_frames'] and all(
             held['channel'] == 'BF' for held in report['held_frames']
@@ -95,21 +160,21 @@ def test_the_protocol_panel_edits_saves_runs_and_stops_through_the_session():
 
         # Apply Z-Stacking with the stored 20 um stack at 10 um: each of the two steps is 3 slices.
         assert report['steps_after_zstacking'] == 6
-        assert report['unsaved_after_zstacking'].endswith('(unsaved changes)')
 
         # Run Full Protocol: the scans counted down, the wait to the next one, then its Stop aborts it.
         assert report['protocol_went_live']
         assert report['protocol_text_while_live'].startswith('2 scans remaining')
         assert 'Next scan in' in report['protocol_text_between_scans']
         assert report['protocol_stopped']
-        assert report['protocol_outcome'].startswith('Run Full Protocol: Stopped')
+        assert report['protocol_status'] == 'aborted'
 
         # Load brings the saved two steps back; New builds one BF step per well of the 96-well plate.
         assert report['steps_after_load'] == 2
         assert report['file_after_load'] == 'qt_protocol.tsv'
         assert report['steps_after_new'] == 96
         assert report['table_rows_after_new'] == 96
-        assert report['file_after_new'] == '(new protocol, not saved)'
+        # A new protocol's name box is blank, under Kivy's hint.
+        assert report['file_after_new'] == ''
 
         # Nothing was refused but what the pass asked to be.
         assert sorted(titles) == sorted(['No Channel Set to Acquire', 'Protocol Refused']), report[

@@ -19,20 +19,20 @@ from qt.panels import Section
 
 
 class LoggedSections(QToolBox):
-    """``sections`` in order, each page ``page(section.widget)``; a person's open recorded under ``log_group``."""
+    """``sections`` in order, each page ``page(section)``; a person's open recorded under ``log_group``."""
 
     def __init__(
         self,
         log_group: str,
         sections: list[Section],
-        page: Callable[[QWidget], QWidget] = lambda widget: widget,
+        page: Callable[[Section], QWidget] = lambda section: section.widget,
     ) -> None:
         super().__init__()
         self._log_group = log_group
         self._sections = sections
         self._choosing = False
         for section in sections:
-            self.addItem(page(section.widget), section.title)
+            self.addItem(page(section), section.title)
         self.currentChanged.connect(self._changed)
 
     @property

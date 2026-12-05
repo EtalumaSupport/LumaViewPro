@@ -77,12 +77,16 @@ class Section:
         widget: What the section shows when open.
         map_holder: Where the window puts its plate map while this section
             is open, or None for a section that shows no map.
+        footer: What stays in view under the section's scrolled part, or
+            None: Kivy's Protocol run buttons, outside its scroll so a
+            run's Stop is always reachable.
     """
 
     title: str
     log_item: str
     widget: QWidget
     map_holder: QWidget | None = None
+    footer: QWidget | None = None
 
 
 @dataclasses.dataclass(frozen=True)

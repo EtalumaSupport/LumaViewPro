@@ -7,13 +7,17 @@ Whether a press means Stop is the engine's answer -- is the run this button
 started still live (``Operation.progress()``) -- and every refusal is the
 engine's ``prepare()``, raised and reported by the executor; the buttons
 only show what the engine reports. Four looks, each read from the API at
-each draw: running (with the step, the scans left and the time to the next
-scan), stopping, writing the finished run's files, idle.
+each draw: running (a full protocol's with the scans left and the time to
+the next scan), stopping, writing the finished run's files, idle.
 
 A run's events (``RunEvents``) draw it here: each step it reaches moves the
-panel's step pointer, each frame it captures is held on the live view
-briefly, and its end shows its outcome under the buttons. The outcome's
-notification is the engine's own; the line here is a record of the last run.
+panel's step pointer, and each frame it captures is held on the live view
+briefly. How a run ended is the engine's notification, as in Kivy.
+
+The buttons are Kivy's run footer, stacked and narrow: Autofocus All Steps,
+the Execute Protocol heading, Run One Scan, and Run Full Protocol, twice as
+tall. The panel gives them to the window as its section's footer, in view
+whatever the section's scroll, so a run's Stop is always reachable.
 """
 
 from __future__ import annotations
@@ -23,19 +27,17 @@ import math
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
-from PySide6.QtWidgets import QGridLayout, QLabel, QPushButton, QWidget
+from PySide6.QtWidgets import QLabel, QPushButton, QVBoxLayout, QWidget
 
 from _lumascope.modules import gui_logger, gui_request, live_work, wall_time
 from _lumascope.modules.run_events import RunEvents
 from _lumascope.modules.timedelta_formatter import strfdelta
 from qt.panels.held_frames import hold_brief
+from qt.panels.rows import narrow
 
 if TYPE_CHECKING:
-    import pathlib
-
     from _lumascope.modules.operation import Operation
     from _lumascope.modules.protocol import Protocol
-    from _lumascope.modules.run_outcome import RunOutcome
     from _lumascope.modules.sequenced_capture_runner import RunProgress
     from qt.panels.protocol import ProtocolPanel
 
@@ -52,11 +54,12 @@ class _RunButton:
     log_stop: str  # the protocol_action for a stop
     idle_text: str
     running_text: str
+    tooltip: str
+    height: int
 
 
+# In Kivy's footer order, top to bottom; the Execute Protocol heading goes above Run One Scan.
 _BUTTONS = (
-    _RunButton('scan', 'PROTOCOL_SCAN', 'SCAN', 'ABORT_SCAN', 'Run One Scan', 'Abort One Scan'),
-    _RunButton('protocol', 'PROTOCOL_RUN', 'RUN', 'ABORT_PROTOCOL', 'Run Full Protocol', ''),
     _RunButton(
         'autofocus_scan',
         'PROTOCOL_AF_SCAN',
@@ -64,6 +67,28 @@ _BUTTONS = (
         'ABORT_AF_SCAN',
         'Autofocus All Steps',
         'Running Autofocus Scan',
+        'Perform autofocus on all Steps\nand save focus for each Step\nno images are saved ',
+        30,
+    ),
+    _RunButton(
+        'scan',
+        'PROTOCOL_SCAN',
+        'SCAN',
+        'ABORT_SCAN',
+        'Run One Scan',
+        'Abort One Scan',
+        'Acquire one Interval of data',
+        30,
+    ),
+    _RunButton(
+        'protocol',
+        'PROTOCOL_RUN',
+        'RUN',
+        'ABORT_PROTOCOL',
+        'Run Full Protocol',
+        '',
+        'Initiate complete Protocol for the full Duration',
+        60,
     ),
 )
 
@@ -97,29 +122,11 @@ def _running_text(run: Operation | None, look: _RunButton) -> str | None:
         return 'Stopping...'
     if look.trigger == 'protocol':
         return _protocol_remaining_text(progress)
-    if progress.step_index is not None and progress.num_steps is not None:
-        return f'{look.running_text}\nStep {progress.step_index + 1}/{progress.num_steps}'
     return look.running_text
 
 
-def _outcome_text(look: _RunButton, outcome: RunOutcome, run_dir: pathlib.Path | None) -> str:
-    """The last run's line: which button's run it was, then the engine's own words for how it ended.
-
-    The run is named because the three runs share one line, and the engine
-    titles each of them the same way (an autofocus scan's end is also
-    "Protocol Complete").
-    """
-    ended = outcome.title or str(outcome.status)
-    words = f'{look.idle_text}: {ended}'
-    if outcome.message:
-        words += f'\n{outcome.message}'
-    if run_dir is not None:
-        words += f'\nSaved in {run_dir}'
-    return words
-
-
 class ProtocolRuns(QWidget):
-    """The run buttons, the run's progress and the last run's outcome, for one protocol panel."""
+    """The run buttons and the run's progress, for one protocol panel: its section's footer."""
 
     def __init__(self, panel: ProtocolPanel) -> None:
         super().__init__(panel)
@@ -134,22 +141,23 @@ class ProtocolRuns(QWidget):
         self._tick = None
         self._closed = False
 
-        layout = QGridLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
+        column = QVBoxLayout(self)
+        column.setContentsMargins(5, 5, 5, 5)
+        column.setSpacing(5)
         self._buttons: dict[str, QPushButton] = {}
-        for column, look in enumerate(_BUTTONS):
+        for look in _BUTTONS:
+            if look.trigger == 'scan':
+                heading = QLabel('Execute Protocol')
+                heading.setStyleSheet('font-size: 16px;')
+                heading.setFixedHeight(30)
+                column.addWidget(heading)
             button = QPushButton(look.idle_text)
             button.setCheckable(True)
-            button.setMinimumHeight(48)
+            button.setToolTip(look.tooltip)
+            button.setFixedHeight(look.height)
             button.clicked.connect(lambda _checked=False, look=look: self._pressed(look))
             self._buttons[look.trigger] = button
-            layout.addWidget(button, 0, column)
-        self._outcome = QLabel('')
-        self._outcome.setWordWrap(True)
-        self._outcome.setObjectName('protocol_run_outcome')
-        # Shown only once a run has ended, so an empty line takes no room.
-        self._outcome.hide()
-        layout.addWidget(self._outcome, 1, 0, 1, len(_BUTTONS))
+            column.addWidget(narrow(button))
 
     # ---- presses ----
 
@@ -164,10 +172,6 @@ class ProtocolRuns(QWidget):
             gui_logger.protocol_action(look.log_start, 'not started: the press left a refused edit')
             return
         gui_logger.protocol_action(look.log_start, '')
-        # The line is the last run's: a new start clears it, so an earlier
-        # run's end is not read as this one's while it runs.
-        self._outcome.setText('')
-        self._outcome.hide()
         self._submit(look, self._start_call(look))
 
     def press(self, trigger: str) -> None:
@@ -176,7 +180,7 @@ class ProtocolRuns(QWidget):
 
     def hide_button(self, trigger: str) -> None:
         """Take the button of ``trigger`` off the panel: a run the scope's hardware cannot offer."""
-        self._buttons[trigger].hide()
+        self._buttons[trigger].parentWidget().hide()
 
     def _submit(self, look: _RunButton, call: Callable[[], object], *, stop: bool = False) -> None:
         self._pending.add(look.trigger)
@@ -235,9 +239,7 @@ class ProtocolRuns(QWidget):
             scan_started=lambda *_scan: self._run_drawn(),
             scan_ended=lambda *_scan: self._run_drawn(),
             step_started=lambda step_index: self._step_started(protocol, step_index),
-            run_ended=lambda outcome, run_dir, _protocol: self._run_ended(
-                trigger, outcome, run_dir
-            ),
+            run_ended=lambda *_ended: self._run_ended(trigger),
             on_ui_thread=True,
         )
 
@@ -251,13 +253,9 @@ class ProtocolRuns(QWidget):
         if not self._closed:
             self.redraw()
 
-    def _run_ended(self, trigger: str, outcome: RunOutcome, run_dir: pathlib.Path | None) -> None:
+    def _run_ended(self, trigger: str) -> None:
         if self._closed:
             return
-        look = next(look for look in _BUTTONS if look.trigger == trigger)
-        self._outcome.setText(_outcome_text(look, outcome, run_dir))
-        self._outcome.show()
-        gui_logger.display('PROTOCOL_RUN_OUTCOME', f'{trigger} {outcome.status} {outcome.reason}')
         if trigger == 'autofocus_scan':
             # The scan wrote each step's Z into the panel's protocol.
             self._panel.steps_changed()
