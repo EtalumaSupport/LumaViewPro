@@ -251,8 +251,11 @@ def main() -> None:
         # The stored z-stack (Objective Control's), then Apply Z-Stacking: each step becomes a stack of 3.
         session.update_settings('zstack.step_size', 10.0)
         session.update_settings('zstack.range', 20.0)
+        opens_before = len(channel_panel_opens)
         panel.apply_zstack_button.click()
         pump_until(settled, 20)
+        pump_until(lambda: len(channel_panel_opens) > opens_before and settled(), 20)
+        report['apply_went_to_step'] = len(channel_panel_opens) > opens_before
         report['steps_after_zstacking'] = panel.protocol.num_steps
 
         # Run Full Protocol, then its Stop.

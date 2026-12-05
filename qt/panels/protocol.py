@@ -802,12 +802,27 @@ class ProtocolPanel(Panel):
     def _apply_tiling_pressed(self) -> None:
         gui_logger.button('APPLY_TILING')
         protocol, tiling = self.protocol, self.tiling.currentText()
-        self._edit('APPLY_TILING', lambda: self.session.apply_tiling(protocol, tiling))
+        self._apply('APPLY_TILING', lambda: self.session.apply_tiling(protocol, tiling))
 
     def _apply_zstacking_pressed(self) -> None:
         gui_logger.button('APPLY_ZSTACKING')
         protocol = self.protocol
-        self._edit('APPLY_ZSTACKING', lambda: self.session.apply_zstacking(protocol))
+        self._apply('APPLY_ZSTACKING', lambda: self.session.apply_zstacking(protocol))
+
+    def _apply(self, label: str, call: Callable[[], object]) -> None:
+        """An Apply: the Session rebuilds the steps; once it has, the stage goes to the current step, as Kivy's."""
+        protocol = self.protocol
+        applied: list[bool] = []
+
+        def _rebuild() -> None:
+            call()
+            applied.append(True)
+
+        def _go() -> None:
+            if applied and protocol is self.protocol and self.curr_step >= 0:
+                self.go_to_step(self.curr_step)
+
+        self._edit(label, _rebuild, _go)
 
     # ---- drawing ----
 

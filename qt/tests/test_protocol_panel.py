@@ -170,6 +170,8 @@ def test_the_protocol_panel_edits_saves_runs_and_stops_through_the_session():
 
         # Apply Z-Stacking with the stored 20 um stack at 10 um: each of the two steps is 3 slices.
         assert report['steps_after_zstacking'] == 6
+        # Then the stage goes to the current step, as Kivy's Apply does (P50).
+        assert report['apply_went_to_step']
 
         # Run Full Protocol: the scans counted down, the wait to the next one, then its Stop aborts it.
         assert report['protocol_went_live']
