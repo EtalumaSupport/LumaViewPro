@@ -27,6 +27,7 @@ def panel_context(session):
     """The context a panel is built with, its live view the stand-in and its objective question windowless."""
     from qt.dispatch import QtScheduler
     from qt.objective_question import ObjectiveAsker
+    from qt.panels.motion_stage_map import StageMap
     from qt.panels import PanelContext
 
     return PanelContext(
@@ -34,6 +35,7 @@ def panel_context(session):
         live_view=LiveViewStandIn(),
         scheduler=QtScheduler(),
         objective=ObjectiveAsker(session, None),
+        stage_map=StageMap(session),
     )
 
 

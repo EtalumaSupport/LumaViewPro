@@ -48,7 +48,7 @@ from PySide6.QtWidgets import (
 from _lumascope.modules import gui_logger, gui_request, image_utils
 from _lumascope.modules.run_events import RunEvents
 from _lumascope.modules.ui_queue import schedule_ui, schedule_ui_latest
-from qt.panels import Dock, Panel, PanelContext
+from qt.panels import Panel, PanelContext, Place
 
 if TYPE_CHECKING:
     import numpy as np
@@ -77,8 +77,7 @@ STOP_STYLE = (
 
 class CapturePanel(Panel):
     title = 'Capture'
-    dock = Dock.BOTTOM
-    order = 10
+    place = Place.CAMERA_ROW
 
     def __init__(self, context: PanelContext) -> None:
         super().__init__(context)

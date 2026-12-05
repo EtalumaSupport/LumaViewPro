@@ -149,11 +149,16 @@ def test_a_raising_read_is_reported_once_unasked_and_the_continuation_runs_once(
 def _panel(session, asker, panel_class):
     from qt.dispatch import QtScheduler
     from qt.panels import PanelContext
+    from qt.panels.motion_stage_map import StageMap
     from qt.tests.in_process import LiveViewStandIn
 
     return panel_class(
         PanelContext(
-            session=session, live_view=LiveViewStandIn(), scheduler=QtScheduler(), objective=asker
+            session=session,
+            live_view=LiveViewStandIn(),
+            scheduler=QtScheduler(),
+            objective=asker,
+            stage_map=StageMap(session),
         )
     )
 

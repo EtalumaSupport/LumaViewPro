@@ -44,6 +44,7 @@ def main() -> None:
     from _lumascope.modules.scope_session import ScopeSession
     from qt.panels import PanelContext
     from qt.objective_question import ObjectiveAsker
+    from qt.panels.motion_stage_map import StageMap
     from qt.panels.settings import MicroscopeSettingsPanel
 
     with testing.isolated_session(_INSTALLATION) as session:
@@ -55,6 +56,7 @@ def main() -> None:
                 live_view=_LiveViewStandIn(),
                 scheduler=QtScheduler(),
                 objective=ObjectiveAsker(session, None),
+                stage_map=StageMap(session),
             )
         )
         window.setCentralWidget(panel)

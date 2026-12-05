@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import json
 import sys
-import time
 
 import lumaviewpro_qt
 
@@ -26,60 +25,32 @@ _report: dict = {}
 
 
 def _drive(host, arguments) -> None:
-    from PySide6.QtCore import QTimer
+    from qt.tests.host_drive import Steps
 
-    def closing_on_raise(step):
-        """A step that raises closes the window, so the run ends instead of waiting out its timeout."""
+    steps = Steps(host, _report)
 
-        def run(*args) -> None:
-            try:
-                step(*args)
-            except BaseException as error:
-                _report['raised'] = repr(error)
-                host.request_close()
-                raise
-
-        return run
-
-    def wait(until, then, seconds: float = 10.0) -> None:
-        """Run ``then(met)`` once ``until()`` holds or ``seconds`` pass, from the loop's own timer.
-
-        Never a wait inside the start's callback: LVP's queue hands the
-        window one drain at a time, so the banner's redraw, posted from the
-        control session's edge, runs only once that callback has returned.
-        """
-        deadline = time.monotonic() + seconds
-
-        @closing_on_raise
-        def check() -> None:
-            met = until()
-            if met or time.monotonic() > deadline:
-                then(met)
-            else:
-                QTimer.singleShot(20, check)
-
-        QTimer.singleShot(0, check)
-
-    @closing_on_raise
+    @steps.closing_on_raise
     def when_started(session) -> None:
         window = host.window
         _report['menus'] = [action.text() for action in window.menuBar().actions()]
         banner = window.control_banner
         image = window.live_view
+        canvas = window.centralWidget()
         _report['hidden_at_start'] = not banner.isVisible()
         image_size = (image.width(), image.height())
 
         def held(shown: bool) -> None:
             _report['shown'] = shown
-            _report['over_the_image'] = banner.parentWidget() is image.parentWidget()
+            _report['over_the_image'] = banner.parentWidget() is canvas and canvas.isAncestorOf(
+                image
+            )
             _report['words'] = banner.words.text()
             _report['top_centre'] = (
-                banner.y() == 0
-                and abs(banner.geometry().center().x() - banner.parentWidget().width() // 2) <= 1
+                banner.y() == 0 and abs(banner.geometry().center().x() - canvas.width() // 2) <= 1
             )
             _report['image_kept_its_size'] = (image.width(), image.height()) == image_size
             session.take_back_control()
-            wait(lambda: not banner.isVisible(), ended)
+            steps.wait(lambda: not banner.isVisible(), ended)
 
         def ended(hidden: bool) -> None:
             _report['hidden_after'] = hidden
@@ -87,7 +58,7 @@ def _drive(host, arguments) -> None:
             host.request_close()
 
         session.take_control('a test client')
-        wait(banner.isVisible, held)
+        steps.wait(banner.isVisible, held)
 
     host.run_when_started(when_started)
 

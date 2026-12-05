@@ -50,6 +50,11 @@ def _drive(microscope: str) -> tuple[dict, str]:
 
 
 def _common(report: dict, errors: str) -> None:
+    # Kivy's two left sections, recorded under Kivy's items.
+    assert report['sections'] == [
+        ['Objective Control', 'OBJECTIVE'],
+        ['XY Stage Control', 'XY_STAGE'],
+    ]
     # A fine X jog and a coarse Z jog move by the active objective's steps.
     jog = report['jog_x']
     assert jog['after'] - jog['before'] == pytest.approx(jog['step'], abs=0.5)

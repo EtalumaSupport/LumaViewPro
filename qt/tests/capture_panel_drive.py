@@ -106,6 +106,7 @@ def main() -> None:
 
         from qt.panels import PanelContext
         from qt.objective_question import ObjectiveAsker
+        from qt.panels.motion_stage_map import StageMap
         from qt.panels.capture import CapturePanel
 
         session.add_outcome_listener(
@@ -126,6 +127,7 @@ def main() -> None:
                     live_view=live_view,
                     scheduler=scheduler,
                     objective=ObjectiveAsker(session, None),
+                    stage_map=StageMap(session),
                 )
             )
             window = QWidget()
@@ -143,6 +145,7 @@ def main() -> None:
                     live_view=live_view,
                     scheduler=scheduler,
                     objective=ObjectiveAsker(session, None),
+                    stage_map=StageMap(session),
                 )
             )
             panel.resize(900, 140)

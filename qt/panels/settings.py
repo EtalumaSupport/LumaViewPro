@@ -40,7 +40,7 @@ from PySide6.QtWidgets import (
 from _lumascope.modules import binning, common_utils, gui_logger, gui_request, image_mode
 from _lumascope.modules.settings_paths import JPG_QUALITY_RANGE
 from _lumascope.modules.ui_queue import schedule_ui_latest
-from qt.panels import Dock, Panel, PanelContext
+from qt.panels import Panel, PanelContext
 from qt.panels.settings_controls import (
     IMAGE_MODE_LABELS,
     LIVE_IMAGE_FORMAT,
@@ -107,9 +107,9 @@ class _FrameEdits:
 
 
 class MicroscopeSettingsPanel(Panel):
-    title = 'Settings'
-    dock = Dock.RIGHT
-    order = 80
+    title = 'Microscope Settings'
+    log_item = 'MICROSCOPE'
+    order = 10
 
     def __init__(self, context: PanelContext) -> None:
         super().__init__(context)

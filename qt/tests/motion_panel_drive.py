@@ -27,7 +27,7 @@ SCREENSHOT = sys.argv[2]
 
 def main() -> None:
     from PySide6.QtCore import Qt
-    from PySide6.QtWidgets import QApplication, QPushButton
+    from PySide6.QtWidgets import QApplication, QPushButton, QVBoxLayout, QWidget
 
     app = QApplication(['motion_panel_drive', '-platform', 'offscreen'])
     enter(INSTALLATION)
@@ -50,6 +50,7 @@ def main() -> None:
         install_ui_dispatcher()
         from qt.panels import PanelContext
         from qt.objective_question import ObjectiveAsker
+        from qt.panels.motion_stage_map import StageMap
         from qt.panels.motion import MotionPanel
 
         session.add_outcome_listener(
@@ -70,10 +71,23 @@ def main() -> None:
 
         objective = ObjectiveAsker(session, None)
         panel = MotionPanel(
-            PanelContext(session=session, live_view=None, scheduler=None, objective=objective)
+            PanelContext(
+                session=session,
+                live_view=None,
+                scheduler=None,
+                objective=objective,
+                stage_map=StageMap(session),
+            )
         )
-        panel.resize(520, 1250)
-        panel.show()
+        # Its sections, as the window's accordion would show them, one under the other.
+        shown = QWidget()
+        column = QVBoxLayout(shown)
+        sections = panel.sections()
+        report['sections'] = [(section.title, section.log_item) for section in sections]
+        for section in sections:
+            column.addWidget(section.widget)
+        shown.resize(520, 1250)
+        shown.show()
         panel.started()
         settle(0.5)
         report['shown_at_start'] = {
@@ -176,7 +190,7 @@ def main() -> None:
         z_set = at('Z')
 
         def button(text: str):
-            return next(b for b in panel.findChildren(QPushButton) if b.text() == text)
+            return next(b for b in shown.findChildren(QPushButton) if b.text() == text)
 
         set_z, go_z = button('Set Z'), button('Go to Set Z')
         set_z.click()

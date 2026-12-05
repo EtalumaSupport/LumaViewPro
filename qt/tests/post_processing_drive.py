@@ -60,6 +60,7 @@ def main() -> None:
         from qt.dispatch import QtScheduler, install_ui_dispatcher
         from qt.panels import PanelContext
         from qt.objective_question import ObjectiveAsker
+        from qt.panels.motion_stage_map import StageMap
         from qt.panels.post_processing import PostProcessingPanel
         from qt.panels.post_processing_cell_count import CellCountPanel
 
@@ -85,6 +86,7 @@ def main() -> None:
             live_view=live_view,
             scheduler=scheduler,
             objective=ObjectiveAsker(session, None),
+            stage_map=StageMap(session),
         )
         panel = PostProcessingPanel(context)
         panel.resize(460, 900)

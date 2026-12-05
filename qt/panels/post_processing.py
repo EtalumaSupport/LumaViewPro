@@ -42,7 +42,7 @@ from _lumascope.modules import gui_logger, gui_request
 from _lumascope.modules.post_processing_api import ZProject
 from _lumascope.modules.stitch_mode import StitchMode
 from _lumascope.modules.ui_queue import schedule_ui, schedule_ui_latest
-from qt.panels import Dock, Panel, PanelContext
+from qt.panels import Panel, PanelContext
 from qt.panels.post_processing_work import BuildWork, FolderField, button, dialog_start
 
 # How long an enhanced image stays in the live view as it is saved.
@@ -87,8 +87,8 @@ _STITCH_TIPS = {
 
 
 class PostProcessingPanel(Panel):
-    title = 'Post-processing'
-    dock = Dock.RIGHT
+    title = 'Post Processing'
+    log_item = 'POST_PROCESSING'
     order = 60
 
     def __init__(self, context: PanelContext) -> None:

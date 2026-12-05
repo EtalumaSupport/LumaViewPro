@@ -25,16 +25,19 @@ Flags: `--simulate`, `--no-engineering`, `--disable-homing`,
 | `notifications.py` | The outcome listener: shown notifications as message boxes, remedies as offers |
 | `live_view.py` | The live image (QOpenGLWidget), its figures (`stats()`) |
 | `main_window.py` | The window: bring-up view, live view, docks, status line |
-| `panels/__init__.py` | The panel contract (`Panel`, `PanelContext`, `Dock`) |
+| `panels/__init__.py` | The panel contract (`Panel`, `PanelContext`, `Place`, `Section`) |
 | `panels/registry.py` | The one list of panels |
 | `testing.py` | Isolated installations, a window or a session in one, safe in parallel |
 
 ## The panel contract
 
 1. Your panel is a subclass of `qt.panels.Panel` in its own module,
-   `qt/panels/<name>.py`. Set `title` (the tab's words), `dock`
-   (`Dock.RIGHT`, the tool tabs, or `Dock.BOTTOM`) and optionally `order`
-   (lower first; default 100).
+   `qt/panels/<name>.py`. Set `title` (the section's words), `log_item`
+   (what a person's open of the section is recorded as, under
+   `SETTINGS_SECTION`) and optionally `order` (lower first; default 100).
+   It is a section of the left panel's accordion, as Kivy's; `place`
+   (`Place.RIGHT`, `Place.CAMERA_ROW`) is for the window's own two, and a
+   panel that is two Kivy sections overrides `sections()`.
 2. Register it with ONE line in `qt/panels/registry.py`, directly above the
    marker comment, in the form `'qt.panels.<module>:<Class>',`. Edit by
    inserting before `    # -- add one line per panel above this marker --`
@@ -87,12 +90,12 @@ from PySide6.QtWidgets import QPushButton, QVBoxLayout
 
 from _lumascope.modules import gui_logger, gui_request
 from _lumascope.modules.ui_queue import schedule_ui_latest
-from qt.panels import Dock, Panel, PanelContext
+from qt.panels import Panel, PanelContext
 
 
 class LedPanel(Panel):
     title = 'Light'
-    dock = Dock.RIGHT
+    log_item = 'LIGHT'
     order = 20
 
     def __init__(self, context: PanelContext) -> None:

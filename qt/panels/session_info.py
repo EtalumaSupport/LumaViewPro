@@ -12,7 +12,7 @@ from PySide6.QtWidgets import QFormLayout, QLabel
 
 from _lumascope.modules.ui_queue import schedule_ui_latest
 
-from qt.panels import Dock, Panel, PanelContext
+from qt.panels import Panel, PanelContext
 
 
 def _ms(spread: tuple[float, float, float] | None) -> str:
@@ -24,7 +24,7 @@ def _ms(spread: tuple[float, float, float] | None) -> str:
 
 class SessionInfoPanel(Panel):
     title = 'Session'
-    dock = Dock.RIGHT
+    log_item = 'SESSION'
     order = 900
 
     def __init__(self, context: PanelContext) -> None:

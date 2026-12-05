@@ -232,3 +232,59 @@ def test_the_window_has_no_menu_bar_and_shows_the_control_banner_over_the_image(
         'image_kept_its_size': True,
         'hidden_after': True,
     }
+
+
+def test_the_window_is_laid_out_as_kivys_image_under_two_fold_tab_panels_and_the_camera_row():
+    """The image fills the client area; Kivy's left sections in Kivy's order, the plate map in the open one; both tabs fold."""
+    import os
+    import subprocess
+    import sys
+
+    installation = make_installation(prefix='lvp_qt_layout_test_')
+    try:
+        environment = dict(os.environ)
+        environment.pop('PYTHONPATH', None)
+        done = subprocess.run(
+            [sys.executable, '-m', 'qt.tests.window_layout_drive'],
+            cwd=installation.root,
+            env=environment,
+            capture_output=True,
+            text=True,
+            timeout=300,
+        )
+        assert done.returncode == 0, done.stderr[-4000:]
+        mark = 'WINDOW_LAYOUT_REPORT '
+        line = next(line for line in done.stdout.splitlines() if line.startswith(mark))
+        report = json.loads(line[len(mark) :])
+        interactions = (installation.log_dir / 'gui_interactions.log').read_text()
+    finally:
+        installation.remove()
+    assert report == {
+        'exit': 0,
+        'docks': 0,
+        'image_fills': True,
+        'sections': [
+            'Microscope Settings',
+            'Objective Control',
+            'XY Stage Control',
+            'Protocol',
+            'Post Processing',
+            'Object Analysis',
+            'Session',
+        ],
+        'open_section': 'Microscope Settings',
+        'left_at_start': [0, 300, True],
+        'right_at_start': [True, 300],
+        'camera_row': True,
+        'map_shown_at_start': False,
+        'map_in_xy': True,
+        'map_in_protocol': True,
+        'left_folded': True,
+        'right_folded': True,
+        'unfolded': True,
+    }
+    # Recorded under Kivy's names: the sections opened, and each panel's tab.
+    for record in ('SETTINGS_SECTION', 'XY_STAGE', 'PROTOCOL'):
+        assert record in interactions
+    for record in ('MOTION_SETTINGS_PANEL', 'IMAGE_SETTINGS_PANEL'):
+        assert interactions.count(record) == 2

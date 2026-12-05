@@ -74,6 +74,7 @@ def test_the_panel_shows_the_store_and_writes_each_change_through_the_api(sessio
     from _lumascope.modules.notification_center import OutcomeKind
     from qt.panels import PanelContext
     from qt.objective_question import ObjectiveAsker
+    from qt.panels.motion_stage_map import StageMap
     from qt.panels.settings import MicroscopeSettingsPanel
     from qt.panels.settings_controls import LIVE_IMAGE_FORMAT
 
@@ -86,6 +87,7 @@ def test_the_panel_shows_the_store_and_writes_each_change_through_the_api(sessio
             live_view=live_view,
             scheduler=QtScheduler(),
             objective=ObjectiveAsker(session, None),
+            stage_map=StageMap(session),
         )
     )
     # A main window of its own, as the panel's boxes open over its window.

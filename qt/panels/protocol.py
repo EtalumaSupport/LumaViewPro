@@ -53,7 +53,7 @@ from _lumascope.modules import common_utils, gui_logger, gui_request
 from _lumascope.modules.protocol import schedule_from_units
 from _lumascope.modules.ui_queue import schedule_ui_latest
 from qt.dispatch import leave_field
-from qt.panels import Dock, Panel, PanelContext
+from qt.panels import Panel, PanelContext, Section
 from qt.panels.protocol_runs import ProtocolRuns
 from qt.panels.protocol_steps import StepTableModel
 from qt.panels.protocol_zstack import ZStackSection
@@ -82,7 +82,7 @@ def _button(text: str, tip: str, pressed: Callable[[], None]) -> QPushButton:
 
 class ProtocolPanel(Panel):
     title = 'Protocol'
-    dock = Dock.RIGHT
+    log_item = 'PROTOCOL'
     order = 40
 
     def __init__(self, context: PanelContext) -> None:
@@ -161,6 +161,12 @@ class ProtocolPanel(Panel):
         self.advisory.setStyleSheet('color: #c80;')
         file_form.addRow(self.advisory)
         outer.addWidget(file_box)
+
+        # Where the window puts its plate map while Protocol is open, under
+        # the file's rows, as Kivy's ``protocol_stage_holder_id``.
+        self._map_holder = QWidget()
+        QVBoxLayout(self._map_holder).setContentsMargins(0, 0, 0, 0)
+        outer.addWidget(self._map_holder)
 
         # ---- the runs ----
         # Under the file, so the buttons, a run's progress and its outcome
@@ -307,6 +313,9 @@ class ProtocolPanel(Panel):
     def _settings_written(self, paths: tuple[str, ...]) -> None:
         if 'protocol.labware' in paths or 'protocol' in paths:
             schedule_ui_latest((self, 'labware'), lambda dt: self._draw_labware())
+
+    def sections(self) -> list[Section]:
+        return [Section(self.title, self.log_item, self, self._map_holder)]
 
     def start_questions_settled(self) -> None:
         """Open the protocol the last session left, once the start's questions are settled.

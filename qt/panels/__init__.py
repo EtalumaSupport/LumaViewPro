@@ -4,8 +4,12 @@
 A panel is a ``Panel`` subclass in a module of its own under ``qt/panels/``,
 named by one line in ``qt/panels/registry.py``. The window builds every
 registered panel once the session is up, on the UI thread, handing each a
-``PanelContext``; it puts the panel in the dock its ``dock`` names, as a tab
-titled ``title``, in ``order``.
+``PanelContext``; it puts the panel where its ``place`` names, as Kivy's
+window does: a section of the left panel's accordion (``Place.LEFT``,
+titled ``title``, recorded as ``log_item``, in ``order``), the right panel
+(``Place.RIGHT``), or the camera row over the image's bottom
+(``Place.CAMERA_ROW``). A panel whose Kivy counterpart is two accordion
+sections gives both (``sections``).
 
 What a panel may do, and how (``qt/README.md`` has the example):
 
@@ -45,15 +49,37 @@ if TYPE_CHECKING:
     from qt.dispatch import QtScheduler
     from qt.live_view import LiveView
     from qt.objective_question import ObjectiveAsker
+    from qt.panels.motion_stage_map import StageMap
 
 
-class Dock(enum.StrEnum):
-    """Where a panel goes in the window."""
+class Place(enum.StrEnum):
+    """Where a panel goes in the window, as Kivy's."""
 
-    # The right-hand tool tabs, as the Kivy window's right-hand accordion.
+    # A section of the left panel's accordion (Kivy's ``MotionSettings``).
+    LEFT = 'left'
+    # The right panel (Kivy's ``ImageSettings``), the one panel there.
     RIGHT = 'right'
-    # The tabs under the live image.
-    BOTTOM = 'bottom'
+    # The row of buttons over the image's bottom centre (Kivy's ``toolbar_id``).
+    CAMERA_ROW = 'camera_row'
+
+
+@dataclasses.dataclass(frozen=True)
+class Section:
+    """One section of the left panel's accordion.
+
+    Attributes:
+        title: The section's title bar words.
+        log_item: The item a person's open of it is recorded as, under
+            ``SETTINGS_SECTION`` (Kivy's ``LoggedAccordionItem.log_item``).
+        widget: What the section shows when open.
+        map_holder: Where the window puts its plate map while this section
+            is open, or None for a section that shows no map.
+    """
+
+    title: str
+    log_item: str
+    widget: QWidget
+    map_holder: QWidget | None = None
 
 
 @dataclasses.dataclass(frozen=True)
@@ -71,33 +97,43 @@ class PanelContext:
             goes on.
         objective: The window's one objective question, for a panel whose
             press Kivy follows with it (``ask``, ``ask_to_assign``).
+        stage_map: The window's one plate map, which the window moves into
+            the open section's ``map_holder``, as Kivy moves its one stage
+            widget; a panel hears its presses (``plate_clicked``).
     """
 
     session: ScopeSession
     live_view: LiveView
     scheduler: QtScheduler
     objective: ObjectiveAsker
+    stage_map: StageMap
 
 
 class Panel(QWidget):
     """A tool panel: a QWidget built over the session.
 
-    Subclasses set ``title`` and may set ``dock`` and ``order``; they build
-    their widgets and add their listeners in ``__init__``, after calling
-    ``super().__init__(context)``.
+    Subclasses set ``title`` and may set ``place``, ``log_item`` and
+    ``order``; they build their widgets and add their listeners in
+    ``__init__``, after calling ``super().__init__(context)``.
     """
 
-    # The tab's words.
+    # The section's title.
     title: ClassVar[str] = ''
-    # Which dock it goes in.
-    dock: ClassVar[Dock] = Dock.RIGHT
-    # Its place among the dock's tabs, lowest first; ties keep registry order.
+    # Where it goes in the window.
+    place: ClassVar[Place] = Place.LEFT
+    # What a person's open of its section is recorded as (``SETTINGS_SECTION``).
+    log_item: ClassVar[str] = ''
+    # Its place among the left panel's sections, lowest first; ties keep registry order.
     order: ClassVar[int] = 100
 
     def __init__(self, context: PanelContext, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.context = context
         self.session = context.session
+
+    def sections(self) -> list[Section]:
+        """The accordion sections a left panel gives, in order; the default is the panel itself, as one."""
+        return [Section(self.title, self.log_item, self)]
 
     def started(self) -> None:
         """Called once, on the UI thread, when the startup motion has ended and the scope is free.

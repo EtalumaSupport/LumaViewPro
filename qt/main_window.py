@@ -20,24 +20,23 @@ import logging
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QCloseEvent, QGuiApplication
+from PySide6.QtCore import QSize, Qt
+from PySide6.QtGui import QCloseEvent, QGuiApplication, QIcon, QResizeEvent
 from PySide6.QtWidgets import (
-    QButtonGroup,
-    QDockWidget,
-    QGridLayout,
-    QPushButton,
     QFrame,
+    QHBoxLayout,
     QLabel,
     QMainWindow,
     QProgressBar,
     QScrollArea,
     QStackedWidget,
-    QTabWidget,
+    QToolBox,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
 
+from _lumascope.lib.build_files import build_file
 from _lumascope.modules import gui_logger
 from _lumascope.modules.coord_transformations import PlateLocation
 
@@ -45,7 +44,8 @@ from qt.control_banner import ControlBanner
 from qt.dispatch import QtScheduler
 from qt.live_view import LiveView
 from qt.objective_question import ObjectiveAsker
-from qt.panels import Dock, Panel, PanelContext
+from qt.panels import Panel, PanelContext, Place, Section
+from qt.panels.motion_stage_map import StageMap
 from qt.panels.registry import PANELS
 
 if TYPE_CHECKING:
@@ -63,18 +63,10 @@ OPENING_SHARE = 0.9
 # it never grows past on a very large display.
 OPENING_MIN = (1024, 640)
 OPENING_MAX = (2400, 1500)
-RIGHT_DOCK_WIDTH = 480
-# The tool tabs' titles are buttons in rows of this many, so every title is
-# shown whole, as the Kivy window's accordion shows every section's title.
-TOOL_TABS_PER_ROW = 4
-# The tab in front is marked in the system's highlight colour, as a tab is.
-TOOL_TAB_STYLE = (
-    'QPushButton { padding: 4px 6px; border: 1px solid palette(mid); border-radius: 4px;'
-    ' background: palette(button); }'
-    'QPushButton:checked { background: palette(highlight); color: palette(highlighted-text);'
-    ' border-color: palette(highlight); }'
-)
-RIGHT_DOCK_MIN_WIDTH = 360
+# Each side panel's width, its fold tab included, and the tab's size: Kivy's
+# ``settings_width`` and ``tab_width`` (dp(300), dp(30) by dp(120)).
+SIDE_PANEL_WIDTH = 300
+FOLD_TAB_SIZE = QSize(30, 120)
 CAMERA_FOLLOW_TICK_S = 1.0
 
 
@@ -124,6 +116,153 @@ class BringUpView(QWidget):
             self._step.setText(step)
 
 
+def _scrolled(widget: QWidget) -> QScrollArea:
+    """``widget`` in a frameless scroll area, so a section taller than its room scrolls, as Kivy's do."""
+    scroller = QScrollArea()
+    scroller.setWidgetResizable(True)
+    scroller.setFrameShape(QFrame.Shape.NoFrame)
+    scroller.setWidget(widget)
+    return scroller
+
+
+class SidePanel(QWidget):
+    """A panel over one side of the image with its fold tab, as Kivy's ``MotionSettings`` and ``ImageSettings``.
+
+    Open at start. A press of the tab folds the panel off the image's edge,
+    leaving only the tab, or brings it back, recorded under the Kivy
+    panel's own name; the canvas places it (``place``).
+    """
+
+    def __init__(self, side: Place, body: QWidget, log_name: str, parent: QWidget) -> None:
+        super().__init__(parent)
+        self.side = side
+        self._log_name = log_name
+        self.is_open = True
+        # Kivy's arrows: the one pointing the way a press moves the panel.
+        if side == Place.LEFT:
+            self._icons = {True: 'left_arrow_right_arc.png', False: 'right_arrow_right_arc.png'}
+        else:
+            self._icons = {True: 'right_arrow_left_arc.png', False: 'left_arrow_left_arc.png'}
+        self.tab = QToolButton()
+        self.tab.setFixedSize(FOLD_TAB_SIZE)
+        self.tab.setIconSize(QSize(FOLD_TAB_SIZE.width(), FOLD_TAB_SIZE.height() // 2))
+        self.tab.setAutoRaise(True)
+        self.tab.clicked.connect(self._tab_pressed)
+        tab_column = QVBoxLayout()
+        tab_column.setContentsMargins(0, 0, 0, 0)
+        tab_column.addStretch(1)
+        tab_column.addWidget(self.tab)
+        tab_column.addStretch(1)
+        row = QHBoxLayout(self)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(0)
+        if side == Place.LEFT:
+            row.addWidget(body, 1)
+            row.addLayout(tab_column)
+        else:
+            row.addLayout(tab_column)
+            row.addWidget(body, 1)
+        self._draw_tab()
+
+    def _tab_pressed(self) -> None:
+        self.is_open = not self.is_open
+        gui_logger.toggle(self._log_name, self.is_open)
+        self._draw_tab()
+        self.parentWidget().place_overlays()
+
+    def _draw_tab(self) -> None:
+        self.tab.setIcon(QIcon(build_file(f'data/icons/{self._icons[self.is_open]}')))
+
+    def place(self, width: int, height: int) -> None:
+        """Over the canvas's ``side`` edge, its full height; folded, only its tab in view."""
+        hidden = 0 if self.is_open else SIDE_PANEL_WIDTH - FOLD_TAB_SIZE.width()
+        if self.side == Place.LEFT:
+            x = -hidden
+        else:
+            x = width - SIDE_PANEL_WIDTH + hidden
+        self.setGeometry(x, 0, SIDE_PANEL_WIDTH, height)
+
+
+class Canvas(QWidget):
+    """The window's client area: the image filling it, and what Kivy draws over the image.
+
+    The side panels over its edges, the camera row over its bottom centre
+    and the control banner over its top centre, in that order, each drawn
+    over the ones before it, as Kivy declares them.
+    """
+
+    def __init__(self, stack: QStackedWidget) -> None:
+        super().__init__()
+        self._stack = stack
+        stack.setParent(self)
+        self.side_panels: list[SidePanel] = []
+        self.camera_row: QWidget | None = None
+
+    def resizeEvent(self, event: QResizeEvent) -> None:
+        super().resizeEvent(event)
+        self.place_overlays()
+
+    def place_overlays(self) -> None:
+        width, height = self.width(), self.height()
+        self._stack.setGeometry(0, 0, width, height)
+        for panel in self.side_panels:
+            panel.place(width, height)
+        if self.camera_row is not None:
+            hint = self.camera_row.sizeHint()
+            row_width = min(hint.width(), width)
+            self.camera_row.setGeometry(
+                (width - row_width) // 2, height - hint.height(), row_width, hint.height()
+            )
+
+
+class LeftSections(QToolBox):
+    """The left panel's accordion: Kivy's sections in Kivy's order, one open at a time.
+
+    A person's open of a section is recorded as Kivy's ``LoggedAccordionItem``
+    records it (``SETTINGS_SECTION``, the section's item); the window's own
+    choice (``choose``) records nothing. The window's one plate map goes
+    into the open section's holder, and off screen when it has none, as
+    Kivy's ``accordion_collapse`` moves its one stage widget.
+    """
+
+    def __init__(self, sections: list[Section], stage_map: StageMap) -> None:
+        super().__init__()
+        self._sections = sections
+        self._stage_map = stage_map
+        self._choosing = False
+        for section in sections:
+            self.addItem(_scrolled(section.widget), section.title)
+        self.currentChanged.connect(self._opened)
+        self._place_map()
+
+    def choose(self, title: str) -> bool:
+        """Open the section titled ``title``, as the window chooses; False when none has that title."""
+        for index, section in enumerate(self._sections):
+            if section.title == title:
+                self._choosing = True
+                try:
+                    self.setCurrentIndex(index)
+                finally:
+                    self._choosing = False
+                return True
+        return False
+
+    def _opened(self, index: int) -> None:
+        if not self._choosing and index >= 0:
+            gui_logger.select('SETTINGS_SECTION', self._sections[index].log_item)
+        self._place_map()
+
+    def _place_map(self) -> None:
+        index = self.currentIndex()
+        holder = self._sections[index].map_holder if index >= 0 else None
+        if holder is None:
+            self._stage_map.hide()
+            self._stage_map.setParent(self)
+            return
+        holder.layout().addWidget(self._stage_map)
+        self._stage_map.show()
+
+
 class MainWindow(QMainWindow):
     """The one window. ``fit`` puts the control surface over the session; ``closeEvent`` asks the host."""
 
@@ -137,7 +276,9 @@ class MainWindow(QMainWindow):
         self.bring_up_view = BringUpView()
         self._stack = QStackedWidget()
         self._stack.addWidget(self.bring_up_view)
-        self.setCentralWidget(self._stack)
+        self._canvas = Canvas(self._stack)
+        self.setCentralWidget(self._canvas)
+        self._left: LeftSections | None = None
         self.scheduler = QtScheduler()
         self.live_view: LiveView | None = None
         self.panels: list[Panel] = []
@@ -149,7 +290,6 @@ class MainWindow(QMainWindow):
         self._status = QLabel()
         self.statusBar().addWidget(self._status, 1)
         self._last_work: str | None = None
-        self._tabs: dict[Dock, QTabWidget] = {}
 
     def _place_on_screen(self) -> None:
         """Open at ``OPENING_SHARE`` of the screen's free area, within the bounds, centred on it."""
@@ -180,23 +320,25 @@ class MainWindow(QMainWindow):
         live_view.cursorPixelChanged.connect(self._cursor_moved)
         live_view.start()
 
-        # Over the image's top centre, as Kivy's banner is.
-        self.control_banner = ControlBanner(session, self._stack)
         self.objective = ObjectiveAsker(session, self)
+        stage_map = StageMap(session)
         context = PanelContext(
             session=session,
             live_view=live_view,
             scheduler=self.scheduler,
             objective=self.objective,
+            stage_map=stage_map,
         )
         built = []
         for index, line in enumerate(PANELS):
             module_name, _, class_name = line.partition(':')
             panel_class = getattr(importlib.import_module(module_name), class_name)
-            built.append((panel_class.dock, panel_class.order, index, panel_class(context)))
-        built.sort(key=lambda entry: (entry[1], entry[2]))
-        self.panels = [panel for _dock, _order, _index, panel in built]
-        self._dock_panels([(dock, panel) for dock, _order, _index, panel in built])
+            built.append((panel_class.order, index, panel_class(context)))
+        built.sort(key=lambda entry: (entry[0], entry[1]))
+        self.panels = [panel for _order, _index, panel in built]
+        self._lay_out(stage_map)
+        # Over the image's top centre, drawn over the panels, as Kivy's banner is.
+        self.control_banner = ControlBanner(session, self._canvas)
 
         self._ticks.append(self.scheduler.schedule_interval(self._draw_status, STATUS_TICK_S))
         self._ticks.append(
@@ -204,97 +346,45 @@ class MainWindow(QMainWindow):
         )
         logger.info(f'[LVP Qt    ] window fitted with {len(self.panels)} panel(s)')
 
-    def _dock_panels(self, panels: list[tuple[Dock, Panel]]) -> None:
-        # The Kivy layout: the live image in the centre, the tool tabs down
-        # the right, the camera row under the image. The tool tabs' titles
-        # are rows of buttons (``_with_title_rows``), every title in view; a
-        # dock of one panel shows no titles; the row under the image has no
-        # title bar, and both docks open at their own size, the image taking
-        # the rest. The tool tabs run the window's full height, and the row
-        # under the image is as wide as the image: on a laptop's screen the
-        # tool tabs need the height more than the camera row needs the width.
-        self.setCorner(Qt.Corner.BottomRightCorner, Qt.DockWidgetArea.RightDockWidgetArea)
-        self.setCorner(Qt.Corner.TopRightCorner, Qt.DockWidgetArea.RightDockWidgetArea)
-        tabs = {Dock.RIGHT: QTabWidget(), Dock.BOTTOM: QTabWidget()}
-        self._tabs = tabs
-        for tab_widget in tabs.values():
-            tab_widget.setUsesScrollButtons(True)
-            tab_widget.setElideMode(Qt.TextElideMode.ElideNone)
-            tab_widget.setTabBarAutoHide(True)
-            tab_widget.setDocumentMode(True)
-        bottom_height = 0
-        for dock, panel in panels:
-            scroller = QScrollArea()
-            scroller.setWidgetResizable(True)
-            scroller.setFrameShape(QFrame.Shape.NoFrame)
-            scroller.setWidget(panel)
-            tabs[dock].addTab(scroller, panel.title)
-            if dock == Dock.BOTTOM:
-                bottom_height = max(bottom_height, panel.sizeHint().height())
-        for dock, area, name in (
-            (Dock.RIGHT, Qt.DockWidgetArea.RightDockWidgetArea, 'Tools'),
-            (Dock.BOTTOM, Qt.DockWidgetArea.BottomDockWidgetArea, 'Panels'),
-        ):
-            if tabs[dock].count() == 0:
-                continue
-            holder = QDockWidget(name, self)
-            holder.setObjectName(f'dock_{dock.value}')
-            holder.setFeatures(QDockWidget.DockWidgetFeature.DockWidgetMovable)
-            titled = dock == Dock.RIGHT and tabs[dock].count() > 1
-            holder.setWidget(self._with_title_rows(tabs[dock]) if titled else tabs[dock])
-            tabs[dock].currentChanged.connect(
-                lambda i, t=tabs[dock], n=name: gui_logger.select(f'TAB_{n.upper()}', t.tabText(i))
-            )
-            self.addDockWidget(area, holder)
-            if dock == Dock.RIGHT:
-                holder.setMinimumWidth(RIGHT_DOCK_MIN_WIDTH)
-                self.resizeDocks([holder], [RIGHT_DOCK_WIDTH], Qt.Orientation.Horizontal)
-            else:
-                holder.setTitleBarWidget(QWidget())
-                if tabs[dock].count() > 1:
-                    bottom_height += tabs[dock].tabBar().sizeHint().height()
-                self.resizeDocks([holder], [bottom_height], Qt.Orientation.Vertical)
+    def _lay_out(self, stage_map: StageMap) -> None:
+        """Kivy's layout: the image the whole client area, the panels drawn over it.
 
-    @staticmethod
-    def _with_title_rows(tab_widget: QTabWidget) -> QWidget:
-        """``tab_widget`` under rows of title buttons in place of its tab bar, so no title scrolls out of sight.
-
-        The buttons only choose the tab; the tab widget stays the one record
-        of which panel is in front, and its ``currentChanged`` checks the
-        button.
+        The left panel is an accordion of every left panel's sections in
+        ``order`` (Kivy's ``MotionSettings``); the right panel is the one
+        right panel (Kivy's ``ImageSettings``); both open, each with its fold
+        tab. The camera row lies over the image's bottom centre.
         """
-        tab_widget.tabBar().hide()
-        titles = QWidget()
-        titles.setStyleSheet(TOOL_TAB_STYLE)
-        grid = QGridLayout(titles)
-        grid.setContentsMargins(4, 4, 4, 2)
-        grid.setSpacing(2)
-        group = QButtonGroup(titles)
-        group.setExclusive(True)
-        for index in range(tab_widget.count()):
-            button = QPushButton(tab_widget.tabText(index))
-            button.setCheckable(True)
-            group.addButton(button, index)
-            grid.addWidget(button, index // TOOL_TABS_PER_ROW, index % TOOL_TABS_PER_ROW)
-        group.idClicked.connect(tab_widget.setCurrentIndex)
-        tab_widget.currentChanged.connect(lambda index: group.button(index).setChecked(True))
-        group.button(tab_widget.currentIndex()).setChecked(True)
-        holder = QWidget()
-        column = QVBoxLayout(holder)
-        column.setContentsMargins(0, 0, 0, 0)
-        column.setSpacing(0)
-        column.addWidget(titles)
-        column.addWidget(tab_widget, 1)
-        return holder
+        canvas = self._canvas
+        sections = [
+            section
+            for panel in self.panels
+            if panel.place == Place.LEFT
+            for section in panel.sections()
+        ]
+        self._left = LeftSections(sections, stage_map)
+        canvas.side_panels.append(
+            SidePanel(Place.LEFT, self._left, 'MOTION_SETTINGS_PANEL', canvas)
+        )
+        for panel in self.panels:
+            if panel.place == Place.RIGHT:
+                canvas.side_panels.append(
+                    SidePanel(Place.RIGHT, _scrolled(panel), 'IMAGE_SETTINGS_PANEL', canvas)
+                )
+            elif panel.place == Place.CAMERA_ROW:
+                panel.setParent(canvas)
+                canvas.camera_row = panel
+        for panel in canvas.side_panels:
+            panel.show()
+        if canvas.camera_row is not None:
+            canvas.camera_row.show()
+            canvas.camera_row.raise_()
+        canvas.place_overlays()
 
     def select_panel(self, title: str) -> bool:
-        """Bring the tab titled ``title`` to the front of its dock; False when no panel has that title."""
-        for tabs in self._tabs.values():
-            for index in range(tabs.count()):
-                if tabs.tabText(index) == title:
-                    tabs.setCurrentIndex(index)
-                    return True
-        return False
+        """Open the left section titled ``title``, or say a right or camera-row panel of that title is shown; False when none is."""
+        if self._left is not None and self._left.choose(title):
+            return True
+        return any(panel.title == title and panel.place != Place.LEFT for panel in self.panels)
 
     def panels_started(self) -> None:
         """Tell every panel the startup motion has ended."""

@@ -1,9 +1,10 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""The Motion panel: the objective and turret, the XY stage and its plate map, and focus (Z).
+"""The Motion panel: the objective and turret, focus (Z), and the XY stage with the plate map's place.
 
-What the Kivy window spreads over its vertical control (``ui/vertical_control.py``),
-its XY stage control (``ui/motion_settings.py``) and its stage map
-(``ui/stage.py``), as one tab:
+Kivy's two left-panel sections, given as two (``sections``): Objective
+Control (``ui/vertical_control.py``: the objective, the turret and focus)
+and, on a scope with an XY stage, XY Stage Control (``ui/motion_settings.py``),
+which holds the window's one plate map while it is open (``ui/stage.py``):
 
 - Objective: the active objective, or why it is unknown
   (``runtime_state.optics_status``); on a turret scope a button per slot,
@@ -46,14 +47,14 @@ from PySide6.QtWidgets import (
     QPushButton,
     QSlider,
     QVBoxLayout,
+    QWidget,
 )
 
 from _lumascope.modules import gui_logger, gui_request
 from _lumascope.modules.coord_transformations import PlateLocation
 from _lumascope.modules.debounce import debounce
 from _lumascope.modules.ui_queue import schedule_ui_latest
-from qt.panels import Dock, Panel, PanelContext
-from qt.panels.motion_stage_map import StageMap
+from qt.panels import Panel, PanelContext, Section
 
 if TYPE_CHECKING:
     from _lumascope.modules.lumascope_api import AxisPosition, TurretStatus
@@ -114,24 +115,32 @@ def _button(text: str, tooltip: str, pressed: Callable[[], None]) -> QPushButton
 
 
 class MotionPanel(Panel):
-    title = 'Motion'
-    dock = Dock.RIGHT
+    title = 'Objective Control'
+    log_item = 'OBJECTIVE'
     order = 20
 
     def __init__(self, context: PanelContext) -> None:
         super().__init__(context)
         capabilities = self.session.scope.capabilities
-        layout = QVBoxLayout(self)
+        # Objective Control: the objective and turret, then focus.
+        self._objective_section = QWidget()
+        layout = QVBoxLayout(self._objective_section)
         layout.addWidget(self._build_objective(has_turret=capabilities.has_turret))
-        # Focus above the stage: it is what a person reaches for first, and
-        # the plate map below it may run past the bottom of a small screen.
         self._z_group = self._build_z() if capabilities.has_focus else None
         if self._z_group is not None:
             layout.addWidget(self._z_group)
+        layout.addStretch(1)
+        # XY Stage Control, on a scope with an XY stage, as Kivy inserts it.
+        self._map_holder: QWidget | None = None
+        self._xy_section: QWidget | None = None
         self._xy_group = self._build_xy() if capabilities.has_xy_stage else None
         if self._xy_group is not None:
-            layout.addWidget(self._xy_group)
-        layout.addStretch(1)
+            self._xy_section = QWidget()
+            xy_layout = QVBoxLayout(self._xy_section)
+            xy_layout.addWidget(self._xy_group)
+            xy_layout.addStretch(1)
+        self._stage_map = context.stage_map
+        self._stage_map.plate_clicked.connect(self._plate_clicked)
 
         # The slider's newest committed value, gathered while a person moves
         # it; the move is asked once it has settled.
@@ -147,6 +156,14 @@ class MotionPanel(Panel):
         self.session.add_status_listener(self._status_edge)
         self.session.add_settings_listener(self._settings_written)
         self.redraw()
+
+    def sections(self) -> list[Section]:
+        shown = [Section(self.title, self.log_item, self._objective_section)]
+        if self._xy_section is not None:
+            shown.append(
+                Section('XY Stage Control', 'XY_STAGE', self._xy_section, self._map_holder)
+            )
+        return shown
 
     # -- building ---------------------------------------------------------
 
@@ -247,9 +264,10 @@ class MotionPanel(Panel):
         pad_row.addStretch(1)
         layout.addLayout(pad_row)
 
-        self._stage_map = StageMap(self.session)
-        self._stage_map.plate_clicked.connect(self._plate_clicked)
-        layout.addWidget(self._stage_map)
+        # Where the window puts its plate map while this section is open.
+        self._map_holder = QWidget()
+        QVBoxLayout(self._map_holder).setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(self._map_holder)
         self._xy_state = QLabel()
         layout.addWidget(self._xy_state)
         return group
@@ -615,5 +633,6 @@ class MotionPanel(Panel):
         motion = self.session.scope.motion
         motion.remove_position_listener(self._position_changed)
         motion.remove_turret_listener(self._turret_changed)
+        self._stage_map.plate_clicked.disconnect(self._plate_clicked)
         self.session.remove_status_listener(self._status_edge)
         self.session.remove_settings_listener(self._settings_written)

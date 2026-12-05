@@ -83,7 +83,7 @@ def _scenario(host, report: dict):
 
     # ---- Motion ----
     motion = panels['Motion']
-    window.select_panel('Motion')
+    window.select_panel('Objective Control')
     x_before = session.scope.motion.target_positions.get('X')
     motion._xy_jog_buttons[('X', 1, False)].click()
     yield 1.5
@@ -135,7 +135,7 @@ def _scenario(host, report: dict):
 
     # ---- Post-processing ----
     post = panels['Post-processing']
-    window.select_panel('Post-processing')
+    window.select_panel('Post Processing')
     press(post, 'Last saved')
     press(post, 'Z-Project')
     yield (lambda: bool(post.work.said()), 120)
@@ -170,7 +170,7 @@ def _scenario(host, report: dict):
 
     # ---- Settings ----
     settings = panels['Settings']
-    window.select_panel('Settings')
+    window.select_panel('Microscope Settings')
     settings._crosshairs.click()
     yield 1.0
     note('crosshairs', checked=settings._crosshairs.isChecked())

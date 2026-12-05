@@ -41,6 +41,7 @@ from _lumascope.modules.scope_session import ScopeSession  # noqa: E402
 from qt.dispatch import QtScheduler, advance_input, install_ui_dispatcher  # noqa: E402
 from qt.panels import PanelContext  # noqa: E402
 from qt.objective_question import ObjectiveAsker  # noqa: E402
+from qt.panels.motion_stage_map import StageMap  # noqa: E402
 from qt.panels.illumination import IlluminationPanel  # noqa: E402
 
 
@@ -120,6 +121,7 @@ def main() -> None:
             live_view=None,
             scheduler=scheduler,
             objective=ObjectiveAsker(session, None),
+            stage_map=StageMap(session),
         )
     )
     panel.resize(460, 1100)

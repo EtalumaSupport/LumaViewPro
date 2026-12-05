@@ -40,7 +40,7 @@ from PySide6.QtWidgets import (
 from _lumascope.modules import gui_logger, gui_request
 from _lumascope.modules.cell_count_method import CellCountMethod, FilterBounds
 from _lumascope.modules.ui_queue import schedule_ui_latest
-from qt.panels import Dock, Panel, PanelContext
+from qt.panels import Panel, PanelContext
 from qt.panels.post_processing_work import BuildWork, FolderField, button, dialog_start
 
 # The channel choice that counts every channel: no channel asked.
@@ -76,7 +76,7 @@ def _bounds_text(bounds: FilterBounds, unit: str) -> str:
 
 class CellCountPanel(Panel):
     title = 'Object Analysis'
-    dock = Dock.RIGHT
+    log_item = 'OBJECT_ANALYSIS'
     order = 61
 
     def __init__(self, context: PanelContext) -> None:
