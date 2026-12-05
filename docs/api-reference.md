@@ -11650,7 +11650,7 @@ The run's RunOutcome: `artifact_path` the merged composite, `status` 'completed'
 - `AxisMovingError`: `'axis_moving'`, as `start_composite`. Nothing was started.
 - `HardwareCommandRefusedError`: `'not_connected'`, as `start_composite`. Nothing was started.
 - `ObjectiveUnknownError`: `'slot_unknown'`, `'slot_unassigned'`, `'not_in_catalog'` or `'objective_not_confirmed'`, as `start_composite`. Nothing was started.
-- `CompositeFailedError`: no composite was produced, so a caller can tell an aborted run from a failed merge: `'run_not_completed'`, the run ended before it completed, its ending in `run_ending`; or the merge produced no file, `'no_run_dir'`, the run has no folder to merge from, `'no_composite_config'`, it carries no composite thresholds, `'merge_failed'`, the merge finished without writing a file, `'merge_error'`, the merge failed, what it failed with in `merge_failure`, `'merge_not_started'`, the merge did not start, or `'cleanup_error'`, the run's cleanup failed while it settled the run's outcome.
+- `CompositeFailedError`: no composite was produced, so a caller can tell an aborted run from a failed merge: `'run_not_completed'`, the run ended before it completed, its ending in `run_ending`; or the merge produced no file, `'no_run_dir'`, the run has no folder to merge from, `'no_composite_config'`, it carries no composite thresholds, `'merge_wrote_no_file'`, the merge finished without writing a file, `'merge_raised'`, the merge raised, what it raised in `merge_failure`, `'merge_not_started'`, the merge did not start, or `'settling_raised'`, settling the run's outcome after it ended raised.
 - `OperationWaitExpiredError`: `'still_running'`, a `TimeoutError`: `timeout_s` ran out before the run or its merge ended; its `operation` holds the run, still going.
 - `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_composite`. Nothing was started.
 - `ArgumentRefusedError`: `'not_a_number'` or `'out_of_range'`, `timeout_s` is not a wait from 0 to 30 days. Nothing was started.
@@ -11671,7 +11671,7 @@ The run's RunOutcome: `artifact_path` the merged composite, `status` 'completed'
 - [`BoardPortFailedError`](#BoardPortFailedError): [`board_port_failed`](#reason-board_port_failed)
 - [`BoardReplyUnreadableError`](#BoardReplyUnreadableError): [`board_reply_unreadable`](#reason-board_reply_unreadable)
 - [`BoardReportedError`](#BoardReportedError): [`board_reported_error`](#reason-board_reported_error)
-- [`CompositeFailedError`](#CompositeFailedError): [`run_not_completed`](#reason-run_not_completed), [`no_run_dir`](#reason-no_run_dir), [`no_composite_config`](#reason-no_composite_config), [`merge_failed`](#reason-merge_failed), [`merge_error`](#reason-merge_error), [`merge_not_started`](#reason-merge_not_started), [`cleanup_error`](#reason-cleanup_error)
+- [`CompositeFailedError`](#CompositeFailedError): [`run_not_completed`](#reason-run_not_completed), [`no_run_dir`](#reason-no_run_dir), [`no_composite_config`](#reason-no_composite_config), [`merge_wrote_no_file`](#reason-merge_wrote_no_file), [`merge_raised`](#reason-merge_raised), [`merge_not_started`](#reason-merge_not_started), [`settling_raised`](#reason-settling_raised)
 - [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
 - [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
@@ -12439,7 +12439,7 @@ it does not apply, so a caller reads one shape.
 - <a id="RunOutcome.cleanup_failures"></a>`cleanup_failures`: `tuple[str, ...] | None` -- The steps putting the scope back after the run that did not finish ('Restore LED states', 'Return to position', ...); empty when every one did, so the camera settings and stage are as the run found them, and so are the LEDs after a Z-stack, composite or autofocus. A run over the plate (a scan, an autofocus scan, a protocol) leaves every LED off by design, since it may end with nobody there to turn them off. None only for a run settled before its cleanup ran. A host's own display work at the run's end is its `run_ended` handler's, never a step here.
 - <a id="RunOutcome.focus_failures"></a>`focus_failures`: `tuple[FocusFailure, ...]` -- Each step whose autofocus did not focus (no usable focus score, a window past Z's travel, a sweep that raised), once however many scans it did not focus in, in the order of the scan it first did not, then of the step: a capture protocol captured it at its fallback focus, an autofocus scan left its focus as it was. A scan run again that focuses the step clears that scan's failure. Empty when every autofocus focused, and for a run with none.
 - <a id="RunOutcome.focus_written"></a>`focus_written`: `bool | None` -- Whether the focus the run found was saved where it was asked to save it: an autofocus scan's into the protocol the caller named, a standalone autofocus's as the focus of the channel it focused. None for a run asked to save no focus, which includes a standalone autofocus lent a diagnostic's claim. False when it was asked and saved none, and the protocol or the channel's focus is unchanged: the scan focused no step, or the protocol's steps changed during it (reported once, as 'Focus Not Saved'); the standalone autofocus chose no Z, or its save was refused (reported once, as the refusal).
-- <a id="RunOutcome.merge_failure"></a>`merge_failure`: `str | None` -- The reason of the outcome the merge failed with (`'write_batch_timeout'`, ...), its own class's word, for `MERGE_ERROR` when it had one; None otherwise.
+- <a id="RunOutcome.merge_failure"></a>`merge_failure`: `str | None` -- The reason of the outcome the merge failed with (`'write_batch_timeout'`, ...), its own class's word, for `MERGE_RAISED` when it had one; None otherwise.
 - <a id="RunOutcome.merge_reason"></a>`merge_reason`: `MergeReason | None` -- Why the merge produced no file. None on success and on every run that has no merge, so a caller can branch on artifact_path and still log one field.
 - <a id="RunOutcome.message"></a>`message`: `str` -- The sentence a user reads.
 - <a id="RunOutcome.reason"></a>`reason`: `RunEndReason` -- Why the run ended.
@@ -14084,15 +14084,15 @@ Held in: [`RunOutcome.merge_reason`](#RunOutcome.merge_reason).
 
 Why a run's merge produced no file: `CompositeFailedError`'s reasons, each meaning its own.
 
-For `MERGE_ERROR` the reason of what the merge failed with, when that
+For `MERGE_RAISED` the reason of what the merge failed with, when that
 had one, is the outcome's `merge_failure`.
 
 - `no_run_dir`
 - `no_composite_config`
-- `merge_failed`
-- `merge_error`
+- `merge_wrote_no_file`
+- `merge_raised`
 - `merge_not_started`
-- `cleanup_error`
+- `settling_raised`
 
 <a id="Modality"></a>
 ### `lumascope.Modality`
@@ -15152,14 +15152,14 @@ raised, is a field, since each is another vocabulary's string.
 
 **Attributes**
 
-- `reason`: `'run_not_completed'` -- the run ended before a composite was made. Otherwise the run's `MergeReason`, why the merge produced no file: `'no_run_dir'` -- the run has no folder to merge from. `'no_composite_config'` -- the run carries no composite thresholds. `'merge_failed'` -- the merge finished without writing a file. `'merge_error'` -- the merge failed. `'merge_not_started'` -- the merge did not start. `'cleanup_error'` -- the run's cleanup failed while it settled the run's outcome.
+- `reason`: `'run_not_completed'` -- the run ended before a composite was made. Otherwise the run's `MergeReason`, why the merge produced no file: `'no_run_dir'` -- the run has no folder to merge from. `'no_composite_config'` -- the run carries no composite thresholds. `'merge_wrote_no_file'` -- the merge finished without writing a file. `'merge_raised'` -- the merge raised. `'merge_not_started'` -- the merge did not start. `'settling_raised'` -- settling the run's outcome after it ended raised, so no merge was waited for.
 
 **Fields**
 
-- <a id="CompositeFailedError.merge_failure"></a>`merge_failure`: `str | None` -- The reason of the outcome the merge failed with, for `'merge_error'` when it had one; otherwise None.
+- <a id="CompositeFailedError.merge_failure"></a>`merge_failure`: `str | None` -- The reason of the outcome the merge failed with, for `'merge_raised'` when it had one; otherwise None.
 - <a id="CompositeFailedError.run_ending"></a>`run_ending`: `str | None` -- The run's ending reason, for `'run_not_completed'`; otherwise None.
 
-Reasons `cleanup_error`, `merge_error`, `merge_failed`, `merge_not_started`, `no_composite_config`, `no_run_dir`, `run_not_completed`: no cause, REST 500.
+Reasons `merge_not_started`, `merge_raised`, `merge_wrote_no_file`, `no_composite_config`, `no_run_dir`, `run_not_completed`, `settling_raised`: no cause, REST 500.
 
 <a id="ConfigError"></a>
 ### `lumascope.ConfigError`
@@ -16577,7 +16577,6 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-channels_unresolved"></a>`channels_unresolved` | fault | -- | REST 500 | Scope Model Not Known | [`ConfigurationDefectError`](#ConfigurationDefectError) |
 | <a id="reason-chunk_rejected"></a>`chunk_rejected` | fault | -- | REST 500 | Capture Failed | [`CaptureFailedError`](#CaptureFailedError) |
 | <a id="reason-claim_still_lent"></a>`claim_still_lent` | fault | -- | REST 500 | Run Still Holds the Microscope | [`ClaimStillLentError`](#ClaimStillLentError) |
-| <a id="reason-cleanup_error"></a>`cleanup_error` | fault | -- | REST 500 | Composite Failed | [`CompositeFailedError`](#CompositeFailedError) |
 | <a id="reason-cleanup_failed"></a>`cleanup_failed` | fault | -- | reported, never an answer | Protocol cleanup issues | -- |
 | <a id="reason-client_not_allowed"></a>`client_not_allowed` | refusal | request | REST 403, the server | Client Not Allowed | -- |
 | <a id="reason-collision"></a>`collision` | refusal | request | REST 422 | Output Names Collide | [`PostProcessingRefusedError`](#PostProcessingRefusedError) |
@@ -16670,9 +16669,9 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-logging_configured_otherwise"></a>`logging_configured_otherwise` | refusal | restart | REST 503 | Logging Already Configured | [`LoggingConfigurationRefusedError`](#LoggingConfigurationRefusedError) |
 | <a id="reason-low_system_resources"></a>`low_system_resources` | notice | -- | reported, never an answer | This PC may slow LumaViewPro | -- |
 | <a id="reason-manifest_unreadable"></a>`manifest_unreadable` | refusal | request | REST 422 | Recording Details Unreadable | [`PostProcessingRefusedError`](#PostProcessingRefusedError) |
-| <a id="reason-merge_error"></a>`merge_error` | fault | -- | REST 500 | Composite Failed | [`CompositeFailedError`](#CompositeFailedError) |
-| <a id="reason-merge_failed"></a>`merge_failed` | fault | -- | REST 500 | Composite Failed | [`CompositeFailedError`](#CompositeFailedError) |
 | <a id="reason-merge_not_started"></a>`merge_not_started` | fault | -- | REST 500 | Composite Failed | [`CompositeFailedError`](#CompositeFailedError) |
+| <a id="reason-merge_raised"></a>`merge_raised` | fault | -- | REST 500 | Composite Failed | [`CompositeFailedError`](#CompositeFailedError) |
+| <a id="reason-merge_wrote_no_file"></a>`merge_wrote_no_file` | fault | -- | REST 500 | Composite Failed | [`CompositeFailedError`](#CompositeFailedError) |
 | <a id="reason-method_invalid"></a>`method_invalid` | refusal | request | REST 422 | Method Not Usable | [`PostProcessingRefusedError`](#PostProcessingRefusedError) |
 | <a id="reason-method_not_allowed"></a>`method_not_allowed` | refusal | request | REST 405, the server | Method Not Allowed | -- |
 | <a id="reason-method_unreadable"></a>`method_unreadable` | refusal | request | REST 422 | Method File Unreadable | [`PostProcessingRefusedError`](#PostProcessingRefusedError) |
@@ -16807,6 +16806,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-settings_provisional"></a>`settings_provisional` | notice | -- | reported, never an answer | Settings not saved | -- |
 | <a id="reason-settings_unmeasured"></a>`settings_unmeasured` | notice | -- | reported, never an answer | Settings not saved | -- |
 | <a id="reason-settled_by_its_producer"></a>`settled_by_its_producer` | refusal | request | reported, never an answer | Operation Settle Refused | -- |
+| <a id="reason-settling_raised"></a>`settling_raised` | fault | -- | REST 500 | Composite Failed | [`CompositeFailedError`](#CompositeFailedError) |
 | <a id="reason-simulator_tier_fallback"></a>`simulator_tier_fallback` | notice | -- | reported, never an answer | Simulator on the Fast Tier | -- |
 | <a id="reason-single_scan"></a>`single_scan` | notice | -- | reported, never an answer | Single Scan | -- |
 | <a id="reason-slot_not_holding_objective"></a>`slot_not_holding_objective` | refusal | request | REST 422 | Slot Does Not Hold That Objective | [`ArgumentRefusedError`](#ArgumentRefusedError) |

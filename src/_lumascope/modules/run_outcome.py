@@ -99,16 +99,16 @@ class FilesOutcome(enum.StrEnum):
 class MergeReason(enum.StrEnum):
     """Why a run's merge produced no file: ``CompositeFailedError``'s reasons, each meaning its own.
 
-    For ``MERGE_ERROR`` the reason of what the merge failed with, when that
+    For ``MERGE_RAISED`` the reason of what the merge failed with, when that
     had one, is the outcome's ``merge_failure``.
     """
 
     NO_RUN_DIR = 'no_run_dir'
     NO_COMPOSITE_CONFIG = 'no_composite_config'
-    MERGE_FAILED = 'merge_failed'
-    MERGE_ERROR = 'merge_error'
+    MERGE_WROTE_NO_FILE = 'merge_wrote_no_file'
+    MERGE_RAISED = 'merge_raised'
     MERGE_NOT_STARTED = 'merge_not_started'
-    CLEANUP_ERROR = 'cleanup_error'
+    SETTLING_RAISED = 'settling_raised'
 
 
 class EndingKind(enum.StrEnum):
@@ -707,7 +707,7 @@ class RunOutcome:
             artifact_path and still log one field.
         merge_failure: The reason of the outcome the merge failed with
             (``'write_batch_timeout'``, ...), its own class's word, for
-            ``MERGE_ERROR`` when it had one; None otherwise.
+            ``MERGE_RAISED`` when it had one; None otherwise.
         autofocus_data_path: The autofocus characterization file, set
             only when its data was WRITTEN. None covers every run that
             asked for none, and every run that asked and got none -- a

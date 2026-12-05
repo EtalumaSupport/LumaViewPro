@@ -305,6 +305,9 @@ RENAMED_REASONS = [
     ('none_selected', 'objective_not_confirmed', exceptions.ObjectiveUnknownError),
     ('frame_size_unknown', 'frame_size_unread', exceptions.ProtocolRunRefusedError),
     ('turret_slot_ambiguous', 'objective_in_several_slots', exceptions.ProtocolRunRefusedError),
+    ('merge_failed', 'merge_wrote_no_file', exceptions.CompositeFailedError),
+    ('merge_error', 'merge_raised', exceptions.CompositeFailedError),
+    ('cleanup_error', 'settling_raised', exceptions.CompositeFailedError),
 ]
 
 

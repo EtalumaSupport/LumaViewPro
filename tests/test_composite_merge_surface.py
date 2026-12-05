@@ -89,7 +89,7 @@ class TestAFailedMergeTellsTheUserOnce:
                 events=_fail_these_channels(session.scope._camera_driver, ('BF', LED0), {LED0}),
             )
 
-        assert excinfo.value.reason == 'merge_error'
+        assert excinfo.value.reason == 'merge_raised'
         assert excinfo.value.merge_failure == 'post_processing_failed'
         told = [(n.title, n.severity) for n in seen if n.severity.level >= Severity.NOTICE.level]
         assert told == [
@@ -120,7 +120,7 @@ class TestAFailedMergeTellsTheUserOnce:
             runner.run_composite(sequence_name='refused', parent_dir=str(tmp_path))
 
         # A warning under its own title, never re-typed as a merge failure.
-        assert excinfo.value.reason == 'merge_error'
+        assert excinfo.value.reason == 'merge_raised'
         assert excinfo.value.merge_failure == 'no_data'
         told = [(n.title, n.severity) for n in seen if n.severity.level >= Severity.NOTICE.level]
         assert told == [('Needed Data Not Found', Severity.WARNING)], told
@@ -139,7 +139,7 @@ class TestAFailedMergeTellsTheUserOnce:
         ):
             runner.run_composite(sequence_name='crash', parent_dir=str(tmp_path))
 
-        assert excinfo.value.reason == 'merge_error'
+        assert excinfo.value.reason == 'merge_raised'
         self._assert_one_failure_notice(seen)
 
     @staticmethod
@@ -169,7 +169,7 @@ class TestAFailedMergeTellsTheUserOnce:
             # Bounded: a merge whose answer never settles the run waits forever.
             runner.run_composite(sequence_name='empty', parent_dir=str(tmp_path), timeout_s=30)
 
-        assert (excinfo.value.reason, excinfo.value.merge_failure) == ('merge_failed', None)
+        assert (excinfo.value.reason, excinfo.value.merge_failure) == ('merge_wrote_no_file', None)
         self._assert_one_failure_notice(seen)
 
     def test_a_defect_in_the_merges_answer_still_settles_the_run(self, tmp_path, monkeypatch):
@@ -182,7 +182,7 @@ class TestAFailedMergeTellsTheUserOnce:
         ):
             runner.run_composite(sequence_name='defect', parent_dir=str(tmp_path), timeout_s=30)
 
-        assert (excinfo.value.reason, excinfo.value.merge_failure) == ('merge_error', None)
+        assert (excinfo.value.reason, excinfo.value.merge_failure) == ('merge_raised', None)
         self._assert_one_failure_notice(seen)
 
     def test_the_merge_raise_is_logged_once_with_its_traceback(self, tmp_path, monkeypatch, caplog):
@@ -234,7 +234,7 @@ class TestAFailedMergeTellsTheUserOnce:
 
         # The wait's own outcome, told under its own title as the
         # hyperstack build tells it.
-        assert excinfo.value.reason == 'merge_error'
+        assert excinfo.value.reason == 'merge_raised'
         assert excinfo.value.merge_failure == 'write_batch_timeout'
         told = [(n.title, n.severity) for n in seen if n.severity.level >= Severity.NOTICE.level]
         assert told == [('Run Images Not Saved', Severity.ERROR)], told

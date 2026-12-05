@@ -1201,11 +1201,11 @@ class ProtocolRunner:
                 its ending in ``run_ending``; or the merge produced no file,
                 ``'no_run_dir'``, the run has no folder to merge from,
                 ``'no_composite_config'``, it carries no composite
-                thresholds, ``'merge_failed'``, the merge finished without
-                writing a file, ``'merge_error'``, the merge failed, what it
-                failed with in ``merge_failure``, ``'merge_not_started'``, the
-                merge did not start, or ``'cleanup_error'``, the run's cleanup
-                failed while it settled the run's outcome.
+                thresholds, ``'merge_wrote_no_file'``, the merge finished
+                without writing a file, ``'merge_raised'``, the merge raised,
+                what it raised in ``merge_failure``, ``'merge_not_started'``,
+                the merge did not start, or ``'settling_raised'``, settling
+                the run's outcome after it ended raised.
             OperationWaitExpiredError: ``'still_running'``, a ``TimeoutError``:
                 ``timeout_s`` ran out before the run or its merge ended;
                 its ``operation`` holds the run, still going.

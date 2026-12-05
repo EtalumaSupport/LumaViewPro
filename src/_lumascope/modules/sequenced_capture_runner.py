@@ -2803,7 +2803,7 @@ class SequencedCaptureRunner:
                 'resolving it so no caller waits on a run that ended',
                 exc_info=True,
             )
-            outcome.force_resolve(MergeReason.CLEANUP_ERROR, fallback=ending)
+            outcome.force_resolve(MergeReason.SETTLING_RAISED, fallback=ending)
 
     def _last_run(self) -> 'EngineRun | None':
         """The live or last run, or None when no run has started."""
@@ -3147,7 +3147,7 @@ class SequencedCaptureRunner:
                     _settle(
                         failure,
                         artifact_path=None,
-                        merge_reason=MergeReason.MERGE_ERROR,
+                        merge_reason=MergeReason.MERGE_RAISED,
                         merge_failure=getattr(failure, 'reason', None),
                     )
                     return
@@ -3157,11 +3157,11 @@ class SequencedCaptureRunner:
                     _settle(None, artifact_path=pathlib.Path(paths[0]), merge_reason=None)
                 else:
                     _fail(
-                        MergeReason.MERGE_FAILED,
+                        MergeReason.MERGE_WROTE_NO_FILE,
                         'The merge finished without producing a composite file.',
                     )
             except Exception as defect:
-                _settle(defect, artifact_path=None, merge_reason=MergeReason.MERGE_ERROR)
+                _settle(defect, artifact_path=None, merge_reason=MergeReason.MERGE_RAISED)
 
         try:
             merge = self._post_processing.run_composite(

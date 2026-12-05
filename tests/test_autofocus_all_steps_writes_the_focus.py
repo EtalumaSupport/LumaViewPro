@@ -456,7 +456,7 @@ class TestEverySettlePathCarriesWhetherTheFocusWasWritten:
     def test_teardowns_force_resolve_carries_it(self):
         pending = PendingRunOutcome()
         pending.record_focus_written(False)
-        assert pending.force_resolve('cleanup_error', fallback=self._ending()) is True
+        assert pending.force_resolve('settling_raised', fallback=self._ending()) is True
         assert pending.wait(timeout_s=1.0).focus_written is False
 
     def test_the_merge_threads_resolver_carries_it(self):
