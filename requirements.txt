@@ -5,8 +5,10 @@ annotated-doc==0.0.7
 annotated-types==0.8.0
     # via pydantic
 anyio==4.16.0
-    # via starlette
-av==17.0.1
+    # via
+    #   fastapi
+    #   starlette
+av==19.0.2
     # via -r requirements.in
 certifi==2026.11.20
     # via requests
@@ -20,7 +22,7 @@ cycler==0.12.1
     # via matplotlib
 docutils==0.23.1
     # via kivy
-fastapi==0.143.0
+fastapi==0.165.2
     # via -r requirements.in
 filetype==1.2.0
     # via kivy
@@ -42,15 +44,17 @@ ids-peak-ipl==1.17.2.0.7 ; (platform_machine == 'aarch64' or platform_machine ==
     # via
     #   -r requirements.in
     #   ids-peak
-imagecodecs==2026.5.10
+imagecodecs==2026.11.11
     # via -r requirements.in
 imageio==2.38.2
     # via scikit-image
 importlib-resources==7.1.0 ; (platform_machine == 'aarch64' or platform_machine == 'x86_64') and sys_platform == 'linux' or sys_platform == 'darwin'
     # via libusb-package
-kivy==2.3.1
+kivy==2.3.2
     # via -r requirements.in
-kivy-deps-angle==0.4.0 ; sys_platform == 'win32'
+kivy-deps-angle==0.4.0 ; python_full_version < '3.14' and sys_platform == 'win32'
+    # via kivy
+kivy-deps-angle==0.5.0 ; python_full_version >= '3.14' and sys_platform == 'win32'
     # via kivy
 kivy-deps-glew==0.3.2 ; sys_platform == 'win32'
     # via kivy
@@ -62,15 +66,15 @@ kiwisolver==1.5.1
     # via matplotlib
 lazy-loader==0.6
     # via scikit-image
-libusb-package==1.0.30.0 ; (platform_machine == 'aarch64' or platform_machine == 'x86_64') and sys_platform == 'linux' or sys_platform == 'darwin'
+libusb-package==1.0.30.1 ; (platform_machine == 'aarch64' or platform_machine == 'x86_64') and sys_platform == 'linux' or sys_platform == 'darwin'
     # via -r requirements.in
 libusb1==3.4.0
     # via -r requirements.in
-matplotlib==3.10.9
+matplotlib==3.11.2
     # via -r requirements.in
 networkx==3.7
     # via scikit-image
-numpy==2.4.6
+numpy==2.5.5
     # via
     #   -r requirements.in
     #   contourpy
@@ -83,32 +87,32 @@ numpy==2.4.6
     #   scikit-image
     #   scipy
     #   tifffile
-opencv-python-headless==4.13.0.92
+opencv-python-headless==4.14.0.94
     # via -r requirements.in
 opentelemetry-api==1.46.1
     # via fastapi
-packaging==26.3
+packaging==26.4
     # via
     #   -r requirements.in
     #   lazy-loader
     #   matplotlib
     #   scikit-image
-pandas==3.0.3
+pandas==3.1.2
     # via -r requirements.in
 pillow==13.0.0
     # via
     #   imageio
     #   matplotlib
     #   scikit-image
-platformdirs==4.9.6
+platformdirs==4.14.9
     # via -r requirements.in
 psutil==7.2.2
     # via -r requirements.in
-pydantic==2.14.0
+pydantic==2.14.4
     # via
     #   -r requirements.in
     #   fastapi
-pydantic-core==2.50.0
+pydantic-core==2.50.5
     # via pydantic
 pygments==2.21.0
     # via kivy
@@ -136,15 +140,15 @@ requests==2.34.2
     #   kivy-garden
 scikit-image==0.26.0
     # via -r requirements.in
-scipy==1.17.1
+scipy==1.18.1
     # via
     #   -r requirements.in
     #   scikit-image
-starlette==1.7.0
+starlette==1.10.0
     # via
     #   -r requirements.in
     #   fastapi
-tifffile==2026.5.15
+tifffile==2026.11.26
     # via
     #   -r requirements.in
     #   scikit-image
@@ -167,5 +171,5 @@ tzdata==2026.6
     #   python-dateutil
 urllib3==2.8.0
     # via requests
-uvicorn==0.54.0
+uvicorn==0.55.0
     # via -r requirements.in

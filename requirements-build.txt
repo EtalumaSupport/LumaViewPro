@@ -15,8 +15,9 @@ annotated-types==0.8.0
 anyio==4.16.0
     # via
     #   -c requirements.txt
+    #   fastapi
     #   starlette
-av==17.0.1
+av==19.0.2
     # via
     #   -c requirements.txt
     #   -r requirements.in
@@ -44,7 +45,7 @@ docutils==0.23.1
     # via
     #   -c requirements.txt
     #   kivy
-fastapi==0.143.0
+fastapi==0.165.2
     # via
     #   -c requirements.txt
     #   -r requirements.in
@@ -79,7 +80,7 @@ ids-peak-ipl==1.17.2.0.7 ; (platform_machine == 'aarch64' or platform_machine ==
     #   -c requirements.txt
     #   -r requirements.in
     #   ids-peak
-imagecodecs==2026.5.10
+imagecodecs==2026.11.11
     # via
     #   -c requirements.txt
     #   -r requirements.in
@@ -91,11 +92,15 @@ importlib-resources==7.1.0 ; (platform_machine == 'aarch64' or platform_machine 
     # via
     #   -c requirements.txt
     #   libusb-package
-kivy==2.3.1
+kivy==2.3.2
     # via
     #   -c requirements.txt
     #   -r requirements.in
-kivy-deps-angle==0.4.0 ; sys_platform == 'win32'
+kivy-deps-angle==0.4.0 ; python_full_version < '3.14' and sys_platform == 'win32'
+    # via
+    #   -c requirements.txt
+    #   kivy
+kivy-deps-angle==0.5.0 ; python_full_version >= '3.14' and sys_platform == 'win32'
     # via
     #   -c requirements.txt
     #   kivy
@@ -119,7 +124,7 @@ lazy-loader==0.6
     # via
     #   -c requirements.txt
     #   scikit-image
-libusb-package==1.0.30.0 ; (platform_machine == 'aarch64' or platform_machine == 'x86_64') and sys_platform == 'linux' or sys_platform == 'darwin'
+libusb-package==1.0.30.1 ; (platform_machine == 'aarch64' or platform_machine == 'x86_64') and sys_platform == 'linux' or sys_platform == 'darwin'
     # via
     #   -c requirements.txt
     #   -r requirements.in
@@ -129,7 +134,7 @@ libusb1==3.4.0
     #   -r requirements.in
 macholib==1.16.4 ; sys_platform == 'darwin'
     # via pyinstaller
-matplotlib==3.10.9
+matplotlib==3.11.2
     # via
     #   -c requirements.txt
     #   -r requirements.in
@@ -137,7 +142,7 @@ networkx==3.7
     # via
     #   -c requirements.txt
     #   scikit-image
-numpy==2.4.6
+numpy==2.5.5
     # via
     #   -c requirements.txt
     #   -r requirements.in
@@ -151,7 +156,7 @@ numpy==2.4.6
     #   scikit-image
     #   scipy
     #   tifffile
-opencv-python-headless==4.13.0.92
+opencv-python-headless==4.14.0.94
     # via
     #   -c requirements.txt
     #   -r requirements.in
@@ -159,7 +164,7 @@ opentelemetry-api==1.46.1
     # via
     #   -c requirements.txt
     #   fastapi
-packaging==26.3
+packaging==26.4
     # via
     #   -c requirements.txt
     #   -r requirements.in
@@ -168,7 +173,7 @@ packaging==26.3
     #   pyinstaller
     #   pyinstaller-hooks-contrib
     #   scikit-image
-pandas==3.0.3
+pandas==3.1.2
     # via
     #   -c requirements.txt
     #   -r requirements.in
@@ -180,7 +185,7 @@ pillow==13.0.0
     #   imageio
     #   matplotlib
     #   scikit-image
-platformdirs==4.9.6
+platformdirs==4.14.9
     # via
     #   -c requirements.txt
     #   -r requirements.in
@@ -188,12 +193,12 @@ psutil==7.2.2
     # via
     #   -c requirements.txt
     #   -r requirements.in
-pydantic==2.14.0
+pydantic==2.14.4
     # via
     #   -c requirements.txt
     #   -r requirements.in
     #   fastapi
-pydantic-core==2.50.0
+pydantic-core==2.50.5
     # via
     #   -c requirements.txt
     #   pydantic
@@ -201,9 +206,9 @@ pygments==2.21.0
     # via
     #   -c requirements.txt
     #   kivy
-pyinstaller==6.19.0
+pyinstaller==6.22.3
     # via -r requirements-build.in
-pyinstaller-hooks-contrib==2026.8
+pyinstaller-hooks-contrib==2026.10
     # via
     #   -r requirements-build.in
     #   pyinstaller
@@ -248,19 +253,19 @@ scikit-image==0.26.0
     # via
     #   -c requirements.txt
     #   -r requirements.in
-scipy==1.17.1
+scipy==1.18.1
     # via
     #   -c requirements.txt
     #   -r requirements.in
     #   scikit-image
 setuptools==84.2.1
     # via pyinstaller
-starlette==1.7.0
+starlette==1.10.0
     # via
     #   -c requirements.txt
     #   -r requirements.in
     #   fastapi
-tifffile==2026.5.15
+tifffile==2026.11.26
     # via
     #   -c requirements.txt
     #   -r requirements.in
@@ -289,7 +294,7 @@ urllib3==2.8.0
     # via
     #   -c requirements.txt
     #   requests
-uvicorn==0.54.0
+uvicorn==0.55.0
     # via
     #   -c requirements.txt
     #   -r requirements.in

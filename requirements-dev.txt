@@ -16,6 +16,7 @@ annotated-types==0.8.0
 anyio==4.16.0
     # via
     #   -c requirements-build.txt
+    #   fastapi
     #   httpx
     #   httpx2
     #   starlette
@@ -23,11 +24,11 @@ attrs==26.1.0
     # via
     #   jsonschema
     #   referencing
-austin-dist==4.0.0 ; sys_platform == 'darwin'
+austin-dist==4.1.0 ; sys_platform == 'darwin'
     # via -r requirements-dev.in
-austin-python==2.3.0 ; sys_platform == 'darwin'
+austin-python==2.8.0 ; sys_platform == 'darwin'
     # via -r requirements-dev.in
-av==17.0.1
+av==19.0.2
     # via
     #   -c requirements-build.txt
     #   -r requirements.in
@@ -71,7 +72,7 @@ elementpath==5.1.4
     # via xmlschema
 execnet==2.1.2
     # via pytest-xdist
-fastapi==0.143.0
+fastapi==0.165.2
     # via
     #   -c requirements-build.txt
     #   -r requirements.in
@@ -93,15 +94,15 @@ h11==0.16.0
     #   uvicorn
 httpcore==1.0.9
     # via httpx
-httpcore2==2.13.1 ; sys_platform != 'emscripten'
+httpcore2==2.18.0 ; sys_platform != 'emscripten'
     # via httpx2
-httpx==0.28.1
+httpx==0.29.0
     # via -r requirements-dev.in
-httpx2==2.13.1
+httpx2==2.18.0
     # via -r requirements-dev.in
 httpx2-jsfetch==1.0 ; sys_platform == 'emscripten'
     # via httpx2
-hypothesis==6.165.2
+hypothesis==6.170.28
     # via -r requirements-dev.in
 idna==3.21
     # via
@@ -124,7 +125,7 @@ ids-peak-ipl==1.17.2.0.7 ; (platform_machine == 'aarch64' or platform_machine ==
     #   -c requirements-build.txt
     #   -r requirements.in
     #   ids-peak
-imagecodecs==2026.5.10
+imagecodecs==2026.11.11
     # via
     #   -c requirements-build.txt
     #   -r requirements.in
@@ -142,11 +143,15 @@ jsonschema==4.26.0
     # via -r requirements-dev.in
 jsonschema-specifications==2025.9.1
     # via jsonschema
-kivy==2.3.1
+kivy==2.3.2
     # via
     #   -c requirements-build.txt
     #   -r requirements.in
-kivy-deps-angle==0.4.0 ; sys_platform == 'win32'
+kivy-deps-angle==0.4.0 ; python_full_version < '3.14' and sys_platform == 'win32'
+    # via
+    #   -c requirements-build.txt
+    #   kivy
+kivy-deps-angle==0.5.0 ; python_full_version >= '3.14' and sys_platform == 'win32'
     # via
     #   -c requirements-build.txt
     #   kivy
@@ -170,7 +175,7 @@ lazy-loader==0.6
     # via
     #   -c requirements-build.txt
     #   scikit-image
-libusb-package==1.0.30.0 ; (platform_machine == 'aarch64' or platform_machine == 'x86_64') and sys_platform == 'linux' or sys_platform == 'darwin'
+libusb-package==1.0.30.1 ; (platform_machine == 'aarch64' or platform_machine == 'x86_64') and sys_platform == 'linux' or sys_platform == 'darwin'
     # via
     #   -c requirements-build.txt
     #   -r requirements.in
@@ -186,7 +191,7 @@ macholib==1.16.4 ; sys_platform == 'darwin'
     #   pyinstaller
 markdown-it-py==4.3.0
     # via rich
-matplotlib==3.10.9
+matplotlib==3.11.2
     # via
     #   -c requirements-build.txt
     #   -r requirements.in
@@ -198,7 +203,7 @@ networkx==3.7
     # via
     #   -c requirements-build.txt
     #   scikit-image
-numpy==2.4.6
+numpy==2.5.5
     # via
     #   -c requirements-build.txt
     #   -r requirements.in
@@ -212,9 +217,9 @@ numpy==2.4.6
     #   scikit-image
     #   scipy
     #   tifffile
-ome-types==0.6.3
+ome-types==0.7.0
     # via -r requirements-dev.in
-opencv-python-headless==4.13.0.92
+opencv-python-headless==4.14.0.94
     # via
     #   -c requirements-build.txt
     #   -r requirements.in
@@ -224,7 +229,7 @@ opentelemetry-api==1.46.1
     #   fastapi
 packageurl-python==0.17.6
     # via cyclonedx-python-lib
-packaging==26.3
+packaging==26.4
     # via
     #   -c requirements-build.txt
     #   -r requirements.in
@@ -236,7 +241,7 @@ packaging==26.3
     #   pyinstaller-hooks-contrib
     #   pytest
     #   scikit-image
-pandas==3.0.3
+pandas==3.1.2
     # via
     #   -c requirements-build.txt
     #   -r requirements.in
@@ -258,15 +263,13 @@ pip-audit==2.10.1
     # via -r requirements-dev.in
 pip-requirements-parser==32.0.1
     # via pip-audit
-platformdirs==4.9.6
+platformdirs==4.14.9
     # via
     #   -c requirements-build.txt
     #   -r requirements.in
     #   pip-audit
 pluggy==1.7.0
     # via pytest
-protobuf==3.20.3 ; sys_platform == 'darwin'
-    # via austin-python
 psutil==7.2.2
     # via
     #   -c requirements-build.txt
@@ -276,21 +279,21 @@ py-serializable==2.2.0
     # via cyclonedx-python-lib
 py-spy==0.4.4
     # via -r requirements-dev.in
-pydantic==2.14.0
+pydantic==2.14.4
     # via
     #   -c requirements-build.txt
     #   -r requirements.in
     #   fastapi
     #   ome-types
     #   pydantic-extra-types
-pydantic-core==2.50.0
+pydantic-core==2.50.5
     # via
     #   -c requirements-build.txt
     #   ome-types
     #   pydantic
 pydantic-extra-types==2.11.1
     # via ome-types
-pyflakes==3.4.0
+pyflakes==4.1.0
     # via -r requirements-dev.in
 pygments==2.21.0
     # via
@@ -298,11 +301,11 @@ pygments==2.21.0
     #   kivy
     #   pytest
     #   rich
-pyinstaller==6.19.0
+pyinstaller==6.22.3
     # via
     #   -c requirements-build.txt
     #   -r requirements-build.in
-pyinstaller-hooks-contrib==2026.8
+pyinstaller-hooks-contrib==2026.10
     # via
     #   -c requirements-build.txt
     #   -r requirements-build.in
@@ -324,7 +327,7 @@ pyserial==3.5
     # via
     #   -c requirements-build.txt
     #   -r requirements.in
-pytest==9.0.2
+pytest==9.2.0
     # via
     #   -r requirements-dev.in
     #   pytest-xdist
@@ -373,7 +376,7 @@ scikit-image==0.26.0
     # via
     #   -c requirements-build.txt
     #   -r requirements.in
-scipy==1.17.1
+scipy==1.18.1
     # via
     #   -c requirements-build.txt
     #   -r requirements.in
@@ -388,12 +391,12 @@ sortedcontainers==2.4.0
     # via
     #   cyclonedx-python-lib
     #   hypothesis
-starlette==1.7.0
+starlette==1.10.0
     # via
     #   -c requirements-build.txt
     #   -r requirements.in
     #   fastapi
-tifffile==2026.5.15
+tifffile==2026.11.26
     # via
     #   -c requirements-build.txt
     #   -r requirements.in
@@ -438,7 +441,7 @@ urllib3==2.8.0
     #   requests
 uv==0.13.13
     # via -r requirements-dev.in
-uvicorn==0.54.0
+uvicorn==0.55.0
     # via
     #   -c requirements-build.txt
     #   -r requirements.in

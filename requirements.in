@@ -10,7 +10,10 @@ Kivy>=2.3.1
 imagecodecs>=2026.5.10
 matplotlib>=3.10.9
 numpy>=2.4.6
-opencv-python-headless>=4.13.0.92
+# Below 5: OpenCV 5's putText draws only on an 8-bit image, and the scale
+# bar's label and a video's timestamp are drawn on 16-bit frames
+# (image_utils). Raise it once that text is drawn another way.
+opencv-python-headless>=4.13.0.92,<5
 pandas>=3.0.3
 pypylon>=26.10
 pyserial>=3.5
@@ -22,8 +25,12 @@ platformdirs>=4.9.6
 # Windows AMD64 and Linux x86_64 / aarch64 only; the marker lists those
 # hosts, so the install succeeds elsewhere (every Mac) and the driver
 # reports IDS absent there; macOS dev envs run the tests against stubs.
-ids-peak>=1.15.0.0.8; (sys_platform == "win32" and platform_machine == "AMD64") or (sys_platform == "linux" and (platform_machine == "x86_64" or platform_machine == "aarch64"))
-ids-peak-ipl>=1.17.2.0.7; (sys_platform == "win32" and platform_machine == "AMD64") or (sys_platform == "linux" and (platform_machine == "x86_64" or platform_machine == "aarch64"))
+# The upper bounds hold the SDK at the release proven on an IDS camera:
+# ids-peak 1.17 and ipl 1.18 bring ids-peak-common 2, a major version a
+# stub-backed suite cannot judge. Raise them after an IDS camera has run the
+# new release on Windows or Linux.
+ids-peak>=1.15.0.0.8,<1.16; (sys_platform == "win32" and platform_machine == "AMD64") or (sys_platform == "linux" and (platform_machine == "x86_64" or platform_machine == "aarch64"))
+ids-peak-ipl>=1.17.2.0.7,<1.18; (sys_platform == "win32" and platform_machine == "AMD64") or (sys_platform == "linux" and (platform_machine == "x86_64" or platform_machine == "aarch64"))
 psutil>=7.2.2
 av>=17.0.1
 # The support report reads a Windows host's CPU, memory, disks and display
