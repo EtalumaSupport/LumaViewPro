@@ -52,6 +52,7 @@ if TYPE_CHECKING:
     from qt.live_view import LiveView
     from qt.objective_question import ObjectiveAsker
     from qt.panels.motion_stage_map import StageMap
+    from qt.panels.protocol import ProtocolPanel
 
 
 class Place(enum.StrEnum):
@@ -105,6 +106,10 @@ class PanelContext:
         open_channel_panel: Opens the right panel, the channel drawers, if
             it is folded, unrecorded, as Kivy's app opens it after a
             person's go-to-step.
+        protocol_editor: The window's protocol panel, read when called: the
+            protocol open in it (``protocol``) and the redraw of its steps
+            once another panel has written them (``steps_changed``), as
+            Kivy's channel drawer reaches its protocol settings.
     """
 
     session: ScopeSession
@@ -113,6 +118,7 @@ class PanelContext:
     objective: ObjectiveAsker
     stage_map: StageMap
     open_channel_panel: Callable[[], None]
+    protocol_editor: Callable[[], ProtocolPanel]
 
 
 class Panel(QWidget):

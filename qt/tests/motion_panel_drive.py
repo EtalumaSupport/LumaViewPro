@@ -80,6 +80,7 @@ def main() -> None:
                 objective=objective,
                 stage_map=StageMap(session),
                 open_channel_panel=lambda: None,
+                protocol_editor=lambda: None,
             )
         )
         # Its sections, as the window's accordion would show them, one under the other.

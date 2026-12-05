@@ -132,16 +132,21 @@ def main() -> None:
     logged = recording_the_records()
     session = bring_up()
     scheduler = QtScheduler()
-    panel = IlluminationPanel(
-        PanelContext(
-            session=session,
-            live_view=None,
-            scheduler=scheduler,
-            objective=ObjectiveAsker(session, None),
-            stage_map=StageMap(session),
-            open_channel_panel=lambda: None,
-        )
+    from qt.panels.protocol import ProtocolPanel
+
+    editors: list[ProtocolPanel] = []
+    context = PanelContext(
+        session=session,
+        live_view=None,
+        scheduler=scheduler,
+        objective=ObjectiveAsker(session, None),
+        stage_map=StageMap(session),
+        open_channel_panel=lambda: None,
+        protocol_editor=lambda: editors[0],
     )
+    # The window's protocol panel, whose open protocol To All Steps writes.
+    editors.append(ProtocolPanel(context))
+    panel = IlluminationPanel(context)
     panel.resize(460, 1100)
     panel.show()
     settle()
@@ -172,6 +177,37 @@ def main() -> None:
     results['channel_bars'] = [
         {'title': bar.text(), 'tooltip': bar.toolTip()} for bar in panel._channel_buttons.buttons()
     ]
+
+    # To All Steps: the live Z becomes the Z of every step of the shown channel in the open protocol.
+    editor = editors[0]
+    # Homed first, as a person does before a protocol: with homing off at the start nothing has a place.
+    homer = threading.Thread(target=session.scope.motion.home)
+    homer.start()
+    pump_until(lambda: not homer.is_alive(), 60)
+    shown_channel = session.shown_channel.channel
+    acquire_before = stored('acquire')
+    with calling(Caller.GUI):
+        session.set_channel_settings(shown_channel, acquire=AcquireMode.IMAGE)
+    editor.add_button.click()
+    pump_until(lambda: editor.protocol.num_steps == 1, 30)
+    settle(3.0)
+    # The middle of Z's travel: with homing off, Z has no place until it is moved.
+    limits = session.scope.motion.axis_limits('Z')
+    moved_to = round((limits.min_um + limits.max_um) / 2, 1)
+    mover = threading.Thread(target=session.scope.motion.move_z, args=(moved_to,))
+    mover.start()
+    pump_until(lambda: not mover.is_alive(), 30)
+    settle()
+    panel._to_all_steps.click()
+    settle()
+    results['to_all_steps'] = {
+        'tooltip': panel._to_all_steps.toolTip(),
+        'moved_to': moved_to,
+        'step_z': editor.protocol.step_row(0)['Z'],
+        'table_z': editor.steps_model.index(0, 6).data(),
+    }
+    with calling(Caller.GUI):
+        session.set_channel_settings(shown_channel, acquire=acquire_before)
 
     # A typed gain is stored and shown.
     type_into(rows['gain_db'], '3.5')
@@ -297,6 +333,7 @@ def main() -> None:
         panel.grab().save(str(SHOT))
 
     results['told'] = told
+    editors[0].close_panel()
     results['records'] = logged
     panel.close_panel()
     scheduler_closed = getattr(scheduler, 'close', None)

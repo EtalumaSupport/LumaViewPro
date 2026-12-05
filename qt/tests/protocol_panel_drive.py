@@ -90,6 +90,7 @@ def main() -> None:
                 objective=ObjectiveAsker(session, None),
                 stage_map=StageMap(session),
                 open_channel_panel=lambda: channel_panel_opens.append(True),
+                protocol_editor=lambda: None,
             )
         )
         panel.resize(760, 1250)

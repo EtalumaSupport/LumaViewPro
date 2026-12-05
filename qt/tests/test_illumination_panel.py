@@ -183,3 +183,13 @@ def test_the_drawers_display_records_are_kivys(driven):
     assert f'SUM_DEPTH_HINT_{channel}' in names
     camera = next(v for k, n, v in results['records'] if n == 'CAMERA_CONTROLS')
     assert camera.startswith('camera=True led_board=True autogain=')
+
+
+def test_to_all_steps_sets_every_step_of_the_channel_to_the_live_z(driven):
+    """Kivy's To All Steps: the live Z written to every step of the shown channel in the open protocol,
+    and the protocol's step table drawn again from it."""
+    results, _errors = driven
+    done = results['to_all_steps']
+    assert done['tooltip'] == 'Set every protocol step in this channel to the current focus'
+    assert done['step_z'] == pytest.approx(done['moved_to'], abs=0.5)
+    assert float(done['table_z']) == pytest.approx(done['moved_to'], abs=0.5)

@@ -20,7 +20,8 @@ lightened, as Kivy's drawer chrome:
 - Illumination: Enable LED (``light_shown_channel``), lit in the channel's
   colour while on, and the LED's current.
 - Camera: Auto Gain/Exp, gain, exposure, the sum (luminescence).
-- Focus: save the channel's focus, go to it.
+- Focus: save the channel's focus, go to it, and set every step of the
+  channel in the open protocol to it (To All Steps).
 - Protocol Settings: autofocus.
 - Video Settings: a video step's length.
 - Acquire Settings: what the channel acquires, and the composite
@@ -418,9 +419,15 @@ class IlluminationPanel(Panel):
         self._go_to_focus = QPushButton('Go to Focus')
         self._go_to_focus.setToolTip('Go to the previously saved focus')
         self._go_to_focus.clicked.connect(self._go_to_focus_pressed)
+        self._to_all_steps = QPushButton('To All Steps')
+        self._to_all_steps.setToolTip(
+            'Set every protocol step in this channel to the current focus'
+        )
+        self._to_all_steps.clicked.connect(self._to_all_steps_pressed)
         focus_row = QHBoxLayout()
         focus_row.addWidget(self._save_focus)
         focus_row.addWidget(self._go_to_focus)
+        focus_row.addWidget(self._to_all_steps)
         self._focus_box = self._section('Focus', '', focus_row)
 
         # Protocol Settings.
@@ -780,6 +787,20 @@ class IlluminationPanel(Panel):
             None,
             f'GOTO_FOCUS_{channel}',
             lane=session.motion_executor,
+        )
+
+    def _to_all_steps_pressed(self) -> None:
+        """The live Z as the channel's focus and as every step of it in the open protocol, as Kivy's."""
+        channel = self.session.shown_channel.channel
+        gui_logger.button(f'APPLY_FOCUS_TO_STEPS_{channel}')
+        session = self.session
+        # The protocol open at the press: the editor replaces it on New and Load.
+        editor = self.context.protocol_editor()
+        protocol = editor.protocol
+        gui_request.run_reported(
+            lambda: session.apply_focus_to_channel_steps(protocol, channel),
+            editor.steps_changed,
+            f'APPLY_FOCUS_TO_STEPS_{channel}',
         )
 
     # -- close ----------------------------------------------------------------

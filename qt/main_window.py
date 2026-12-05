@@ -51,6 +51,7 @@ from qt.panels.registry import PANELS
 if TYPE_CHECKING:
     from _lumascope.modules.live_work import WorkItem
     from _lumascope.modules.scope_session import ScopeSession
+    from qt.panels.protocol import ProtocolPanel
 
 logger = logging.getLogger('LVP.qt.main_window')
 
@@ -315,6 +316,7 @@ class MainWindow(QMainWindow):
             objective=self.objective,
             stage_map=stage_map,
             open_channel_panel=self._open_channel_panel,
+            protocol_editor=self._protocol_editor,
         )
         built = []
         for index, line in enumerate(PANELS):
@@ -366,6 +368,12 @@ class MainWindow(QMainWindow):
             canvas.camera_row.show()
             canvas.camera_row.raise_()
         canvas.place_overlays()
+
+    def _protocol_editor(self) -> ProtocolPanel:
+        """The panels' ``protocol_editor``: the window's one protocol panel."""
+        from qt.panels.protocol import ProtocolPanel
+
+        return next(panel for panel in self.panels if isinstance(panel, ProtocolPanel))
 
     def _open_channel_panel(self) -> None:
         """The panels' ``open_channel_panel``: unfold the right panel, the channel drawers."""

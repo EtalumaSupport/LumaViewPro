@@ -160,6 +160,7 @@ def _panel(session, asker, panel_class):
             objective=asker,
             stage_map=StageMap(session),
             open_channel_panel=lambda: None,
+            protocol_editor=lambda: None,
         )
     )
 

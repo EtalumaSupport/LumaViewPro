@@ -89,6 +89,7 @@ def test_the_panel_shows_the_store_and_writes_each_change_through_the_api(sessio
             objective=ObjectiveAsker(session, None),
             stage_map=StageMap(session),
             open_channel_panel=lambda: None,
+            protocol_editor=lambda: None,
         )
     )
     # A main window of its own, as the panel's boxes open over its window.

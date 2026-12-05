@@ -58,6 +58,7 @@ def main() -> None:
                 objective=ObjectiveAsker(session, None),
                 stage_map=StageMap(session),
                 open_channel_panel=lambda: None,
+                protocol_editor=lambda: None,
             )
         )
         window.setCentralWidget(panel)
