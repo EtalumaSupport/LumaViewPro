@@ -41,12 +41,13 @@ import collections
 import ctypes
 import dataclasses
 import logging
+import sys
 import threading
 import time
 from typing import TYPE_CHECKING
 
 import numpy as np
-from PySide6.QtCore import QPointF, Qt, Signal, Slot
+from PySide6.QtCore import QPointF, Qt, QTimer, Signal, Slot
 from PySide6.QtGui import QMouseEvent, QOpenGLContext, QSurfaceFormat, QWheelEvent
 from PySide6.QtOpenGL import (
     QOpenGLBuffer,
@@ -59,6 +60,7 @@ from PySide6.QtOpenGLWidgets import QOpenGLWidget
 
 from _lumascope.modules import channel_record, gui_logger
 from _lumascope.modules.ui_queue import schedule_ui_latest
+from qt import gestures
 
 if TYPE_CHECKING:
     from _lumascope.drivers.camera import Frame
@@ -95,6 +97,19 @@ ZOOM_MIN = 1.0
 ZOOM_MAX = 100.0
 ZOOM_IN_STEP = 1.1
 ZOOM_OUT_STEP = 0.8
+# Ctrl+wheel focuses, as Kivy's viewer: the last notch's jog is sent once the
+# wheel has rested this long, and a notch inside the inertia window after the
+# one before scales the jog up, to at most twice.
+SCROLL_Z_SETTLE_MS = 50
+SCROLL_INERTIA_S = 0.15
+SCROLL_SPEED_MAX = 2.0
+# Kivy's 'ctrl' is the Control key on every platform; Qt on macOS names the
+# Command key Control and the Control key Meta.
+FOCUS_MODIFIER = (
+    Qt.KeyboardModifier.MetaModifier
+    if sys.platform == 'darwin'
+    else Qt.KeyboardModifier.ControlModifier
+)
 
 # How many paints the latency figures are taken over, and how many drawn
 # frames the interval percentiles the session's metrics log are.
@@ -252,6 +267,13 @@ class LiveView(QOpenGLWidget):
         self._pan = QPointF(0.0, 0.0)  # in NDC units
         self._drag_from: QPointF | None = None
         self._cursor_fraction: tuple[float, float] | None = None
+        # Ctrl+wheel's jog: the last notch's (steps, coarse), sent when the wheel rests.
+        self._scroll_z_pending: tuple[float, bool] | None = None
+        self._scroll_last_s = 0.0
+        self._scroll_z_settle = QTimer(self)
+        self._scroll_z_settle.setSingleShot(True)
+        self._scroll_z_settle.setInterval(SCROLL_Z_SETTLE_MS)
+        self._scroll_z_settle.timeout.connect(self._flush_scroll_z)
         self._program: QOpenGLShaderProgram | None = None
         self._vao: QOpenGLVertexArrayObject | None = None
         self._vbo: QOpenGLBuffer | None = None
@@ -699,6 +721,11 @@ class LiveView(QOpenGLWidget):
         steps = event.angleDelta().y()
         if steps == 0:
             return
+        if event.modifiers() & FOCUS_MODIFIER:
+            self._scroll_focus(
+                steps > 0, bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier)
+            )
+            return
         factor = ZOOM_IN_STEP if steps > 0 else ZOOM_OUT_STEP
         zoom = min(ZOOM_MAX, max(ZOOM_MIN, self._zoom * factor))
         if zoom == self._zoom:
@@ -716,9 +743,70 @@ class LiveView(QOpenGLWidget):
         gui_logger.display('VIEW_ZOOM', f'{zoom:.2f}')
         self.update()
 
+    def _scroll_focus(self, up: bool, coarse: bool) -> None:
+        """Ctrl+wheel: jog Z by the last notch, once the wheel rests; not offered without a Z motor.
+
+        Only the last notch's jog is sent, never a sum, so nothing is left
+        to move once the person stops and a turn back takes effect at once.
+        A notch soon after the one before is a faster scroll and jogs
+        further, up to twice. The step is the objective's, asked when the
+        jog is sent, where an unknown objective is refused as the jog
+        buttons' is.
+        """
+        if not self._scope.capabilities.has_focus:
+            return
+        now = time.monotonic()
+        since = now - self._scroll_last_s
+        self._scroll_last_s = now
+        speed = (
+            min(SCROLL_SPEED_MAX, SCROLL_INERTIA_S / since) if 0 < since < SCROLL_INERTIA_S else 1.0
+        )
+        self._scroll_z_pending = (speed if up else -speed, coarse)
+        self._scroll_z_settle.start()
+
+    def _flush_scroll_z(self) -> None:
+        pending, self._scroll_z_pending = self._scroll_z_pending, None
+        if pending is None:
+            return
+        steps, coarse = pending
+        gestures.jog(self._session, 'Z', steps, coarse)
+
+    def _fraction_at(self, point: QPointF) -> tuple[float, float] | None:
+        """Where ``point`` falls on the shown image, as fractions from its top left; None off it or before a frame."""
+        here = self._to_ndc(point)
+        extent_x, extent_y = self._extent()
+        fx = (here.x() - self._pan.x() + extent_x) / (2.0 * extent_x)
+        fy = 1.0 - (here.y() - self._pan.y() + extent_y) / (2.0 * extent_y)
+        width, _height = self._image_wh
+        if width > 0 and 0.0 <= fx <= 1.0 and 0.0 <= fy <= 1.0:
+            return fx, fy
+        return None
+
+    def _centre_on(self, point: QPointF) -> None:
+        """A right click: centre the stage on the point clicked, as Kivy's; not offered without XY or while locked."""
+        session = self._session
+        if not gestures.xy_gestures_offered(session):
+            gui_logger.button(
+                'SCOPE_CLICK_TO_CENTER', 'unavailable: no XY stage or controls locked'
+            )
+            return
+        at = self._fraction_at(point)
+        if at is None:
+            return
+        x_fraction, y_fraction = at
+        gui_logger.button(
+            'SCOPE_CLICK_TO_CENTER', f'x_fraction={x_fraction:.4f} y_fraction={y_fraction:.4f}'
+        )
+        motion = self._scope.motion
+        gestures.submit_move(
+            session, 'SCOPE_CLICK_TO_CENTER', lambda: motion.start_center_on(x_fraction, y_fraction)
+        )
+
     def mousePressEvent(self, event: QMouseEvent) -> None:
         if event.button() == Qt.MouseButton.LeftButton:
             self._drag_from = self._to_ndc(event.position())
+        elif event.button() == Qt.MouseButton.RightButton:
+            self._centre_on(event.position())
 
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:
         if self._drag_from is not None:
@@ -737,12 +825,11 @@ class LiveView(QOpenGLWidget):
             )
             self._drag_from = here
             self.update()
-        extent_x, extent_y = self._extent()
-        fx = (here.x() - self._pan.x() + extent_x) / (2.0 * extent_x)
-        fy = 1.0 - (here.y() - self._pan.y() + extent_y) / (2.0 * extent_y)
+        at = self._fraction_at(event.position())
         width, height = self._image_wh
-        if 0.0 <= fx <= 1.0 and 0.0 <= fy <= 1.0 and width > 0:
-            self._cursor_fraction = (fx, fy)
+        if at is not None:
+            fx, fy = at
+            self._cursor_fraction = at
             self.cursorPixelChanged.emit(
                 min(int(fx * width), width - 1), min(int(fy * height), height - 1)
             )

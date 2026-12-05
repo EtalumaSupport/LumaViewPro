@@ -1,0 +1,155 @@
+# Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
+"""The live image's motion gestures, on a simulated session in a native window; prints what happened as JSON.
+
+Run in a process of its own, from an installation folder (``qt.testing``),
+by ``test_live_view_gestures.py``: the GL live view draws only on the
+platform's own windows. Argument: the installation's root.
+
+Ctrl+wheel focuses (Kivy's viewer: the last notch's jog, sent once the
+wheel rests), a plain wheel zooms, and a right click centres the stage on
+the point clicked; while a control session locks the controls neither
+moves anything, and the right click is recorded as unavailable.
+"""
+
+from __future__ import annotations
+
+import json
+import pathlib
+import sys
+import time
+
+from qt.testing import Installation, enter, isolated_session
+
+INSTALLATION = Installation(pathlib.Path(sys.argv[1]))
+REPORT_MARK = 'LIVE_VIEW_GESTURES_REPORT '
+
+
+def main() -> None:
+    from PySide6.QtCore import QPoint, QPointF, Qt
+    from PySide6.QtGui import QWheelEvent
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QApplication
+
+    enter(INSTALLATION)
+    from qt.live_view import request_gl_format
+
+    request_gl_format()
+    app = QApplication(['live_view_gestures_drive'])
+
+    def pump_until(done, timeout_s: float) -> bool:
+        ends = time.monotonic() + timeout_s
+        while time.monotonic() < ends:
+            app.processEvents()
+            if done():
+                return True
+            time.sleep(0.02)
+        return False
+
+    report: dict = {'outcomes': []}
+    with isolated_session(INSTALLATION) as session:
+        from qt.dispatch import install_ui_dispatcher
+
+        install_ui_dispatcher()
+        from _lumascope.modules import gui_logger
+        from _lumascope.modules.caller import Caller, calling
+
+        from qt.live_view import FOCUS_MODIFIER, LiveView
+
+        session.add_outcome_listener(
+            lambda n: report['outcomes'].append({'title': n.title, 'message': n.message})
+        )
+        recorded: list[list[str]] = []
+        real_button = gui_logger.button
+
+        def button(name, *args, **kwargs):
+            recorded.append([name, *(str(a) for a in args)])
+            return real_button(name, *args, **kwargs)
+
+        gui_logger.button = button
+
+        motion = session.scope.motion
+        if any(p.position_um is None for p in motion.axis_positions.values()):
+            motion.home()
+        with calling(Caller.GUI):
+            session.light_shown_channel(True)
+
+        live_view = LiveView(session)
+        live_view.resize(800, 600)
+        live_view.show()
+        live_view.start()
+        pump_until(lambda: live_view.stats().frames_drawn > 0, 20)
+
+        def at(axis: str) -> float:
+            return motion.axis_positions[axis].position_um
+
+        def settled() -> None:
+            pump_until(lambda: False, 0.4)
+            pump_until(lambda: not motion.is_any_axis_moving(), 20)
+            pump_until(lambda: False, 0.2)
+
+        def wheel(up: bool, modifiers) -> None:
+            centre = QPointF(live_view.rect().center())
+            QApplication.sendEvent(
+                live_view,
+                QWheelEvent(
+                    centre,
+                    QPointF(live_view.mapToGlobal(live_view.rect().center())),
+                    QPoint(),
+                    QPoint(0, 120 if up else -120),
+                    Qt.MouseButton.NoButton,
+                    modifiers,
+                    Qt.ScrollPhase.NoScrollPhase,
+                    False,
+                ),
+            )
+
+        def right_click(x_fraction: float, y_fraction: float) -> None:
+            QTest.mouseClick(
+                live_view,
+                Qt.MouseButton.RightButton,
+                Qt.KeyboardModifier.NoModifier,
+                QPoint(
+                    round(live_view.width() * x_fraction), round(live_view.height() * y_fraction)
+                ),
+            )
+
+        def gestures(name: str) -> None:
+            """Each gesture once, recording what it moved and what was recorded."""
+            records_before = len(recorded)
+            z0 = at('Z')
+            wheel(True, FOCUS_MODIFIER)
+            settled()
+            z_up = at('Z')
+            wheel(False, FOCUS_MODIFIER)
+            settled()
+            z_down = at('Z')
+            zoom_before = live_view._zoom
+            wheel(True, Qt.KeyboardModifier.NoModifier)
+            settled()
+            zoomed = live_view._zoom
+            live_view.fit()
+            x0, y0 = at('X'), at('Y')
+            right_click(0.75, 0.5)
+            settled()
+            report[name] = {
+                'z': [z0, z_up, z_down],
+                'zoom': [zoom_before, zoomed, at('Z')],
+                'xy_before': [x0, y0],
+                'xy_after': [at('X'), at('Y')],
+                'records': recorded[records_before:],
+                'view': [live_view.width(), live_view.height()],
+                'image': list(live_view._image_wh),
+            }
+
+        gestures('free')
+        session.take_control('a test client')
+        pump_until(lambda: session.controls_lock.controls_locked, 10)
+        gestures('locked')
+        session.take_back_control()
+        live_view.stop()
+        live_view.close()
+    print(REPORT_MARK + json.dumps(report, default=str), flush=True)
+
+
+if __name__ == '__main__':
+    main()

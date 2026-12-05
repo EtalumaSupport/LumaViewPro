@@ -59,6 +59,7 @@ from _lumascope.modules.coord_transformations import PlateLocation
 from _lumascope.modules.debounce import debounce
 from _lumascope.modules.ui_queue import schedule_ui_latest
 from qt.armed_slider import ArmedSlider
+from qt import gestures
 from qt.commit_box import CommitBox
 from qt.icon_button import icon_button
 from qt.panels import Panel, PanelContext, Section
@@ -500,13 +501,7 @@ class MotionPanel(Panel):
             names = {('X', 1): 'RIGHT', ('X', -1): 'LEFT', ('Y', 1): 'FWD', ('Y', -1): 'BACK'}
             label = f'XY_{"COARSE" if coarse else "FINE"}_{names[(axis, direction)]}'
         gui_logger.button(label)
-        motion = self.session.scope.motion
-        gui_request.submit_reported(
-            lambda: motion.start_jog(axis, direction, coarse),
-            self.redraw,
-            f'JOG_{axis}',
-            lane=self.session.motion_executor,
-        )
+        gestures.jog(self.session, axis, direction, coarse, self.redraw)
 
     def _plate_typed(self, axis: str, box: CommitBox, text: str) -> None:
         mm = _typed_number(text)
@@ -527,11 +522,8 @@ class MotionPanel(Panel):
             else PlateLocation(x_mm=None, y_mm=mm, z_um=None)
         )
         motion = self.session.scope.motion
-        gui_request.submit_reported(
-            lambda: motion.start_move_to_plate(at),
-            self.redraw,
-            f'MOVE_{axis}',
-            lane=self.session.motion_executor,
+        gestures.submit_move(
+            self.session, f'MOVE_{axis}', lambda: motion.start_move_to_plate(at), self.redraw
         )
 
     def _z_typed(self, text: str) -> None:
@@ -559,24 +551,22 @@ class MotionPanel(Panel):
 
     def _move_z(self, um: float) -> None:
         motion = self.session.scope.motion
-        gui_request.submit_reported(
-            lambda: motion.start_move_z(um),
-            self.redraw,
-            'MOVE_Z',
-            lane=self.session.motion_executor,
-        )
+        gestures.submit_move(self.session, 'MOVE_Z', lambda: motion.start_move_z(um), self.redraw)
 
     def _plate_clicked(self, x_mm: float, y_mm: float) -> None:
+        # Not offered without an XY stage or while the controls are locked, as Kivy's.
+        if not gestures.xy_gestures_offered(self.session):
+            return
         gui_logger.button('STAGE_CLICK', f'left plate=({x_mm:.2f},{y_mm:.2f})')
         # The plate is drawn wider than the stage reaches: the API moves as
         # near the point as the stage goes, and logs the point used.
         at = PlateLocation(x_mm=x_mm, y_mm=y_mm, z_um=None)
         motion = self.session.scope.motion
-        gui_request.submit_reported(
+        gestures.submit_move(
+            self.session,
+            'STAGE_CLICK',
             lambda: motion.start_move_to_plate_nearest(at),
             self.redraw,
-            'STAGE_CLICK',
-            lane=self.session.motion_executor,
         )
 
     def _set_bookmark(self, axes: tuple[str, ...]) -> None:
@@ -601,11 +591,9 @@ class MotionPanel(Panel):
     def _go_to_bookmark(self, axes: tuple[str, ...]) -> None:
         label = f'GOTO_{"_".join(axes)}_BOOKMARK'
         gui_logger.button(label)
-        gui_request.submit_reported(
-            lambda: self.session.start_go_to_bookmark(axes),
-            self.redraw,
-            label,
-            lane=self.session.motion_executor,
+        session = self.session
+        gestures.submit_move(
+            session, label, lambda: session.start_go_to_bookmark(axes), self.redraw
         )
 
     @debounce(1.0)
@@ -625,6 +613,8 @@ class MotionPanel(Panel):
         refused then); the home's own end can be minutes later.
         """
         session = self.session
+        if gestures.motion_locked(session, axis):
+            return
 
         def drawn() -> None:
             self.redraw()

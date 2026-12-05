@@ -71,6 +71,7 @@ from _lumascope.modules.acquire_mode import AcquireMode
 from _lumascope.modules.finite_number import SUM_COUNT_RANGE
 from _lumascope.modules.settings_paths import COMPOSITE_THRESHOLD_RANGE
 from _lumascope.modules.ui_queue import schedule_ui_latest
+from qt import gestures
 from qt.panels import Panel, PanelContext, Place
 from qt.panels.illumination_histogram import Histogram
 from qt.panels.illumination_rows import Gesture, ValueRow, signals_blocked
@@ -784,11 +785,8 @@ class IlluminationPanel(Panel):
         channel = self.session.shown_channel.channel
         gui_logger.button(f'GOTO_FOCUS_{channel}')
         session = self.session
-        gui_request.submit_reported(
-            lambda: session.start_go_to_channel_focus(channel),
-            None,
-            f'GOTO_FOCUS_{channel}',
-            lane=session.motion_executor,
+        gestures.submit_move(
+            session, f'GOTO_FOCUS_{channel}', lambda: session.start_go_to_channel_focus(channel)
         )
 
     def _to_all_steps_pressed(self) -> None:
