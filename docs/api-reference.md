@@ -4304,11 +4304,11 @@ methods bound get most of the travel.
 
 **Raises**
 
-- `PostProcessingRefusedError`: `'invalid_setting'`, `shape` is not an image's rows and columns, each at least one, or `pixel_size_um` is not a positive number of um per pixel.
+- `ArgumentRefusedError`: `'wrong_kind'`, `shape` is not an image's rows and columns, each at least one; `'not_a_number'` or `'out_of_range'`, `pixel_size_um` is not a positive number of um per pixel.
 
 **Outcomes by REST status**
 
-- 422: [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`invalid_setting`](#reason-invalid_setting)
+- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`wrong_kind`](#reason-wrong_kind), [`out_of_range`](#reason-out_of_range)
 
 <a id="PostProcessingAPI.count_cells"></a>
 ### `PostProcessingAPI.count_cells`
@@ -4461,13 +4461,13 @@ Each derived file, the folder they are in, and the outcome in words.
 **Raises**
 
 - `LiveFolderPathRefusedError`: `'path_not_found'`, nothing is at `target`.
-- `PostProcessingRefusedError`: `'unreadable'`, `target` is a file that is not an image Quick Enhance can read; `'no_images'`, a folder that holds no image file; `'no_data'`, a folder whose images are none it can read.
+- `PostProcessingRefusedError`: `'image_unreadable'`, `target` is a file that is not an image Quick Enhance can read; `'no_images'`, a folder that holds no image file; `'no_data'`, a folder whose images are none it can read.
 - `PostProcessingFailedError`: a file could not be enhanced; a folder's images after it are still tried. The disk had no room for an image, its size and 500 MB more, as a run's write is judged: the enhance stopped there, and no image after it was tried. `'post_processing_failed'`, no image was written; `'post_processing_incomplete'`, some of a folder's were, named in `produced_paths`.
 - `SessionClosingError`: `'session_closing'`, the session's close is running or has finished; nothing was started.
 
 **Outcomes**
 
-- [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`capture_location_unusable`](#reason-capture_location_unusable), [`unreadable`](#reason-unreadable), [`no_images`](#reason-no_images), [`no_data`](#reason-no_data)
+- [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`capture_location_unusable`](#reason-capture_location_unusable), [`image_unreadable`](#reason-image_unreadable), [`no_images`](#reason-no_images), [`no_data`](#reason-no_data)
 - [`LiveFolderPathRefusedError`](#LiveFolderPathRefusedError): [`path_not_found`](#reason-path_not_found)
 - [`PostProcessingFailedError`](#PostProcessingFailedError): [`post_processing_failed`](#reason-post_processing_failed), [`post_processing_incomplete`](#reason-post_processing_incomplete)
 - [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
@@ -4692,14 +4692,14 @@ the image's color, brightened to full, and orange on gray.
 
 **Raises**
 
-- `PostProcessingRefusedError`: `'no_scale'`, the image is counted in pixels and `method` bounds an area or a perimeter, which are in um; `'invalid_setting'`, `pixel_size_um` is not a positive number of um per pixel.
-- `ArgumentRefusedError`: `'out_of_range'`, the image's `significant_bits` is outside 1 to 16, the depths a frame's 16-bit container holds; `'channel_unknown'`, its `channel` is not one of this release's channels.
+- `PostProcessingRefusedError`: `'no_scale'`, the image is counted in pixels and `method` bounds an area or a perimeter, which are in um.
+- `ArgumentRefusedError`: `'out_of_range'`, the image's `significant_bits` is outside 1 to 16, the depths a frame's 16-bit container holds, or `pixel_size_um` is not above 0; `'not_a_number'`, `pixel_size_um` is NaN or an infinity; `'channel_unknown'`, its `channel` is not one of this release's channels.
 - `FrameDepthError`: `'frame_depth_exceeded'`, the image holds a value above the significant bits it states, so it cannot be scaled; a fault in what wrote it.
 
 **Outcomes**
 
-- [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`no_scale`](#reason-no_scale), [`invalid_setting`](#reason-invalid_setting)
-- [`ArgumentRefusedError`](#ArgumentRefusedError): [`out_of_range`](#reason-out_of_range), [`channel_unknown`](#reason-channel_unknown)
+- [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`no_scale`](#reason-no_scale)
+- [`ArgumentRefusedError`](#ArgumentRefusedError): [`out_of_range`](#reason-out_of_range), [`not_a_number`](#reason-not_a_number), [`channel_unknown`](#reason-channel_unknown)
 - [`FrameDepthError`](#FrameDepthError): [`frame_depth_exceeded`](#reason-frame_depth_exceeded)
 
 <a id="PostProcessingAPI.save_cell_count_method"></a>
@@ -15952,7 +15952,7 @@ has less free than a run needs to start (`'disk_space_insufficient'`).
 **Attributes**
 
 - `operation`: The operation's name as a person reads it ("Stitch").
-- `reason`: Machine-readable refusal code. `'axis_not_plottable'` -- a graph's X or Y names a column of the results file that axis cannot take. `'collision'` -- every image group would write an output under a name another group's output shares, so nothing could be built. `'excluded_inputs'` -- the folder holds only derived outputs, which the build does not take as input. `'fit_impossible'` -- the graphed values cannot give the trendline asked for. `'graph_incomplete'` -- a graph was asked for without a results file, an X axis and a Y axis. `'invalid_path'` -- no folder was given to process. `'invalid_setting'` -- a setting of the build is not one it can use, such as no build chosen, an image shape or scale that is not one, or a playback rate below 1 frame per second. `'manifest_unreadable'` -- a recording's details file is there but cannot be opened, is not JSON, or holds a fact that is not its kind, so the video would build without the color and rate it records. `'method_invalid'` -- the cell-count method holds something the count cannot use. `'method_unreadable'` -- the cell-count method file cannot be read, is not JSON, or has no metadata naming its type and version. `'no_data'` -- the folder holds images, but not the data this operation needs: no Z-stack for a z-projection, no recording frames for a video, nothing a count could count, or a recording where stills are needed. `'no_images'` -- the folder holds no image files. `'no_scale'` -- the image states no scale, so it is counted in pixels, and the method filters a size in um; the method's `pixels_per_um` gives it one. `'output_outside_folder'` -- the folder's protocol names a step whose output would be written outside the folder. `'protocol_data_unreadable'` -- the folder's protocol data could not be loaded. `'results_unreadable'` -- the cell-count results file cannot be read as one LumaViewPro writes. `'unsupported_source_format'` -- the source images are not TIFF or OME-TIFF, which the build re-reads. `'exclusive_activity_running'`, `'files_writing'`, `'files_writing_stalled'` and `'disk_space_insufficient'` (the drive the build writes on has less free than a run needs to start), as `ProtocolRunRefusedError` explains them, `'capture_location_unusable'` (the free space where the build would write cannot be read), `'unreadable'` (a source frame that is missing or will not decode), and `'names_exhausted'` (a cell count's results and every numbered name after them are taken), are the same facts.
+- `reason`: Machine-readable refusal code. `'axis_not_plottable'` -- a graph's X or Y names a column of the results file that axis cannot take. `'collision'` -- every image group would write an output under a name another group's output shares, so nothing could be built. `'excluded_inputs'` -- the folder holds only derived outputs, which the build does not take as input. `'fit_impossible'` -- the graphed values cannot give the trendline asked for. `'graph_incomplete'` -- a graph was asked for without a results file, an X axis and a Y axis. `'invalid_path'` -- no folder was given to process. `'invalid_setting'` -- a setting of the build is not one it can use: no build chosen, or a playback rate below 1 frame per second. `'manifest_unreadable'` -- a recording's details file is there but cannot be opened, is not JSON, or holds a fact that is not its kind, so the video would build without the color and rate it records. `'method_invalid'` -- the cell-count method holds something the count cannot use. `'method_unreadable'` -- the cell-count method file cannot be read, is not JSON, or has no metadata naming its type and version. `'no_data'` -- the folder holds images, but not the data this operation needs: no Z-stack for a z-projection, no recording frames for a video, nothing a count could count, or a recording where stills are needed. `'no_images'` -- the folder holds no image files. `'no_scale'` -- the image states no scale, so it is counted in pixels, and the method filters a size in um; the method's `pixels_per_um` gives it one. `'output_outside_folder'` -- the folder's protocol names a step whose output would be written outside the folder. `'protocol_data_unreadable'` -- the folder's protocol data could not be loaded. `'results_unreadable'` -- the cell-count results file cannot be read as one LumaViewPro writes. `'unsupported_source_format'` -- the source images are not TIFF or OME-TIFF, which the build re-reads. `'exclusive_activity_running'`, `'files_writing'`, `'files_writing_stalled'` and `'disk_space_insufficient'` (the drive the build writes on has less free than a run needs to start), as `ProtocolRunRefusedError` explains them, `'capture_location_unusable'` (the free space where the build would write cannot be read), `'image_unreadable'` (a source frame that is missing or will not decode), and `'names_exhausted'` (a cell count's results and every numbered name after them are taken), are the same facts.
 - `remedy`: The file writer's recovery, for `'files_writing_stalled'`; else None.
 
 `holder` and `holder_trigger` are published, so a REST problem
@@ -15975,6 +15975,7 @@ carries who holds the scope beside the words, as a run's start does.
 | `files_writing_stalled` | state | 409 |
 | `fit_impossible` | request | 422 |
 | `graph_incomplete` | request | 422 |
+| `image_unreadable` | request | 422 |
 | `invalid_path` | request | 422 |
 | `invalid_setting` | request | 422 |
 | `manifest_unreadable` | request | 422 |
@@ -15987,7 +15988,6 @@ carries who holds the scope beside the words, as a run's start does.
 | `output_outside_folder` | request | 422 |
 | `protocol_data_unreadable` | request | 422 |
 | `results_unreadable` | request | 422 |
-| `unreadable` | request | 422 |
 | `unsupported_source_format` | request | 422 |
 
 <a id="ProtocolAsksForStimulationError"></a>
@@ -16630,7 +16630,6 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-frame_size_unread"></a>`frame_size_unread` | refusal | state | REST 409 | Frame Size Unknown | [`PixelSizeUnknownError`](#PixelSizeUnknownError), [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
 | <a id="reason-frames_unstamped"></a>`frames_unstamped` | fault | -- | reported, never an answer | Recording Saved No Frames | -- |
 | <a id="reason-gain_range_inverted"></a>`gain_range_inverted` | refusal | request | REST 422 | Auto-Gain Range Inverted | [`ArgumentRefusedError`](#ArgumentRefusedError) |
-| <a id="reason-geometry"></a>`geometry` | refusal | request | reported, never an answer | Images Not One Size | -- |
 | <a id="reason-graph_incomplete"></a>`graph_incomplete` | refusal | request | REST 422 | Graph Not Set Up | [`PostProcessingRefusedError`](#PostProcessingRefusedError) |
 | <a id="reason-handle_shared"></a>`handle_shared` | refusal | request | REST 422, the server | Handle Shared | -- |
 | <a id="reason-hardware_disconnected"></a>`hardware_disconnected` | fault | -- | reported, never an answer | Protocol Failed | -- |
@@ -16645,6 +16644,8 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-hyperstacks_saving"></a>`hyperstacks_saving` | notice | -- | reported, never an answer | Saving Hyperstacks | -- |
 | <a id="reason-idempotency_key_reused"></a>`idempotency_key_reused` | refusal | request | REST 422, the server | Idempotency Key Reused | -- |
 | <a id="reason-image_save_failed"></a>`image_save_failed` | fault | -- | REST 500 | Image Save Failed | [`ImageSaveError`](#ImageSaveError) |
+| <a id="reason-image_unreadable"></a>`image_unreadable` | refusal | request | REST 422 | Image Not Readable | [`PostProcessingRefusedError`](#PostProcessingRefusedError) |
+| <a id="reason-images_not_one_shape"></a>`images_not_one_shape` | refusal | request | reported, never an answer | Images Not One Shape | -- |
 | <a id="reason-input_frames_not_one_size"></a>`input_frames_not_one_size` | fault | -- | reported, never an answer | Hyperstack Not Built | -- |
 | <a id="reason-installation_file_unusable"></a>`installation_file_unusable` | fault | -- | REST 500 | Installation File Unusable | [`InstallationFileError`](#InstallationFileError) |
 | <a id="reason-installation_only"></a>`installation_only` | refusal | request | REST 422 | Setting Not Changed | [`SettingRefusedError`](#SettingRefusedError) |
@@ -16841,7 +16842,6 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-turret_slot_reassigned"></a>`turret_slot_reassigned` | refusal | state | REST 409 | Turret Slot Reassigned | [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
 | <a id="reason-unexpected_error"></a>`unexpected_error` | fault | -- | reported, never an answer | Autofocus Failed | -- |
 | <a id="reason-unknown_save_encoding"></a>`unknown_save_encoding` | fault | -- | REST 500 | Capture Failed | [`CaptureFailedError`](#CaptureFailedError) |
-| <a id="reason-unreadable"></a>`unreadable` | refusal | request | REST 422 | Image Not Readable | [`PostProcessingRefusedError`](#PostProcessingRefusedError) |
 | <a id="reason-unreadable_input_frame"></a>`unreadable_input_frame` | fault | -- | reported, never an answer | Hyperstack Not Built | -- |
 | <a id="reason-unsupported_media_type"></a>`unsupported_media_type` | refusal | request | REST 415, the server | Unsupported Media Type | -- |
 | <a id="reason-unsupported_source_format"></a>`unsupported_source_format` | refusal | request | REST 422 | Source Format Not Supported | [`PostProcessingRefusedError`](#PostProcessingRefusedError) |

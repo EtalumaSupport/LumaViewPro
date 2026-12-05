@@ -829,7 +829,7 @@ def read_tiff_significant_bits(path: pathlib.Path) -> int:
     container-width scaling is the correct interpretation.
 
     Raises:
-        InputFramesUnusableError: ``'unreadable'``, the file cannot be
+        InputFramesUnusableError: ``'image_unreadable'``, the file cannot be
             decoded, or the depth it resolves to lies outside
             FRAME_DEPTH_BITS.
     """
@@ -841,7 +841,7 @@ def _unreadable(path: pathlib.Path, detail: str = '') -> InputFramesUnusableErro
     """The one refusal for a pixel file that is missing or will not decode, naming it."""
     return InputFramesUnusableError(
         f'Could not read image {path}{": " + detail if detail else ""}.',
-        'unreadable',
+        'image_unreadable',
         detail=detail or 'it will not decode as an image',
     )
 
@@ -874,7 +874,7 @@ def _open_saved_tiff(path: pathlib.Path):
     tifffile with whatever its parser hit first: a short header raises
     struct.error, a header with no page yet IndexError, and a page whose header
     tifffile has reserved but not yet filled in has no pixel type at all. The
-    readers promise ``InputFramesUnusableError('unreadable')`` for an
+    readers promise ``InputFramesUnusableError('image_unreadable')`` for an
     undecodable file -- a ValueError, which is what their callers catch to
     skip it -- so every such state is raised as that, naming the file, with
     tifffile's own error chained.
@@ -1005,7 +1005,7 @@ def load_pixels(
         and renders at its depth.
 
     Raises:
-        InputFramesUnusableError: ``'unreadable'``, the path does not exist,
+        InputFramesUnusableError: ``'image_unreadable'``, the path does not exist,
             the system will not read it, or the file cannot be decoded as an
             image (a ValueError).
     """
@@ -1041,7 +1041,7 @@ def load_pixels_with_timestamp(
         when the file states no per-frame capture time.
 
     Raises:
-        InputFramesUnusableError: ``'unreadable'``, as load_pixels, and for a
+        InputFramesUnusableError: ``'image_unreadable'``, as load_pixels, and for a
             record that does not parse, as read_file_record.
     """
     return _load_pixels_and_timestamp(
@@ -1143,7 +1143,7 @@ def read_image_geometry(path: pathlib.Path) -> tuple[tuple[int, ...], np.dtype]:
         (shape, dtype) of the stored array.
 
     Raises:
-        InputFramesUnusableError: ``'unreadable'``, the path does not exist,
+        InputFramesUnusableError: ``'image_unreadable'``, the path does not exist,
             the system will not read it, or the file cannot be decoded as an
             image (a ValueError).
     """
@@ -1455,7 +1455,7 @@ def read_file_record(path: pathlib.Path) -> dict | None:
         file does not state reads back as ``pixel_size_um`` None.
 
     Raises:
-        InputFramesUnusableError: ``'unreadable'``, the path does not exist,
+        InputFramesUnusableError: ``'image_unreadable'``, the path does not exist,
             the file cannot be opened or decoded (a ValueError), or its
             record states a fact that does not parse (a time that is no
             time, a scale that is no number).
@@ -1703,7 +1703,7 @@ def read_pixel_size_um(path: pathlib.Path) -> float | None:
     derived encoding of it for external readers.
 
     Raises:
-        InputFramesUnusableError: ``'unreadable'``, as read_file_record.
+        InputFramesUnusableError: ``'image_unreadable'``, as read_file_record.
     """
     record = read_file_record(path)
     return record.get('pixel_size_um') if record is not None else None
@@ -1919,7 +1919,7 @@ def require_uniform_geometry(
         operation: Verb phrase for the message, e.g. 'composite this well'.
 
     Raises:
-        InputFramesUnusableError: ``'geometry'``, the inputs do not all
+        InputFramesUnusableError: ``'images_not_one_shape'``, the inputs do not all
             share one (H, W).
     """
     shapes = [(label, tuple(array.shape[:2])) for label, array in labeled_arrays]
@@ -1929,7 +1929,7 @@ def require_uniform_geometry(
             f'Cannot {operation}: inputs were not stitched to one geometry '
             f'({detail}). Every channel / slice of a tile-group must be stitched '
             f'to the same canvas before it can be combined.',
-            'geometry',
+            'images_not_one_shape',
         )
 
 

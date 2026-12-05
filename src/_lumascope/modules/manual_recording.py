@@ -1230,9 +1230,9 @@ class ManualRecordingController:
 
 # Each reason a recording's frames cannot be used, as the hyperstack fault's.
 _HYPERSTACK_REASON_OF = {
-    'unreadable': 'unreadable_input_frame',
+    'image_unreadable': 'unreadable_input_frame',
     'mixed_pixel_types': 'mixed_input_pixel_types',
-    'geometry': 'input_frames_not_one_size',
+    'images_not_one_shape': 'input_frames_not_one_size',
 }
 if set(_HYPERSTACK_REASON_OF) != set(InputFramesUnusableError.titles):
     raise ImportError('every InputFramesUnusableError reason needs a hyperstack fault reason')

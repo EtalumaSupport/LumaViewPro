@@ -1476,5 +1476,5 @@ class TestAStitchFallsBackOnlyFromItsAlgorithmsOwnFailures:
         with pytest.raises(InputFramesUnusableError) as refused:
             channel_aware_stitcher(tmp_path, df, pixel_size_um=1.0, channel_colors=release_colors())
 
-        assert refused.value.reason == 'geometry'
+        assert refused.value.reason == 'images_not_one_shape'
         assert 'a.tiff 100x100' in str(refused.value) and 'b.tiff 100x100x3' in str(refused.value)

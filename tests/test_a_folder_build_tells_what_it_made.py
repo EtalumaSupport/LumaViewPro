@@ -382,7 +382,7 @@ def test_an_enhance_of_one_file_that_cannot_be_decoded_is_refused_as_the_count_r
     with pytest.raises(PostProcessingRefusedError) as count:
         read_cell_count_image(source)
 
-    assert enhance.value.reason == count.value.reason == 'unreadable'
+    assert enhance.value.reason == count.value.reason == 'image_unreadable'
     assert 'broken.tif' in str(enhance.value)
 
 

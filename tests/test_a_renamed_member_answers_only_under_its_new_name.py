@@ -308,6 +308,9 @@ RENAMED_REASONS = [
     ('merge_failed', 'merge_wrote_no_file', exceptions.CompositeFailedError),
     ('merge_error', 'merge_raised', exceptions.CompositeFailedError),
     ('cleanup_error', 'settling_raised', exceptions.CompositeFailedError),
+    ('geometry', 'images_not_one_shape', exceptions.InputFramesUnusableError),
+    ('unreadable', 'image_unreadable', exceptions.InputFramesUnusableError),
+    ('unreadable', 'image_unreadable', exceptions.PostProcessingRefusedError),
 ]
 
 

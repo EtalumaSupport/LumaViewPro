@@ -373,7 +373,9 @@ def test_frames_not_one_size_are_a_hyperstack_not_built_for_that_reason(
         tmp_path, recording_format=RecordingFormat.HYPERSTACK, post_processing=post_processing
     )
     reported = _record_reports(monkeypatch, manual_recording_module)
-    unusable = InputFramesUnusableError('Frame 2 is 640x480, not 1900x1900.', 'geometry')
+    unusable = InputFramesUnusableError(
+        'Frame 2 is 640x480, not 1900x1900.', 'images_not_one_shape'
+    )
 
     class _MixedSizesBuilder:
         # a stand-in by design: the simulated camera writes every frame of a

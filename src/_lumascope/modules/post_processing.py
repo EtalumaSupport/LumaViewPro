@@ -197,7 +197,7 @@ def read_cell_count_image(path: str | os.PathLike) -> CellCountImage:
     Raises:
         LiveFolderPathRefusedError: ``'path_not_found'``, nothing is at ``path``;
             ``'not_a_file'``, a folder is.
-        PostProcessingRefusedError: reason ``unreadable``; the file is not
+        PostProcessingRefusedError: reason ``image_unreadable``; the file is not
             an image, or the system will not read it, and the message names it.
     """
     path = path_utils.existing_file(path)
@@ -209,7 +209,7 @@ def read_cell_count_image(path: str | os.PathLike) -> CellCountImage:
     except ValueError as e:
         raise PostProcessingRefusedError(
             operation=CELL_COUNT_OPERATION,
-            reason='unreadable',
+            reason='image_unreadable',
             # The reader's refusal is a sentence of its own, its period kept.
             message=f'The image cannot be counted: {e}',
             detail=e.detail if isinstance(e, InputFramesUnusableError) else None,

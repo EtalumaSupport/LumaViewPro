@@ -2987,7 +2987,7 @@ class InputFramesUnusableError(Refusal, CaptureError, ValueError):
     """Frames handed to an image operation cannot be used, naming each frame.
 
     Raised by the image reader for a frame that is missing or will not
-    decode, by the canvas check for frames of different sizes, and by the
+    decode, by the canvas check for frames of different shapes, and by the
     hyperstack builder for frames whose pixel types cannot share one stack.
     A post-processing build answers it as the one group's failure and goes
     on with the others, so a damaged frame costs its group, not the run's
@@ -2995,8 +2995,9 @@ class InputFramesUnusableError(Refusal, CaptureError, ValueError):
     cannot read keeps doing so.
 
     Attributes:
-        reason: ``'unreadable'`` -- a frame is missing or will not decode;
-            ``'geometry'`` -- the frames are not all one size;
+        reason: ``'image_unreadable'`` -- a frame is missing or will not decode;
+            ``'images_not_one_shape'`` -- the frames are not all one shape:
+            their rows and columns differ, or a mono frame is beside a color one;
             ``'mixed_pixel_types'`` -- the frames' pixel types cannot share
             one output.
         detail: What is wrong with the one frame, without naming it ("Permission
@@ -3005,8 +3006,8 @@ class InputFramesUnusableError(Refusal, CaptureError, ValueError):
     """
 
     titles: ClassVar[dict[str, str]] = {
-        'unreadable': 'Image Not Readable',
-        'geometry': 'Images Not One Size',
+        'image_unreadable': 'Image Not Readable',
+        'images_not_one_shape': 'Images Not One Shape',
         'mixed_pixel_types': 'Images Not One Pixel Type',
     }
     causes: ClassVar[dict[str, RefusalCause | None]] = dict.fromkeys(titles, RefusalCause.REQUEST)
@@ -3070,9 +3071,8 @@ class PostProcessingRefusedError(Refusal, CaptureError):
             ``'graph_incomplete'`` -- a graph was asked for without a results
             file, an X axis and a Y axis. ``'invalid_path'`` -- no folder
             was given to process. ``'invalid_setting'`` -- a setting of the
-            build is not one it can use, such as no build chosen, an image
-            shape or scale that is not one, or a playback rate below 1 frame
-            per second. ``'manifest_unreadable'`` -- a recording's details
+            build is not one it can use: no build chosen, or a playback rate
+            below 1 frame per second. ``'manifest_unreadable'`` -- a recording's details
             file is there but cannot be opened, is not JSON, or holds a fact
             that is not its kind, so the video would build without the
             color and rate it records. ``'method_invalid'`` -- the cell-count method holds
@@ -3098,7 +3098,7 @@ class PostProcessingRefusedError(Refusal, CaptureError):
             (the drive the build writes on has less free than a run needs
             to start), as ``ProtocolRunRefusedError`` explains them,
             ``'capture_location_unusable'`` (the free space where the build
-            would write cannot be read), ``'unreadable'`` (a source frame
+            would write cannot be read), ``'image_unreadable'`` (a source frame
             that is missing or will not decode), and ``'names_exhausted'`` (a cell
             count's results and every numbered name after them are taken),
             are the same facts.
@@ -3135,7 +3135,7 @@ class PostProcessingRefusedError(Refusal, CaptureError):
         'output_outside_folder': RefusalCause.REQUEST,
         'protocol_data_unreadable': RefusalCause.REQUEST,
         'results_unreadable': RefusalCause.REQUEST,
-        'unreadable': RefusalCause.REQUEST,
+        'image_unreadable': RefusalCause.REQUEST,
         'unsupported_source_format': RefusalCause.REQUEST,
         'exclusive_activity_running': RefusalCause.STATE,
         'files_writing': RefusalCause.STATE,
@@ -3167,7 +3167,7 @@ class PostProcessingRefusedError(Refusal, CaptureError):
         'output_outside_folder': 'Output Outside Folder',
         'protocol_data_unreadable': 'Protocol Data Unreadable',
         'results_unreadable': 'Results File Unreadable',
-        'unreadable': InputFramesUnusableError.titles['unreadable'],
+        'image_unreadable': InputFramesUnusableError.titles['image_unreadable'],
         'unsupported_source_format': 'Source Format Not Supported',
         'exclusive_activity_running': ProtocolRunRefusedError.titles['exclusive_activity_running'],
         'files_writing': ProtocolRunRefusedError.titles['files_writing'],

@@ -531,15 +531,22 @@ def _a_waiter() -> concurrent.futures.Future:
 
 
 def _refuse_unusable_image_scale(pixel_size_um: float | None) -> None:
-    """Refuse an image scale a count could not measure at: not a positive number of microns."""
-    if pixel_size_um is not None and (not is_finite_number(pixel_size_um) or pixel_size_um <= 0):
-        raise PostProcessingRefusedError(
-            operation=PostProcessingOperation.CELL_COUNT,
-            reason='invalid_setting',
-            message=(
-                'pixel_size_um must be a positive number of microns per pixel, or None for an '
-                f'image that states no scale, not {pixel_size_um!r}.'
-            ),
+    """Refuse an image scale a count could not measure at: not a positive number of microns.
+
+    Raises:
+        ArgumentRefusedError: ``'not_a_number'``, ``pixel_size_um`` is NaN or
+            an infinity; ``'out_of_range'``, it is not above 0.
+    """
+    if pixel_size_um is None:
+        return
+    if not is_finite_number(pixel_size_um):
+        raise ArgumentRefusedError('not_a_number', argument='pixel_size_um', value=pixel_size_um)
+    if pixel_size_um <= 0:
+        raise ArgumentRefusedError(
+            'out_of_range',
+            argument='pixel_size_um',
+            value=pixel_size_um,
+            takes='above 0 um per pixel, or None for an image that states no scale',
         )
 
 
@@ -1358,7 +1365,7 @@ class PostProcessingAPI:
         Raises:
             LiveFolderPathRefusedError: ``'path_not_found'``, nothing is at
                 ``target``.
-            PostProcessingRefusedError: ``'unreadable'``, ``target`` is
+            PostProcessingRefusedError: ``'image_unreadable'``, ``target`` is
                 a file that is not an image Quick Enhance can read;
                 ``'no_images'``, a folder that holds no image file;
                 ``'no_data'``, a folder whose images are none it can read.
@@ -1526,9 +1533,10 @@ class PostProcessingAPI:
                 None when it states none.
 
         Raises:
-            PostProcessingRefusedError: ``'invalid_setting'``, ``shape``
-                is not an image's rows and columns, each at least one, or
-                ``pixel_size_um`` is not a positive number of um per pixel.
+            ArgumentRefusedError: ``'wrong_kind'``, ``shape`` is not an
+                image's rows and columns, each at least one;
+                ``'not_a_number'`` or ``'out_of_range'``, ``pixel_size_um``
+                is not a positive number of um per pixel.
         """
         from _lumascope.modules.post_processing import cell_count_scale, size_slider_stops
 
@@ -1536,13 +1544,11 @@ class PostProcessingAPI:
             len(shape) not in (2, 3)
             or not all(is_integer_number(side) and side >= 1 for side in shape)
         ):
-            raise PostProcessingRefusedError(
-                operation=PostProcessingOperation.CELL_COUNT,
-                reason='invalid_setting',
-                message=(
-                    "shape must be an image's rows and columns (and channels), each at "
-                    f'least 1, or None for no image, not {shape!r}.'
-                ),
+            raise ArgumentRefusedError(
+                'wrong_kind',
+                argument='shape',
+                value=shape,
+                takes="an image's rows and columns (and channels), each at least 1, or None",
             )
         _refuse_unusable_image_scale(pixel_size_um)
         pixels_per_um = cell_count_scale(method, pixel_size_um)
@@ -1590,12 +1596,13 @@ class PostProcessingAPI:
         Raises:
             PostProcessingRefusedError: ``'no_scale'``, the image is
                 counted in pixels and ``method`` bounds an area or a
-                perimeter, which are in um; ``'invalid_setting'``,
-                ``pixel_size_um`` is not a positive number of um per pixel.
+                perimeter, which are in um.
             ArgumentRefusedError: ``'out_of_range'``, the image's
                 ``significant_bits`` is outside 1 to 16, the depths a frame's
-                16-bit container holds; ``'channel_unknown'``, its ``channel``
-                is not one of this release's channels.
+                16-bit container holds, or ``pixel_size_um`` is not above 0;
+                ``'not_a_number'``, ``pixel_size_um`` is NaN or an infinity;
+                ``'channel_unknown'``, its ``channel`` is not one of this
+                release's channels.
             FrameDepthError: ``'frame_depth_exceeded'``, the image holds a value
                 above the significant bits it states, so it cannot be
                 scaled; a fault in what wrote it.
@@ -2164,7 +2171,7 @@ class PostProcessingAPI:
             if not image_utils.is_image(target):
                 raise PostProcessingRefusedError(
                     operation=QUICK_ENHANCE_OPERATION,
-                    reason='unreadable',
+                    reason='image_unreadable',
                     message=f'{target.name} is not an image Quick Enhance can read.',
                 )
             try:

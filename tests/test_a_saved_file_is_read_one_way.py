@@ -472,7 +472,7 @@ def test_an_unreadable_file_is_refused_and_a_file_with_no_record_answers_none(tm
     with pytest.raises(InputFramesUnusableError) as refused:
         image_utils.read_file_record(cut_short)
 
-    assert refused.value.reason == 'unreadable'
+    assert refused.value.reason == 'image_unreadable'
     assert image_utils.read_file_record(bare) is None
 
 
@@ -499,7 +499,7 @@ def test_a_record_whose_facts_do_not_parse_is_refused_by_both_record_readers(tmp
             try:
                 answer = read(path)
             except InputFramesUnusableError as refused:
-                if refused.reason != 'unreadable' or path.name not in str(refused):
+                if refused.reason != 'image_unreadable' or path.name not in str(refused):
                     misread.append(f'{read.__name__} {path.name}: {refused.reason}: {refused}')
             except Exception as other:  # the answer under test, recorded
                 misread.append(

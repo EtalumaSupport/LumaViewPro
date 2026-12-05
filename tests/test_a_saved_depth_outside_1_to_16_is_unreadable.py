@@ -8,7 +8,7 @@ type when the file states neither, and before this a depth past 16 sized
 ``convert_to_8bit``'s table at 2**depth entries (40 bits killed the process,
 a float32 file with no tag built 32 GB), 17 to about 30 rendered dark with
 no error, and a tag of 0 was read as no tag. Each is now refused where the
-file is read, as ``InputFramesUnusableError('unreadable')``, so every reader
+file is read, as ``InputFramesUnusableError('image_unreadable')``, so every reader
 of saved pixels refuses it alike. The files here are written with tifffile
 directly, as another program would write them; LVP's own writer cannot
 write them.
@@ -78,7 +78,7 @@ def _assert_unreadable_naming(reader, path, named):
     with pytest.raises(InputFramesUnusableError) as refused:
         reader(path)
 
-    assert refused.value.reason == 'unreadable'
+    assert refused.value.reason == 'image_unreadable'
     assert named in str(refused.value)
     assert path.name in str(refused.value)
 
@@ -117,7 +117,7 @@ def test_a_non_tiff_whose_pixels_are_wider_than_a_frame_is_unreadable(tmp_path):
     with pytest.raises(InputFramesUnusableError) as refused:
         image_utils.load_pixels(path)
 
-    assert refused.value.reason == 'unreadable'
+    assert refused.value.reason == 'image_unreadable'
     assert 'float32' in str(refused.value)
 
 

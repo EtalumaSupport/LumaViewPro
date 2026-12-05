@@ -202,7 +202,7 @@ class TestTheReader:
         with pytest.raises(InputFramesUnusableError) as refused:
             image_utils.load_pixels(frame, collapse_legacy_false_color=False)
 
-        assert refused.value.reason == 'unreadable'
+        assert refused.value.reason == 'image_unreadable'
         assert 'cut.tiff' in str(refused.value)
 
     _EVERY_READER: ClassVar[dict] = {
@@ -223,7 +223,11 @@ class TestTheReader:
                 read(path)
             except InputFramesUnusableError as refused:
                 told = str(refused)
-                if refused.reason != 'unreadable' or path.name not in told or words not in told:
+                if (
+                    refused.reason != 'image_unreadable'
+                    or path.name not in told
+                    or words not in told
+                ):
                     misread.append(f'{name}: {refused.reason}: {told}')
                 elif '[Errno' in told:
                     misread.append(f"{name}: in Python's rendering: {told}")
@@ -270,7 +274,7 @@ class TestTheReader:
         with pytest.raises(InputFramesUnusableError) as refused:
             image_utils.load_pixels(frame)
 
-        assert refused.value.reason == 'unreadable'
+        assert refused.value.reason == 'image_unreadable'
         assert frame.name in str(refused.value)
         assert 'Input/output error' in str(refused.value)
 
@@ -456,7 +460,7 @@ class TestAHyperstackLeavesNothingWhenRefused:
                 channel_colors=release_colors(),
             )
 
-        assert refused.value.reason == 'geometry'
+        assert refused.value.reason == 'images_not_one_shape'
         # Neither the output nor its temporary (named from it).
         assert [p.name for p in tmp_path.iterdir() if p.name.startswith('out.ome.tiff')] == []
 

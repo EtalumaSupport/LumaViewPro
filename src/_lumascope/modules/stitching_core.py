@@ -625,7 +625,7 @@ def channel_aware_stitcher(
         )
         raise InputFramesUnusableError(
             f'Cannot stitch these tiles: they are not all one size and kind ({detail}).',
-            'geometry',
+            'images_not_one_shape',
         )
     tile_shape = next(iter(shapes.values()))[:2]
     overlap = infer_stage_overlap(df, pixel_size_um=pixel_size_um, tile_shape=tile_shape)
