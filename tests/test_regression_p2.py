@@ -55,7 +55,7 @@ class TestAFRaceCondition:
 
         result = sweep(runner, sim_scope)
 
-        fine_resolution = sim_scope.objectives[AF_OBJECTIVE].autofocus_step_min_um
+        fine_resolution = sim_scope.objectives[AF_OBJECTIVE].min_autofocus_step_um
         assert asked[-2:] == [pytest.approx(result - fine_resolution), result], (
             'the last pass must issue the approach-from-below move and the '
             f'final best-focus move inline before run() returns; asked: {asked}'

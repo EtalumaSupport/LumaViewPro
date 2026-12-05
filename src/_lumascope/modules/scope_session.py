@@ -2745,7 +2745,7 @@ class ScopeSession:
         either, up to the camera's or the LED board's limit; past it the
         write sets the limit and tells it, ``'value_clamped'``. In-process
         only: a wire client reads the bounds in
-        ``scope.camera.setting_limits`` and ``scope.capabilities.led_max_ma``.
+        ``scope.camera.setting_limits`` and ``scope.capabilities.max_led_ma``.
         The illumination maximum is None for a channel with no LED on this
         scope; the camera's maxima are None while its range is not known
         (``CameraAPI.setting_limits`` raises), and the illumination maximum
@@ -2767,7 +2767,7 @@ class ScopeSession:
         return config_helpers.channel_slider_maxima(
             channel,
             exposure_cap_ms=None if limits is None else limits.max_exposure_ms,
-            illumination_cap_ma=capabilities.led_max_ma if lit else None,
+            illumination_cap_ma=capabilities.max_led_ma if lit else None,
             gain_limits=limits,
         )
 
@@ -5500,7 +5500,7 @@ class ScopeSession:
         A float, as the setting holds a current, whatever the board declares
         its maximum as.
         """
-        return float(cap_stored_value(current_ma, None, self.scope.capabilities.led_max_ma)[1])
+        return float(cap_stored_value(current_ma, None, self.scope.capabilities.max_led_ma)[1])
 
     def _store_channel_fields(self, fields: Mapping[str, Mapping[str, object]]) -> None:
         """The one channel write for fields no camera or LED takes (an acquire mode, a focus): judged, then stored.
@@ -6238,7 +6238,7 @@ class ScopeSession:
         board, for current. A wire client asks per value: ``channel_settings``
         against ``scope.camera.applied_gain_db_for`` and
         ``applied_exposure_ms_for`` (``capped``), and ``illumination_ma``
-        against ``scope.capabilities.led_max_ma``.
+        against ``scope.capabilities.max_led_ma``.
 
         Raises:
             Nothing.
@@ -6264,8 +6264,8 @@ class ScopeSession:
                 ('exposure_ms', limits.min_exposure_ms, limits.max_exposure_ms),
             )
         )
-        led_max_ma = self.scope.capabilities.led_max_ma
-        led_bounds = () if led_max_ma is None else (('illumination_ma', None, led_max_ma),)
+        max_led_ma = self.scope.capabilities.max_led_ma
+        led_bounds = () if max_led_ma is None else (('illumination_ma', None, max_led_ma),)
         capped: list[tuple[str, str, float, float]] = []
         with self.settings_lock:
             for record in self.scope.channel_identity.channels:

@@ -1389,7 +1389,7 @@ class ProtocolsAPI:
         next, larger camera.
 
         The camera's range is the one it holds now (``camera.setting_limits``),
-        the LED board's maximum is ``capabilities.led_max_ma``; an end the
+        the LED board's maximum is ``capabilities.max_led_ma``; an end the
         hardware does not declare narrows nothing.
 
         A consult seam, not part of the L2 API surface: an L2 caller meets
@@ -1422,7 +1422,7 @@ class ProtocolsAPI:
                     limits.min_exposure_ms if limits else None,
                     limits.max_exposure_ms if limits else None,
                 ),
-                'illumination_ma': (None, self._scope.capabilities.led_max_ma),
+                'illumination_ma': (None, self._scope.capabilities.max_led_ma),
                 'sum': (None, SUM_COUNT_RANGE[1]),
             }
         )

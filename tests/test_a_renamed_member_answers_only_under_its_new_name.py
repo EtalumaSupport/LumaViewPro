@@ -22,14 +22,18 @@ PROTOCOL = '<protocol>'
 
 
 def _cell_count_method(threshold: str, area: str, perimeter: str, intensity: str) -> dict:
-    """The default cell-count method as a wire client sends it, its fields under the given names."""
+    """The default cell-count method as a wire client sends it, its fields under the given names.
+
+    ``intensity`` is the intensity filters' name with ``{}`` where its
+    statistic goes (``min``, ``mean``, ``max``).
+    """
     filters = {
         area: {'min': None, 'max': None},
         perimeter: {'min': None, 'max': None},
         'sphericity': {'min': 0.0, 'max': 1.0},
     }
     for which in ('min', 'mean', 'max'):
-        filters[f'intensity_{which}{intensity}'] = {'min': 0, 'max': 100}
+        filters[intensity.format(which)] = {'min': 0, 'max': 100}
     return {'pixels_per_um': None, 'fluorescent_mode': True, threshold: 20, 'filters': filters}
 
 
@@ -196,12 +200,41 @@ RENAMED = [
     (
         'POST',
         'post_processing/save_cell_count_method',
-        {'method': _cell_count_method('threshold', 'area', 'perimeter', ''), 'path': 'cells.json'},
-        'post_processing/save_cell_count_method',
         {
-            'method': _cell_count_method('threshold_pct', 'area_um2', 'perimeter_um', '_pct'),
+            'method': _cell_count_method('threshold', 'area', 'perimeter', 'intensity_{}'),
             'path': 'cells.json',
         },
+        'post_processing/save_cell_count_method',
+        {
+            'method': _cell_count_method(
+                'threshold_pct', 'area_um2', 'perimeter_um', '{}_intensity_pct'
+            ),
+            'path': 'cells.json',
+        },
+    ),
+    (
+        'POST',
+        'post_processing/save_cell_count_method',
+        {
+            'method': _cell_count_method(
+                'threshold_pct', 'area_um2', 'perimeter_um', 'intensity_{}_pct'
+            ),
+            'path': 'cells.json',
+        },
+        'post_processing/save_cell_count_method',
+        {
+            'method': _cell_count_method(
+                'threshold_pct', 'area_um2', 'perimeter_um', '{}_intensity_pct'
+            ),
+            'path': 'cells.json',
+        },
+    ),
+    (
+        'GET',
+        'scope/motion/safe_max_z_um',
+        {'objective_id': '10x Oly'},
+        'scope/motion/max_safe_z_um',
+        {'objective_id': '10x Oly'},
     ),
     (
         'POST',
@@ -235,16 +268,31 @@ RENAMED = [
     ),
 ]
 
-# (route, the keys from the answer's top to the record, old key, new key):
-# a renamed field of a record a GET answers.
+# (route, its query, the keys from the answer's top to the record, old
+# key, new key): a renamed field of a record a GET answers.
+OBJECTIVE = {'objective_id': '10x Oly'}
+CELL_FILTERS = ('post_processing/default_cell_count_method', {}, ('filters',))
 RENAMED_KEYS = [
-    ('scope/camera/setting_limits', (), 'gain_min_db', 'min_gain_db'),
-    ('scope/camera/setting_limits', (), 'gain_max_db', 'max_gain_db'),
-    ('scope/camera/setting_limits', (), 'analog_gain_max_db', 'max_analog_gain_db'),
-    ('scope/camera/setting_limits', (), 'exposure_min_ms', 'min_exposure_ms'),
-    ('scope/camera/setting_limits', (), 'exposure_max_ms', 'max_exposure_ms'),
-    ('scope/capabilities', ('camera_limits',), 'frame_min', 'min_frame'),
-    ('scope/capabilities', ('camera_limits',), 'frame_max', 'max_frame'),
+    ('scope/camera/setting_limits', {}, (), 'gain_min_db', 'min_gain_db'),
+    ('scope/camera/setting_limits', {}, (), 'gain_max_db', 'max_gain_db'),
+    ('scope/camera/setting_limits', {}, (), 'analog_gain_max_db', 'max_analog_gain_db'),
+    ('scope/camera/setting_limits', {}, (), 'exposure_min_ms', 'min_exposure_ms'),
+    ('scope/camera/setting_limits', {}, (), 'exposure_max_ms', 'max_exposure_ms'),
+    ('scope/capabilities', {}, ('camera_limits',), 'frame_min', 'min_frame'),
+    ('scope/capabilities', {}, ('camera_limits',), 'frame_max', 'max_frame'),
+    (
+        'scope/capabilities',
+        {},
+        (),
+        'camera_max_significant_bits',
+        'max_camera_significant_bits',
+    ),
+    ('scope/capabilities', {}, (), 'led_max_ma', 'max_led_ma'),
+    ('scope/objective', OBJECTIVE, (), 'autofocus_step_min_um', 'min_autofocus_step_um'),
+    ('scope/objective', OBJECTIVE, (), 'autofocus_step_max_um', 'max_autofocus_step_um'),
+    (*CELL_FILTERS, 'intensity_min_pct', 'min_intensity_pct'),
+    (*CELL_FILTERS, 'intensity_mean_pct', 'mean_intensity_pct'),
+    (*CELL_FILTERS, 'intensity_max_pct', 'max_intensity_pct'),
 ]
 
 
@@ -294,8 +342,8 @@ def test_each_renamed_name_answers_and_its_old_name_is_refused(client):
 
 def test_each_renamed_field_is_answered_under_its_new_key_only(client):
     wrong = []
-    for route, path, old, new in RENAMED_KEYS:
-        record = _send(client, 'GET', route, {}).json()
+    for route, query, path, old, new in RENAMED_KEYS:
+        record = _send(client, 'GET', route, query).json()
         for key in path:
             record = record[key]
         if new not in record or old in record:

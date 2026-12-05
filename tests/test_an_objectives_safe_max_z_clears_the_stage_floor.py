@@ -1,7 +1,7 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
 """An objective's safe maximum Z keeps its top 1 mm below the stage floor.
 
-`MotionAPI.safe_max_z_um` is the highest Z LVP drives to on its own with an
+`MotionAPI.max_safe_z_um` is the highest Z LVP drives to on its own with an
 objective mounted (the bound a focus scan climbs to): the stage floor's
 focus, from the unit's motor config (4 mm on the EL-0940 scopes, 2 mm on
 the LS720), plus the objective's working distance, less 1 mm, and never
@@ -62,7 +62,7 @@ def test_each_objectives_safe_max_z_on_each_board(make_session):
     motion = {model: make_session(model).scope.motion for model in ('LS850T', 'LS720')}
 
     answered = {
-        (model, objective): motion[model].safe_max_z_um(objective)
+        (model, objective): motion[model].max_safe_z_um(objective)
         for model, objective in SAFE_MAX_Z_UM
     }
 
@@ -80,14 +80,14 @@ def test_the_floor_focus_is_the_units_own_on_each_board(make_session):
 def test_the_units_floor_moves_every_safe_max_z_with_it(make_session):
     motion = make_session('LS850T', board_block={'Z Focus on Stage Floor': {'Z': 5.0}}).scope.motion
 
-    assert motion.safe_max_z_um('40x Meiji') == pytest.approx(6800.0)
+    assert motion.max_safe_z_um('40x Meiji') == pytest.approx(6800.0)
 
 
 def test_an_objective_the_catalogue_lacks_is_refused(make_session):
     motion = make_session('LS850T').scope.motion
 
     with pytest.raises(CatalogNameRefusedError) as refused:
-        motion.safe_max_z_um('7x Imaginary')
+        motion.max_safe_z_um('7x Imaginary')
 
     assert refused.value.reason == 'objective_not_in_catalog'
 
@@ -107,7 +107,7 @@ def test_a_scope_with_no_z_has_no_safe_max_z_and_no_floor(make_session):
     motion = make_session('LS620').scope.motion
 
     with pytest.raises(HardwareCommandRefusedError) as refused:
-        motion.safe_max_z_um('10x Oly')
+        motion.max_safe_z_um('10x Oly')
     with pytest.raises(HardwareCommandRefusedError) as no_floor:
         _ = motion.floor_focus_z_um
 

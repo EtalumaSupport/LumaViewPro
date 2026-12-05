@@ -3,7 +3,7 @@
 maximum, answered, and told once; one below zero is refused.
 
 Before, ``led_on`` and ``led_on_by_address`` refused a current above
-``capabilities.led_max_ma`` while a channel's stored current above it was
+``capabilities.max_led_ma`` while a channel's stored current above it was
 set at the maximum by the channel write, so one number met two rules by the
 door it came in. Now the one LED judge (``IlluminationAPI._judge_light``)
 commands the maximum, and the two members a caller hands a current to report
@@ -28,7 +28,7 @@ def _lit_ma(scope, address):
 
 def test_a_channel_lit_above_the_maximum_is_lit_at_it_and_told(sim_scope, centre_posts):
     illumination = sim_scope.illumination
-    maximum = sim_scope.capabilities.led_max_ma
+    maximum = sim_scope.capabilities.max_led_ma
 
     assert illumination.led_on(LED0, maximum + 500) == pytest.approx(maximum)
 
@@ -41,7 +41,7 @@ def test_a_channel_lit_above_the_maximum_is_lit_at_it_and_told(sim_scope, centre
 
 def test_an_address_lit_above_the_maximum_is_lit_at_it_and_told(sim_scope, centre_posts):
     illumination = sim_scope.illumination
-    maximum = sim_scope.capabilities.led_max_ma
+    maximum = sim_scope.capabilities.max_led_ma
     address = illumination.led_address_of(LED0)
 
     assert illumination.led_on_by_address(address, maximum + 1) == pytest.approx(maximum)
@@ -59,7 +59,7 @@ def test_an_address_lit_above_the_maximum_is_lit_at_it_and_told(sim_scope, centr
 
 def test_a_light_at_the_maximum_is_told_nothing(sim_scope, centre_posts):
     illumination = sim_scope.illumination
-    maximum = sim_scope.capabilities.led_max_ma
+    maximum = sim_scope.capabilities.max_led_ma
 
     assert illumination.led_on(LED0, maximum) == pytest.approx(maximum)
 

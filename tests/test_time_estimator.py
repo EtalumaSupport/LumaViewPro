@@ -87,8 +87,8 @@ def _valid_step(**overrides) -> dict:
 OBJ_10X = objective(
     magnification=10,
     focal_length_mm=18.0,
-    autofocus_step_min_um=8.0,
-    autofocus_step_max_um=36.0,
+    min_autofocus_step_um=8.0,
+    max_autofocus_step_um=36.0,
     autofocus_half_range_um=75.0,
 )
 
@@ -197,7 +197,7 @@ class TestAutofocusEstimation:
 
     def test_af_zero_range_returns_zero(self):
         estimator = ProtocolTimeEstimator(ObjectiveLoader())
-        obj = objective(autofocus_half_range_um=0, autofocus_step_max_um=0, autofocus_step_min_um=0)
+        obj = objective(autofocus_half_range_um=0, max_autofocus_step_um=0, min_autofocus_step_um=0)
         t = estimator._estimate_autofocus(obj, exposure_s=0.05)
         assert t == 0.0
 

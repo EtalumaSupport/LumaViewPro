@@ -6466,7 +6466,7 @@ class TestTimeoutParamNamesUseSecondSuffix:
 
 class TestLedMaxMaCanonicalHomeIsCapabilities:
     """`Lumascope.LED_MAX_MA` was a class constant that duplicated
-    `capabilities.led_max_ma` (same value, two SoTs). The class constant is
+    `capabilities.max_led_ma` (same value, two SoTs). The class constant is
     retired, and the capability is not a constant at all: it is whatever
     the connected LED driver publishes through `max_ma()`."""
 
@@ -6475,11 +6475,11 @@ class TestLedMaxMaCanonicalHomeIsCapabilities:
 
         assert not hasattr(Lumascope, 'LED_MAX_MA'), (
             'Lumascope.LED_MAX_MA must be retired per audit #38; '
-            'callers read scope.capabilities.led_max_ma instead.'
+            'callers read scope.capabilities.max_led_ma instead.'
         )
 
     def test_capabilities_led_max_ma_is_the_drivers_answer(self, sim_scope):
-        assert sim_scope.capabilities.led_max_ma == sim_scope._led_driver.max_ma()
+        assert sim_scope.capabilities.max_led_ma == sim_scope._led_driver.max_ma()
 
 
 class TestRuntimeStateSetObjective:

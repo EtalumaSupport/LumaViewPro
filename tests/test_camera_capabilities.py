@@ -126,7 +126,7 @@ class TestScopeCapabilitiesIntegration:
         caps = capabilities_of(self._stub_camera())
         assert caps.camera_is_color is False
         assert caps.buffer_bit_depth == 16
-        assert caps.camera_max_significant_bits == 8
+        assert caps.max_camera_significant_bits == 8
 
     def test_an_8bit_buffer_camera_surfaces_8(self):
         caps = capabilities_of(self._stub_camera(native_bit_depth=8))
@@ -146,7 +146,7 @@ class TestScopeCapabilitiesIntegration:
         caps = capabilities_of(None)
         assert caps.camera_is_color is False
         assert caps.buffer_bit_depth == 16
-        assert caps.camera_max_significant_bits is None
+        assert caps.max_camera_significant_bits is None
         assert caps.camera_supports_black_level is False
 
 

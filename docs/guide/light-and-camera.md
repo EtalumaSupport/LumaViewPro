@@ -29,7 +29,7 @@ by its key, from `scope.channel_identity`.
 answers the current commanded ([Intent and what was delivered](concepts.md#intent-and-what-was-delivered)).
 `led_off(channel)` and `leds_off()` turn them off. A current above zero but
 below one of the board's steps is raised to one step, and one above the board's
-ceiling, `scope.capabilities.led_max_ma`, is lit at the ceiling and reported
+ceiling, `scope.capabilities.max_led_ma`, is lit at the ceiling and reported
 (`'value_clamped'`). One below zero is refused
 (`'out_of_range'`). A channel this scope lacks, or one with no LED
 (`Lumi`), is refused `'not_on_this_scope'`. One the release does not know is

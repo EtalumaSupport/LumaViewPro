@@ -326,15 +326,15 @@ class AutofocusRunner:
 
         numbers = (
             self._objective.autofocus_half_range_um,
-            self._objective.autofocus_step_max_um,
-            self._objective.autofocus_step_min_um,
+            self._objective.max_autofocus_step_um,
+            self._objective.min_autofocus_step_um,
         )
         if from_the_floor:
             # A Find focus run sweeps from the floor to the objective's safe
             # maximum, whatever Z the stage stands at; the run's start
             # refused an objective with no room between them.
             motion = self._scope.motion
-            self._bounds = SweepBounds(motion.floor_focus_z_um, motion.safe_max_z_um(objective_id))
+            self._bounds = SweepBounds(motion.floor_focus_z_um, motion.max_safe_z_um(objective_id))
             self._passes = find_focus_passes(self._bounds, *numbers)
             center = (self._bounds.floor_um + self._bounds.ceiling_um) / 2
         else:

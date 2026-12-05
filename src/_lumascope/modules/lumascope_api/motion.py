@@ -2236,7 +2236,7 @@ class MotionAPI:
         return AxisLimits(min_um=float(limits['min']), max_um=float(limits['max']))
 
     @api(reads=True)
-    def safe_max_z_um(self, objective_id: str) -> float:
+    def max_safe_z_um(self, objective_id: str) -> float:
         """The highest Z, in um, LVP drives to on its own with ``objective_id`` mounted.
 
         At this Z the objective's top is still 1 mm below the stage floor.
@@ -2261,7 +2261,7 @@ class MotionAPI:
                 ``'axis_absent'``, no motor controller or no Z; a scope
                 that cannot move Z has no height to answer with.
         """
-        self.refuse_absent('safe_max_z_um', 'Z')
+        self.refuse_absent('max_safe_z_um', 'Z')
         objective = self._scope.objective_helper.get_objective_info(objective_id)
         top_clear_um = (
             self.floor_focus_z_um
@@ -2278,7 +2278,7 @@ class MotionAPI:
         The unit's calibration from its motor config (4 mm on the EL-0940
         scopes, 2 mm on the LS720), a commanded Z after the home. Nothing
         to focus on lies below it, so a focus search starts here, and
-        ``safe_max_z_um`` counts every objective's clearance from it.
+        ``max_safe_z_um`` counts every objective's clearance from it.
 
         Raises:
             HardwareCommandRefusedError: ``'not_connected'`` or

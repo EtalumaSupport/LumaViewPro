@@ -278,7 +278,7 @@ def layer_max_exposure_ms(camera_max_ms: float, layer: str) -> float:
     camera capped at ``camera_max_ms``."""
     return channel_slider_maxima(
         layer, exposure_cap_ms=camera_max_ms, illumination_cap_ma=None, gain_limits=None
-    ).slider_max_exposure_ms
+    ).exposure_ms
 
 
 class TestManualExposurePolicy:

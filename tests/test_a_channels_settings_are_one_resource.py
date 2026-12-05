@@ -121,7 +121,7 @@ def test_a_sum_above_100_frames_is_stored_at_100_and_told(session, centre_posts)
 def test_an_illumination_above_the_led_board_is_stored_at_its_maximum_and_told(
     session, centre_posts
 ):
-    board_max = session.scope.capabilities.led_max_ma
+    board_max = session.scope.capabilities.max_led_ma
 
     answered = session.set_channel_settings('BF', gain_db=4.0, illumination_ma=board_max + 1)
 
@@ -132,7 +132,7 @@ def test_an_illumination_above_the_led_board_is_stored_at_its_maximum_and_told(
 
 
 def test_a_stimulation_current_above_the_led_board_is_stored_at_its_maximum(session, centre_posts):
-    board_max = session.scope.capabilities.led_max_ma
+    board_max = session.scope.capabilities.max_led_ma
 
     session.set_channel_settings(STIM_CHANNEL, stim_illumination_ma=board_max + 1)
 

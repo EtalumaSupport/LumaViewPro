@@ -28,7 +28,7 @@ from tests.test_a_command_for_absent_motion_hardware_is_refused import (
 def test_each_maximum_is_the_parts_cap_narrowed_to_the_layers_ceiling(make_session):
     session = make_session('LS850')
     caps = session.scope.capabilities
-    camera_ms, board_ma = session.scope.camera.setting_limits.max_exposure_ms, caps.led_max_ma
+    camera_ms, board_ma = session.scope.camera.setting_limits.max_exposure_ms, caps.max_led_ma
     # The ceilings (scopes.json) sit under the simulated parts' caps for BF
     # and above them for fluorescence; luminescence has none and no LED.
     assert (camera_ms, board_ma) == (1000.0, 1000)
@@ -55,11 +55,11 @@ def test_with_no_led_board_every_illumination_maximum_is_none(make_session, monk
     monkeypatch.setattr(
         session.scope,
         'capabilities',
-        dataclasses.replace(session.scope.capabilities, led_max_ma=None, led_addresses=None),
+        dataclasses.replace(session.scope.capabilities, max_led_ma=None, led_addresses=None),
     )
 
     assert session.channel_slider_maxima('BF') == ChannelSliderMaxima(50.0, None, 48.0)
-    assert session.channel_slider_maxima(LED0).slider_max_illumination_ma is None
+    assert session.channel_slider_maxima(LED0).illumination_ma is None
 
 
 def test_a_channel_with_no_led_on_this_scope_has_no_illumination_maximum(make_session):
@@ -67,7 +67,7 @@ def test_a_channel_with_no_led_on_this_scope_has_no_illumination_maximum(make_se
     session = make_session('LS560')
     assert session.scope.channel_identity.find(LED0) is None
 
-    assert session.channel_slider_maxima(LED0).slider_max_illumination_ma is None
+    assert session.channel_slider_maxima(LED0).illumination_ma is None
 
 
 def test_an_unknown_channel_is_refused(make_session):
@@ -78,7 +78,7 @@ def test_an_unknown_channel_is_refused(make_session):
 
 def test_a_typed_exposure_above_the_slider_maximum_is_accepted(make_session):
     session = make_session('LS850')
-    slider_max = session.channel_slider_maxima('BF').slider_max_exposure_ms
+    slider_max = session.channel_slider_maxima('BF').exposure_ms
 
     session.scope.camera.set_exposure_ms(slider_max * 4)
 

@@ -572,9 +572,9 @@ class CellCountControls(BoxLayout):
         self._show_size_filters()
         for slider_id, bounds in (
             ('slider_cell_count_sphericity_id', filters.sphericity),
-            ('slider_cell_count_min_intensity_id', filters.intensity_min_pct),
-            ('slider_cell_count_mean_intensity_id', filters.intensity_mean_pct),
-            ('slider_cell_count_max_intensity_id', filters.intensity_max_pct),
+            ('slider_cell_count_min_intensity_id', filters.min_intensity_pct),
+            ('slider_cell_count_mean_intensity_id', filters.mean_intensity_pct),
+            ('slider_cell_count_max_intensity_id', filters.max_intensity_pct),
         ):
             self.ids[slider_id].value = (bounds.min, bounds.max)
         self._regenerate_image_preview()
@@ -739,7 +739,7 @@ class CellCountControls(BoxLayout):
         lo = self.ids['slider_cell_count_min_intensity_id'].value[0]
         hi = self.ids['slider_cell_count_min_intensity_id'].value[1]
         gui_logger.slider('CELL_COUNT_MIN_INTENSITY_RANGE', f'{lo}-{hi}')
-        self._take_filter('intensity_min_pct', lo, hi)
+        self._take_filter('min_intensity_pct', lo, hi)
 
         if self.ENABLE_PREVIEW_AUTO_REFRESH:
             self._regenerate_image_preview()
@@ -748,7 +748,7 @@ class CellCountControls(BoxLayout):
         lo = self.ids['slider_cell_count_mean_intensity_id'].value[0]
         hi = self.ids['slider_cell_count_mean_intensity_id'].value[1]
         gui_logger.slider('CELL_COUNT_MEAN_INTENSITY_RANGE', f'{lo}-{hi}')
-        self._take_filter('intensity_mean_pct', lo, hi)
+        self._take_filter('mean_intensity_pct', lo, hi)
 
         if self.ENABLE_PREVIEW_AUTO_REFRESH:
             self._regenerate_image_preview()
@@ -757,7 +757,7 @@ class CellCountControls(BoxLayout):
         lo = self.ids['slider_cell_count_max_intensity_id'].value[0]
         hi = self.ids['slider_cell_count_max_intensity_id'].value[1]
         gui_logger.slider('CELL_COUNT_MAX_INTENSITY_RANGE', f'{lo}-{hi}')
-        self._take_filter('intensity_max_pct', lo, hi)
+        self._take_filter('max_intensity_pct', lo, hi)
 
         if self.ENABLE_PREVIEW_AUTO_REFRESH:
             self._regenerate_image_preview()

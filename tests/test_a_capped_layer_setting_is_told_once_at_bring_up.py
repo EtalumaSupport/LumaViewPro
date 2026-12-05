@@ -109,7 +109,7 @@ def test_a_saved_current_above_the_led_board_is_kept_lit_at_the_maximum_and_told
     heard = []
     session = _session(tmp_path, heard, BF={'illumination_ma': 5000.0})
     try:
-        maximum = session.scope.capabilities.led_max_ma
+        maximum = session.scope.capabilities.max_led_ma
         assert maximum < 5000.0, 'the test needs a board below the saved current'
         (notice,) = _notices(heard)
         assert notice.message == str(

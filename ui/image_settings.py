@@ -231,7 +231,7 @@ class ImageSettings(BoxLayout):
             channel_control.ids['exp_slider'].step = 1.0  # Integer steps only
 
         for channel in common_utils.get_channels():
-            maximum = session.channel_slider_maxima(channel).slider_max_exposure_ms
+            maximum = session.channel_slider_maxima(channel).exposure_ms
             if maximum is not None:
                 self.channel_control_lookup(channel=channel).ids['exp_slider'].max = maximum
 
@@ -248,7 +248,7 @@ class ImageSettings(BoxLayout):
         """
         session = _app_ctx.ctx.session
         for channel in common_utils.get_channels():
-            maximum = session.channel_slider_maxima(channel).slider_max_gain_db
+            maximum = session.channel_slider_maxima(channel).gain_db
             if maximum is not None:
                 self.channel_control_lookup(channel=channel).ids['gain_slider'].max = maximum
 
@@ -261,7 +261,7 @@ class ImageSettings(BoxLayout):
         """
         session = _app_ctx.ctx.session
         for channel in common_utils.get_channels():
-            maximum = session.channel_slider_maxima(channel).slider_max_illumination_ma
+            maximum = session.channel_slider_maxima(channel).illumination_ma
             if maximum is not None:
                 self.channel_control_lookup(channel=channel).ids['ill_slider'].max = maximum
 

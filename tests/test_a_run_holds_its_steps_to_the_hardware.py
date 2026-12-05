@@ -103,7 +103,7 @@ def test_an_exposure_above_the_camera_maximum_runs_at_it(executor, scope, tmp_pa
 
 
 def test_an_illumination_above_the_led_board_runs_at_its_maximum(executor, scope, tmp_path):
-    cap = scope.capabilities.led_max_ma
+    cap = scope.capabilities.max_led_ma
 
     plan = _prepare(executor, _steps(illumination_ma=cap + 1), tmp_path)
 
@@ -120,7 +120,7 @@ def test_a_sum_above_100_runs_at_100_as_a_whole_number(executor, scope, tmp_path
 
 
 def test_values_within_every_limit_are_left_as_they_are(executor, scope, tmp_path):
-    cap = scope.capabilities.led_max_ma
+    cap = scope.capabilities.max_led_ma
     gain_max = scope.camera.setting_limits.max_gain_db
 
     plan = _prepare(
@@ -181,7 +181,7 @@ def _header_rows(path) -> int:
 
 def test_autofocus_all_steps_runs_a_step_above_the_led_board(tmp_path):
     with open_composite_session(headless_settings(tmp_path)) as (session, runner):
-        cap = session.scope.capabilities.led_max_ma
+        cap = session.scope.capabilities.max_led_ma
         step = _step('too_bright', 0, x=20.0, gain=1.0)
         step['Illumination'] = float(cap + 1)
         protocol = _protocol([step])
