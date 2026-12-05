@@ -105,6 +105,8 @@ def test_the_protocol_panel_edits_saves_runs_and_stops_through_the_session():
                 'Enable Z-Stack',
                 'Use the Z-stack settings in Objective Control\nwhen New or Add makes steps',
             ),
+            # Engineering mode's switch, at the section's foot.
+            ('QCheckBox', 'Disable image saving', ''),
         ]
         assert [tuple(row) for row in report['footer_controls']] == [
             (
@@ -164,6 +166,9 @@ def test_the_protocol_panel_edits_saves_runs_and_stops_through_the_session():
         # The run's end is the engine's to tell; one that ended as asked is told nothing.
         assert report['scan_status'] == 'completed' and report['scan_outcomes'] == []
         assert len(report['scan_files']) == 2
+        # With Disable image saving ticked, a scan runs to its end and writes nothing (P57).
+        assert report['unsaved_scan_status'] == 'completed'
+        assert report['files_after_unsaved_scan'] == 2
         assert report['held_frames'] and all(
             held['channel'] == 'BF' for held in report['held_frames']
         )

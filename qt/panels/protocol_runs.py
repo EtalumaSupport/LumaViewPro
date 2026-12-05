@@ -220,12 +220,13 @@ class ProtocolRuns(QWidget):
         # The panel's protocol's file names the run; the copy has none.
         shown = panel.protocol.file_path
         sequence_name = '' if shown is None else shown.name
+        enable_image_saving = not panel.saving_disabled
 
         def _start_run() -> None:
             self._started[trigger] = start(
                 protocol,
                 sequence_name=sequence_name,
-                enable_image_saving=True,
+                enable_image_saving=enable_image_saving,
                 events=events,
             )
 

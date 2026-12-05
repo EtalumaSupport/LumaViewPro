@@ -45,7 +45,14 @@ def test_a_scope_with_no_stage_and_no_focus_offers_no_tiling_labware_or_focus_ro
                 ]
 
             words = shown_words(section.widget)
-            for absent in ('Tiling', 'Focus', 'Z-Stacking', 'Enable Z-Stack'):
+            # Disable image saving too: it is engineering mode's alone.
+            for absent in (
+                'Tiling',
+                'Focus',
+                'Z-Stacking',
+                'Enable Z-Stack',
+                'Disable image saving',
+            ):
                 assert absent not in words
             assert not panel.labware.isVisibleTo(section.widget)
             assert panel.tiling.currentText() == '1x1'

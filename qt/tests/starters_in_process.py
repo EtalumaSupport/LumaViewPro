@@ -21,6 +21,8 @@ import qt.testing as testing  # before the API's first import, so its logs go to
 _INSTALLATION = testing.make_installation(prefix='lvp_qt_starters_')
 testing.enter(_INSTALLATION)
 
+import dataclasses  # noqa: E402
+
 import pytest  # noqa: E402
 from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
@@ -86,7 +88,8 @@ def test_every_starter_pressed_off_a_refused_edit_starts_nothing(session, monkey
     # Objective Control's two focus buttons and its z-stack, the starters outside these two panels.
     autofocus = FocusButton(panel_context(session), AUTOFOCUS)
     find_focus = FocusButton(panel_context(session), FIND_FOCUS)
-    zstack = ZStack(panel_context(session))
+    # The z-stack reads the protocol section's engineering switch through its editor.
+    zstack = ZStack(dataclasses.replace(panel_context(session), protocol_editor=lambda: protocol))
     layout.addWidget(capture)
     layout.addWidget(autofocus)
     layout.addWidget(find_focus)

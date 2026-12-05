@@ -164,6 +164,8 @@ class ZStack(QWidget):
             return
         runner = self.session.protocol_runner()
         channel = self.session.shown_channel.channel
+        # The protocol section's engineering switch, as Kivy's z-stack reads it.
+        enable_image_saving = not self._context.protocol_editor().saving_disabled
         events = RunEvents(
             frame_captured=hold_brief(self._context.live_view),
             step_started=lambda step_index: self.redraw(),
@@ -173,7 +175,7 @@ class ZStack(QWidget):
 
         def _start() -> None:
             self._run = runner.start_zstack(
-                channel=channel, events=events, enable_image_saving=True
+                channel=channel, events=events, enable_image_saving=enable_image_saving
             )
 
         gui_request.submit_reported(

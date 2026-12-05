@@ -110,6 +110,8 @@ def main() -> None:
         scheduler = QtScheduler()
         # Each open of the channel panel the protocol asks for.
         channel_panel_opens: list[bool] = []
+        # Engineering mode, so the section offers Disable image saving.
+        session.set_engineering_mode(True)
         panel = ProtocolPanel(
             PanelContext(
                 session=session,
@@ -247,6 +249,15 @@ def main() -> None:
             str(p.relative_to(INSTALLATION.live_folder))
             for p in INSTALLATION.live_folder.rglob('*.tif*')
         )
+
+        # Disable image saving ticked: one scan runs to its end and writes no file.
+        panel.disable_saving.click()
+        panel.runs.press('scan')
+        pump_until(lambda: 'Abort' in panel.runs._buttons['scan'].text(), 30)
+        pump_until(lambda: panel.runs._buttons['scan'].text() == 'Run One Scan', 120)
+        report['unsaved_scan_status'] = str(panel.runs._started['scan'].result().status)
+        report['files_after_unsaved_scan'] = len(list(INSTALLATION.live_folder.rglob('*.tif*')))
+        panel.disable_saving.click()
 
         # The stored z-stack (Objective Control's), then Apply Z-Stacking: each step becomes a stack of 3.
         session.update_settings('zstack.step_size', 10.0)

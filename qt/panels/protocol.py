@@ -301,6 +301,13 @@ class ProtocolPanel(Panel):
             stacking = _label('Z-Stacking', 'Use the Z-stack settings in Objective Control')
             outer.addWidget(_row(stacking, QWidget(), self.apply_zstack_button))
             outer.addWidget(self.use_zstack)
+        # Engineering mode's switch: a run's frames are taken and shown but no file is written.
+        self.disable_saving = QCheckBox('Disable image saving')
+        self.disable_saving.clicked.connect(
+            lambda checked: gui_logger.toggle('PROTOCOL_DISABLE_IMAGE_SAVING', checked)
+        )
+        if session.engineering_mode:
+            outer.addWidget(self.disable_saving)
 
         outer.addStretch(1)
 
@@ -329,6 +336,7 @@ class ProtocolPanel(Panel):
             self.apply_tiling_button,
             self.use_zstack,
             self.apply_zstack_button,
+            self.disable_saving,
             self.steps_view,
         )
 
@@ -460,6 +468,15 @@ class ProtocolPanel(Panel):
         self._draw_pointer()
 
     # ---- the file ----
+
+    @property
+    def saving_disabled(self) -> bool:
+        """True when the person ticked Disable image saving, shown only in engineering mode.
+
+        A run started from the window passes it on as its ``enable_image_saving``,
+        the argument REST and the SDK pass, as Kivy's.
+        """
+        return self.disable_saving.isChecked()
 
     def commit_typed_edits(self) -> None:
         """Leave the protocol's own typed boxes, so each commits inline: the period, the duration, the capture root and the step name.
