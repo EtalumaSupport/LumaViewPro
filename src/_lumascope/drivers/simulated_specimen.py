@@ -253,15 +253,15 @@ class Specimen:
 
     def __init__(self, seed: int = _SEED):
         self._seed = seed
-        # The fine detail's waves, (x and y frequency per um, phase), each
-        # direction jittered inside its share of the half turn.
+        # The fine detail's waves: x and y frequency per um and phase, one
+        # entry a wave, each direction jittered inside its share of the
+        # half turn.
         rng = np.random.default_rng([seed, 1])
         angles = (np.arange(_GRANULE_WAVES) + rng.random(_GRANULE_WAVES)) * math.pi / _GRANULE_WAVES
         phases = rng.uniform(0.0, 2 * math.pi, _GRANULE_WAVES)
-        self._waves = tuple(
-            (math.cos(a) / _GRANULE_PERIOD_UM, math.sin(a) / _GRANULE_PERIOD_UM, p)
-            for a, p in zip(angles, phases, strict=True)
-        )
+        self._wave_fx = np.cos(angles) / _GRANULE_PERIOD_UM
+        self._wave_fy = np.sin(angles) / _GRANULE_PERIOD_UM
+        self._wave_phase = phases
         self._lock = threading.Lock()
         self._tiles: collections.OrderedDict[tuple, np.ndarray] = collections.OrderedDict()
         self._squares: collections.OrderedDict[tuple, tuple] = collections.OrderedDict()
@@ -466,13 +466,16 @@ class Specimen:
         wave's average over a square is the wave scaled by a sinc along
         each side.
         """
-        out = np.zeros((rows_um.size, cols_um.size), dtype=np.float32)
-        for fx, fy, phase in self._waves:
-            across = 2 * math.pi * fx * cols_um
-            down = 2 * math.pi * fy * rows_um + phase
-            # cos(down + across), as two outer products.
-            wave = np.outer(np.cos(down), np.cos(across)) - np.outer(np.sin(down), np.sin(across))
-            out += (np.sinc(fx * scale) * np.sinc(fy * scale)) * wave.astype(np.float32)
+        weight = np.sinc(self._wave_fx * scale) * np.sinc(self._wave_fy * scale)
+        down = 2 * math.pi * np.outer(rows_um, self._wave_fy) + self._wave_phase
+        across = 2 * math.pi * np.outer(cols_um, self._wave_fx)
+        # Each wave is cos(down + across) = cos(down)cos(across) -
+        # sin(down)sin(across), so the weighted sum over the waves is two
+        # (rows x waves) by (waves x columns) matrix products: one pass for
+        # every wave, where a wave at a time took most of a tile's drawing.
+        out = (
+            (np.cos(down) * weight) @ np.cos(across).T - (np.sin(down) * weight) @ np.sin(across).T
+        ).astype(np.float32)
         # The sum of unit spread, then its span as the depth.
         spread = out * math.sqrt(2.0 / _GRANULE_WAVES)
         return (np.clip(spread, -_GRANULE_SPAN, _GRANULE_SPAN) + _GRANULE_SPAN) / (
