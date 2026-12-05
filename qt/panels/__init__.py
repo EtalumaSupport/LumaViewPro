@@ -45,6 +45,8 @@ from typing import TYPE_CHECKING, ClassVar
 from PySide6.QtWidgets import QWidget
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from _lumascope.modules.scope_session import ScopeSession
     from qt.dispatch import QtScheduler
     from qt.live_view import LiveView
@@ -100,6 +102,9 @@ class PanelContext:
         stage_map: The window's one plate map, which the window moves into
             the open section's ``map_holder``, as Kivy moves its one stage
             widget; a panel hears its presses (``plate_clicked``).
+        open_channel_panel: Opens the right panel, the channel drawers, if
+            it is folded, unrecorded, as Kivy's app opens it after a
+            person's go-to-step.
     """
 
     session: ScopeSession
@@ -107,6 +112,7 @@ class PanelContext:
     scheduler: QtScheduler
     objective: ObjectiveAsker
     stage_map: StageMap
+    open_channel_panel: Callable[[], None]
 
 
 class Panel(QWidget):

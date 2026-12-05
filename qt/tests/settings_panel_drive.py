@@ -57,6 +57,7 @@ def main() -> None:
                 scheduler=QtScheduler(),
                 objective=ObjectiveAsker(session, None),
                 stage_map=StageMap(session),
+                open_channel_panel=lambda: None,
             )
         )
         window.setCentralWidget(panel)

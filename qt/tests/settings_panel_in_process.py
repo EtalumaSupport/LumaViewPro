@@ -88,6 +88,7 @@ def test_the_panel_shows_the_store_and_writes_each_change_through_the_api(sessio
             scheduler=QtScheduler(),
             objective=ObjectiveAsker(session, None),
             stage_map=StageMap(session),
+            open_channel_panel=lambda: None,
         )
     )
     # A main window of its own, as the panel's boxes open over its window.

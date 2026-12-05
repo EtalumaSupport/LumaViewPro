@@ -128,6 +128,7 @@ def main() -> None:
                     scheduler=scheduler,
                     objective=ObjectiveAsker(session, None),
                     stage_map=StageMap(session),
+                    open_channel_panel=lambda: None,
                 )
             )
             window = QWidget()
@@ -146,6 +147,7 @@ def main() -> None:
                     scheduler=scheduler,
                     objective=ObjectiveAsker(session, None),
                     stage_map=StageMap(session),
+                    open_channel_panel=lambda: None,
                 )
             )
             panel.resize(900, 140)

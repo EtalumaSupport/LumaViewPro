@@ -10,7 +10,8 @@ It starts the real host (``lumaviewpro_qt.main``) on the simulator and, once
 the start has finished, reads where the image, the side panels and the camera
 row are, the left panel's sections, where the plate map is as XY Stage
 Control and then Protocol open, and where the panels go when their tabs are
-pressed; then closes. It prints, on one line after the mark, what it read.
+pressed, and the right one opened by the app as a go-to-step opens it;
+then closes. It prints, on one line after the mark, what it read.
 """
 
 from __future__ import annotations
@@ -85,8 +86,13 @@ def _drive(host, arguments) -> None:
         def folded() -> None:
             _report['left_folded'] = left.x() + left.width() == left.tab.width()
             _report['right_folded'] = right.x() == canvas.width() - right.tab.width()
+            # The app's open, as a person's go-to-step asks it: unrecorded.
+            window._open_channel_panel()
+            steps.later(opened_by_the_app)
+
+        def opened_by_the_app() -> None:
+            _report['right_opened_by_the_app'] = right.x() == canvas.width() - right.width()
             left.tab.click()
-            right.tab.click()
             steps.later(unfolded)
 
         def unfolded() -> None:

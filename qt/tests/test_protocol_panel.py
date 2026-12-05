@@ -66,6 +66,8 @@ def test_the_protocol_panel_edits_saves_runs_and_stops_through_the_session():
         assert report['table_rows'] == 2
         assert report['pointer_after_add'] == 1
         assert report['pointer_after_prev'] == 0
+        # A person's go-to opens the channel panel, as Kivy's (P41).
+        assert report['channel_panel_opened_by_prev']
         assert report['label_after_rename'] == 'first_well'
 
         # The schedule: the period taken in minutes; a duration that is no number refused and put back.

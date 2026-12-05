@@ -122,6 +122,7 @@ def main() -> None:
             scheduler=scheduler,
             objective=ObjectiveAsker(session, None),
             stage_map=StageMap(session),
+            open_channel_panel=lambda: None,
         )
     )
     panel.resize(460, 1100)

@@ -80,6 +80,8 @@ def main() -> None:
         )
         live_view = RecordingLiveView()
         scheduler = QtScheduler()
+        # Each open of the channel panel the protocol asks for.
+        channel_panel_opens: list[bool] = []
         panel = ProtocolPanel(
             PanelContext(
                 session=session,
@@ -87,6 +89,7 @@ def main() -> None:
                 scheduler=scheduler,
                 objective=ObjectiveAsker(session, None),
                 stage_map=StageMap(session),
+                open_channel_panel=lambda: channel_panel_opens.append(True),
             )
         )
         panel.resize(760, 1250)
@@ -121,9 +124,11 @@ def main() -> None:
         report['table_rows'] = panel.steps_model.rowCount()
 
         # Prev goes to step 1; the pointer follows once the go-to returned.
+        opens_before = len(channel_panel_opens)
         panel.prev_button.click()
         pump_until(settled, 30)
         report['pointer_after_prev'] = panel.curr_step
+        report['channel_panel_opened_by_prev'] = len(channel_panel_opens) > opens_before
         report['step_number_box'] = panel.step_number.text()
 
         # A rename, then the schedule: a short period and a refused duration.

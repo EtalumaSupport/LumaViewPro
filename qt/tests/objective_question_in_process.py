@@ -159,6 +159,7 @@ def _panel(session, asker, panel_class):
             scheduler=QtScheduler(),
             objective=asker,
             stage_map=StageMap(session),
+            open_channel_panel=lambda: None,
         )
     )
 

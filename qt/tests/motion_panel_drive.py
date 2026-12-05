@@ -79,6 +79,7 @@ def main() -> None:
                 scheduler=QtScheduler(),
                 objective=objective,
                 stage_map=StageMap(session),
+                open_channel_panel=lambda: None,
             )
         )
         # Its sections, as the window's accordion would show them, one under the other.

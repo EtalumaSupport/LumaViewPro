@@ -170,6 +170,14 @@ class SidePanel(QWidget):
         self._draw_tab()
         self.parentWidget().place_overlays()
 
+    def open(self) -> None:
+        """Unfold, as the app opens it: unrecorded, and nothing when it is open already."""
+        if self.is_open:
+            return
+        self.is_open = True
+        self._draw_tab()
+        self.parentWidget().place_overlays()
+
     def _draw_tab(self) -> None:
         self.tab.setIcon(QIcon(build_file(f'data/icons/{self._icons[self.is_open]}')))
 
@@ -307,6 +315,7 @@ class MainWindow(QMainWindow):
             scheduler=self.scheduler,
             objective=self.objective,
             stage_map=stage_map,
+            open_channel_panel=self._open_channel_panel,
         )
         built = []
         for index, line in enumerate(PANELS):
@@ -358,6 +367,12 @@ class MainWindow(QMainWindow):
             canvas.camera_row.show()
             canvas.camera_row.raise_()
         canvas.place_overlays()
+
+    def _open_channel_panel(self) -> None:
+        """The panels' ``open_channel_panel``: unfold the right panel, the channel drawers."""
+        for panel in self._canvas.side_panels:
+            if panel.side == Place.RIGHT:
+                panel.open()
 
     def select_panel(self, title: str) -> bool:
         """Open the left section titled ``title``, or say a right or camera-row panel of that title is shown; False when none is."""

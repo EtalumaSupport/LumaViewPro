@@ -409,6 +409,8 @@ class ProtocolPanel(Panel):
         def _arrived() -> None:
             if went and not superseded():
                 self.curr_step = step_index
+                # The step's channel settings in view, as Kivy opens its panel.
+                self.context.open_channel_panel()
             # A go-to on a turreted scope turns the turret: asked when the
             # slot it reached holds no assignment, whatever the go-to's outcome.
             if self.session.scope.capabilities.has_turret:

@@ -86,6 +86,7 @@ def main() -> None:
             scheduler=scheduler,
             objective=ObjectiveAsker(session, None),
             stage_map=StageMap(session),
+            open_channel_panel=lambda: None,
         )
         panel = PostProcessingPanel(context)
         panel.resize(460, 900)

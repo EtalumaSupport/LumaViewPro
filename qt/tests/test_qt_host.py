@@ -280,10 +280,12 @@ def test_the_window_is_laid_out_as_kivys_image_under_two_fold_tab_panels_and_the
         'map_in_protocol': True,
         'left_folded': True,
         'right_folded': True,
+        'right_opened_by_the_app': True,
         'unfolded': True,
     }
-    # Recorded under Kivy's names: the sections opened, and each panel's tab.
+    # Recorded under Kivy's names: the sections opened, and each press of a panel's tab;
+    # the app's open of the right panel is not a press.
     for record in ('SETTINGS_SECTION', 'XY_STAGE', 'PROTOCOL'):
         assert record in interactions
-    for record in ('MOTION_SETTINGS_PANEL', 'IMAGE_SETTINGS_PANEL'):
-        assert interactions.count(record) == 2
+    assert interactions.count('MOTION_SETTINGS_PANEL') == 2
+    assert interactions.count('IMAGE_SETTINGS_PANEL') == 1
