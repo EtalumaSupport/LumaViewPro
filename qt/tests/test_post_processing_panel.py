@@ -128,6 +128,21 @@ def test_the_panels_build_count_and_report_on_a_saved_z_stack():
         assert after is (not before) and switch_shows is after
         assert shown['refused_cleared'] and shown['refused_said'] == ''
         assert shown['method_loaded_threshold']
+        # Each filter is a range slider set by hand, as Kivy's (PP49-PP52).
+        assert shown['filter_rows'] == [
+            ['Area', 'Area limits for objects'],
+            ['Perimeter', 'Perimeter limits for objects'],
+            ['Sphericity', 'Roundness limits for objects'],
+            ['Min Intensity', 'Minimum intensity for objects'],
+            ['Mean Intensity', 'Mean intensity for objects'],
+            ['Max Intensity', 'Maximum intensity for objects'],
+        ]
+        assert shown['sphericity_set'] == [0.3, 1.0]
+        assert shown['sphericity_words'] == '0.3-1.0'
+        low, high = shown['area_halved']
+        assert low is None and high is not None and high > 0
+        assert shown['area_open'] == [None, None]
+        assert shown['area_words'] == 'any \u03bcm\u00b2'
         assert shown['counted'] and shown['results_rows'] == 5
         assert shown['last_save_folder'] == shown['run_dir']
         log = (installation.log_dir / 'lumaviewpro.log').read_text(errors='replace')

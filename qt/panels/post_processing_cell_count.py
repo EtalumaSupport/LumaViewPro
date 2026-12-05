@@ -11,10 +11,14 @@ The method is the panel's form: a ``CellCountMethod`` replaced whole at each
 change, which refuses what a count cannot use, and handed to
 ``count_cells`` and ``save_cell_count_method`` as it stands.
 
+Each filter is a range slider, as Kivy's: area and perimeter on the
+session's size scale for the method (``cell_count_size_scale``), an end at
+its stop no bound; sphericity in hundredths; the intensities in percent.
+A filter is taken as the person lets go.
+
 Not here, for want of an API member: the preview of one image with its
 kept regions outlined, and the typed pixels-per-um override (both read
-through module functions below the API in the Kivy window); the filters
-are shown, as the method holds them, but set only by loading a method.
+through module functions below the API in the Kivy window).
 """
 
 from __future__ import annotations
@@ -40,6 +44,7 @@ from _lumascope.modules import gui_logger, gui_request
 from _lumascope.modules.cell_count_method import CellCountMethod, FilterBounds
 from _lumascope.modules.ui_queue import schedule_ui_latest
 from qt.armed_slider import ArmedSlider
+from qt.range_slider import RangeSlider
 from qt.panels import Panel, PanelContext
 from qt.panels.post_processing_work import BuildWork, FolderField, button, dialog_start
 
@@ -49,28 +54,73 @@ ALL_CHANNELS = 'All channels'
 _AREA_UNIT = '\u03bcm\u00b2'
 _PERIMETER_UNIT = '\u03bcm'
 
-# Each filter the method holds, as its row reads, with its unit.
-_FILTERS: tuple[tuple[str, str, str], ...] = (
-    ('area_um2', 'Area', _AREA_UNIT),
-    ('perimeter_um', 'Perimeter', _PERIMETER_UNIT),
-    ('sphericity', 'Sphericity', ''),
-    ('intensity_min_pct', 'Min intensity', '%'),
-    ('intensity_mean_pct', 'Mean intensity', '%'),
-    ('intensity_max_pct', 'Max intensity', '%'),
+
+@dataclasses.dataclass(frozen=True)
+class _FilterRow:
+    """One filter's row, as Kivy's: its words, tooltip, record and how its slider reads it."""
+
+    name: str  # the filter on ``CellCountFilters``
+    words: str
+    tooltip: str
+    record: str  # the slider's record, as Kivy's
+    kind: str  # 'size' (the session's scale), 'fraction' (0-1 in hundredths) or 'percent'
+    unit: str = ''
+
+
+# Kivy's filter rows, in its order.
+_FILTER_ROWS = (
+    _FilterRow(
+        'area_um2', 'Area', 'Area limits for objects', 'CELL_COUNT_AREA_RANGE', 'size', _AREA_UNIT
+    ),
+    _FilterRow(
+        'perimeter_um',
+        'Perimeter',
+        'Perimeter limits for objects',
+        'CELL_COUNT_PERIMETER_RANGE',
+        'size',
+        _PERIMETER_UNIT,
+    ),
+    _FilterRow(
+        'sphericity',
+        'Sphericity',
+        'Roundness limits for objects',
+        'CELL_COUNT_SPHERICITY_RANGE',
+        'fraction',
+    ),
+    _FilterRow(
+        'intensity_min_pct',
+        'Min Intensity',
+        'Minimum intensity for objects',
+        'CELL_COUNT_MIN_INTENSITY_RANGE',
+        'percent',
+    ),
+    _FilterRow(
+        'intensity_mean_pct',
+        'Mean Intensity',
+        'Mean intensity for objects',
+        'CELL_COUNT_MEAN_INTENSITY_RANGE',
+        'percent',
+    ),
+    _FilterRow(
+        'intensity_max_pct',
+        'Max Intensity',
+        'Maximum intensity for objects',
+        'CELL_COUNT_MAX_INTENSITY_RANGE',
+        'percent',
+    ),
 )
 
 
-def _bounds_text(bounds: FilterBounds, unit: str) -> str:
-    """A filter's bounds as a person reads them; None is no bound."""
-    low, high = bounds.min, bounds.max
+def _range_text(low, high, unit: str) -> str:
+    """A size filter's bounds as a person reads them, as Kivy's; None is no bound."""
     if low is None and high is None:
         text = 'any'
     elif low is None:
-        text = f'\u2264 {high:g}'
+        text = f'\u2264 {int(high)}'
     elif high is None:
-        text = f'\u2265 {low:g}'
+        text = f'\u2265 {int(low)}'
     else:
-        text = f'{low:g} to {high:g}'
+        text = f'{int(low)}-{int(high)}'
     return f'{text} {unit}'.strip()
 
 
@@ -116,10 +166,27 @@ class CellCountPanel(Panel):
         self._scale = QLabel()
         self._scale.setToolTip("Pixels per um the count measures at; blank, each image's own scale")
         method_form.addRow('Pixels/\u03bcm', self._scale)
-        self._filter_words: dict[str, QLabel] = {}
-        for name, words, _unit in _FILTERS:
-            self._filter_words[name] = QLabel()
-            method_form.addRow(words, self._filter_words[name])
+        # What the size sliders stand for: the session's answer for the method.
+        self._size_scale = post.cell_count_size_scale(self._method)
+        self._sliders: dict[str, RangeSlider] = {}
+        self._slider_words: dict[str, QLabel] = {}
+        for row in _FILTER_ROWS:
+            slider = RangeSlider()
+            slider.setToolTip(row.tooltip)
+            slider.setRange(0, 100)
+            slider.moved.connect(lambda low, high, row=row: self._filter_dragged(row, low, high))
+            slider.released.connect(lambda low, high, row=row: self._filter_set(row, low, high))
+            words = QLabel()
+            words.setFixedWidth(110)
+            label = QLabel(row.words)
+            label.setToolTip(row.tooltip)
+            filter_row = QHBoxLayout()
+            filter_row.addWidget(slider, 1)
+            filter_row.addWidget(words)
+            method_form.addRow(label, filter_row)
+            self._sliders[row.name] = slider
+            self._slider_words[row.name] = words
+        self._take_size_scale()
 
         self._channel = QComboBox()
         self._channel.addItem(ALL_CHANNELS, None)
@@ -192,6 +259,73 @@ class CellCountPanel(Panel):
         self._method = dataclasses.replace(self._method, threshold_pct=value)
         self.redraw()
 
+    # -- the filters ---------------------------------------------------------
+
+    def _size_stops(self, row: _FilterRow):
+        return getattr(self._size_scale, 'area' if row.name == 'area_um2' else 'perimeter')
+
+    def _bounds_of(self, row: _FilterRow, low: int, high: int) -> tuple:
+        """The filter's bounds a slider's positions stand for; a size end at its stop is no bound."""
+        slider = self._sliders[row.name]
+        if row.kind == 'size':
+            low_size, high_size = self._size_stops(row).size_at((low, high))
+            return (
+                None if low <= slider.minimum() else low_size,
+                None if high >= slider.maximum() else high_size,
+            )
+        if row.kind == 'fraction':
+            return low / 100, high / 100
+        return low, high
+
+    def _positions_of(self, row: _FilterRow, bounds: FilterBounds) -> tuple[int, int]:
+        """Where a filter's bounds put its slider's handles; no bound is the slider's end."""
+        slider = self._sliders[row.name]
+        if row.kind == 'size':
+            stops = self._size_stops(row)
+            low = slider.minimum() if bounds.min is None else stops.positions_of((bounds.min, 0))[0]
+            high = (
+                slider.maximum() if bounds.max is None else stops.positions_of((0, bounds.max))[1]
+            )
+            return round(low), round(high)
+        scale = 100 if row.kind == 'fraction' else 1
+        low = slider.minimum() if bounds.min is None else round(bounds.min * scale)
+        high = slider.maximum() if bounds.max is None else round(bounds.max * scale)
+        return low, high
+
+    def _filter_text(self, row: _FilterRow, low, high) -> str:
+        """A filter's label, as Kivy's."""
+        if row.kind == 'size':
+            return _range_text(low, high, row.unit)
+        if row.kind == 'fraction':
+            return f'{round(low, 2)}-{round(high, 2)}'
+        return f'{int(low)}-{int(high)} %'
+
+    def _filter_dragged(self, row: _FilterRow, low: int, high: int) -> None:
+        # The label follows a drag; the bound is taken on release.
+        self._slider_words[row.name].setText(
+            self._filter_text(row, *self._bounds_of(row, low, high))
+        )
+
+    def _filter_set(self, row: _FilterRow, low: int, high: int) -> None:
+        bounds = self._bounds_of(row, low, high)
+        if row.kind == 'size':
+            gui_logger.slider(row.record, _range_text(*bounds, ''))
+        else:
+            gui_logger.slider(row.record, f'{bounds[0]}-{bounds[1]}')
+        filters = dataclasses.replace(
+            self._method.filters, **{row.name: FilterBounds(min=bounds[0], max=bounds[1])}
+        )
+        self._method = dataclasses.replace(self._method, filters=filters)
+        self.redraw()
+
+    def _take_size_scale(self) -> None:
+        """Ask what the size sliders stand for at the method, and size them, as Kivy's."""
+        self._size_scale = self.session.post_processing.cell_count_size_scale(self._method)
+        for row in _FILTER_ROWS:
+            if row.kind == 'size':
+                stops = self._size_stops(row)
+                self._sliders[row.name].setRange(0, int(stops.positions_of((0, stops.reach))[1]))
+
     def _load_method(self) -> None:
         gui_logger.button('FILE_CHOOSE_OPEN', 'context=load_cell_count_method')
         chosen, _filter = QFileDialog.getOpenFileName(
@@ -213,6 +347,8 @@ class CellCountPanel(Panel):
         def ended() -> None:
             if 'method' in loaded:
                 self._method = loaded['method']
+                # The loaded method may carry its own scale.
+                self._take_size_scale()
             self.redraw()
 
         gui_request.submit_reported(
@@ -265,8 +401,17 @@ class CellCountPanel(Panel):
         self._threshold.setValue(round(method.threshold_pct))
         self._threshold_words.setText(f'{method.threshold_pct:g} %')
         self._scale.setText('' if method.pixels_per_um is None else f'{method.pixels_per_um:g}')
-        for name, _words, unit in _FILTERS:
-            self._filter_words[name].setText(_bounds_text(getattr(method.filters, name), unit))
+        for row in _FILTER_ROWS:
+            slider = self._sliders[row.name]
+            if slider.dragging():
+                continue
+            bounds = getattr(method.filters, row.name)
+            slider.setValues(*self._positions_of(row, bounds))
+            if row.kind == 'size':
+                text = _range_text(bounds.min, bounds.max, row.unit)
+            else:
+                text = self._filter_text(row, *self._bounds_of(row, *slider.values()))
+            self._slider_words[row.name].setText(text)
         self.work.redraw()
 
     def close_panel(self) -> None:

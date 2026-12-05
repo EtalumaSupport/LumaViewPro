@@ -25,7 +25,7 @@ sys.path.insert(0, str(ROOT))
 
 from qt.testing import Installation, isolated_session  # noqa: E402
 
-from PySide6.QtWidgets import QApplication, QCheckBox, QPushButton  # noqa: E402
+from PySide6.QtWidgets import QApplication, QCheckBox, QLabel, QPushButton  # noqa: E402
 
 
 class _HeldImages:
@@ -185,6 +185,45 @@ def main() -> None:
         counting._threshold.set_by_hand.emit()  # as a person lets go of it
         counting.load_method(method_file)
         loaded = _wait_for(app, lambda: counting.method.threshold_pct == 35, 30)
+
+        # A filter set by hand on its range slider, as Kivy's: sphericity's low
+        # handle dragged to 0.3; the area's high handle dragged to its stop is no bound.
+        from PySide6.QtCore import QPoint, Qt
+        from PySide6.QtTest import QTest
+
+        def drag(slider, start: int, end: int) -> None:
+            middle = slider.height() // 2
+            QTest.mousePress(
+                slider, Qt.MouseButton.LeftButton, pos=QPoint(round(slider._x_of(start)), middle)
+            )
+            QTest.mouseMove(slider, QPoint(round(slider._x_of(end)), middle))
+            QTest.mouseRelease(
+                slider, Qt.MouseButton.LeftButton, pos=QPoint(round(slider._x_of(end)), middle)
+            )
+
+        sphericity = counting._sliders['sphericity']
+        drag(sphericity, 0, 30)
+        sphericity_set = counting.method.filters.sphericity
+        sphericity_words = counting._slider_words['sphericity'].text()
+        area = counting._sliders['area_um2']
+        drag(area, area.maximum(), area.maximum() // 2)
+        area_halved = counting.method.filters.area_um2
+        drag(area, area.maximum() // 2, area.maximum())
+        area_open = counting.method.filters.area_um2
+        area_words = counting._slider_words['area_um2'].text()
+        filter_rows = [
+            [label.text(), label.toolTip()]
+            for label in counting.findChildren(QLabel)
+            if label.text()
+            in (
+                'Area',
+                'Perimeter',
+                'Sphericity',
+                'Min Intensity',
+                'Mean Intensity',
+                'Max Intensity',
+            )
+        ]
         counting.folder.set_folder(run_dir)
         _press(counting, 'Count folder')
         counted = _wait_for(app, lambda: bool(counting.work.said()), 120)
@@ -215,6 +254,12 @@ def main() -> None:
                     'refused_cleared': refused_cleared,
                     'refused_said': refused_said,
                     'method_loaded_threshold': loaded,
+                    'sphericity_set': [sphericity_set.min, sphericity_set.max],
+                    'sphericity_words': sphericity_words,
+                    'area_halved': [area_halved.min, area_halved.max],
+                    'area_open': [area_open.min, area_open.max],
+                    'area_words': area_words,
+                    'filter_rows': filter_rows,
                     'counted': counted,
                     'count_said': count_said,
                     'results_rows': len(results.read_text().splitlines()) - 1
