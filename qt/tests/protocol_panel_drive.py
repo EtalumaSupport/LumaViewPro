@@ -97,6 +97,15 @@ def main() -> None:
             return real_text_input(name, *args, **kwargs)
 
         gui_logger.text_input = text_input
+        # What the window shows, recorded, as [name, value].
+        displayed: list[list[str]] = []
+        real_display = gui_logger.display
+
+        def display(name, value, *args, **kwargs):
+            displayed.append([name, str(value)])
+            return real_display(name, value, *args, **kwargs)
+
+        gui_logger.display = display
         live_view = RecordingLiveView()
         scheduler = QtScheduler()
         # Each open of the channel panel the protocol asks for.
@@ -170,8 +179,12 @@ def main() -> None:
 
         # Prev goes to step 1; the pointer follows once the go-to returned.
         opens_before = len(channel_panel_opens)
+        displayed_before = len(displayed)
         panel.prev_button.click()
         pump_until(settled, 30)
+        report['pointer_records_by_prev'] = [
+            value for name, value in displayed[displayed_before:] if name == 'STEP_POINTER'
+        ]
         report['pointer_after_prev'] = panel.curr_step
         report['channel_panel_opened_by_prev'] = len(channel_panel_opens) > opens_before
         report['step_number_box'] = panel.step_number.text()

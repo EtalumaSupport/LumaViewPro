@@ -132,6 +132,8 @@ def test_the_protocol_panel_edits_saves_runs_and_stops_through_the_session():
         assert report['pointer_after_prev'] == 0
         # A person's go-to opens the channel panel, as Kivy's (P41).
         assert report['channel_panel_opened_by_prev']
+        # The pointer is recorded as a person's go-to moves it, not only as a run does (P47).
+        assert report['pointer_records_by_prev'][-1].startswith('1/2 ')
         # A step number that is no number moves nothing and goes back, as Kivy's typed_number.
         unread = report['unread_step_number']
         assert unread['pointer'] == 0 and unread['box'] == '1'

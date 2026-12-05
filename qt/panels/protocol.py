@@ -458,8 +458,6 @@ class ProtocolPanel(Panel):
         """A run's ``step_started``: point at the step it is executing; nothing moves."""
         self.curr_step = step_index
         self._draw_pointer()
-        name = protocol.step_row(step_index)['Name']
-        gui_logger.display('STEP_POINTER', f'{step_index + 1}/{protocol.num_steps} {name}')
 
     # ---- the file ----
 
@@ -882,6 +880,9 @@ class ProtocolPanel(Panel):
         else:
             self.step_name.show_text(step['Label'])
         self.focus_z.setText('' if step['Z'] is None else f'{float(step["Z"]):.0f} um')
+        # A run moves the pointer as it goes, so each step it reaches is a line, as Kivy's.
+        shown_name = self.step_name.text() or self.step_name.placeholderText()
+        gui_logger.display('STEP_POINTER', f'{self.curr_step + 1}/{num_steps} {shown_name}')
         selection = self.steps_view.selectionModel()
         if self.curr_step not in {index.row() for index in selection.selectedRows()}:
             # Scrolled to only when the pointer moves, so a person's scroll stays.
