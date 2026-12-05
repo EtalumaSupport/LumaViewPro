@@ -20,7 +20,7 @@ import enum
 from collections.abc import Iterator
 
 from PySide6.QtCore import QLocale, QObject, Qt, Signal
-from PySide6.QtGui import QDoubleValidator, QFocusEvent, QIntValidator
+from PySide6.QtGui import QDoubleValidator, QFocusEvent, QIntValidator, QKeyEvent
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QSlider, QWidget
 
 
@@ -34,12 +34,24 @@ class Gesture(enum.StrEnum):
 class _TypedBox(QLineEdit):
     """A box whose entry is read on Enter or when it is left.
 
-    ``left_unread`` is emitted when the box is left holding an entry its
-    validator does not accept as a number ('', '-', '.'), which commits
-    nothing: the row's owner draws the stored value back.
+    ``left_unread`` is emitted when Enter is pressed on, or the box is left
+    holding, an entry its validator does not accept as a number ('', '-',
+    '.'), which commits nothing: the row's owner puts the stored value back
+    (``ValueRow.put_back``), at once, as Kivy's box is put back.
     """
 
     left_unread = Signal(str)
+
+    def keyPressEvent(self, event: QKeyEvent) -> None:
+        if (
+            event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter)
+            and self.isModified()
+            and not self.hasAcceptableInput()
+        ):
+            self.setModified(False)
+            self.left_unread.emit(self.text())
+            return
+        super().keyPressEvent(event)
 
     def focusOutEvent(self, event: QFocusEvent) -> None:
         super().focusOutEvent(event)
@@ -128,6 +140,12 @@ class ValueRow(QWidget):
             with signals_blocked(self._box):
                 self._box.setText('' if value is None else self._text_of(value))
                 self._box.setModified(False)
+
+    def put_back(self, value: float | None) -> None:
+        """Show ``value`` in the box now, the person's entry with it, focused or not."""
+        with signals_blocked(self._box):
+            self._box.setText('' if value is None else self._text_of(value))
+            self._box.setModified(False)
 
     def set_tooltip(self, text: str) -> None:
         for widget in (self._label, self._slider, self._box):

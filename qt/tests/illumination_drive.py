@@ -111,8 +111,25 @@ def type_into(row, text: str) -> None:
     advance_input()
 
 
+def recording_the_records() -> list[list[str]]:
+    """What the panel hands gui_logger, as [kind, name, value]: the file holds DISPLAY lines under debug_mode alone."""
+    from _lumascope.modules import gui_logger
+
+    records: list[list[str]] = []
+    for kind in ('text_input', 'display', 'select'):
+        real = getattr(gui_logger, kind)
+
+        def recorded(name, value, *args, real=real, kind=kind, **kwargs):
+            records.append([kind, name, str(value)])
+            return real(name, value, *args, **kwargs)
+
+        setattr(gui_logger, kind, recorded)
+    return records
+
+
 def main() -> None:
     install_ui_dispatcher()
+    logged = recording_the_records()
     session = bring_up()
     scheduler = QtScheduler()
     panel = IlluminationPanel(
@@ -161,6 +178,24 @@ def main() -> None:
     results['typed_gain_stored'] = pump_until(lambda: stored('gain_db') == 3.5)
     settle()
     results['typed_gain_box'] = rows['gain_db']._box.text()
+
+    # The same value typed again: nothing written, nothing recorded (I42).
+    typed_before = len(logged)
+    type_into(rows['gain_db'], '3.5')
+    settle()
+    results['retyped_records'] = [r for r in logged[typed_before:] if r[0] == 'text_input']
+
+    # Enter on no number: the box put back at once, focus still in it, both halves recorded (I43).
+    unread_before = len(logged)
+    box = rows['gain_db']._box
+    box.setFocus()
+    box.selectAll()
+    QTest.keyClicks(box, '-')
+    QTest.keyClick(box, Qt.Key.Key_Return)
+    results['unread_box_at_once'] = box.text()
+    results['unread_records'] = [r for r in logged[unread_before:] if r[0] == 'text_input']
+    box.clearFocus()
+    advance_input()
 
     # A gain past the camera's maximum is stored at it, told, and shown.
     before = len(told)
@@ -262,6 +297,7 @@ def main() -> None:
         panel.grab().save(str(SHOT))
 
     results['told'] = told
+    results['records'] = logged
     panel.close_panel()
     scheduler_closed = getattr(scheduler, 'close', None)
     if scheduler_closed is not None:

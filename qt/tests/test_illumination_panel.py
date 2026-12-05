@@ -157,3 +157,29 @@ def test_a_drawer_has_kivys_sections_in_kivys_order_with_kivys_words(driven):
         ['Log', "Show the histogram's counts on a log scale"],
     ]
     assert results['slider_takes_keys'] is False
+
+
+def test_a_typed_entry_is_recorded_as_kivys(driven):
+    """An entry equal to the stored value writes and records nothing; Enter on no number puts the box
+    back at once and records what was typed and what it was put back to."""
+    results, _errors = driven
+    channel = results['first_shown']
+    assert results['retyped_records'] == []
+    assert results['unread_box_at_once'] == '3.5'
+    assert results['unread_records'] == [
+        ['text_input', f'GAIN_{channel}', '-'],
+        ['text_input', f'GAIN_{channel}_APPLIED', '3.5'],
+    ]
+
+
+def test_the_drawers_display_records_are_kivys(driven):
+    """The capability sync line, the open channel, the settings drawn and the sum hint, under Kivy's names."""
+    results, _errors = driven
+    names = {name for kind, name, _value in results['records'] if kind == 'display'}
+    channel = results['first_shown']
+    assert 'CAMERA_CONTROLS' in names
+    assert 'OPEN_CHANNEL' in names
+    assert f'CHANNEL_PANEL_{channel}' in names
+    assert f'SUM_DEPTH_HINT_{channel}' in names
+    camera = next(v for k, n, v in results['records'] if n == 'CAMERA_CONTROLS')
+    assert camera.startswith('camera=True led_board=True autogain=')

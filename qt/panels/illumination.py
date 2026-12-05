@@ -483,6 +483,7 @@ class IlluminationPanel(Panel):
         self._drawers.setSpacing(2)
         self._draw_channel_bars()
         self._drawers.insertWidget(1, scroll, 1)
+        self._record_camera_controls()
         session.add_shown_channel_listener(self._shown_channel_moved)
         session.add_settings_listener(self._settings_changed)
         session.scope.illumination.add_led_listener(self._led_changed)
@@ -522,10 +523,15 @@ class IlluminationPanel(Panel):
     # -- the API's events, on whatever thread changed the state --------------
 
     def _shown_channel_moved(self, channel: str, lit: bool) -> None:
-        schedule_ui_latest((self, 'shown'), lambda dt: self.redraw())
+        schedule_ui_latest((self, 'settings'), lambda dt: self._draw_settings())
 
     def _settings_changed(self, paths: tuple[str, ...]) -> None:
-        schedule_ui_latest((self, 'shown'), lambda dt: self.redraw())
+        schedule_ui_latest((self, 'settings'), lambda dt: self._draw_settings())
+
+    def _draw_settings(self) -> None:
+        """The shown channel's stored settings drawn again, recorded as Kivy's drawer records it."""
+        gui_logger.display(f'CHANNEL_PANEL_{self.session.shown_channel.channel}', 'settings')
+        self.redraw()
 
     def _led_changed(self, address, channel, state, illumination_ma) -> None:
         schedule_ui_latest((self, 'shown'), lambda dt: self.redraw())
@@ -548,10 +554,25 @@ class IlluminationPanel(Panel):
             self._drawers.addWidget(bar)
             self._channel_keys.append(record.key_name)
 
+    def _record_camera_controls(self) -> None:
+        """What the scope's camera and LED board offer the drawers, recorded as Kivy's capability sync records it."""
+        scope = self.session.scope
+        capabilities = scope.capabilities
+        limits = scope.camera.known_setting_limits
+        gui_logger.display(
+            'CAMERA_CONTROLS',
+            f'camera={scope.camera_connected} '
+            f'led_board={capabilities.led_addresses is not None} '
+            f'autogain={capabilities.camera_supports_auto_gain} '
+            f'gain_max={None if limits is None else limits.gain_max_db} '
+            f'exposure_max={None if limits is None else limits.exposure_max_ms}',
+        )
+
     def _open_drawer(self, channel: str) -> None:
         """Move the controls under ``channel``'s bar, the bars after it below them."""
         if channel not in self._channel_keys:
             return
+        gui_logger.display('OPEN_CHANNEL', channel)
         index = self._channel_keys.index(channel)
         self._channel_buttons.button(index).setChecked(True)
         if self._drawers.indexOf(self._open_body) != index + 1:
@@ -600,12 +621,13 @@ class IlluminationPanel(Panel):
             row.setEnabled(
                 not spec.camera or (shown.camera_connected and not shown.auto_gain_applied)
             )
-        self._sum_hint.setVisible(
-            self._rows['frames_summed'][1].isVisibleTo(self)
-            and image_mode.depth_truncation_warning_active(
-                settings.frames_summed, session.scope.camera.image_mode
-            )
+        hint = self._rows['frames_summed'][1].isVisibleTo(
+            self
+        ) and image_mode.depth_truncation_warning_active(
+            settings.frames_summed, session.scope.camera.image_mode
         )
+        self._sum_hint.setVisible(hint)
+        gui_logger.display(f'SUM_DEPTH_HINT_{shown.channel}', hint)
         self._false_color.setVisible(_coloured(shown))
         with signals_blocked(self._false_color):
             self._false_color.setChecked(bool(settings.false_color))
@@ -684,6 +706,12 @@ class IlluminationPanel(Panel):
         channel = self.session.shown_channel.channel
         integer = spec.row.get('integer', False)
         written = int(value) if integer else value
+        stored = getattr(self.session.channel_settings(channel), spec.field)
+        if gesture == Gesture.TEXT and written == stored:
+            # A typed entry equal to the stored value changes nothing, and is
+            # not recorded, as Kivy's; the box shows the stored value.
+            self._rows[spec.field][1].put_back(stored)
+            return
         if gesture == Gesture.TEXT:
             record = f'{spec.typed_record}_{channel}'
             gui_logger.text_input(record, self._rows[spec.field][1].typed_text)
@@ -693,14 +721,17 @@ class IlluminationPanel(Panel):
         self._write(channel, record, spec.lane, **{spec.field: written})
 
     def _row_typed_unread(self, spec: _RowSpec, text: str) -> None:
-        """A box left holding no number: nothing is asked, and the box shows the stored value again."""
+        """Enter on, or a box left holding, no number: nothing is asked, and the box is put back at once.
+
+        Both halves are recorded, as Kivy's: what was typed, and what the box
+        was put back to, the pair saying the entry was refused.
+        """
         channel = self.session.shown_channel.channel
         record = f'{spec.typed_record}_{channel}'
+        stored = getattr(self.session.channel_settings(channel), spec.field)
         gui_logger.text_input(record, text)
-        self.redraw()
-        gui_logger.text_input(
-            f'{record}_APPLIED', getattr(self.session.channel_settings(channel), spec.field)
-        )
+        self._rows[spec.field][1].put_back(stored)
+        gui_logger.text_input(f'{record}_APPLIED', stored)
 
     def _auto_gain_pressed(self, checked: bool) -> None:
         channel = self.session.shown_channel.channel
