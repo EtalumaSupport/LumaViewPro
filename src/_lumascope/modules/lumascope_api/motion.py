@@ -312,30 +312,30 @@ class _Move:
         return self.fault or MoveStoppedError(self.axis, self.outcome)
 
 
-@api_fields('axis', 'at')
+@api_fields('axis', 'axis_position')
 @dataclasses.dataclass(frozen=True)
 class PositionChanged:
     """A position event: a stage axis, and its state and position as ``axis_positions`` answers.
 
     Attributes:
         axis: The stage axis that changed: X, Y or Z.
-        at: Its state and position after the change.
+        axis_position: Its state and position after the change.
     """
 
     axis: StageAxis
-    at: AxisPosition
+    axis_position: AxisPosition
 
 
-@api_fields('at')
+@api_fields('status')
 @dataclasses.dataclass(frozen=True)
 class TurretChanged:
     """A turret event: its state and slot as ``turret_status`` answers.
 
     Attributes:
-        at: The turret's state and slot after the change.
+        status: The turret's state and slot after the change.
     """
 
-    at: TurretStatus
+    status: TurretStatus
 
 
 class MotionAPI:

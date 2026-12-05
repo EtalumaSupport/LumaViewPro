@@ -9319,7 +9319,7 @@ An axis's travel, in um: a move outside it is refused.
 
 A record ([`to_dict()`](#to_dict)).  
 Returned by: [`MotionAPI.axis_positions`](#MotionAPI.axis_positions).  
-Held in: [`PositionChanged.at`](#PositionChanged.at), [`Status.axes`](#Status.axes).  
+Held in: [`PositionChanged.axis_position`](#PositionChanged.axis_position), [`Status.axes`](#Status.axes).  
 Handed to a callback of: [`MotionAPI.add_position_listener`](#MotionAPI.add_position_listener), [`MotionAPI.remove_position_listener`](#MotionAPI.remove_position_listener).
 
 One stage axis's state and its position, read together: X, Y or Z.
@@ -11116,8 +11116,8 @@ A position event: a stage axis, and its state and position as `axis_positions` a
 
 **Fields**
 
-- <a id="PositionChanged.at"></a>`at`: `AxisPosition` -- Its state and position after the change.
 - <a id="PositionChanged.axis"></a>`axis`: `StageAxis` -- The stage axis that changed: X, Y or Z.
+- <a id="PositionChanged.axis_position"></a>`axis_position`: `AxisPosition` -- Its state and position after the change.
 
 <a id="PostProcessingRegistry"></a>
 ## `lumascope.PostProcessingRegistry`
@@ -13188,7 +13188,7 @@ A turret event: its state and slot as `turret_status` answers.
 
 **Fields**
 
-- <a id="TurretChanged.at"></a>`at`: `TurretStatus` -- The turret's state and slot after the change.
+- <a id="TurretChanged.status"></a>`status`: `TurretStatus` -- The turret's state and slot after the change.
 
 <a id="TurretSlotQuestion"></a>
 ## `lumascope.TurretSlotQuestion`
@@ -13218,7 +13218,7 @@ to one of these steps are refused.
 
 A record ([`to_dict()`](#to_dict)).  
 Returned by: [`MotionAPI.turret_status`](#MotionAPI.turret_status).  
-Held in: [`Status.turret`](#Status.turret), [`TurretChanged.at`](#TurretChanged.at).  
+Held in: [`Status.turret`](#Status.turret), [`TurretChanged.status`](#TurretChanged.status).  
 Handed to a callback of: [`MotionAPI.add_turret_listener`](#MotionAPI.add_turret_listener), [`MotionAPI.remove_turret_listener`](#MotionAPI.remove_turret_listener).
 
 The turret's state and the slot in the light path, read together.
