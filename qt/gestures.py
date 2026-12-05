@@ -58,4 +58,6 @@ def jog(
 ) -> None:
     """Start ``axis`` jogging by ``steps`` objective steps; started, not waited."""
     motion = session.scope.motion
-    submit_move(session, f'JOG_{axis}', lambda: motion.start_jog(axis, steps, coarse), redraw)
+    submit_move(
+        session, f'JOG_{axis}', lambda: motion.start_jog(axis, steps, coarse=coarse), redraw
+    )

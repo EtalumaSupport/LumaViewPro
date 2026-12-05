@@ -63,6 +63,7 @@ from _lumascope.modules.ui_queue import schedule_ui_latest
 from qt import gestures
 
 if TYPE_CHECKING:
+    from lumascope import SettingsChanged, ShownChannel
     from _lumascope.drivers.camera import Frame
     from _lumascope.modules.scope_session import ScopeSession
 
@@ -468,10 +469,10 @@ class LiveView(QOpenGLWidget):
 
     # ---- colour ----
 
-    def _shown_channel_moved(self, channel: str, lit: bool) -> None:
+    def _shown_channel_moved(self, shown: ShownChannel) -> None:
         schedule_ui_latest((self, 'colour'), lambda dt: self._follow_colour())
 
-    def _settings_changed(self, paths: tuple[str, ...]) -> None:
+    def _settings_changed(self, changed: SettingsChanged) -> None:
         schedule_ui_latest((self, 'colour'), lambda dt: self._follow_colour())
 
     def _follow_colour(self) -> None:

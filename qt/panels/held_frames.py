@@ -17,6 +17,7 @@ from _lumascope.modules.ui_queue import schedule_ui_latest
 if TYPE_CHECKING:
     import numpy as np
 
+    from _lumascope.modules.run_events import FrameCaptured
     from qt.live_view import LiveView
 
 # How long a run's captured frame stays on the live view before live frames
@@ -46,7 +47,7 @@ def hold_brief(live_view: LiveView):
     depth handed on is the frame's, not the sum's.
     """
 
-    def held(image: np.ndarray, frames_summed: int, significant_bits: int, channel: str) -> None:
-        hold(live_view, image, significant_bits, BRIEF_HOLD_S, channel)
+    def held(frame: FrameCaptured) -> None:
+        hold(live_view, frame.image, frame.frame_significant_bits, BRIEF_HOLD_S, frame.channel)
 
     return held

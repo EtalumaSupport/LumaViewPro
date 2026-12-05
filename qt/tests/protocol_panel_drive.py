@@ -250,7 +250,7 @@ def main() -> None:
             lambda: panel.runs._buttons['scan'].text() == 'Run One Scan', 120
         )
         report['scan_status'] = str(panel.runs._started['scan'].result().status)
-        report['scan_outcomes'] = [o['title'] for o in report['outcomes'][outcomes_before:]]
+        report['scan_outcomes'] = report['outcomes'][outcomes_before:]
         report['scan_text_after'] = panel.runs._buttons['scan'].text()
         report['held_frames'] = live_view.held
         report['scan_files'] = sorted(

@@ -18,6 +18,8 @@ kept.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import typing
 
 from PySide6.QtCore import Qt
@@ -55,6 +57,9 @@ from qt.panels.settings_controls import (
     SettingRows,
     show_row,
 )
+
+if TYPE_CHECKING:
+    from lumascope import SettingsChanged
 
 if typing.TYPE_CHECKING:
     from _lumascope.modules.scope_session import ScopeSession
@@ -276,7 +281,7 @@ class AdvancedSettingsDialog(QDialog):
             self.session.remove_settings_listener(self._settings_changed)
             self.session.remove_status_listener(self._status_edge)
 
-    def _settings_changed(self, paths: tuple[str, ...]) -> None:
+    def _settings_changed(self, changed: SettingsChanged) -> None:
         schedule_ui_latest((self, 'redraw'), lambda dt: self.redraw())
 
     def _status_edge(self) -> None:

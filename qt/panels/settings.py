@@ -19,6 +19,8 @@ puts the row back to what is stored.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import typing
 
 from PySide6.QtCore import Qt
@@ -51,6 +53,9 @@ from qt.panels.settings_controls import (
     show_row,
 )
 from qt.panels.settings_support import SupportActions
+
+if TYPE_CHECKING:
+    from lumascope import SettingsChanged
 
 if typing.TYPE_CHECKING:
     from _lumascope.modules.scope_session import ScopeSession
@@ -309,7 +314,7 @@ class MicroscopeSettingsPanel(Panel):
 
     # ---- events from the API ----
 
-    def _settings_changed(self, paths: tuple[str, ...]) -> None:
+    def _settings_changed(self, changed: SettingsChanged) -> None:
         schedule_ui_latest((self, 'settings'), lambda dt: self.redraw())
 
     def _status_edge(self) -> None:

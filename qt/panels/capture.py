@@ -40,15 +40,13 @@ from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QPushButton
 
 from _lumascope.modules import gui_logger, gui_request, image_utils
-from _lumascope.modules.run_events import RunEvents
+from _lumascope.modules.run_events import FrameCaptured, RunEvents
 from _lumascope.modules.ui_queue import schedule_ui_latest
 from qt.icon_button import ICON_SIZE, icon_button
 from qt.panels import Panel, PanelContext, Place
 from qt.panels.held_frames import hold, hold_brief
 
 if TYPE_CHECKING:
-    import numpy as np
-
     from _lumascope.modules.operation import Operation
     from _lumascope.modules.run_outcome import RunOutcome
 
@@ -142,16 +140,20 @@ class CapturePanel(Panel):
 
     # ---- held frames ----
 
-    def _hold_still(
-        self, image: np.ndarray, frames_summed: int, significant_bits: int, channel: str
-    ) -> None:
+    def _hold_still(self, frame: FrameCaptured) -> None:
         """The still's ``frame_captured``, on the camera lane: hold it for the user's time.
 
         A sum is shown against one frame's white, as its file renders it, so
         the depth handed on is the frame's, not the sum's.
         """
         seconds = float(self.session.setting('capture_shown_s'))
-        hold(self.context.live_view, image, significant_bits, seconds, channel)
+        hold(
+            self.context.live_view,
+            frame.image,
+            frame.frame_significant_bits,
+            seconds,
+            frame.channel,
+        )
 
     def _show_merged_composite(self, run: Operation[RunOutcome]) -> None:
         """The composite's done-callback, on the operations' callback thread: hold the merge it saved.

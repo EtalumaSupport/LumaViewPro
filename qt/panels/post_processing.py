@@ -27,6 +27,8 @@ and written through ``update_settings``.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import pathlib
 
 import numpy as np
@@ -53,6 +55,9 @@ from qt.panels import Panel, PanelContext, Section
 from qt.panels.post_processing_cell_count import CellCountPanel
 from qt.panels.post_processing_work import BuildWork, FolderField, button
 from qt.panels.rows import narrow
+
+if TYPE_CHECKING:
+    from lumascope import SettingsChanged
 
 # The image dialog's filter: every image the project reads, as Kivy's.
 _IMAGES = f'Images ({" ".join(f"*{suffix}" for suffix in sorted(IMAGE_SUFFIXES))})'
@@ -371,8 +376,8 @@ class PostProcessingPanel(Panel):
     def _status_edge(self) -> None:
         schedule_ui_latest((self, 'status'), lambda dt: self.redraw())
 
-    def _settings_stored(self, paths: tuple[str, ...]) -> None:
-        if any(path.startswith('quick_enhance') for path in paths):
+    def _settings_stored(self, changed: SettingsChanged) -> None:
+        if any(path.startswith('quick_enhance') for path in changed.paths):
             schedule_ui_latest((self, 'settings'), lambda dt: self.redraw())
 
     def redraw(self) -> None:

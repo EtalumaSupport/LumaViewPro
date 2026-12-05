@@ -111,7 +111,7 @@ class FocusButton(QPushButton):
         engineering_mode = session.engineering_mode
         events = RunEvents(
             frame_captured=hold_brief(self._context.live_view),
-            run_ended=lambda *_ended: self.redraw(),
+            run_ended=lambda _ended: self.redraw(),
             on_ui_thread=True,
         )
 

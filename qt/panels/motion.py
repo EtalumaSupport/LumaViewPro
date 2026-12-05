@@ -69,7 +69,7 @@ from qt.panels.motion_zstack import ZStack
 from qt.panels.rows import heading, narrow
 
 if TYPE_CHECKING:
-    from _lumascope.modules.lumascope_api import AxisPosition, TurretStatus
+    from lumascope import AxisPosition, PositionChanged, SettingsChanged, TurretChanged
     from _lumascope.modules.operation import Operation
 
 # How long a run of slider and wheel changes is gathered before the one
@@ -395,16 +395,16 @@ class MotionPanel(Panel):
 
     # -- the API's events, posted to the UI thread ---------------------------
 
-    def _position_changed(self, axis: str, at: AxisPosition) -> None:
+    def _position_changed(self, changed: PositionChanged) -> None:
         schedule_ui_latest((self, 'motion'), lambda dt: self.redraw())
 
-    def _turret_changed(self, at: TurretStatus) -> None:
+    def _turret_changed(self, changed: TurretChanged) -> None:
         schedule_ui_latest((self, 'motion'), lambda dt: self.redraw())
 
     def _status_edge(self) -> None:
         schedule_ui_latest((self, 'motion'), lambda dt: self.redraw())
 
-    def _settings_written(self, paths: tuple[str, ...]) -> None:
+    def _settings_written(self, changed: SettingsChanged) -> None:
         schedule_ui_latest((self, 'motion'), lambda dt: self.redraw())
 
     # -- drawing ---------------------------------------------------------------

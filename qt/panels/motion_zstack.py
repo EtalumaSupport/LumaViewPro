@@ -42,6 +42,7 @@ from qt.panels.held_frames import hold_brief
 from qt.panels.rows import heading, narrow
 
 if TYPE_CHECKING:
+    from lumascope import SettingsChanged
     from _lumascope.modules.operation import Operation
     from qt.panels import PanelContext
 
@@ -139,8 +140,8 @@ class ZStack(QWidget):
             'ZSTACK_REFERENCE_POSITION',
         )
 
-    def _settings_written(self, paths: tuple[str, ...]) -> None:
-        if any(path == 'zstack' or path.startswith('zstack.') for path in paths):
+    def _settings_written(self, changed: SettingsChanged) -> None:
+        if any(path == 'zstack' or path.startswith('zstack.') for path in changed.paths):
             schedule_ui_latest((self, 'zstack'), lambda dt: self.redraw())
 
     # ---- the run ----
@@ -168,8 +169,8 @@ class ZStack(QWidget):
         enable_image_saving = not self._context.protocol_editor().saving_disabled
         events = RunEvents(
             frame_captured=hold_brief(self._context.live_view),
-            step_started=lambda step_index: self.redraw(),
-            run_ended=lambda *ended: self.redraw(),
+            step_started=lambda _started: self.redraw(),
+            run_ended=lambda _ended: self.redraw(),
             on_ui_thread=True,
         )
 

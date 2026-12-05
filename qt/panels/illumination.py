@@ -77,6 +77,7 @@ from qt.panels.illumination_histogram import Histogram
 from qt.panels.illumination_rows import Gesture, ValueRow, signals_blocked
 
 if TYPE_CHECKING:
+    from lumascope import LedReading, SettingsChanged, ShownChannel
     from _lumascope.modules.channel_record import ChannelRecord
     from _lumascope.modules.protocol import ChannelSettings
     from _lumascope.modules.scope_session import ScopeSession
@@ -530,10 +531,10 @@ class IlluminationPanel(Panel):
 
     # -- the API's events, on whatever thread changed the state --------------
 
-    def _shown_channel_moved(self, channel: str, lit: bool) -> None:
+    def _shown_channel_moved(self, shown: ShownChannel) -> None:
         schedule_ui_latest((self, 'settings'), lambda dt: self._draw_settings())
 
-    def _settings_changed(self, paths: tuple[str, ...]) -> None:
+    def _settings_changed(self, changed: SettingsChanged) -> None:
         schedule_ui_latest((self, 'settings'), lambda dt: self._draw_settings())
 
     def _draw_settings(self) -> None:
@@ -541,7 +542,7 @@ class IlluminationPanel(Panel):
         gui_logger.display(f'CHANNEL_PANEL_{self.session.shown_channel.channel}', 'settings')
         self.redraw()
 
-    def _led_changed(self, address, channel, state, illumination_ma) -> None:
+    def _led_changed(self, reading: LedReading) -> None:
         schedule_ui_latest((self, 'shown'), lambda dt: self.redraw())
 
     def _status_edge(self) -> None:

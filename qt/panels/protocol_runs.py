@@ -251,10 +251,10 @@ class ProtocolRuns(QWidget):
     def _events(self, trigger: str, protocol: Protocol) -> RunEvents:
         return RunEvents(
             frame_captured=hold_brief(self._panel.context.live_view),
-            scan_started=lambda *_scan: self._run_drawn(),
-            scan_ended=lambda *_scan: self._run_drawn(),
-            step_started=lambda step_index: self._step_started(protocol, step_index),
-            run_ended=lambda *_ended: self._run_ended(trigger),
+            scan_started=lambda _scan: self._run_drawn(),
+            scan_ended=lambda _scan: self._run_drawn(),
+            step_started=lambda started: self._step_started(protocol, started.step_index),
+            run_ended=lambda _ended: self._run_ended(trigger),
             on_ui_thread=True,
         )
 

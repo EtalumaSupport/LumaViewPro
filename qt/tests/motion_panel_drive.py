@@ -19,8 +19,12 @@ import json
 import pathlib
 import sys
 import time
+from typing import TYPE_CHECKING
 
 from qt.testing import Installation, enter, isolated_session
+
+if TYPE_CHECKING:
+    from lumascope import SettingsChanged
 
 INSTALLATION = Installation(pathlib.Path(sys.argv[1]))
 SCREENSHOT = sys.argv[2]
@@ -184,7 +188,7 @@ def main() -> None:
 
         # A fine jog right: X grows by the fine XY step.
         x_before = at('X')
-        step = motion.jog_step_um('X', False)
+        step = motion.jog_step_um('X', coarse=False)
         panel._xy_jog_buttons[('X', 1, False)].click()
         pump_until(lambda: at('X') != x_before and idle(), 20)
         settle()
@@ -197,7 +201,7 @@ def main() -> None:
 
         # A coarse Z up: Z grows by the coarse Z step.
         z_before = at('Z')
-        z_step = motion.jog_step_um('Z', True)
+        z_step = motion.jog_step_um('Z', coarse=True)
         panel._z_jog_buttons[(1, True)].click()
         pump_until(lambda: at('Z') != z_before and idle(), 20)
         settle()
@@ -328,7 +332,7 @@ def main() -> None:
         # Acquire Z Stack, at the section's foot: the stored stack typed and
         # picked, as Kivy's boxes and picker write and record it.
         zstack = panel.zstack
-        written: list[tuple[str, ...]] = []
+        written: list[SettingsChanged] = []
         session.add_settings_listener(written.append)
         records_before = len(recorded)
         type_into(zstack.step_size, '10')

@@ -59,6 +59,7 @@ from qt.panels.protocol_steps import StepTableModel
 from qt.panels.rows import heading
 
 if TYPE_CHECKING:
+    from lumascope import SettingsChanged
     from _lumascope.modules.protocol import Protocol
 
 logger = logging.getLogger('LVP.qt.protocol')
@@ -349,8 +350,8 @@ class ProtocolPanel(Panel):
     def _status_edge(self) -> None:
         schedule_ui_latest((self, 'status'), lambda dt: self.redraw())
 
-    def _settings_written(self, paths: tuple[str, ...]) -> None:
-        if 'protocol.labware' in paths or 'protocol' in paths:
+    def _settings_written(self, changed: SettingsChanged) -> None:
+        if 'protocol.labware' in changed.paths or 'protocol' in changed.paths:
             schedule_ui_latest((self, 'labware'), lambda dt: self._draw_labware())
 
     def sections(self) -> list[Section]:
