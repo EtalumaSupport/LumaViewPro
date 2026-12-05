@@ -276,7 +276,6 @@ class MainWindow(QMainWindow):
         self._pixel: tuple[int, int] | None = None
         self._status = QLabel()
         self.statusBar().addWidget(self._status, 1)
-        self._last_work: str | None = None
 
     def _place_on_screen(self) -> None:
         """Open at ``OPENING_SHARE`` of the screen's free area, within the bounds, centred on it."""
@@ -430,9 +429,7 @@ class MainWindow(QMainWindow):
         if work:
             text += f' | {work}'
         self._status.setText(text)
-        if work != self._last_work:
-            self._last_work = work
-            gui_logger.display('STATUS_WORK', work or None)
+        gui_logger.display('STATUS_WORK', work or None)
 
     # ---- closing ----
 

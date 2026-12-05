@@ -105,4 +105,42 @@ def test_a_recording_locks_the_channel_panel_and_the_protocol_editor_and_not_obj
     finally:
         if recording.is_recording:
             recording.stop()
+        # Each panel stops hearing the session before its widgets go.
+        for panel in (channels, protocol, counting):
+            panel.close_panel()
         root.close()
+
+
+def test_a_control_session_held_is_recorded_on_each_run_button(session, monkeypatch):
+    """The run buttons' record carries whether the scope is held, and a change of it alone is recorded.
+
+    A held control session holds the scope for every caller, so each run
+    button is drawn held, its words unchanged; Kivy's record names the
+    change, and so must Qt's.
+    """
+    _app, session = session
+    from _lumascope.modules import gui_logger
+    from qt.panels.protocol import ProtocolPanel
+
+    recorded: list[tuple[str, str]] = []
+    real = gui_logger.display
+
+    def display(name, value, *args, **kwargs):
+        recorded.append((name, str(value)))
+        return real(name, value, *args, **kwargs)
+
+    monkeypatch.setattr(gui_logger, 'display', display)
+    protocol = ProtocolPanel(panel_context(session))
+    try:
+        session.take_control('a test client')
+        try:
+            protocol.runs.redraw()
+            held = [value for name, value in recorded if name == 'RUN_BUTTON_SCAN']
+        finally:
+            session.take_back_control()
+        protocol.runs.redraw()
+        freed = [value for name, value in recorded if name == 'RUN_BUTTON_SCAN']
+        assert held[-1] == 'Run One Scan held=True'
+        assert freed[-1] == 'Run One Scan held=False'
+    finally:
+        protocol.close_panel()

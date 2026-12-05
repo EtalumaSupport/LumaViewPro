@@ -47,7 +47,6 @@ class AutofocusButton(QPushButton):
         self._session = context.session
         self.run: Operation[RunOutcome] | None = None
         self._pending = False
-        self._logged: str | None = None
         self.clicked.connect(self._pressed)
         self._session.add_status_listener(self._status_edge)
         self._tick = context.scheduler.schedule_interval(self.redraw, REDRAW_TICK_S)
@@ -115,7 +114,4 @@ class AutofocusButton(QPushButton):
         self.setChecked(focusing)
         self.setText(text)
         self.setEnabled(not (held or self._pending))
-        drawn = f'{text} held={held}'
-        if drawn != self._logged:
-            self._logged = drawn
-            gui_logger.display('AUTOFOCUS_BUTTON', drawn)
+        gui_logger.display('AUTOFOCUS_BUTTON', f'{text} held={held}')

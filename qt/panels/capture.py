@@ -104,9 +104,6 @@ class CapturePanel(Panel):
         self._composite_run: Operation[RunOutcome] | None = None
         # True from a press until that request's redraw.
         self._composite_pending = False
-        # The last drawing of each button, so the interaction log records a
-        # change once rather than at every tick.
-        self._logged: dict[str, str] = {}
 
         self._open_folder = icon_button('photos', 'Open Last Save Folder')
         self._open_folder.clicked.connect(self._open_last_save_folder)
@@ -331,11 +328,6 @@ class CapturePanel(Panel):
 
     # ---- drawing ----
 
-    def _log_drawn(self, name: str, drawn: str) -> None:
-        if self._logged.get(name) != drawn:
-            self._logged[name] = drawn
-            gui_logger.display(name, drawn)
-
     def redraw(self) -> None:
         """Draw every control from the API's answers now; on the UI thread."""
         session = self.session
@@ -350,7 +342,7 @@ class CapturePanel(Panel):
         live = run is not None and run.progress().is_live
         self._composite.setChecked(live)
         self._composite.setEnabled(not (composite_held or self._composite_pending))
-        self._log_drawn(
+        gui_logger.display(
             'COMPOSITE_BUTTON', f'{"Stop" if live else "Composite"} held={composite_held}'
         )
 
@@ -358,7 +350,7 @@ class CapturePanel(Panel):
         recording_now = recording.is_recording
         self._record.setChecked(recording_now)
         self._record.setEnabled(not lock.run_lockout)
-        self._log_drawn(
+        gui_logger.display(
             'RECORD_BUTTON', f'{"Stop" if recording_now else "Record"} held={lock.named}'
         )
 
@@ -367,7 +359,7 @@ class CapturePanel(Panel):
         self._stop.setVisible(motors)
         lit = motors and session.something_to_stop
         self._stop.setEnabled(lit)
-        self._log_drawn('STOP_BUTTON', 'lit' if lit else 'grayed')
+        gui_logger.display('STOP_BUTTON', 'lit' if lit else 'grayed')
 
     def close_panel(self) -> None:
         self.session.remove_status_listener(self._status_edge)

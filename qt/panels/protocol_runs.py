@@ -324,7 +324,7 @@ class ProtocolRuns(QWidget):
             button.setChecked(running is not None)
             if button.text() != text:
                 button.setText(text)
-                gui_logger.display(f'RUN_BUTTON_{look.trigger.upper()}', f'{text} held={held}')
+            gui_logger.display(f'RUN_BUTTON_{look.trigger.upper()}', f'{text} held={held}')
             button.setEnabled(not held and look.trigger not in self._pending)
         self._keep_ticking(any_live or files is not None)
 
