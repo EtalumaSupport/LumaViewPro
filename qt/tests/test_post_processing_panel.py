@@ -67,6 +67,54 @@ def test_the_panels_build_count_and_report_on_a_saved_z_stack():
             ['Object Analysis', 'OBJECT_ANALYSIS'],
         ]
         assert shown['open_at_start'] == 'Create Video'
+        # Each build section's rows in Kivy's order, words and tooltips (PP19, PP21, PP23,
+        # PP25, PP27, PP29, PP33; Quick Enhance's buttons carry no tooltip, PP38).
+        fps_tip = (
+            'Playback FPS for video creation\n(blank = as recorded: each frame at its own time)'
+        )
+        overlay_tip = 'Add real time values to lower left corner of video'
+        assert shown['pages']['Create Video'] == [
+            ['QPushButton', 'Create Video', 'Combines sequential images into a video file'],
+            ['QLabel', 'Frames/Second', fps_tip],
+            ['CommitBox', '', fps_tip],
+            ['QLabel', 'Overlay Timestamp', overlay_tip],
+            ['QCheckBox', '', overlay_tip],
+        ]
+        assert [row[:2] for row in shown['pages']['Stitch']] == [
+            ['QPushButton', 'Quality Stitch'],
+            ['QPushButton', 'Fast Preview Stitch'],
+        ]
+        assert shown['pages']['Composite Generation'] == [
+            [
+                'QPushButton',
+                'Create Composites',
+                'Combine fluorescence images and one transmitted image in Protocol data folder',
+            ],
+        ]
+        assert shown['pages']['Z-Projection'] == [
+            ['QPushButton', 'Z-Project', 'Creates single image from Z-stacks'],
+            ['QLabel', 'Method', 'Select projection type'],
+            ['QComboBox', '', 'Select projection type'],
+        ]
+        enhance = shown['pages']['Quick Enhance']
+        assert enhance[:2] == [
+            ['QPushButton', 'Enhance image...', ''],
+            ['QPushButton', 'Enhance folder', ''],
+        ]
+        assert [row[:2] for row in enhance[2:]] == [
+            ['QLabel', 'Auto-levels'],
+            ['QCheckBox', ''],
+            ['QLabel', 'Gamma'],
+            ['QCheckBox', ''],
+            ['QLabel', 'Even illumination'],
+            ['QCheckBox', ''],
+            ['QLabel', 'Denoise'],
+            ['QCheckBox', ''],
+            ['QLabel', 'Sharpen'],
+            ['QCheckBox', ''],
+        ]
+        # Quick Enhance greys while its build runs and comes back at the answer (PP8).
+        assert shown['enhance_greyed'] and shown['enhance_back']
         assert len(shown['slices']) == 5
         assert shown['projected'] and shown['projection_said']
         assert shown['projections'] == ['ZProject/ZStack_BF_0000_zproj_max.tiff']

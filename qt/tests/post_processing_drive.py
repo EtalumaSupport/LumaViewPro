@@ -48,6 +48,30 @@ def _wait_for(app: QApplication, done, timeout_s: float) -> bool:
     return False
 
 
+def _controls(widget) -> list[list[str]]:
+    """``widget``'s labels, boxes and buttons in layout order: [kind, words, tooltip]."""
+    from PySide6.QtWidgets import QComboBox, QLabel, QLineEdit
+
+    found: list[list[str]] = []
+
+    def walk(layout) -> None:
+        for index in range(layout.count()):
+            item = layout.itemAt(index)
+            if item.layout() is not None:
+                walk(item.layout())
+            child = item.widget()
+            if child is None:
+                continue
+            if isinstance(child, (QLabel, QPushButton, QCheckBox, QLineEdit, QComboBox)):
+                words = '' if isinstance(child, QComboBox) else child.text()
+                found.append([type(child).__name__, words, child.toolTip()])
+            elif child.layout() is not None:
+                walk(child.layout())
+
+    walk(widget.layout())
+    return found
+
+
 def _press(panel, text: str) -> None:
     button = next(b for b in panel.findChildren(QPushButton) if b.text() == text)
     button.click()
@@ -96,6 +120,12 @@ def main() -> None:
         sections = [(section.title, section.log_item) for section in tools.sections]
         open_at_start = tools.itemText(tools.currentIndex())
 
+        pages = {
+            section.title: _controls(tools.widget(index))
+            for index, section in enumerate(tools.sections)
+            if section.title != 'Object Analysis'
+        }
+
         panel.folder.set_folder(run_dir)
         # Each build as a person reaches it: its section opened, then its button.
         tools.setCurrentIndex(3)
@@ -105,14 +135,18 @@ def main() -> None:
         projections = sorted(str(p.relative_to(run_dir)) for p in run_dir.rglob('*zproj*'))
 
         panel.enhance(slices[0])
+        # Kivy greys Quick Enhance while its build runs, and gives it back at the answer.
+        enhance_page = tools.widget(4)
+        enhance_greyed = not enhance_page.isEnabled()
         enhanced = _wait_for(app, lambda: bool(panel.work.said()), 120)
+        enhance_back = enhance_page.isEnabled()
         enhance_said = panel.work.said()
         _wait_for(app, lambda: False, 0.3)
         panel.grab().save(str(SHOT))
         enhanced_files = sorted(p.name for p in run_dir.rglob('*_enhanced*'))
 
         # A Quick Enhance switch is a setting: the click writes it, the redraw shows the store.
-        denoise = next(b for b in panel.findChildren(QCheckBox) if b.text() == 'Denoise')
+        denoise = panel._switches['denoise_enabled']
         denoise_before = session.setting('quick_enhance.denoise_enabled')
         denoise.click()
         _wait_for(
@@ -165,6 +199,9 @@ def main() -> None:
                 {
                     'run_dir': str(run_dir),
                     'sections': sections,
+                    'pages': pages,
+                    'enhance_greyed': enhance_greyed,
+                    'enhance_back': enhance_back,
                     'open_at_start': open_at_start,
                     'slices': [p.name for p in slices],
                     'projected': projected,

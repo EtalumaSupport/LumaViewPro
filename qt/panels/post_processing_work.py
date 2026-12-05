@@ -153,7 +153,14 @@ class BuildWork(QGroupBox):
         return self._outcome
 
     def run(
-        self, label: str, words: str, target: pathlib.Path, build: Build, *, detail: str = ''
+        self,
+        label: str,
+        words: str,
+        target: pathlib.Path,
+        build: Build,
+        *,
+        detail: str = '',
+        answered: Callable[[], None] | None = None,
     ) -> None:
         """Log the gesture and send one build of ``target`` to the post-processing lane.
 
@@ -163,22 +170,25 @@ class BuildWork(QGroupBox):
             target: The folder, or the image, it reads.
             build: Calls the member, given the target and the progress callback.
             detail: More of the gesture for its log line.
+            answered: Run on the UI thread once the build answered, refused or failed.
         """
         gui_logger.button(label, f'path={target} {detail}'.strip())
-        answered: dict[str, object] = {}
+        returned: dict[str, object] = {}
 
         def progress(percent: float, text: str | None = None) -> None:
             schedule_ui_latest((self, 'progress'), lambda dt: self._show_progress(words, text))
 
         def call() -> None:
-            answered['result'] = build(target, progress)
+            returned['result'] = build(target, progress)
 
         def ended() -> None:
-            result = answered.get('result')
+            result = returned.get('result')
             self._detail = None
             if result is not None:
                 self._outcome = _answer_words(words, result)
             self.redraw()
+            if answered is not None:
+                answered()
 
         self._detail = f'{words}: waiting to start'
         self._outcome = ''

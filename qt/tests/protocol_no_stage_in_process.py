@@ -1,10 +1,11 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""On a scope with no XY stage and no focus axis, the Protocol section leaves out what it cannot do, as Kivy's.
+"""On a scope with no XY stage and no focus axis, the window leaves out what it cannot do, as Kivy's.
 
 Kivy's ``set_tiling_control_visibility`` hides the tiling row and puts its
 picker on 1x1, so New makes untiled steps; its labware picker is hidden
 with the stage, and the focus row, the Z-Stacking rows and Autofocus All
-Steps with the focus axis. Each is judged once, as the section is built.
+Steps with the focus axis. Post Processing has no Stitch section, which
+needs tiles. Each is judged once, as the section is built.
 
 The scope is an LS620, which has neither. The module enters an
 installation at import, so it runs in a pytest process of its own, started
@@ -60,5 +61,19 @@ def test_a_scope_with_no_stage_and_no_focus_offers_no_tiling_labware_or_focus_ro
             assert 'Run One Scan' in shown_words(section.footer)
             panel.close_panel()
             page.close()
+
+            # Post Processing: a stitch needs tiles, so Kivy hides Stitch (PP6).
+            from qt.panels.post_processing import PostProcessingPanel
+
+            post = PostProcessingPanel(panel_context(session))
+            titles = [section.title for section in post.tools.sections]
+            assert titles == [
+                'Create Video',
+                'Composite Generation',
+                'Z-Projection',
+                'Quick Enhance',
+                'Object Analysis',
+            ]
+            post.close_panel()
     finally:
         _INSTALLATION.remove()

@@ -30,25 +30,32 @@ from __future__ import annotations
 import pathlib
 
 import numpy as np
+from PySide6.QtCore import QRegularExpression
+from PySide6.QtGui import QRegularExpressionValidator
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QFileDialog,
     QHBoxLayout,
     QLabel,
-    QLineEdit,
     QVBoxLayout,
     QWidget,
 )
 
 from _lumascope.modules import gui_logger, gui_request
+from _lumascope.modules.image_utils import IMAGE_SUFFIXES
 from _lumascope.modules.post_processing_api import ZProject
 from _lumascope.modules.stitch_mode import StitchMode
 from _lumascope.modules.ui_queue import schedule_ui, schedule_ui_latest
+from qt.commit_box import CommitBox
 from qt.logged_sections import LoggedSections
 from qt.panels import Panel, PanelContext, Section
 from qt.panels.post_processing_cell_count import CellCountPanel
-from qt.panels.post_processing_work import BuildWork, FolderField, button, dialog_start
+from qt.panels.post_processing_work import BuildWork, FolderField, button
+from qt.panels.rows import narrow
+
+# The image dialog's filter: every image the project reads, as Kivy's.
+_IMAGES = f'Images ({" ".join(f"*{suffix}" for suffix in sorted(IMAGE_SUFFIXES))})'
 
 # How long an enhanced image stays in the live view as it is saved.
 _HELD_S = 1.0
@@ -108,6 +115,31 @@ def _page(*rows) -> QWidget:
     return page
 
 
+def _labelled(words: str, widget: QWidget, tooltip: str) -> QWidget:
+    """Kivy's labelled row: ``words`` in a 120-wide label, then ``widget``."""
+    row = QWidget()
+    layout = QHBoxLayout(row)
+    layout.setContentsMargins(0, 0, 0, 0)
+    label = QLabel(words)
+    label.setToolTip(tooltip)
+    label.setFixedWidth(120)
+    layout.addWidget(label)
+    layout.addWidget(widget, 1)
+    return row
+
+
+def _switch_row(words: str, switch: QCheckBox, tooltip: str) -> QWidget:
+    """A Quick Enhance row, as Kivy's: the switch's words left, its box right."""
+    row = QWidget()
+    layout = QHBoxLayout(row)
+    layout.setContentsMargins(0, 0, 0, 0)
+    label = QLabel(words)
+    label.setToolTip(tooltip)
+    layout.addWidget(label, 1)
+    layout.addWidget(switch)
+    return row
+
+
 class PostProcessingPanel(Panel):
     title = 'Post Processing'
     log_item = 'POST_PROCESSING'
@@ -132,86 +164,89 @@ class PostProcessingPanel(Panel):
         self._method.activated.connect(
             lambda index: gui_logger.select('ZPROJECTION_METHOD', self._method.currentData())
         )
-        zproject = button('Z-Project', 'Creates single image from Z-stacks', self._zproject)
-        zproject_row = QHBoxLayout()
-        zproject_row.addWidget(self._method, 1)
-        zproject_row.addWidget(zproject)
+        zproject_page = _page(
+            narrow(button('Z-Project', 'Creates single image from Z-stacks', self._zproject)),
+            _labelled('Method', self._method, 'Select projection type'),
+        )
 
-        stitch_row = QHBoxLayout()
-        for mode in post.stitch_modes():
-            stitch_row.addWidget(
+        stitch_page = _page(
+            *(
+                narrow(
+                    button(
+                        _STITCH_WORDS.get(mode, str(mode)),
+                        _STITCH_TIPS.get(mode, ''),
+                        lambda m=mode: self._stitch(m),
+                    )
+                )
+                for mode in post.stitch_modes()
+            )
+        )
+
+        composite_page = _page(
+            narrow(
                 button(
-                    _STITCH_WORDS.get(mode, str(mode)),
-                    _STITCH_TIPS.get(mode, ''),
-                    lambda m=mode: self._stitch(m),
+                    'Create Composites',
+                    'Combine fluorescence images and one transmitted image in Protocol data folder',
+                    self._composite,
                 )
             )
-
-        composite = button(
-            'Create Composites',
-            'Combine fluorescence images and one transmitted image in Protocol data folder',
-            self._composite,
         )
 
-        self._fps = QLineEdit()
+        # Kivy's integer filter: digits only; blank is the recording's own timing.
+        self._fps = CommitBox()
+        self._fps.setValidator(QRegularExpressionValidator(QRegularExpression('[0-9]*'), self))
         self._fps.setPlaceholderText('auto')
-        self._fps.setToolTip(
+        fps_tip = (
             'Playback FPS for video creation\n(blank = as recorded: each frame at its own time)'
         )
-        self._fps.editingFinished.connect(
-            lambda: gui_logger.text_input('VIDEO_GEN_FPS', self._fps.text())
-        )
-        self._overlay = QCheckBox('Overlay timestamp')
-        self._overlay.setToolTip('Add real time values to lower left corner of video')
+        self._fps.setToolTip(fps_tip)
+        self._fps.committed.connect(lambda text: gui_logger.text_input('VIDEO_GEN_FPS', text))
+        overlay_tip = 'Add real time values to lower left corner of video'
+        self._overlay = QCheckBox()
+        self._overlay.setToolTip(overlay_tip)
         self._overlay.setChecked(True)
         self._overlay.clicked.connect(
             lambda checked: gui_logger.toggle('VIDEO_TIMESTAMP_OVERLAY_BTN', checked)
         )
-        video = button('Create Video', 'Combines sequential images into a video file', self._video)
-        video_row = QHBoxLayout()
-        video_row.addWidget(self._overlay, 1)
-        video_row.addWidget(video)
+        video_page = _page(
+            narrow(
+                button('Create Video', 'Combines sequential images into a video file', self._video)
+            ),
+            _labelled('Frames/Second', self._fps, fps_tip),
+            _labelled('Overlay Timestamp', self._overlay, overlay_tip),
+        )
 
-        video_page = _page(QLabel('Frames/s'), self._fps, video_row)
-        stitch_page = _page(stitch_row)
-        composite_page = _page(composite)
-        zproject_page = _page(zproject_row)
-
-        enhance_page = QWidget()
-        enhance = QVBoxLayout(enhance_page)
+        # Kivy's two buttons, then a row per switch: its words left, its box right.
+        switch_rows = []
         self._switches: dict[str, QCheckBox] = {}
         for step, words, tip in _ENHANCE_SWITCHES:
-            switch = QCheckBox(words)
+            switch = QCheckBox()
             switch.setToolTip(tip)
             switch.clicked.connect(lambda checked, s=step: self._switch(s, checked))
             self._switches[step] = switch
-            enhance.addWidget(switch)
-        enhance_row = QHBoxLayout()
-        enhance_row.addWidget(
-            button('Enhance image...', 'Enhance one image, beside it', self._enhance_image)
+            switch_rows.append(narrow(_switch_row(words, switch, tip)))
+        enhance_page = _page(
+            narrow(button('Enhance image...', '', self._enhance_image)),
+            narrow(button('Enhance folder', '', self._enhance_folder)),
+            *switch_rows,
         )
-        enhance_row.addWidget(
-            button(
-                'Enhance folder',
-                'Enhance every image in the folder, each beside its source',
-                self._enhance_folder,
-            )
-        )
-        enhance.addLayout(enhance_row)
-        enhance.addStretch(1)
+        self._enhance_page = enhance_page
+        # True from a Quick Enhance's send to its answer: Kivy greys the section meanwhile.
+        self._enhancing = False
 
         self.object_analysis = CellCountPanel(context)
-        self.tools = LoggedSections(
-            'POST_PROCESSING_TOOL',
-            [
-                Section('Create Video', 'VIDEO', video_page),
-                Section('Stitch', 'STITCH', stitch_page),
-                Section('Composite Generation', 'COMPOSITE', composite_page),
-                Section('Z-Projection', 'Z_PROJECTION', zproject_page),
-                Section('Quick Enhance', 'QUICK_ENHANCE', enhance_page),
-                Section('Object Analysis', 'OBJECT_ANALYSIS', self.object_analysis),
-            ],
-        )
+        sections = [
+            Section('Create Video', 'VIDEO', video_page),
+            Section('Stitch', 'STITCH', stitch_page),
+            Section('Composite Generation', 'COMPOSITE', composite_page),
+            Section('Z-Projection', 'Z_PROJECTION', zproject_page),
+            Section('Quick Enhance', 'QUICK_ENHANCE', enhance_page),
+            Section('Object Analysis', 'OBJECT_ANALYSIS', self.object_analysis),
+        ]
+        if not self.session.scope.capabilities.has_xy_stage:
+            # A stitch needs tiles, which need a stage: Kivy hides the section.
+            sections = [section for section in sections if section.log_item != 'STITCH']
+        self.tools = LoggedSections('POST_PROCESSING_TOOL', sections)
         self.tools.setMinimumHeight(TOOLS_MIN_HEIGHT)
         # What a person works, greyed together while the session locks it.
         self._locked = (
@@ -220,7 +255,6 @@ class PostProcessingPanel(Panel):
             stitch_page,
             composite_page,
             zproject_page,
-            enhance_page,
         )
 
         layout = QVBoxLayout(self)
@@ -283,7 +317,7 @@ class PostProcessingPanel(Panel):
     def _enhance_image(self) -> None:
         gui_logger.button('FILE_CHOOSE_OPEN', 'context=load_quick_enhance_input_image')
         chosen, _filter = QFileDialog.getOpenFileName(
-            self, 'Select an image to enhance', dialog_start(self.session)
+            self, 'Select an image to enhance', str(self.session.setting('live_folder')), _IMAGES
         )
         if not chosen:
             gui_logger.select('FILE_CHOOSE', 'context=load_quick_enhance_input_image canceled')
@@ -297,6 +331,15 @@ class PostProcessingPanel(Panel):
     def enhance(self, target: pathlib.Path) -> None:
         """Quick Enhance ``target``, an image or a folder; each image is shown briefly as it is saved."""
         post = self.session.post_processing
+        self._enhancing = True
+        gui_logger.display('QUICK_ENHANCE', 'busy')
+        self.redraw()
+
+        def answered() -> None:
+            self._enhancing = False
+            gui_logger.display('QUICK_ENHANCE', 'idle')
+            self.redraw()
+
         self.work.run(
             'QUICK_ENHANCE',
             'Quick Enhance',
@@ -304,6 +347,7 @@ class PostProcessingPanel(Panel):
             lambda path, progress: post.enhance(
                 path, on_progress=progress, on_derived_image=self._derived
             ),
+            answered=answered,
         )
 
     def _derived(self, image: np.ndarray, significant_bits: int) -> None:
@@ -336,6 +380,7 @@ class PostProcessingPanel(Panel):
         locked = session.controls_lock.controls_locked
         for widget in self._locked:
             widget.setEnabled(not locked)
+        self._enhance_page.setEnabled(not locked and not self._enhancing)
         for step, switch in self._switches.items():
             switch.setChecked(bool(session.setting(f'quick_enhance.{step}')))
 
