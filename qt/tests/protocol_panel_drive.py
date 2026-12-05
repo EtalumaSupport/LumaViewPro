@@ -296,8 +296,27 @@ def main() -> None:
         # The load went to its first step; New while the stage moves is refused.
         pump_until(lambda: False, 3.0)
 
-        # New on the 96-well plate with BF acquiring: a step per well.
+        # New on the 96-well plate with BF acquiring: a step per well. A
+        # period typed first leaves the protocol unsaved, so New asks.
+        type_into(panel.period, '4')
+        responses: list[str] = []
+        real_response = gui_logger.popup_response
+        gui_logger.popup_response = lambda title, response: (
+            responses.append(f'{title}={response}'),
+            real_response(title, response),
+        )
         panel.new_button.click()
+        asked = QApplication.activeModalWidget()
+        report['new_question'] = None
+        if asked is not None:
+            report['new_question'] = {
+                'title': asked.text(),
+                'buttons': [button.text() for button in asked.buttons()],
+                'modal': asked.windowModality().name,
+            }
+            discard = next(b for b in asked.buttons() if b.text() == 'Discard')
+            discard.click()
+        report['new_responses'] = responses
         pump_until(settled, 60)
         report['steps_after_new'] = panel.protocol.num_steps
         report['file_after_new'] = panel.file_name.text()

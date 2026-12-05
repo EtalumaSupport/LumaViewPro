@@ -40,7 +40,6 @@ from PySide6.QtWidgets import (
     QHeaderView,
     QLabel,
     QLineEdit,
-    QMessageBox,
     QPushButton,
     QTableView,
     QVBoxLayout,
@@ -50,6 +49,7 @@ from PySide6.QtWidgets import (
 from _lumascope.modules import common_utils, gui_logger, gui_request
 from _lumascope.modules.protocol import schedule_from_units
 from _lumascope.modules.ui_queue import schedule_ui_latest
+from qt import questions
 from qt.commit_box import CommitBox
 from qt.dispatch import leave_field
 from qt.icon_button import icon_button
@@ -502,23 +502,14 @@ class ProtocolPanel(Panel):
         if unsaved is None:
             replace()
             return
-        title = 'Unsaved Changes'
-        words = f'{unsaved} Discard them?'
-        gui_logger.dialog(title, words)
-        box = QMessageBox(self)
-        box.setWindowTitle(title)
-        box.setText(words)
-        discard = box.addButton('Discard', QMessageBox.ButtonRole.DestructiveRole)
-        box.addButton('Cancel', QMessageBox.ButtonRole.RejectRole)
-
-        def answered(button) -> None:
-            confirmed = button is discard
-            gui_logger.popup_response(title, 'Discard' if confirmed else 'Cancel')
-            if confirmed:
-                replace()
-
-        box.buttonClicked.connect(answered)
-        box.show()
+        questions.ask(
+            self,
+            'Unsaved Changes',
+            f'{unsaved} Discard them?',
+            'Discard',
+            'Cancel',
+            on_confirm=replace,
+        )
 
     def _new_pressed(self) -> None:
         gui_logger.button('NEW_PROTOCOL')
@@ -589,16 +580,16 @@ class ProtocolPanel(Panel):
 
     def _ask_turret_slots(self, protocol: Protocol, then: Callable[[], None] | None) -> None:
         """Ask each turret slot question the Session has about ``protocol``, in turn; then ``then``."""
-        questions = list(self.session.turret_slot_questions(protocol))
+        pending = list(self.session.turret_slot_questions(protocol))
 
         def ask_next() -> None:
             if self._closed:
                 return
-            if not questions:
+            if not pending:
                 if then is not None:
                     then()
                 return
-            question = questions.pop(0)
+            question = pending.pop(0)
             which = ', '.join(str(index + 1) for index in question.step_indexes)
             slots = ' and '.join(str(slot) for slot in question.choices)
             if question.reassigned_step_indexes:
@@ -611,34 +602,24 @@ class ProtocolPanel(Panel):
                     f'Steps {which} use {question.objective_id}, which is in turret slots {slots}, '
                     'and this protocol does not record which.'
                 )
-            title = 'Turret Slot'
-            words = f'{first}\nWhich slot do these steps use?'
-            gui_logger.dialog(title, words)
-            box = QMessageBox(self)
-            box.setWindowTitle(title)
-            box.setText(words)
-            choices = {
-                box.addButton(f'Slot {slot}', QMessageBox.ButtonRole.AcceptRole): slot
-                for slot in question.choices
-            }
-            box.addButton('Later', QMessageBox.ButtonRole.RejectRole)
 
-            def answered(button, question=question) -> None:
-                slot = choices.get(button)
-                gui_logger.popup_response(title, 'Later' if slot is None else f'Slot {slot}')
-                if slot is None:
-                    ask_next()
-                    return
+            def answered(index: int, question=question) -> None:
                 self._edit(
                     'TURRET_SLOT_ANSWER',
                     lambda: self.session.point_steps_at_turret_slot(
-                        protocol, question.objective_id, slot
+                        protocol, question.objective_id, question.choices[index]
                     ),
                     ask_next,
                 )
 
-            box.buttonClicked.connect(answered)
-            box.show()
+            questions.ask_choice(
+                self,
+                'Turret Slot',
+                f'{first}\nWhich slot do these steps use?',
+                [f'Slot {slot}' for slot in question.choices],
+                on_choice=answered,
+                on_later=ask_next,
+            )
 
         ask_next()
 
