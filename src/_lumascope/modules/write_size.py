@@ -78,11 +78,11 @@ class FrameSizing:
         Raises:
             Nothing.
         """
-        if frame is None or capabilities.camera_max_significant_bits is None:
+        if frame is None or capabilities.max_camera_significant_bits is None:
             return None
         return cls(
             frame=frame,
-            camera_bits=capabilities.camera_max_significant_bits,
+            camera_bits=capabilities.max_camera_significant_bits,
             color_native=capabilities.camera_is_color,
             capture_depth=capture_config.capture_depth,
             save_encoding=capture_config.save_encoding,

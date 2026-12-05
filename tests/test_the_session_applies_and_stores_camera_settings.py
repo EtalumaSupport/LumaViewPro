@@ -129,7 +129,7 @@ class TestTheFrame:
         # One pixel past the maximum is floored to it by the camera's
         # alignment, so the request is taken, not refused; the region it
         # implies is not one the sensor has.
-        maximum = session.scope.capabilities.camera_limits.frame_max
+        maximum = session.scope.capabilities.camera_limits.max_frame
 
         session.scope.camera.set_frame_size(maximum.width + 1, maximum.height + 1)
 
@@ -137,7 +137,7 @@ class TestTheFrame:
         assert (frame['native_width'], frame['native_height']) == (maximum.width, maximum.height)
 
     def test_a_frame_at_the_top_of_the_range_comes_back_whole_at_binning_1(self, session):
-        maximum = session.scope.capabilities.camera_limits.frame_max
+        maximum = session.scope.capabilities.camera_limits.max_frame
         session.scope.camera.set_binning(2)
         session.scope.camera.set_frame_size(maximum.width // 2 + 1, maximum.height // 2 + 1)
 

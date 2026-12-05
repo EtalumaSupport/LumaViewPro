@@ -59,8 +59,8 @@ START_Z_UM = 7000.0
 def _numbers(objective) -> tuple[float, float, float]:
     return (
         objective.autofocus_half_range_um,
-        objective.autofocus_step_max_um,
-        objective.autofocus_step_min_um,
+        objective.max_autofocus_step_um,
+        objective.min_autofocus_step_um,
     )
 
 

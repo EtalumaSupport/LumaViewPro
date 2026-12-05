@@ -376,7 +376,7 @@ def test_a_stored_ceiling_above_the_camera_runs_at_its_maximum(sim_scope, monkey
     from tests.camera_fakes import grab_a_frame_made_after_now
     from tests.scope_fakes import set_camera_limits
 
-    set_camera_limits(monkeypatch, sim_scope, exposure_max_ms=300.0)
+    set_camera_limits(monkeypatch, sim_scope, max_exposure_ms=300.0)
     camera, cam = sim_scope.camera, sim_scope._camera_driver
     armed = _recording(monkeypatch, cam, 'auto_gain')
     once = _recording(monkeypatch, cam, 'auto_gain_once')
@@ -385,7 +385,7 @@ def test_a_stored_ceiling_above_the_camera_runs_at_its_maximum(sim_scope, monkey
     assert armed.get('ae_max_exposure_ms') == 300.0, armed
     assert camera.longest_exposure_ms == 300.0
     grab_a_frame_made_after_now(cam)
-    assert camera.lock_auto_gain().ceiling_ms == 300.0
+    assert camera.lock_auto_gain().max_exposure_ms == 300.0
 
     camera.auto_gain_once(
         AutoGainSettings(
@@ -400,7 +400,7 @@ def test_a_stored_ceiling_below_the_camera_floor_arms_at_the_floor(sim_scope):
     camera's floor when the stored ceiling sits under it, never a value
     the camera cannot take."""
     camera = sim_scope.camera
-    floor_ms = sim_scope.camera.setting_limits.exposure_min_ms
+    floor_ms = sim_scope.camera.setting_limits.min_exposure_ms
     assert floor_ms is not None and floor_ms > 0.005, 'the test needs a camera with a floor'
     camera.set_exposure_ms(10.0)
     camera.set_auto_gain(

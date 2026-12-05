@@ -1060,9 +1060,9 @@ def camera_max_gain_for_ui(limits: 'CameraSettingLimits | None') -> float | None
     driver's own short-circuit tolerance, so it cannot produce a request the
     camera treats as a change.
     """
-    if limits is None or limits.gain_max_db is None:
+    if limits is None or limits.max_gain_db is None:
         return None
-    return round(limits.gain_max_db, common_utils.max_decimal_precision('gain'))
+    return round(limits.max_gain_db, common_utils.max_decimal_precision('gain'))
 
 
 # The manual ceilings are each channel's catalogue record's
@@ -1114,11 +1114,9 @@ def channel_slider_maxima(
     """
     catalog = release_channel(channel)
     return ChannelSliderMaxima(
-        slider_max_exposure_ms=_narrowed(exposure_cap_ms, catalog.manual_max_exposure_ms),
-        slider_max_illumination_ma=_narrowed(
-            illumination_cap_ma, catalog.manual_max_illumination_ma
-        ),
-        slider_max_gain_db=camera_max_gain_for_ui(gain_limits),
+        exposure_ms=_narrowed(exposure_cap_ms, catalog.manual_max_exposure_ms),
+        illumination_ma=_narrowed(illumination_cap_ma, catalog.manual_max_illumination_ma),
+        gain_db=camera_max_gain_for_ui(gain_limits),
     )
 
 

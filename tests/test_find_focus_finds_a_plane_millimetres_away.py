@@ -4,7 +4,7 @@
 The contract (``ProtocolRunner.start_autofocus`` / ``run_autofocus``,
 ``from_the_floor=True``): the sweep's first pass steps by the objective's
 autofocus half-range from the floor focus (``MotionAPI.floor_focus_z_um``)
-up to the objective's safe maximum Z (``MotionAPI.safe_max_z_um``), the
+up to the objective's safe maximum Z (``MotionAPI.max_safe_z_um``), the
 safe maximum its last target, whatever Z the stage stands at; the usual
 autofocus passes follow, centred on its best, each window cut at the floor
 and the ceiling. No move the sweep chooses goes above the safe maximum. A
@@ -121,8 +121,8 @@ def test_find_focus_ends_at_a_plane_millimetres_away_and_saves_it(objective, pla
     dips below the floor on the way down."""
     with _scope_with_a_plane_at(objective, plane_um) as session:
         scope = session.scope
-        final_step_um = scope.objective(objective).autofocus_step_min_um
-        ceiling_um = scope.motion.safe_max_z_um(objective)
+        final_step_um = scope.objective(objective).min_autofocus_step_um
+        ceiling_um = scope.motion.max_safe_z_um(objective)
         asked = z_asked(scope, monkeypatch)
 
         outcome = _find_focus(session)
@@ -220,7 +220,7 @@ def test_on_the_ls720_a_sweep_stays_between_the_floor_and_the_safe_maximum(monke
     is six points to the 40x's ninety.)"""
     with _homed_session('LS720', '2x Oly', 2500.0) as session:
         floor_um = session.scope.motion.floor_focus_z_um
-        ceiling_um = session.scope.motion.safe_max_z_um('2x Oly')
+        ceiling_um = session.scope.motion.max_safe_z_um('2x Oly')
         assert (floor_um, ceiling_um) == pytest.approx((2000.0, 7200.0))
         _score_by_z(session, monkeypatch, 3000.0, 300.0)
         asked = z_asked(session.scope, monkeypatch)

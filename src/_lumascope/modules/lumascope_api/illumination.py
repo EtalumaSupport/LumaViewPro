@@ -859,7 +859,7 @@ class IlluminationAPI:
                 value=illumination_ma,
                 takes='at least 0 mA',
             )
-        held = cap_stored_value(illumination_ma, None, self._scope.capabilities.led_max_ma)[1]
+        held = cap_stored_value(illumination_ma, None, self._scope.capabilities.max_led_ma)[1]
         return self._driver.commanded_ma(held)
 
     def _tell_clamped_light(self, where: str, illumination_ma: float) -> None:
@@ -870,14 +870,14 @@ class IlluminationAPI:
         on the board's step but not above its maximum is not a clamp and is
         not told. Solicited: it answers the call that asked.
         """
-        led_max_ma = self._scope.capabilities.led_max_ma
-        if led_max_ma is None or illumination_ma <= led_max_ma:
+        max_led_ma = self._scope.capabilities.max_led_ma
+        if max_led_ma is None or illumination_ma <= max_led_ma:
             return
         from _lumascope.modules.notification_center import notifications
 
         notifications.report_outcome(
             ValueClampedNotice(
-                [(where, 'illumination_ma', float(illumination_ma), float(led_max_ma))]
+                [(where, 'illumination_ma', float(illumination_ma), float(max_led_ma))]
             ),
             solicited=True,
             category='Illumination',

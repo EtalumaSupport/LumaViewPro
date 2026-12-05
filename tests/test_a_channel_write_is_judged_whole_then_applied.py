@@ -113,7 +113,7 @@ class TestALoadedLayerIsAppliedLikeAnyWrite:
     ):
         # The board does not drive past its maximum, so the layer's current is
         # set at it, as a value typed into the box is.
-        board_max = session.scope.capabilities.led_max_ma
+        board_max = session.scope.capabilities.max_led_ma
 
         session.apply_channel_settings(_layers(BF=_row(illumination_ma=board_max + 1)))
 
@@ -165,7 +165,7 @@ class TestALoadedLayerIsAppliedLikeAnyWrite:
 def test_a_step_above_the_led_board_is_stored_at_its_maximum_and_told(session, centre_posts):
     # A step's visit writes its current into its channel through the one
     # channel write, which sets it at the board's maximum.
-    board_max = session.scope.capabilities.led_max_ma
+    board_max = session.scope.capabilities.max_led_ma
     step = {**_step(60.0, 40.0, 5000.0, _objective_of(session)), 'Illumination': board_max + 1}
     protocol = _layers(step, BF=_row())
 

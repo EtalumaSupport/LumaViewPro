@@ -1709,7 +1709,7 @@ class SequencedCaptureRunner:
         if from_the_floor:
             floor_um = self._scope.motion.floor_focus_z_um
             for objective_id in protocol.steps()['Objective'].unique():
-                ceiling_um = self._scope.motion.safe_max_z_um(objective_id)
+                ceiling_um = self._scope.motion.max_safe_z_um(objective_id)
                 if ceiling_um <= floor_um:
                     self._refuse(
                         reason='no_room_above_the_floor',

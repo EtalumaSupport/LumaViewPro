@@ -121,7 +121,7 @@ def test_a_sum_above_100_frames_is_stored_at_100_and_told(session, centre_posts)
 def test_an_illumination_above_the_led_board_is_stored_at_its_maximum_and_told(
     session, centre_posts
 ):
-    board_max = session.scope.capabilities.led_max_ma
+    board_max = session.scope.capabilities.max_led_ma
 
     answered = session.set_channel_settings('BF', gain_db=4.0, illumination_ma=board_max + 1)
 
@@ -132,7 +132,7 @@ def test_an_illumination_above_the_led_board_is_stored_at_its_maximum_and_told(
 
 
 def test_a_stimulation_current_above_the_led_board_is_stored_at_its_maximum(session, centre_posts):
-    board_max = session.scope.capabilities.led_max_ma
+    board_max = session.scope.capabilities.max_led_ma
 
     session.set_channel_settings(STIM_CHANNEL, stim_illumination_ma=board_max + 1)
 
@@ -149,7 +149,7 @@ def test_a_gain_and_exposure_past_the_camera_are_stored_and_run_at_its_limits_to
 ):
     channel = session.shown_channel.channel
     limits = session.scope.camera.setting_limits
-    gain_max, exposure_max = limits.gain_max_db, limits.exposure_max_ms
+    gain_max, exposure_max = limits.max_gain_db, limits.max_exposure_ms
 
     answered = session.set_channel_settings(
         channel, gain_db=gain_max + 12.0, exposure_ms=exposure_max * 3
@@ -173,7 +173,7 @@ def test_a_gain_and_exposure_past_the_camera_are_stored_and_run_at_its_limits_to
 
 
 def test_an_exposure_below_the_camera_floor_is_raised_to_it(session):
-    floor = session.scope.camera.setting_limits.exposure_min_ms
+    floor = session.scope.camera.setting_limits.min_exposure_ms
 
     assert session.set_channel_settings('BF', exposure_ms=floor / 10).exposure_ms == floor
 
@@ -286,7 +286,7 @@ class TestOnTheWire:
         )
 
     def test_a_gain_past_the_camera_is_answered_at_its_limit(self, client, session):
-        gain_max = session.scope.camera.setting_limits.gain_max_db
+        gain_max = session.scope.camera.setting_limits.max_gain_db
 
         answer = client.put('/api/v1/channel_settings', json={'channel': 'BF', 'gain_db': 99.0})
 

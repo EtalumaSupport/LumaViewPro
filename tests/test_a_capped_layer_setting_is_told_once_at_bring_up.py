@@ -35,8 +35,8 @@ def test_every_capped_layer_value_is_one_notice_and_the_saved_values_are_kept(tm
     try:
         camera = session.scope.camera
         limits = session.scope.camera.setting_limits
-        max_gain = limits.gain_max_db
-        max_exposure = limits.exposure_max_ms
+        max_gain = limits.max_gain_db
+        max_exposure = limits.max_exposure_ms
         assert max_gain < 1000.0 and max_exposure < 100000.0, 'the test needs a smaller camera'
         (notice,) = _notices(heard)
         assert notice.message == str(
@@ -64,7 +64,7 @@ def test_a_saved_exposure_under_the_floor_runs_at_the_floor_and_is_told(tmp_path
     heard = []
     session = _session(tmp_path, heard, BF={'gain_db': 2.0, 'exposure_ms': 0.005})
     try:
-        floor_ms = session.scope.camera.setting_limits.exposure_min_ms
+        floor_ms = session.scope.camera.setting_limits.min_exposure_ms
         assert floor_ms is not None and floor_ms > 0.005, 'the test needs a camera with a floor'
         (notice,) = _notices(heard)
         assert notice.message == str(
@@ -83,7 +83,7 @@ def test_a_still_under_a_floored_exposure_states_the_floor_in_its_file(tmp_path)
     settings = _settings(tmp_path)
     settings['BF']['exposure_ms'] = 0.005
     with _open_session(settings) as session:
-        floor_ms = session.scope.camera.setting_limits.exposure_min_ms
+        floor_ms = session.scope.camera.setting_limits.min_exposure_ms
         (path,) = _files(session)
     assert read_file_record(path)['exposure_ms'] == floor_ms
 
@@ -109,7 +109,7 @@ def test_a_saved_current_above_the_led_board_is_kept_lit_at_the_maximum_and_told
     heard = []
     session = _session(tmp_path, heard, BF={'illumination_ma': 5000.0})
     try:
-        maximum = session.scope.capabilities.led_max_ma
+        maximum = session.scope.capabilities.max_led_ma
         assert maximum < 5000.0, 'the test needs a board below the saved current'
         (notice,) = _notices(heard)
         assert notice.message == str(

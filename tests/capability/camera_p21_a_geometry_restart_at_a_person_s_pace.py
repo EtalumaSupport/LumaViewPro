@@ -75,7 +75,7 @@ def _smallest(scope):
     if FRAME_MIN is not None:
         width, height = FRAME_MIN
     else:
-        floor = scope.capabilities.camera_limits.frame_min
+        floor = scope.capabilities.camera_limits.min_frame
         width, height = floor.width, floor.height
     return width + width % 2, height + height % 2
 
@@ -93,7 +93,7 @@ def _changes(scope):
     held_binning = cam.read_binning()
     held_frame = cam.read_frame_size()
     held_mode = cam.image_mode
-    largest = limits.frame_max
+    largest = limits.max_frame
     smallest = _smallest(scope)
     other_mode = ImageMode.SCIENTIFIC if held_mode == ImageMode.EIGHT_BIT else ImageMode.EIGHT_BIT
 
@@ -146,8 +146,8 @@ def _measure(session):
     check('the camera offers 2x binning', bool(sizes) and 2 in sizes, f'binning sizes {sizes}')
     check(
         'the scope publishes its largest and smallest frames',
-        scope.capabilities.camera_limits.frame_max is not None
-        and scope.capabilities.camera_limits.frame_min is not None,
+        scope.capabilities.camera_limits.max_frame is not None
+        and scope.capabilities.camera_limits.min_frame is not None,
     )
 
     figure('legs', LEGS)

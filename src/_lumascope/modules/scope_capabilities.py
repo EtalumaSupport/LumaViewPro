@@ -220,7 +220,7 @@ class StageDistance:
     dy_um: float
 
 
-@api_fields('frame_min', 'frame_max')
+@api_fields('min_frame', 'max_frame')
 @dataclass(frozen=True)
 class CameraLimits:
     """The frames the attached camera takes, read once at connect.
@@ -230,10 +230,10 @@ class CameraLimits:
     is None, and that end is not held.
 
     Attributes:
-        frame_min: The smallest frame the camera delivers: its profile's
+        min_frame: The smallest frame the camera delivers: its profile's
             alignment (``set_frame_size`` crops a larger hardware window
             back to it).
-        frame_max: The largest frame the scope delivers, unbinned: the
+        max_frame: The largest frame the scope delivers, unbinned: the
             smallest of the camera profile's sensor size, what the camera
             reports at connect (times its binning then), and the model's
             largest frame (a lens that images less than the sensor), each
@@ -241,8 +241,8 @@ class CameraLimits:
             it by the binning in force.
     """
 
-    frame_min: FrameSize | None
-    frame_max: FrameSize | None
+    min_frame: FrameSize | None
+    max_frame: FrameSize | None
 
 
 def _unbinned(reported: tuple[int, int] | None, binning: object) -> tuple[int, int] | None:
@@ -278,7 +278,7 @@ class CameraShutter(enum.StrEnum):
     'camera_has_clock_latch',
     'camera_is_color',
     'camera_limits',
-    'camera_max_significant_bits',
+    'max_camera_significant_bits',
     'camera_model',
     'camera_pixel_formats',
     'camera_reports_temperature',
@@ -299,7 +299,7 @@ class CameraShutter(enum.StrEnum):
     'has_xy_stage',
     'led_addresses',
     'led_channels',
-    'led_max_ma',
+    'max_led_ma',
     'lens_focal_length_mm',
     'sensor_pitch_um',
 )
@@ -339,7 +339,7 @@ class ScopeCapabilities:
         led_channels: The channels of this model that light an LED, from its
             identity, so a scope that came up without its LED board still
             names its model's LEDs.
-        led_max_ma: The most current, in mA, the connected LED board
+        max_led_ma: The most current, in mA, the connected LED board
             drives a channel at; None when the scope came up without its
             LED board.
         camera_model: The model the camera reports at connect; None with no
@@ -375,7 +375,7 @@ class ScopeCapabilities:
             dB, as the camera's profile documents it; None when it documents
             none or with no camera. The analog maximum in force, which
             counts a camera with no digital stage, is
-            ``scope.camera.setting_limits.analog_gain_max_db``.
+            ``scope.camera.setting_limits.max_analog_gain_db``.
         camera_gain_has_digital: True when the camera's profile documents
             a digital gain stage above its analog one; False with none, or
             with no camera.
@@ -393,9 +393,9 @@ class ScopeCapabilities:
             not the bits that carry data: 16 for Mono10, Mono12 and Mono16,
             right-aligned in 16-bit buffers; 8 for a camera that delivers
             only 8-bit buffers (a Classic's). The data's depth is
-            ``camera_max_significant_bits``, and the current frames'
+            ``max_camera_significant_bits``, and the current frames'
             ``imaging.significant_bits``.
-        camera_max_significant_bits: The deepest depth the camera delivers
+        max_camera_significant_bits: The deepest depth the camera delivers
             over its pixel formats: 12 for a camera that offers Mono12, 8 for
             one that streams only 8 bits. None with no camera, or one whose
             formats are unknown. The depth of the frames it delivers now,
@@ -451,7 +451,7 @@ class ScopeCapabilities:
     # ---- LED ----
     led_addresses: tuple[int, ...] | None
     led_channels: tuple[str, ...]
-    led_max_ma: int | None
+    max_led_ma: int | None
 
     # ---- Camera ----
     camera_model: str | None
@@ -471,7 +471,7 @@ class ScopeCapabilities:
     camera_reports_temperature: bool | None
     camera_is_color: bool = False
     buffer_bit_depth: int = 16
-    camera_max_significant_bits: int | None = None
+    max_camera_significant_bits: int | None = None
     camera_supports_high_conversion_gain: bool | None = False
     camera_supports_line_noise_reduction: bool | None = False
     camera_has_clock_latch: bool | None = False
@@ -564,7 +564,7 @@ class ScopeCapabilities:
         # in its place. It is read, not probed: each driver's answer is a
         # constant of its class, and a stand-in for a failed read would be
         # a limit no board declared, every light above it set at it.
-        led_max_ma = int(led.max_ma()) if led_present else None
+        max_led_ma = int(led.max_ma()) if led_present else None
 
         # Camera
         camera_model: str | None = None
@@ -585,7 +585,7 @@ class ScopeCapabilities:
         camera_reports_temperature = False
         camera_is_color = False
         buffer_bit_depth = 16
-        camera_max_significant_bits: int | None = None
+        max_camera_significant_bits: int | None = None
         camera_supports_high_conversion_gain = False
         camera_supports_line_noise_reduction = False
         camera_supports_black_level = False
@@ -627,13 +627,13 @@ class ScopeCapabilities:
             )
             if camera.active:
                 camera_limits = CameraLimits(
-                    frame_min=smallest,
-                    frame_max=FrameSize(*camera_max_frame_size) if camera_max_frame_size else None,
+                    min_frame=smallest,
+                    max_frame=FrameSize(*camera_max_frame_size) if camera_max_frame_size else None,
                 )
             camera_is_color = bool(getattr(camera, 'is_color_native', False))
             buffer_bit_depth = int(getattr(camera, 'native_bit_depth', 16))
             if camera_pixel_formats:
-                camera_max_significant_bits = max(
+                max_camera_significant_bits = max(
                     int(camera.significant_bits_for_format(name)) for name in camera_pixel_formats
                 )
             camera_supports_high_conversion_gain = _probe(
@@ -688,7 +688,7 @@ class ScopeCapabilities:
             lens_focal_length_mm=lens_focal_length_mm,
             led_addresses=led_addresses,
             led_channels=led_channels,
-            led_max_ma=led_max_ma,
+            max_led_ma=max_led_ma,
             has_firmware_stim=has_firmware_stim,
             camera_model=camera_model,
             camera_serial_number=camera_serial_number,
@@ -707,7 +707,7 @@ class ScopeCapabilities:
             camera_reports_temperature=camera_reports_temperature,
             camera_is_color=camera_is_color,
             buffer_bit_depth=buffer_bit_depth,
-            camera_max_significant_bits=camera_max_significant_bits,
+            max_camera_significant_bits=max_camera_significant_bits,
             camera_supports_high_conversion_gain=camera_supports_high_conversion_gain,
             camera_supports_line_noise_reduction=camera_supports_line_noise_reduction,
             camera_supports_black_level=camera_supports_black_level,

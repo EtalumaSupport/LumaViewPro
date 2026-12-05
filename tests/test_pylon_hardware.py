@@ -342,11 +342,11 @@ def test_a_gain_and_exposure_past_the_range_are_set_at_its_ends_on_a_basler(pylo
     scope, cam = pylon_scope
     camera = scope.camera
     limits = camera.setting_limits
-    min_gain = limits.gain_min_db
-    max_gain = limits.gain_max_db
-    max_exposure = limits.exposure_max_ms
+    min_gain = limits.min_gain_db
+    max_gain = limits.max_gain_db
+    max_exposure = limits.max_exposure_ms
     print(
-        f'\n  gain {min_gain} to {max_gain} dB, exposure {limits.exposure_min_ms}'
+        f'\n  gain {min_gain} to {max_gain} dB, exposure {limits.min_exposure_ms}'
         f' to {max_exposure} ms'
     )
     assert max_gain is not None and max_exposure is not None

@@ -64,11 +64,11 @@ def test_an_exposure_under_the_twelve_bit_floor_is_raised_to_it_by_the_api(sim_c
 def test_the_range_is_read_again_after_a_readout_change(sim_camera):
     camera, _cam = sim_camera
     camera.set_image_mode(ImageMode.EIGHT_BIT)
-    assert camera.setting_limits.exposure_min_ms == pytest.approx(0.014)
+    assert camera.setting_limits.min_exposure_ms == pytest.approx(0.014)
 
     camera.set_image_mode(ImageMode.SCIENTIFIC)
 
-    assert camera.setting_limits.exposure_min_ms == pytest.approx(0.029)
+    assert camera.setting_limits.min_exposure_ms == pytest.approx(0.029)
 
 
 def test_a_failed_range_read_is_raised_until_a_read_succeeds(sim_camera):
@@ -95,7 +95,7 @@ def test_a_failed_range_read_is_raised_until_a_read_succeeds(sim_camera):
 
     camera.set_image_mode(ImageMode.EIGHT_BIT)
 
-    assert camera.setting_limits.exposure_min_ms == pytest.approx(0.014)
+    assert camera.setting_limits.min_exposure_ms == pytest.approx(0.014)
 
 
 def test_a_maximum_the_camera_reads_as_zero_is_no_maximum(sim_camera, monkeypatch):
@@ -105,7 +105,7 @@ def test_a_maximum_the_camera_reads_as_zero_is_no_maximum(sim_camera, monkeypatc
 
     camera.set_image_mode(ImageMode.SCIENTIFIC)
 
-    assert camera.setting_limits.exposure_max_ms is None
+    assert camera.setting_limits.max_exposure_ms is None
 
 
 def test_a_whole_number_maximum_is_a_float(sim_camera, monkeypatch):
@@ -114,7 +114,7 @@ def test_a_whole_number_maximum_is_a_float(sim_camera, monkeypatch):
 
     camera.set_image_mode(ImageMode.SCIENTIFIC)
 
-    maximum = camera.setting_limits.exposure_max_ms
+    maximum = camera.setting_limits.max_exposure_ms
     assert maximum == 500.0 and isinstance(maximum, float)
 
 

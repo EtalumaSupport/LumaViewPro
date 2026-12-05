@@ -151,7 +151,7 @@ class TestTheAutoGainLimitsAreShown:
             state=state,
             exposure_ms=0.01 if reached else None,
             gain_db=0.0 if reached else None,
-            ceiling_ms=200.0,
+            max_exposure_ms=200.0,
             resume_after_capture=resume_after_capture,
             settings=AutoGainSettings(
                 target_brightness=0.5,

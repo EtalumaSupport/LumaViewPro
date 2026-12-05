@@ -268,8 +268,8 @@ class ProtocolTimeEstimator:
     ) -> float:
         """Estimate autofocus duration in seconds."""
         af_range = float(objective_info.autofocus_half_range_um)
-        af_max = float(objective_info.autofocus_step_max_um)
-        af_min = float(objective_info.autofocus_step_min_um)
+        af_max = float(objective_info.max_autofocus_step_um)
+        af_min = float(objective_info.min_autofocus_step_um)
 
         if af_max <= 0 or af_min <= 0:
             return 0.0

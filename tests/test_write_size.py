@@ -76,7 +76,7 @@ def test_a_saved_frame_is_sized_at_the_bytes_the_writers_save():
         scope = build_scope(simulate=True, sim_model=model)
         bind_settings_like_a_session(scope)
         scope.imaging.enable_streaming()
-        camera_bits = scope.capabilities.camera_max_significant_bits
+        camera_bits = scope.capabilities.max_camera_significant_bits
         try:
             for mode in image_mode.ImageMode:
                 scope.camera.set_image_mode(mode)

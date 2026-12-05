@@ -81,7 +81,7 @@ def _row(scope, label):
 
 def _largest_frame(scope, cam, label):
     limits = scope.capabilities.camera_limits
-    largest = limits.frame_max if limits is not None else None
+    largest = limits.max_frame if limits is not None else None
     figure(f'{label}_frame_max', largest.to_dict() if largest else None)
     if largest is None:
         check(f'{label}: the scope publishes its largest frame', False)

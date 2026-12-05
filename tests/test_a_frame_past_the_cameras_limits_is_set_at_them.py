@@ -70,7 +70,7 @@ class TestTheFrameWriter:
         self, session, monkeypatch, centre_posts, asked, held, clamped
     ):
         camera = session.scope.camera
-        set_camera_limits(monkeypatch, session.scope, frame_min=_MINIMUM)
+        set_camera_limits(monkeypatch, session.scope, min_frame=_MINIMUM)
         writes = _camera_writes(monkeypatch, camera)
 
         delivered = camera.set_frame_size(*asked)
@@ -104,7 +104,7 @@ class TestTheFrameWriter:
 
     def test_the_ceiling_follows_the_binning(self, session, centre_posts):
         session.scope.camera.set_binning(2)
-        width = session.scope.capabilities.camera_limits.frame_max.width
+        width = session.scope.capabilities.camera_limits.max_frame.width
         delivered = session.scope.camera.set_frame_size(width, 400)
         assert delivered == FrameSize(width // 2, 400)
         assert _clamp_notices(centre_posts) == [
@@ -119,7 +119,7 @@ class TestTheFrameWriter:
 
     def test_an_unknown_maximum_leaves_the_ceiling_unheld(self, session, monkeypatch, centre_posts):
         camera = session.scope.camera
-        set_camera_limits(monkeypatch, session.scope, frame_max=None)
+        set_camera_limits(monkeypatch, session.scope, max_frame=None)
         writes = _camera_writes(monkeypatch, camera)
 
         camera.set_frame_size(5000, 800)
@@ -141,7 +141,7 @@ def test_a_frame_under_the_hardware_window_minimum_is_set_as_asked(tmp_path, cen
         complete_settings(live_folder=str(tmp_path), microscope='LS620'), simulate=True
     )
     try:
-        assert s.scope.capabilities.camera_limits.frame_min == FrameSize(2, 2)
+        assert s.scope.capabilities.camera_limits.min_frame == FrameSize(2, 2)
         assert s.scope.camera.set_frame_size(64, 64) == FrameSize(64, 64)
         assert _clamp_notices(centre_posts) == []
     finally:

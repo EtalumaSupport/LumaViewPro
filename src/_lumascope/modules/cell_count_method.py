@@ -35,9 +35,9 @@ _FILTER_PATHS = {
     'area_um2': ('area',),
     'perimeter_um': ('perimeter',),
     'sphericity': ('sphericity',),
-    'intensity_min_pct': ('intensity', 'min'),
-    'intensity_mean_pct': ('intensity', 'mean'),
-    'intensity_max_pct': ('intensity', 'max'),
+    'min_intensity_pct': ('intensity', 'min'),
+    'mean_intensity_pct': ('intensity', 'mean'),
+    'max_intensity_pct': ('intensity', 'max'),
 }
 
 # A percentage of full scale, as the threshold and the intensity filters state it.
@@ -47,9 +47,9 @@ _PERCENT = (0, 100)
 # outside it keeps no region or keeps them all, never what was meant.
 _BOUND_RANGES = {
     'sphericity': (0, 1),
-    'intensity_min_pct': _PERCENT,
-    'intensity_mean_pct': _PERCENT,
-    'intensity_max_pct': _PERCENT,
+    'min_intensity_pct': _PERCENT,
+    'mean_intensity_pct': _PERCENT,
+    'max_intensity_pct': _PERCENT,
 }
 
 
@@ -128,9 +128,9 @@ class FilterBounds:
     'area_um2',
     'perimeter_um',
     'sphericity',
-    'intensity_min_pct',
-    'intensity_mean_pct',
-    'intensity_max_pct',
+    'min_intensity_pct',
+    'mean_intensity_pct',
+    'max_intensity_pct',
 )
 @dataclasses.dataclass(frozen=True)
 class CellCountFilters:
@@ -142,9 +142,9 @@ class CellCountFilters:
         sphericity: How round a region is, 4 pi times its area over its
             perimeter squared: 1 for a circle, toward 0 for a long or ragged
             one, -1 for a region with no perimeter.
-        intensity_min_pct: A region's darkest pixel, in percent of full scale.
-        intensity_mean_pct: A region's mean pixel, in percent of full scale.
-        intensity_max_pct: A region's brightest pixel, in percent of full scale.
+        min_intensity_pct: A region's darkest pixel, in percent of full scale.
+        mean_intensity_pct: A region's mean pixel, in percent of full scale.
+        max_intensity_pct: A region's brightest pixel, in percent of full scale.
 
     Raises:
         PostProcessingRefusedError: ``'method_invalid'``, a filter
@@ -157,9 +157,9 @@ class CellCountFilters:
     area_um2: FilterBounds = FilterBounds()
     perimeter_um: FilterBounds = FilterBounds()
     sphericity: FilterBounds = FilterBounds(0.0, 1.0)
-    intensity_min_pct: FilterBounds = FilterBounds(0, 100)
-    intensity_mean_pct: FilterBounds = FilterBounds(0, 100)
-    intensity_max_pct: FilterBounds = FilterBounds(0, 100)
+    min_intensity_pct: FilterBounds = FilterBounds(0, 100)
+    mean_intensity_pct: FilterBounds = FilterBounds(0, 100)
+    max_intensity_pct: FilterBounds = FilterBounds(0, 100)
 
     def __post_init__(self):
         _check_filters(

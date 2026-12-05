@@ -359,7 +359,7 @@ class ProtocolRunner:
             channel: Which channel to focus on ('BF', 'Ex488', ...).
             from_the_floor: Find focus: search from the floor focus (where
                 the optics focus on the stage floor, ``floor_focus_z_um``)
-                up to the objective's safe maximum Z (``safe_max_z_um``)
+                up to the objective's safe maximum Z (``max_safe_z_um``)
                 at the objective's autofocus half-range, whatever Z the
                 stage stands at, then autofocus at the best of that
                 sweep. No move it chooses goes above the safe maximum; a

@@ -33,7 +33,7 @@ def test_the_ls560_sets_a_frame_above_1700_at_1700(tmp_path):
     try:
         camera = s.scope.camera
         # The simulated FX2 sensor delivers 1900 x 1900; the lens bounds both.
-        assert s.scope.capabilities.camera_limits.frame_max == FrameSize(1700, 1700)
+        assert s.scope.capabilities.camera_limits.max_frame == FrameSize(1700, 1700)
         assert camera.set_frame_size(1704, 1000) == FrameSize(1700, 1000)
         assert camera.set_frame_size(1700, 1000) == FrameSize(1700, 1000)
     finally:
@@ -44,7 +44,7 @@ def test_the_ls560_sets_a_frame_above_1700_at_1700(tmp_path):
 def test_a_model_that_declares_no_maximum_is_bounded_by_its_camera(tmp_path):
     s = _session(tmp_path, 'LS620')
     try:
-        assert s.scope.capabilities.camera_limits.frame_max == FrameSize(1900, 1900)
+        assert s.scope.capabilities.camera_limits.max_frame == FrameSize(1900, 1900)
         assert s.scope.camera.set_frame_size(1900, 1000) == FrameSize(1900, 1000)
     finally:
         s.shutdown()

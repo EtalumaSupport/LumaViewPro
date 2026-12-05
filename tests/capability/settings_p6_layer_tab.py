@@ -50,12 +50,12 @@ try:
 
     # The per-layer values the drawer renders, past the camera's range
     limits = s.scope.camera.setting_limits
-    print('max gain / max exposure:', limits.gain_max_db, limits.exposure_max_ms)
+    print('max gain / max exposure:', limits.max_gain_db, limits.max_exposure_ms)
     # A value past the range is set at its end (ValueClampedNotice); a
     # negative gain is refused (ArgumentRefusedError 'wrong_kind').
     for fn, past, end, label in (
-        (im.set_gain_db, 999.0, limits.gain_max_db, 'gain 999 dB'),
-        (im.set_exposure_ms, 1e7, limits.exposure_max_ms, 'exposure 10,000,000 ms'),
+        (im.set_gain_db, 999.0, limits.max_gain_db, 'gain 999 dB'),
+        (im.set_exposure_ms, 1e7, limits.max_exposure_ms, 'exposure 10,000,000 ms'),
     ):
         r = fn(past)
         _common.ok(f'{label} set at {end}', abs(r - end) < 0.01, f'returned {r}')

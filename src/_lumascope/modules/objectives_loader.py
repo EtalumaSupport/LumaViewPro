@@ -41,8 +41,8 @@ OBJECTIVE_CONFIRMED_ON_A_TURRET = 'turret'
     'numerical_aperture',
     'depth_of_field_um',
     'working_distance_mm',
-    'autofocus_step_min_um',
-    'autofocus_step_max_um',
+    'min_autofocus_step_um',
+    'max_autofocus_step_um',
     'autofocus_half_range_um',
     'jog_z_fine_um',
     'jog_z_coarse_um',
@@ -74,8 +74,8 @@ class Objective:
             catalog states it.
         working_distance_mm: The objective's working distance, in mm,
             written into a saved file's metadata.
-        autofocus_step_min_um: The Z step, in um, autofocus refines down to.
-        autofocus_step_max_um: The Z step, in um, autofocus starts at.
+        min_autofocus_step_um: The Z step, in um, autofocus refines down to.
+        max_autofocus_step_um: The Z step, in um, autofocus starts at.
         autofocus_half_range_um: How far, in um, autofocus searches either
             side of where it starts.
         jog_z_fine_um: The distance, in um, a fine Z jog moves.
@@ -96,8 +96,8 @@ class Objective:
     numerical_aperture: float
     depth_of_field_um: float
     working_distance_mm: float
-    autofocus_step_min_um: float
-    autofocus_step_max_um: float
+    min_autofocus_step_um: float
+    max_autofocus_step_um: float
     autofocus_half_range_um: float
     jog_z_fine_um: float
     jog_z_coarse_um: float
@@ -116,8 +116,8 @@ _FILE_KEYS = {
     'numerical_aperture': 'aperture',
     'depth_of_field_um': 'DOF',
     'working_distance_mm': 'working_distance',
-    'autofocus_step_min_um': 'AF_min',
-    'autofocus_step_max_um': 'AF_max',
+    'min_autofocus_step_um': 'AF_min',
+    'max_autofocus_step_um': 'AF_max',
     'autofocus_half_range_um': 'AF_range',
     'jog_z_fine_um': 'z_fine',
     'jog_z_coarse_um': 'z_coarse',

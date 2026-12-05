@@ -64,7 +64,7 @@ def test_a_saved_method_loads_back_as_it_was(post, tmp_path):
         fluorescent_mode=False,
         threshold_pct=35,
         filters=CellCountFilters(
-            area_um2=FilterBounds(10, 500), intensity_mean_pct=FilterBounds(5, 90)
+            area_um2=FilterBounds(10, 500), mean_intensity_pct=FilterBounds(5, 90)
         ),
     )
     path = tmp_path / 'method.json'

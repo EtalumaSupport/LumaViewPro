@@ -515,7 +515,7 @@ class Lumascope:
 
     # --- Input validation constants ---
     # There is no LED current cap on this class: the connected LED driver
-    # publishes its own through `scope.capabilities.led_max_ma`, and a
+    # publishes its own through `scope.capabilities.max_led_ma`, and a
     # constant here would be a second copy that drifts.
     # Nor a channel set: the LED driver's available_channels() answers it, and
     # it varies by board.

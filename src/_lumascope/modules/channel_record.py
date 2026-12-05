@@ -212,7 +212,7 @@ class ChannelRecord:
     label: str
 
 
-@api_fields('slider_max_exposure_ms', 'slider_max_illumination_ma', 'slider_max_gain_db')
+@api_fields('exposure_ms', 'illumination_ma', 'gain_db')
 @dataclass(frozen=True)
 class ChannelSliderMaxima:
     """Where one channel's manual sliders stop: display hints, never a bound.
@@ -225,20 +225,20 @@ class ChannelSliderMaxima:
     never by this record.
 
     Attributes:
-        slider_max_exposure_ms: The exposure slider's maximum, in
+        exposure_ms: The exposure slider's maximum, in
             milliseconds; None with no camera connected, or while its range
             is not known (``CameraAPI.setting_limits`` raises).
-        slider_max_illumination_ma: The illumination slider's maximum, in
+        illumination_ma: The illumination slider's maximum, in
             mA; None with no LED board, or for a channel with no LED on this
             scope (luminescence).
-        slider_max_gain_db: The gain slider's maximum, in dB: the camera's
+        gain_db: The gain slider's maximum, in dB: the camera's
             gain maximum now (``CameraAPI.setting_limits``); None with
             no camera connected, or while its range is not known.
     """
 
-    slider_max_exposure_ms: float | None
-    slider_max_illumination_ma: int | None
-    slider_max_gain_db: float | None
+    exposure_ms: float | None
+    illumination_ma: int | None
+    gain_db: float | None
 
 
 class IdentitySource(enum.StrEnum):

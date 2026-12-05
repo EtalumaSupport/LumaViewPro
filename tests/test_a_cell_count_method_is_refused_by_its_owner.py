@@ -87,12 +87,12 @@ def test_a_percentage_or_sphericity_outside_its_range_is_refused_naming_it():
         ('threshold_pct', lambda: CellCountMethod(threshold_pct=-50)),
         ('threshold_pct', lambda: CellCountMethod(threshold_pct=500)),
         (
-            'filters.intensity_min_pct.min',
-            lambda: CellCountFilters(intensity_min_pct=FilterBounds(500, None)),
+            'filters.min_intensity_pct.min',
+            lambda: CellCountFilters(min_intensity_pct=FilterBounds(500, None)),
         ),
         (
-            'filters.intensity_mean_pct.max',
-            lambda: CellCountFilters(intensity_mean_pct=FilterBounds(None, -1)),
+            'filters.mean_intensity_pct.max',
+            lambda: CellCountFilters(mean_intensity_pct=FilterBounds(None, -1)),
         ),
         ('filters.sphericity.max', lambda: CellCountFilters(sphericity=FilterBounds(0, 2))),
     ]
@@ -108,15 +108,15 @@ def test_a_percentage_or_sphericity_outside_its_range_is_refused_naming_it():
     assert not wrong, '\n'.join(wrong)
     CellCountMethod(threshold_pct=0)
     CellCountMethod(threshold_pct=100)
-    CellCountFilters(sphericity=FilterBounds(0, 1), intensity_max_pct=FilterBounds(0, 100))
+    CellCountFilters(sphericity=FilterBounds(0, 1), max_intensity_pct=FilterBounds(0, 100))
 
 
 @pytest.mark.parametrize('bound', ['10', [1], True])
 def test_a_filter_bound_that_is_not_a_number_is_refused_naming_it(bound):
     with pytest.raises(PostProcessingRefusedError) as refused:
-        CellCountFilters(intensity_max_pct=FilterBounds(min=bound, max=100))
+        CellCountFilters(max_intensity_pct=FilterBounds(min=bound, max=100))
     assert refused.value.reason == 'method_invalid'
-    assert 'filters.intensity_max_pct.min' in str(refused.value)
+    assert 'filters.max_intensity_pct.min' in str(refused.value)
 
 
 def test_filters_that_are_not_their_records_are_refused_naming_them():

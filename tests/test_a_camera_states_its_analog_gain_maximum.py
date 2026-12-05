@@ -38,12 +38,12 @@ def _analog_maximum(sim_scope, monkeypatch, *, documented, has_digital, live_max
     monkeypatch.setattr(cam.profile, 'gain', replace(cam.profile.gain, total_max_db=live_max_db))
     # A readout change reads the range again.
     sim_scope.camera.set_image_mode(ImageMode.SCIENTIFIC)
-    return sim_scope.camera.setting_limits.analog_gain_max_db
+    return sim_scope.camera.setting_limits.max_analog_gain_db
 
 
 def test_the_simulated_camera_states_the_profiles_analog_maximum(sim_scope):
     assert sim_scope.capabilities.camera_analog_gain_max_db == 24.0
-    assert sim_scope.camera.setting_limits.analog_gain_max_db == 24.0
+    assert sim_scope.camera.setting_limits.max_analog_gain_db == 24.0
 
 
 def test_a_camera_with_no_digital_stage_states_its_live_maximum(sim_scope, monkeypatch):

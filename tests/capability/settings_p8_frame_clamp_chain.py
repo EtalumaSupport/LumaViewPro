@@ -16,7 +16,7 @@ s, live = _common.make_session()
 try:
     im = s.scope.imaging
     im_camera = s.scope.camera
-    largest = s.scope.capabilities.camera_limits.frame_max
+    largest = s.scope.capabilities.camera_limits.max_frame
     print('largest frame     :', largest)
     told = []
     notifications.add_listener(told.append, min_severity=Severity.DEBUG)

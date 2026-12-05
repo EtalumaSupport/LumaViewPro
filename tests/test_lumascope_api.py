@@ -764,7 +764,7 @@ class TestScopeCapabilities:
         assert caps.has_xy_stage is True
         assert caps.has_turret is True
         assert caps.led_addresses == (0, 1, 2, 3, 4, 5, 6, 7)
-        assert caps.led_max_ma == scope._led_driver.max_ma()
+        assert caps.max_led_ma == scope._led_driver.max_ma()
 
     def test_the_cameras_datasheet_facts_are_capabilities(self):
         """The sensor and its shutter, a ``CameraShutter``, from the camera's
@@ -885,7 +885,7 @@ class TestScopeCapabilities:
             timing_record=None,
         )
         assert caps.led_addresses is None
-        assert caps.led_max_ma is None
+        assert caps.max_led_ma is None
 
     def test_four_channel_led_capabilities(self):
         """An FX2-style 4-channel LED driver propagates through."""

@@ -244,8 +244,8 @@ def test_a_camera_range_unread_at_bring_up_is_told_once_and_the_scope_comes_up()
         assert 'gain and exposure range could not be read' in told[0].message
 
         maxima = session.channel_slider_maxima('BF')
-        assert (maxima.slider_max_exposure_ms, maxima.slider_max_gain_db) == (None, None)
-        assert maxima.slider_max_illumination_ma == 50
+        assert (maxima.exposure_ms, maxima.gain_db) == (None, None)
+        assert maxima.illumination_ma == 50
         assert session.capped_channels == ()
         with pytest.raises(CameraSettingRejected) as refused:
             session.show_channel('BF')
@@ -257,7 +257,7 @@ def test_a_camera_range_unread_at_bring_up_is_told_once_and_the_scope_comes_up()
         camera.set_binning(2)
 
         assert camera.known_setting_limits is not None
-        assert session.channel_slider_maxima('BF').slider_max_gain_db == 48.0
+        assert session.channel_slider_maxima('BF').gain_db == 48.0
         assert 'BF' in session.capped_channels
         session.show_channel('BF')
     finally:

@@ -2226,10 +2226,10 @@ class TechSupportReport:
             'gain_db': _hardware_reading(camera.read_gain_db),
             'exposure_ms': _hardware_reading(camera.read_exposure_ms),
             'max_gain_db': _hardware_reading(
-                lambda: getattr(camera.setting_limits, 'gain_max_db', None)
+                lambda: getattr(camera.setting_limits, 'max_gain_db', None)
             ),
             'max_exposure_ms': _hardware_reading(
-                lambda: getattr(camera.setting_limits, 'exposure_max_ms', None)
+                lambda: getattr(camera.setting_limits, 'max_exposure_ms', None)
             ),
             # Whether the camera was power-cycled since a fault: a fault that
             # survives a reconnect clears only on a power cycle or a reset. On

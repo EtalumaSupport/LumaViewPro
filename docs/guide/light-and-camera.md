@@ -29,7 +29,7 @@ by its key, from `scope.channel_identity`.
 answers the current commanded ([Intent and what was delivered](concepts.md#intent-and-what-was-delivered)).
 `led_off(channel)` and `leds_off()` turn them off. A current above zero but
 below one of the board's steps is raised to one step, and one above the board's
-ceiling, `scope.capabilities.led_max_ma`, is lit at the ceiling and reported
+ceiling, `scope.capabilities.max_led_ma`, is lit at the ceiling and reported
 (`'value_clamped'`). One below zero is refused
 (`'out_of_range'`). A channel this scope lacks, or one with no LED
 (`Lumi`), is refused `'not_on_this_scope'`. One the release does not know is
@@ -111,7 +111,7 @@ print(scope.capabilities.camera_limits)     # the frame limits, read once at con
 
 ```python
 gain = scope.camera.set_gain_db(999.0)      # past the range: set at its end, and told
-assert gain == scope.camera.setting_limits.gain_max_db
+assert gain == scope.camera.setting_limits.max_gain_db
 ```
 
 ```python raises=ArgumentRefusedError:out_of_range
@@ -183,10 +183,10 @@ range. Every saved file records it.
 
 **Geometry and image mode.** `set_binning(size)` and
 `set_frame_size(width, height)` answer the `FrameSize` the camera delivers.
-A side below `camera_limits.frame_min` (the smallest frame the camera
+A side below `camera_limits.min_frame` (the smallest frame the camera
 delivers, 2 x 2 on every camera) is set at that limit and reported
 (`'value_clamped'`). So is a side above the largest frame at the binning in
-effect (`camera_limits.frame_max`, the unbinned maximum, divided by the
+effect (`camera_limits.max_frame`, the unbinned maximum, divided by the
 binning). The frame is floored to even sides, and a side of 0 or below is
 refused `'out_of_range'`.
 `frame_at_binning(size)` answers the `FrameSize` `set_binning(size)` will ask

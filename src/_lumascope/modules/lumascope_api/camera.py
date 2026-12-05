@@ -263,7 +263,7 @@ class _AutoGainArm:
     so the view keeps adjusting; a protocol step's arm stays locked Off
     until the next step arms again.
 
-    ceiling_ms: the exposure ceiling the camera was armed with -- the
+    max_exposure_ms: the exposure ceiling the camera was armed with -- the
     stored ``max_exposure_ms`` resolved against the camera's range
     (``CameraAPI._applied_ae_bounds_ms``), None when the arm had none. Every
     reader of the arm's ceiling reads this, never the stored value.
@@ -271,7 +271,7 @@ class _AutoGainArm:
 
     settings: AutoGainSettings
     resume_after_capture: bool
-    ceiling_ms: float | None
+    max_exposure_ms: float | None
 
 
 @dataclasses.dataclass(frozen=True)
@@ -315,9 +315,9 @@ class _HeldChannel:
 
 
 @api_fields(
-    'ceiling_ms',
     'exposure_ms',
     'gain_db',
+    'max_exposure_ms',
     'settings',
     'state',
     'stored_exposure_ms',
@@ -334,9 +334,10 @@ class AutoGainLock:
             ``FAILED``.
         gain_db: The gain the auto loop reached, in dB, written back as the
             manual gain; None exactly when ``exposure_ms`` is.
-        ceiling_ms: The exposure ceiling the camera was armed with, in ms,
-            the arm's ``max_exposure_ms`` within the camera's range; None
-            when the arm had none.
+        max_exposure_ms: The exposure ceiling the camera was armed with, in
+            ms: ``settings.max_exposure_ms`` held to the camera's range, so
+            it differs from the stored value when the camera cannot reach
+            it; None when the arm had none.
         resume_after_capture: Whether the arm is re-armed after the capture
             (a live-view arm), rather than left at the locked values (a
             protocol step's).
@@ -352,7 +353,7 @@ class AutoGainLock:
     state: AutoGainConvergence | None
     exposure_ms: float | None = None
     gain_db: float | None = None
-    ceiling_ms: float | None = None
+    max_exposure_ms: float | None = None
     resume_after_capture: bool = False
     settings: AutoGainSettings | None = None
     stored_exposure_ms: float | None = None
@@ -492,8 +493,8 @@ def _applied_gain(stored_gain_db: float, limits: CameraSettingLimits | None) -> 
     """``stored_gain_db`` held to ``limits``' gain range; as it is with no range."""
     stored, applied = cap_stored_value(
         float(stored_gain_db),
-        limits.gain_min_db if limits else None,
-        limits.gain_max_db if limits else None,
+        limits.min_gain_db if limits else None,
+        limits.max_gain_db if limits else None,
     )
     return AppliedGain(stored_db=stored, applied_db=applied, capped=applied != stored)
 
@@ -504,14 +505,14 @@ def _applied_exposure(
     """``stored_exposure_ms`` held to ``limits``' exposure range; as it is with no range."""
     stored, applied = cap_stored_value(
         float(stored_exposure_ms),
-        limits.exposure_min_ms if limits else None,
-        limits.exposure_max_ms if limits else None,
+        limits.min_exposure_ms if limits else None,
+        limits.max_exposure_ms if limits else None,
     )
     return AppliedExposure(stored_ms=stored, applied_ms=applied, capped=applied != stored)
 
 
 @api_fields(
-    'gain_min_db', 'gain_max_db', 'analog_gain_max_db', 'exposure_min_ms', 'exposure_max_ms'
+    'min_gain_db', 'max_gain_db', 'max_analog_gain_db', 'min_exposure_ms', 'max_exposure_ms'
 )
 @dataclasses.dataclass(frozen=True)
 class CameraSettingLimits:
@@ -523,24 +524,24 @@ class CameraSettingLimits:
     camera does not declare is None, and that end is not checked.
 
     Attributes:
-        gain_min_db: The least gain the camera takes, in dB.
-        gain_max_db: The most gain the camera applies, digital stage
+        min_gain_db: The least gain the camera takes, in dB.
+        max_gain_db: The most gain the camera applies, digital stage
             included, in dB.
-        analog_gain_max_db: The most gain before a digital stage, in dB,
+        max_analog_gain_db: The most gain before a digital stage, in dB,
             past which the camera multiplies digitized values and the noise
             with the signal: the analog maximum the camera's profile
             documents, or, for a camera whose profile states no digital
             stage, its gain maximum (all its gain is analog); None for a
             camera with a digital stage and no documented split.
-        exposure_min_ms: The shortest exposure the camera takes, in ms.
-        exposure_max_ms: The longest exposure the camera takes, in ms.
+        min_exposure_ms: The shortest exposure the camera takes, in ms.
+        max_exposure_ms: The longest exposure the camera takes, in ms.
     """
 
-    gain_min_db: float | None
-    gain_max_db: float | None
-    analog_gain_max_db: float | None
-    exposure_min_ms: float | None
-    exposure_max_ms: float | None
+    min_gain_db: float | None
+    max_gain_db: float | None
+    max_analog_gain_db: float | None
+    min_exposure_ms: float | None
+    max_exposure_ms: float | None
 
 
 @api_fields('min', 'max')
@@ -584,13 +585,13 @@ def _setting_limits_of(driver: Camera, capabilities: ScopeCapabilities) -> Camer
     if analog_max is None and not capabilities.camera_gain_has_digital:
         analog_max = gain_max
     return CameraSettingLimits(
-        gain_min_db=_a_number(driver.min_gain),
-        gain_max_db=gain_max,
-        analog_gain_max_db=analog_max,
-        exposure_min_ms=(
+        min_gain_db=_a_number(driver.min_gain),
+        max_gain_db=gain_max,
+        max_analog_gain_db=analog_max,
+        min_exposure_ms=(
             float(exposure_min) if common_utils.is_valid_exposure_ms(exposure_min) else None
         ),
-        exposure_max_ms=(
+        max_exposure_ms=(
             float(exposure_max) if common_utils.is_valid_exposure_ms(exposure_max) else None
         ),
     )
@@ -2105,8 +2106,8 @@ class CameraAPI:
         sent = _held_to_range(
             'gain_db',
             gain_db,
-            limits.gain_min_db if limits else None,
-            limits.gain_max_db if limits else None,
+            limits.min_gain_db if limits else None,
+            limits.max_gain_db if limits else None,
         )
         return self._dispatch_camera(
             self._no_channels_write(self._set_gain_db_impl),
@@ -2161,8 +2162,8 @@ class CameraAPI:
         sent = _held_to_range(
             'exposure_ms',
             exposure_ms,
-            limits.exposure_min_ms if limits else None,
-            limits.exposure_max_ms if limits else None,
+            limits.min_exposure_ms if limits else None,
+            limits.max_exposure_ms if limits else None,
         )
         return self._dispatch_camera(
             self._no_channels_write(self._set_exposure_ms_impl),
@@ -2432,7 +2433,7 @@ class CameraAPI:
             return AutoGainLock(state=None)
         settings = arm.settings
         floor = settings.min_exposure_ms or None
-        ceiling = arm.ceiling_ms
+        ceiling = arm.max_exposure_ms
         # Read under the arm, before the disarm: a frame from before the arm
         # carries the values the loop started from.
         frame = self._frame_under_the_arm()
@@ -2469,7 +2470,7 @@ class CameraAPI:
             )
             lock = AutoGainLock(
                 AutoGainConvergence.FAILED,
-                ceiling_ms=ceiling,
+                max_exposure_ms=ceiling,
                 resume_after_capture=arm.resume_after_capture,
                 settings=settings,
             )
@@ -2500,7 +2501,7 @@ class CameraAPI:
             state,
             exposure_ms=exp_ms,
             gain_db=gain,
-            ceiling_ms=ceiling,
+            max_exposure_ms=ceiling,
             resume_after_capture=arm.resume_after_capture,
             settings=settings,
             stored_exposure_ms=stored_exposure_after_lock(exp_ms, floor),
@@ -2524,7 +2525,7 @@ class CameraAPI:
         if not lock.resume_after_capture:
             return
         if lock.state == AutoGainConvergence.AT_MAXIMUM:
-            outcome = ExposureAtMaximumNotice(lock.ceiling_ms, lock.settings.max_gain_db)
+            outcome = ExposureAtMaximumNotice(lock.max_exposure_ms, lock.settings.max_gain_db)
         elif lock.state == AutoGainConvergence.AT_MINIMUM:
             outcome = ExposureAtMinimumNotice(lock.exposure_ms, lock.settings.min_exposure_ms)
         elif lock.state == AutoGainConvergence.FAILED:
@@ -2985,8 +2986,8 @@ class CameraAPI:
             lambda: self._held_or_read('binning'),
         )
         limits = self._scope.capabilities.camera_limits
-        minimum = limits.frame_min if limits else None
-        maximum = limits.frame_max if limits else None
+        minimum = limits.min_frame if limits else None
+        maximum = limits.max_frame if limits else None
         held = {
             axis: _held_to_range(
                 axis,
@@ -3066,7 +3067,7 @@ class CameraAPI:
         The region divided by the binning and floored to the camera's
         alignment, never below it, so it follows from the region alone and is
         never under the smallest frame the camera delivers
-        (``camera_limits.frame_min``, the same alignment). No one asked for
+        (``camera_limits.min_frame``, the same alignment). No one asked for
         this frame -- a binning change derives it -- so there is no request
         to tell. A frame a person asks for is held to the limits first
         (``set_frame_size``).
@@ -3180,10 +3181,10 @@ class CameraAPI:
 
     def _max_frame_unbinned(self) -> dict | None:
         """The largest frame the scope delivers, unbinned
-        (``capabilities.camera_limits.frame_max``), or None when it is unknown.
+        (``capabilities.camera_limits.max_frame``), or None when it is unknown.
         """
         limits = self._scope.capabilities.camera_limits
-        size = limits.frame_max if limits else None
+        size = limits.max_frame if limits else None
         if size is None:
             return None
         return {'width': size.width, 'height': size.height}
@@ -4149,13 +4150,13 @@ class CameraAPI:
         if arm is None:
             bound = self.exposure_ms
         else:
-            bound = arm.ceiling_ms
+            bound = arm.max_exposure_ms
         if bound is None:
             # A bound for a wait, which has a floor of its own: a range whose
             # read failed is no maximum known, the failure raised by
             # setting_limits to every caller that checks a value against it.
             limits = self.known_setting_limits
-            bound = None if limits is None else limits.exposure_max_ms
+            bound = None if limits is None else limits.max_exposure_ms
         if bound is not None and outgoing is not None:
             return max(bound, outgoing[0])
         return bound
@@ -5062,14 +5063,14 @@ class CameraAPI:
         gain_sent = _held_to_range(
             'gain_db',
             gain_db,
-            limits.gain_min_db if limits else None,
-            limits.gain_max_db if limits else None,
+            limits.min_gain_db if limits else None,
+            limits.max_gain_db if limits else None,
         )
         exposure_sent = _held_to_range(
             'exposure_ms',
             exposure_ms,
-            limits.exposure_min_ms if limits else None,
-            limits.exposure_max_ms if limits else None,
+            limits.min_exposure_ms if limits else None,
+            limits.max_exposure_ms if limits else None,
         )
         in_effect = self._dispatch_camera(
             self._no_channels_write(self._apply_settings_impl),

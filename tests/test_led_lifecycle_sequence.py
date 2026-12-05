@@ -837,7 +837,7 @@ def _af_runner(scope):
     )
     scope.objective_helper = MagicMock()
     scope.objective_helper.get_objective_info.return_value = objective(
-        autofocus_half_range_um=50.0, autofocus_step_max_um=10.0, autofocus_step_min_um=5.0
+        autofocus_half_range_um=50.0, max_autofocus_step_um=10.0, min_autofocus_step_um=5.0
     )
 
     def _converge():

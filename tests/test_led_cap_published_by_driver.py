@@ -1,6 +1,6 @@
 """The LED current cap is published by the connected LED driver.
 
-Before this, ``ScopeCapabilities.from_drivers`` took a ``led_max_ma``
+Before this, ``ScopeCapabilities.from_drivers`` took a ``max_led_ma``
 parameter with a module-constant default that no production call site
 passed, so every scope advertised 1000 mA -- including the Classic, whose
 peripheral's full scale is 840. The API's range guard, the illumination
@@ -58,15 +58,15 @@ def _caps_with(led) -> ScopeCapabilities:
 
 
 def test_capabilities_reports_the_connected_drivers_cap():
-    assert _caps_with(object.__new__(fx2driver.FX2LEDController)).led_max_ma == 840
-    assert _caps_with(object.__new__(LEDBoard)).led_max_ma == 1000
+    assert _caps_with(object.__new__(fx2driver.FX2LEDController)).max_led_ma == 840
+    assert _caps_with(object.__new__(LEDBoard)).max_led_ma == 1000
     # No board came up: there is no cap, not a cap of 0 mA.
-    assert _caps_with(NullLEDBoard()).led_max_ma is None
+    assert _caps_with(NullLEDBoard()).max_led_ma is None
 
 
 def test_from_drivers_has_no_led_cap_parameter():
     params = inspect.signature(ScopeCapabilities.from_drivers).parameters
-    assert 'led_max_ma' not in params
+    assert 'max_led_ma' not in params
 
 
 def test_the_module_constant_is_gone():
@@ -127,7 +127,7 @@ def test_nothing_else_in_the_panel_writes_the_slider_bound():
 
 def test_the_text_box_carries_no_bound_of_its_own():
     # The board's maximum is the writer's refusal (ScopeSession.update_settings
-    # hands check_write capabilities.led_max_ma); the box neither clips to a
+    # hands check_write capabilities.max_led_ma); the box neither clips to a
     # UI constant nor resolves a ceiling of its own.
     tree = parse_module('ui/channel_control.py')
     names = {node.id for node in ast.walk(tree) if isinstance(node, ast.Name)}

@@ -2329,7 +2329,7 @@ class ImagingAPI:
         reported or took, with no camera read. A frame states its own
         (``Frame.significant_bits``), and so does a summed still
         (``CapturedStill.significant_bits``). The deepest the camera offers
-        is ``capabilities.camera_max_significant_bits``.
+        is ``capabilities.max_camera_significant_bits``.
 
         Raises:
             HardwareCommandRefusedError: ``'not_connected'``, the scope has no
@@ -2863,9 +2863,9 @@ class ImagingAPI:
             return
         stop_s = driver.longest_stop_s
         limits = self._camera.known_setting_limits
-        if stop_s is None or limits is None or limits.exposure_max_ms is None:
+        if stop_s is None or limits is None or limits.max_exposure_ms is None:
             return
-        if stop_s <= limits.exposure_max_ms / 1000.0 + self._SLOW_STOP_MARGIN_S:
+        if stop_s <= limits.max_exposure_ms / 1000.0 + self._SLOW_STOP_MARGIN_S:
             return
         stop = SlowCameraStop(stop_s=stop_s, resets_at_connect=driver.resets_at_connect)
         self._slow_camera_stop = stop
