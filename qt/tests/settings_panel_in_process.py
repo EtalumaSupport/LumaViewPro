@@ -73,6 +73,7 @@ def test_the_panel_shows_the_store_and_writes_each_change_through_the_api(sessio
     app, session = session
     from _lumascope.modules.notification_center import OutcomeKind
     from qt.panels import PanelContext
+    from qt.objective_question import ObjectiveAsker
     from qt.panels.settings import MicroscopeSettingsPanel
     from qt.panels.settings_controls import LIVE_IMAGE_FORMAT
 
@@ -80,7 +81,12 @@ def test_the_panel_shows_the_store_and_writes_each_change_through_the_api(sessio
     session.add_outcome_listener(outcomes.append)
     live_view = _LiveViewStandIn()
     panel = MicroscopeSettingsPanel(
-        PanelContext(session=session, live_view=live_view, scheduler=QtScheduler())
+        PanelContext(
+            session=session,
+            live_view=live_view,
+            scheduler=QtScheduler(),
+            objective=ObjectiveAsker(session, None),
+        )
     )
     # A main window of its own, for the menus and the control banner.
     window = QMainWindow()

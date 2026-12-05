@@ -103,8 +103,10 @@ def test_on_a_turret_scope_a_slot_press_turns_it_and_asks_for_its_objective():
     assert start['turret_buttons'] == ['< 1 >', '< 2 >', '< 3 >', '< 4 >']
     # Not known: the API's own words, which say so.
     assert 'unknown' in start['objective'] and start['steps'] == 'Jog steps: no objective'
-    # Slot 2 pressed: the turret turns there, its unassigned slot owes the
-    # question, and the answer assigns the proposed objective to slot 2.
+    # The start's unassigned slot is asked as the window starts listening;
+    # then slot 2 pressed: the turret turns there, its unassigned slot owes
+    # the question, and the answer assigns the proposed objective to slot 2.
+    assert report['asked_at_start']
     assert report['turret_moved'] and report['question_opened']
     after = report['after_turret']
     assert after['checked'] == [2]

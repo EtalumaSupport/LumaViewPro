@@ -100,7 +100,7 @@ def test_a_refused_start_up_open_is_reported_once_unasked(session, posts, tmp_pa
     session.set_protocol_filepath(str(broken))
     panel = ProtocolPanel(panel_context(session))
 
-    panel.started()
+    panel.start_questions_settled()
 
     pump_until(app, lambda: any(n.category == 'UI:LOAD_PROTOCOL' for n in posts))
     (post,) = [n for n in posts if n.category == 'UI:LOAD_PROTOCOL']

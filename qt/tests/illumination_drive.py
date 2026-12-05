@@ -40,6 +40,7 @@ from _lumascope.modules.channel_record import Modality  # noqa: E402
 from _lumascope.modules.scope_session import ScopeSession  # noqa: E402
 from qt.dispatch import QtScheduler, advance_input, install_ui_dispatcher  # noqa: E402
 from qt.panels import PanelContext  # noqa: E402
+from qt.objective_question import ObjectiveAsker  # noqa: E402
 from qt.panels.illumination import IlluminationPanel  # noqa: E402
 
 
@@ -113,7 +114,14 @@ def main() -> None:
     install_ui_dispatcher()
     session = bring_up()
     scheduler = QtScheduler()
-    panel = IlluminationPanel(PanelContext(session=session, live_view=None, scheduler=scheduler))
+    panel = IlluminationPanel(
+        PanelContext(
+            session=session,
+            live_view=None,
+            scheduler=scheduler,
+            objective=ObjectiveAsker(session, None),
+        )
+    )
     panel.resize(460, 1100)
     panel.show()
     settle()

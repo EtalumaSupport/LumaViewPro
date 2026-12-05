@@ -71,6 +71,7 @@ def main() -> None:
         from _lumascope.modules.caller import Caller, calling
 
         from qt.panels import PanelContext
+        from qt.objective_question import ObjectiveAsker
         from qt.panels.protocol import ProtocolPanel
 
         session.add_outcome_listener(
@@ -79,7 +80,12 @@ def main() -> None:
         live_view = RecordingLiveView()
         scheduler = QtScheduler()
         panel = ProtocolPanel(
-            PanelContext(session=session, live_view=live_view, scheduler=scheduler)
+            PanelContext(
+                session=session,
+                live_view=live_view,
+                scheduler=scheduler,
+                objective=ObjectiveAsker(session, None),
+            )
         )
         panel.resize(760, 1250)
         panel.show()
@@ -89,6 +95,7 @@ def main() -> None:
 
         # The start: the remembered protocol (the template's, empty) is opened.
         panel.started()
+        panel.start_questions_settled()
         report['started_settled'] = pump_until(settled, 30)
         report['file_after_start'] = panel.file_name.text()
         report['steps_after_start'] = panel.protocol.num_steps

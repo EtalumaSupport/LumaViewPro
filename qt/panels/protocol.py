@@ -308,10 +308,12 @@ class ProtocolPanel(Panel):
         if 'protocol.labware' in paths or 'protocol' in paths:
             schedule_ui_latest((self, 'labware'), lambda dt: self._draw_labware())
 
-    def started(self) -> None:
-        """Open the protocol the last session left, once the startup motion has ended.
+    def start_questions_settled(self) -> None:
+        """Open the protocol the last session left, once the start's questions are settled.
 
-        Non-navigating: it fills the panel without driving the stage. A
+        Whether the scope can perform it depends on what the turret carries,
+        which the objective question may have just assigned, so it opens
+        after the answer, as Kivy's. Non-navigating: it fills the panel without driving the stage. A
         refused open keeps the remembered path, whose name the panel shows
         over an empty protocol.
         """
@@ -398,6 +400,10 @@ class ProtocolPanel(Panel):
         def _arrived() -> None:
             if went and not superseded():
                 self.curr_step = step_index
+            # A go-to on a turreted scope turns the turret: asked when the
+            # slot it reached holds no assignment, whatever the go-to's outcome.
+            if self.session.scope.capabilities.has_turret:
+                self.context.objective.ask()
 
         self._send('GO_TO_STEP', _go, _arrived)
 

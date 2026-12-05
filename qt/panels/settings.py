@@ -1,5 +1,5 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""The Microscope Settings panel: the model, objective and plate shown, the camera's framing and image mode, the save formats, the display toggles.
+"""The Microscope Settings panel: the model and plate shown, the camera's framing and image mode, the save formats, the display toggles.
 
 The everyday rows of the Kivy panel (``ui/microscope_settings.py``); the
 rarely touched ones are in the Advanced Settings dialog
@@ -10,9 +10,10 @@ banner.
 
 Every row shows what the API holds, read again at each redraw; a change
 goes to the API's writer for it (``update_settings``, or the setting's own
-member: the camera's image mode, binning and frame, the session's objective
-and scale bar) and is shown once the writer has answered. The panel
-checks no range and pre-checks no refusal: a refused value is reported by
+member: the camera's image mode, binning and frame, the session's scale
+bar) and is shown once the writer has answered. The objective has no row
+here, as in Kivy: it is the window's one question's
+(``qt.objective_question``). The panel checks no range and pre-checks no refusal: a refused value is reported by
 the executor, a clamped frame by the camera's own notice, and the redraw
 puts the row back to what is stored.
 """
@@ -118,7 +119,6 @@ class MicroscopeSettingsPanel(Panel):
         # Each widget and the hint it shows while tooltips are on.
         self._tips: list[tuple[QWidget, str]] = []
         # Values each picker's items stand for, in item order.
-        self._objective_ids: list[str | None] = []
         self._binning_labels: list[str] = []
         self._mode_values: list[str] = []
         self._advanced = None
@@ -160,17 +160,6 @@ class MicroscopeSettingsPanel(Panel):
                 'not report its own model is set in Advanced Settings.',
             ),
             self._model,
-        )
-        self._objective = QComboBox()
-        self._objective.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
-        self._objective.activated.connect(self._objective_picked)
-        form.addRow(
-            self._tip(
-                QLabel('Objective'),
-                'The objective in the light path; it sets the\n'
-                'image scale recorded with every capture',
-            ),
-            self._objective,
         )
         labware_label = QLabel('Labware')
         # Shown, not picked: the plate is chosen in the Protocol tab, whose
@@ -332,22 +321,6 @@ class MicroscopeSettingsPanel(Panel):
 
     # ---- what a person does ----
 
-    def _objective_picked(self, index: int) -> None:
-        objective_id = self._objective_ids[index]
-        if objective_id is None:
-            # The placeholder that says why the objective is unknown.
-            self.redraw()
-            return
-        gui_logger.select('OBJECTIVE', objective_id)
-        session = self.session
-        gui_request.submit_reported(
-            lambda: session.select_objective(objective_id),
-            self.redraw,
-            'OBJECTIVE',
-            lane=session.executor_bundle.worker_pool,
-            budget_of=session.select_objective,
-        )
-
     def _frame_committed(self, edit: QLineEdit, record: str, axis: str) -> None:
         # Left without an edit (focus passing through): nothing was asked.
         if not edit.isModified():
@@ -445,7 +418,6 @@ class MicroscopeSettingsPanel(Panel):
         self._model.setText(
             identity.model + (f'  ({next_start} at next start)' if next_start else '')
         )
-        self._show_objective()
         self._show_labware()
 
         camera_free = not lock.run_lockout and scope.camera_connected
@@ -485,29 +457,6 @@ class MicroscopeSettingsPanel(Panel):
         for widget, text in self._tips:
             widget.setToolTip(text if show_tips else '')
         self._window_actions.redraw()
-
-    def _show_objective(self) -> None:
-        scope = self.session.scope
-        objective = scope.runtime_state.optics_status.objective
-        catalogue = scope.all_objectives
-        ids: list[str | None] = [o.id for o in catalogue]
-        labels = [o.id for o in catalogue]
-        descriptions = [o.description for o in catalogue]
-        if isinstance(objective, str):
-            current = objective
-        else:
-            # Unknown: the first item says why, and is no choice.
-            ids.insert(0, None)
-            labels.insert(0, f'Unknown ({objective.reason})')
-            descriptions.insert(0, str(objective))
-            current = None
-        if ids != self._objective_ids:
-            self._objective_ids = ids
-            self._objective.clear()
-            self._objective.addItems(labels)
-            for index, description in enumerate(descriptions):
-                self._objective.setItemData(index, description, Qt.ItemDataRole.ToolTipRole)
-        self._objective.setCurrentIndex(ids.index(current))
 
     def _show_labware(self) -> None:
         # A scope with no XY stage has the one plate it sits on, so the row

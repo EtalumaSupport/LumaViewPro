@@ -24,11 +24,17 @@ class LiveViewStandIn:
 
 
 def panel_context(session):
-    """The context a panel is built with, its live view the stand-in."""
+    """The context a panel is built with, its live view the stand-in and its objective question windowless."""
     from qt.dispatch import QtScheduler
+    from qt.objective_question import ObjectiveAsker
     from qt.panels import PanelContext
 
-    return PanelContext(session=session, live_view=LiveViewStandIn(), scheduler=QtScheduler())
+    return PanelContext(
+        session=session,
+        live_view=LiveViewStandIn(),
+        scheduler=QtScheduler(),
+        objective=ObjectiveAsker(session, None),
+    )
 
 
 def pump_until(app, done, seconds: float = 20.0) -> None:

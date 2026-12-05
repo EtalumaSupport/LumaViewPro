@@ -40,6 +40,7 @@ from _lumascope.modules.coord_transformations import PlateLocation
 
 from qt.dispatch import QtScheduler
 from qt.live_view import LiveView
+from qt.objective_question import ObjectiveAsker
 from qt.panels import Dock, Panel, PanelContext
 from qt.panels.registry import PANELS
 
@@ -136,6 +137,7 @@ class MainWindow(QMainWindow):
         self.scheduler = QtScheduler()
         self.live_view: LiveView | None = None
         self.panels: list[Panel] = []
+        self.objective: ObjectiveAsker | None = None
         self._session: ScopeSession | None = None
         self._ticks: list[object] = []
         self._pixel: tuple[int, int] | None = None
@@ -173,7 +175,13 @@ class MainWindow(QMainWindow):
         live_view.cursorPixelChanged.connect(self._cursor_moved)
         live_view.start()
 
-        context = PanelContext(session=session, live_view=live_view, scheduler=self.scheduler)
+        self.objective = ObjectiveAsker(session, self)
+        context = PanelContext(
+            session=session,
+            live_view=live_view,
+            scheduler=self.scheduler,
+            objective=self.objective,
+        )
         built = []
         for index, line in enumerate(PANELS):
             module_name, _, class_name = line.partition(':')
@@ -286,11 +294,18 @@ class MainWindow(QMainWindow):
         for panel in self.panels:
             panel.started()
 
+    def start_questions_settled(self) -> None:
+        """Tell every panel the start's questions (the settings file, the objective) are settled; once."""
+        for panel in self.panels:
+            panel.start_questions_settled()
+
     def release(self) -> None:
         """Stop every panel, tick and listener; before the session's shutdown, on the UI thread."""
         for handle in self._ticks:
             self.scheduler.unschedule(handle)
         self._ticks.clear()
+        if self.objective is not None:
+            self.objective.release()
         for panel in self.panels:
             panel.close_panel()
         if self.live_view is not None:

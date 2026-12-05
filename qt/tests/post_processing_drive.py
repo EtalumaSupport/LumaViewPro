@@ -59,6 +59,7 @@ def main() -> None:
     with isolated_session(installation) as session:
         from qt.dispatch import QtScheduler, install_ui_dispatcher
         from qt.panels import PanelContext
+        from qt.objective_question import ObjectiveAsker
         from qt.panels.post_processing import PostProcessingPanel
         from qt.panels.post_processing_cell_count import CellCountPanel
 
@@ -79,7 +80,12 @@ def main() -> None:
 
         live_view = _HeldImages()
         scheduler = QtScheduler()
-        context = PanelContext(session=session, live_view=live_view, scheduler=scheduler)
+        context = PanelContext(
+            session=session,
+            live_view=live_view,
+            scheduler=scheduler,
+            objective=ObjectiveAsker(session, None),
+        )
         panel = PostProcessingPanel(context)
         panel.resize(460, 900)
         panel.show()

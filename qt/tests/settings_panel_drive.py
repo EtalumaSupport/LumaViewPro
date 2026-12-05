@@ -42,13 +42,19 @@ def main() -> None:
     app = QApplication.instance() or QApplication(['drive', '-platform', 'offscreen'])
     from _lumascope.modules.scope_session import ScopeSession
     from qt.panels import PanelContext
+    from qt.objective_question import ObjectiveAsker
     from qt.panels.settings import MicroscopeSettingsPanel
 
     with testing.isolated_session(_INSTALLATION) as session:
         install_ui_dispatcher()
         window = QMainWindow()
         panel = MicroscopeSettingsPanel(
-            PanelContext(session=session, live_view=_LiveViewStandIn(), scheduler=QtScheduler())
+            PanelContext(
+                session=session,
+                live_view=_LiveViewStandIn(),
+                scheduler=QtScheduler(),
+                objective=ObjectiveAsker(session, None),
+            )
         )
         window.setCentralWidget(panel)
         window.resize(520, 1050)

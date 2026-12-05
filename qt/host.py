@@ -116,6 +116,7 @@ class QtHost:
         logger.info(f'[LVP Qt    ] drawing on {self._gpu.vendor} | {self._gpu.renderer}')
         self._closing_begun = False
         self._fitted = False
+        self._start_questions_done = False
         self._close_thread: threading.Thread | None = None
         self._close_dialog: QProgressDialog | None = None
         self._discard: QPushButton | None = None
@@ -217,9 +218,9 @@ class QtHost:
             return
         # Raised here, on the UI thread, where the loop's handler takes it.
         motion.result()
-        self._ask_about_rejected_settings(session)
-        self._ask_the_objective(session)
         self.window.panels_started()
+        self._ask_about_rejected_settings(session)
+        self.window.objective.ask(on_resolved=self._start_questions_settled)
         session.enable_metrics(display=self.window.live_view)
         # The last step: from here the loop's handler reports a raise and
         # the window stays up.
@@ -267,48 +268,20 @@ class QtHost:
         if session.bring_up_record.settings_set_aside is not None:
             self._ask_about_rejected_settings(session)
         else:
-            self._ask_the_objective(session)
+            # Withheld while the settings were set aside: asked now, and
+            # what waits on the start's questions with it.
+            self.window.objective.ask(on_resolved=self._start_questions_settled)
 
-    def _ask_the_objective(self, session: ScopeSession) -> None:
-        """Ask for the objective in the light path when the session owes the question.
+    def _start_questions_settled(self) -> None:
+        """The start's questions are settled, answered or cancelled: the panels' first acts that wait on them; once.
 
-        The box offers the proposed objective; another is chosen from an
-        objectives panel. The session withholds the question while it cannot
-        be answered (provisional settings among them), so it is asked again
-        after the settings question resolves.
+        Latched before the call, so a second settling (the question asked
+        again after the settings question resolves) runs nothing twice.
         """
-        question = session.objective_question
-        if question is None:
+        if self._start_questions_done:
             return
-        title = 'Which objective is in the light path?'
-        where = (
-            f' in turret slot {question.turret_slot}' if question.turret_slot is not None else ''
-        )
-        words = f'The scope does not know its objective{where}. Is it {question.proposed}?'
-        box = QMessageBox(self.window)
-        box.setWindowTitle(title)
-        box.setText(title)
-        box.setInformativeText(words)
-        confirm = box.addButton(f'Use {question.proposed}', QMessageBox.ButtonRole.AcceptRole)
-        box.addButton('Later', QMessageBox.ButtonRole.RejectRole)
-        gui_logger.dialog(title, words)
-
-        def answered(button) -> None:
-            confirmed = button is confirm
-            gui_logger.popup_response(title, f'Use {question.proposed}' if confirmed else 'Later')
-            if confirmed:
-                gui_request.submit_reported(
-                    lambda: session.confirm_objective(question.proposed, slot=question.turret_slot),
-                    None,
-                    'CONFIRM_OBJECTIVE',
-                    lane=session.executor_bundle.worker_pool,
-                )
-
-        box.buttonClicked.connect(answered)
-        # Modal, as the Kivy host's question is: answered before the turret
-        # can turn under it to a slot the question does not name.
-        box.setModal(True)
-        box.show()
+        self._start_questions_done = True
+        self.window.start_questions_settled()
 
     # ---- the close ----
 

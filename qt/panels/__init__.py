@@ -44,6 +44,7 @@ if TYPE_CHECKING:
     from _lumascope.modules.scope_session import ScopeSession
     from qt.dispatch import QtScheduler
     from qt.live_view import LiveView
+    from qt.objective_question import ObjectiveAsker
 
 
 class Dock(enum.StrEnum):
@@ -68,11 +69,14 @@ class PanelContext:
             the UI thread (``schedule_interval(callback, seconds)``, handle
             to ``unschedule``); a tick's raise is reported and the schedule
             goes on.
+        objective: The window's one objective question, for a panel whose
+            press Kivy follows with it (``ask``, ``ask_to_assign``).
     """
 
     session: ScopeSession
     live_view: LiveView
     scheduler: QtScheduler
+    objective: ObjectiveAsker
 
 
 class Panel(QWidget):
@@ -100,6 +104,14 @@ class Panel(QWidget):
 
         A panel whose first draw needs the scope's position or its homed
         state draws it here. The default does nothing.
+        """
+
+    def start_questions_settled(self) -> None:
+        """Called once, on the UI thread, when the start's questions are settled, answered or cancelled.
+
+        A panel whose first act depends on the scope's configuration (the
+        saved protocol, judged against what the turret carries) does it here.
+        The default does nothing.
         """
 
     def commit_typed_edits(self) -> None:

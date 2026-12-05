@@ -51,15 +51,13 @@ from PySide6.QtWidgets import (
 from _lumascope.modules import gui_logger, gui_request
 from _lumascope.modules.coord_transformations import PlateLocation
 from _lumascope.modules.debounce import debounce
-from _lumascope.modules.ui_queue import schedule_ui, schedule_ui_latest
+from _lumascope.modules.ui_queue import schedule_ui_latest
 from qt.panels import Dock, Panel, PanelContext
-from qt.panels.motion_objective import ObjectiveQuestionBox
 from qt.panels.motion_stage_map import StageMap
 
 if TYPE_CHECKING:
     from _lumascope.modules.lumascope_api import AxisPosition, TurretStatus
     from _lumascope.modules.operation import Operation
-    from _lumascope.modules.scope_session import ObjectiveQuestion
 
 # How long a run of slider and wheel changes is gathered before the one
 # move to where it ended is asked, as the Kivy slider's trigger gathers them.
@@ -142,8 +140,6 @@ class MotionPanel(Panel):
         self._z_slider_settle.setSingleShot(True)
         self._z_slider_settle.setInterval(_Z_SLIDER_SETTLE_MS)
         self._z_slider_settle.timeout.connect(self._move_to_slider_z)
-        # The objective box on screen, so a second question waits for it.
-        self._question_box: ObjectiveQuestionBox | None = None
 
         motion = self.session.scope.motion
         motion.add_position_listener(self._position_changed)
@@ -181,12 +177,12 @@ class MotionPanel(Panel):
                     self._reset_turret_objective,
                 )
             )
-        else:
-            layout.addWidget(
-                _button(
-                    'Assign Objective', 'Choose the objective installed', self._assign_objective
-                )
+        self._assign_button: QPushButton | None = None
+        if not has_turret:
+            self._assign_button = _button(
+                'Assign Objective', 'Choose the objective installed', self._assign_objective
             )
+            layout.addWidget(self._assign_button)
         return group
 
     def _build_xy(self) -> QGroupBox:
@@ -340,6 +336,8 @@ class MotionPanel(Panel):
                 group.setEnabled(free)
         for button in self._turret_buttons.values():
             button.setEnabled(free)
+        if self._assign_button is not None:
+            self._assign_button.setEnabled(free)
         self._draw_objective()
         positions = scope.motion.axis_positions
         if self._xy_group is not None:
@@ -556,9 +554,16 @@ class MotionPanel(Panel):
         """
         session = self.session
 
+        def drawn() -> None:
+            self.redraw()
+            # A full home turns the turret too: asked when the slot it
+            # reached holds no assignment, whatever the home's outcome.
+            if axis == 'ALL' and session.scope.capabilities.has_turret:
+                self.context.objective.ask()
+
         def settled(done: Operation) -> None:
             gui_request.submit_reported(
-                done.result, self.redraw, label, lane=session.executor_bundle.worker_pool
+                done.result, drawn, label, lane=session.executor_bundle.worker_pool
             )
 
         def start() -> None:
@@ -581,18 +586,9 @@ class MotionPanel(Panel):
         )
 
     def _after_turret_move(self) -> None:
-        """Draw where the turret is; then ask the objective question if the Session owes one there."""
+        """Draw where the turret is; then ask the objective question, which shows only when one is owed there."""
         self.redraw()
-        session = self.session
-
-        def ask() -> None:
-            question = session.objective_question
-            if question is not None:
-                schedule_ui(lambda dt: self._show_question(question))
-
-        gui_request.submit_reported(
-            ask, None, 'OBJECTIVE_QUESTION', lane=session.executor_bundle.worker_pool
-        )
+        self.context.objective.ask()
 
     def _reset_turret_objective(self) -> None:
         gui_logger.button('RESET_TURRET_OBJECTIVE')
@@ -607,35 +603,7 @@ class MotionPanel(Panel):
 
     def _assign_objective(self) -> None:
         gui_logger.button('ASSIGN_OBJECTIVE')
-        session = self.session
-
-        def ask() -> None:
-            question = session.current_slot_objective_question
-            schedule_ui(lambda dt: self._show_question(question))
-
-        gui_request.submit_reported(
-            ask, None, 'ASSIGN_OBJECTIVE', lane=session.executor_bundle.worker_pool
-        )
-
-    def _show_question(self, question: ObjectiveQuestion) -> None:
-        if self._question_box is not None:
-            return
-        box = ObjectiveQuestionBox(self.session, question, self._answer_objective, parent=self)
-        box.finished.connect(self._question_closed)
-        self._question_box = box
-        box.open()
-
-    def _question_closed(self, _result: int) -> None:
-        self._question_box = None
-
-    def _answer_objective(self, objective_id: str, slot: int | None) -> None:
-        session = self.session
-        gui_request.submit_reported(
-            lambda: session.confirm_objective(objective_id, slot=slot),
-            self.redraw,
-            'OBJECTIVE_ANSWER',
-            lane=session.executor_bundle.worker_pool,
-        )
+        self.context.objective.ask_to_assign()
 
     # -- the panel's life ----------------------------------------------------------
 
@@ -644,8 +612,6 @@ class MotionPanel(Panel):
 
     def close_panel(self) -> None:
         self._z_slider_settle.stop()
-        if self._question_box is not None:
-            self._question_box.reject()
         motion = self.session.scope.motion
         motion.remove_position_listener(self._position_changed)
         motion.remove_turret_listener(self._turret_changed)

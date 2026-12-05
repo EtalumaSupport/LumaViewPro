@@ -105,6 +105,7 @@ def main() -> None:
         from _lumascope.modules.caller import Caller, calling
 
         from qt.panels import PanelContext
+        from qt.objective_question import ObjectiveAsker
         from qt.panels.capture import CapturePanel
 
         session.add_outcome_listener(
@@ -120,7 +121,12 @@ def main() -> None:
 
             live_view = recording_gl_live_view(session)
             panel = CapturePanel(
-                PanelContext(session=session, live_view=live_view, scheduler=scheduler)
+                PanelContext(
+                    session=session,
+                    live_view=live_view,
+                    scheduler=scheduler,
+                    objective=ObjectiveAsker(session, None),
+                )
             )
             window = QWidget()
             layout = QVBoxLayout(window)
@@ -132,7 +138,12 @@ def main() -> None:
         else:
             live_view = RecordingLiveView()
             panel = CapturePanel(
-                PanelContext(session=session, live_view=live_view, scheduler=scheduler)
+                PanelContext(
+                    session=session,
+                    live_view=live_view,
+                    scheduler=scheduler,
+                    objective=ObjectiveAsker(session, None),
+                )
             )
             panel.resize(900, 140)
             panel.show()

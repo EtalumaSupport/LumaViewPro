@@ -26,6 +26,7 @@ SCREENSHOT = sys.argv[2]
 
 
 def main() -> None:
+    from PySide6.QtCore import Qt
     from PySide6.QtWidgets import QApplication, QPushButton
 
     app = QApplication(['motion_panel_drive', '-platform', 'offscreen'])
@@ -48,6 +49,7 @@ def main() -> None:
     with isolated_session(INSTALLATION) as session:
         install_ui_dispatcher()
         from qt.panels import PanelContext
+        from qt.objective_question import ObjectiveAsker
         from qt.panels.motion import MotionPanel
 
         session.add_outcome_listener(
@@ -66,7 +68,10 @@ def main() -> None:
         def idle() -> bool:
             return not motion.is_any_axis_moving()
 
-        panel = MotionPanel(PanelContext(session=session, live_view=None, scheduler=None))
+        objective = ObjectiveAsker(session, None)
+        panel = MotionPanel(
+            PanelContext(session=session, live_view=None, scheduler=None, objective=objective)
+        )
         panel.resize(520, 1250)
         panel.show()
         panel.started()
@@ -81,15 +86,23 @@ def main() -> None:
         }
 
         if scope.capabilities.has_turret:
+            # The slot the start left unassigned is asked as the window starts
+            # listening for run-state edges, as Kivy's; answered here, so the
+            # press's question is the next one.
+            start_slot = motion.turret_status.slot
+            report['asked_at_start'] = pump_until(lambda: objective._box is not None, 10)
+            if report['asked_at_start']:
+                objective._box.accept()
+                pump_until(lambda: scope.runtime_state.turret_config().get(start_slot), 10)
             # Slot 2 pressed: the turret turns there; its unassigned slot owes
-            # the objective question, which the panel opens; its OK assigns
-            # the proposed objective to slot 2.
+            # the objective question, which the window opens; its Confirm
+            # assigns the proposed objective to slot 2.
             panel._turret_buttons[2].click()
             report['turret_moved'] = pump_until(lambda: motion.turret_status.slot == 2, 30)
-            report['question_opened'] = pump_until(lambda: panel._question_box is not None, 10)
+            report['question_opened'] = pump_until(lambda: objective._box is not None, 10)
             if report['question_opened']:
-                box = panel._question_box
-                report['question_proposed'] = box._choices.currentData()
+                box = objective._box
+                report['question_proposed'] = box._choices.currentData(Qt.ItemDataRole.UserRole)
                 box.accept()
                 pump_until(lambda: scope.runtime_state.turret_config().get(2) is not None, 10)
             settle()
