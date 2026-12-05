@@ -31,8 +31,6 @@ from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QFileDialog,
-    QFormLayout,
-    QGroupBox,
     QHBoxLayout,
     QLabel,
     QScrollArea,
@@ -44,6 +42,7 @@ from _lumascope.modules import gui_logger, gui_request
 from _lumascope.modules.cell_count_method import CellCountMethod, FilterBounds
 from _lumascope.modules.ui_queue import schedule_ui_latest
 from qt.armed_slider import ArmedSlider
+from qt.panels.rows import narrow
 from qt.range_slider import RangeSlider
 from qt.panels import Panel, PanelContext
 from qt.panels.post_processing_work import BuildWork, FolderField, button, dialog_start
@@ -124,6 +123,25 @@ def _range_text(low, high, unit: str) -> str:
     return f'{text} {unit}'.strip()
 
 
+def _label(words: str, tooltip: str, width: int) -> QLabel:
+    """A row's label, as Kivy's: ``width`` wide, or as wide as its words when 0."""
+    label = QLabel(words)
+    label.setToolTip(tooltip)
+    if width:
+        label.setFixedWidth(width)
+    return label
+
+
+def _row(*widgets: QWidget, stretch: int) -> QWidget:
+    """Kivy's horizontal row: ``widgets`` left to right, the one at ``stretch`` taking the rest."""
+    row = QWidget()
+    layout = QHBoxLayout(row)
+    layout.setContentsMargins(0, 0, 0, 0)
+    for index, widget in enumerate(widgets):
+        layout.addWidget(widget, 1 if index == stretch else 0)
+    return row
+
+
 class CellCountPanel(Panel):
     title = 'Object Analysis'
     log_item = 'OBJECT_ANALYSIS'
@@ -134,38 +152,53 @@ class CellCountPanel(Panel):
         post = self.session.post_processing
         self._method: CellCountMethod = post.default_cell_count_method
 
-        method_box = QGroupBox('Method')
-        method_form = QFormLayout(method_box)
-        files_row = QHBoxLayout()
-        files_row.addWidget(
-            button('Load method...', 'Load a saved cell-count method', self._load_method)
+        column = QVBoxLayout()
+        column.setSpacing(5)
+
+        # The scale the count measures at: the method's, else each image's own.
+        # Shown, not typed: typing it waits on an API member (the pixel ratio).
+        self._scale = QLabel()
+        scale_tip = "Pixels per micron.\nBlank uses each image's own scale"
+        self._scale.setToolTip(scale_tip)
+        column.addWidget(
+            _row(
+                _label('Pixel Ratio', scale_tip, 100),
+                self._scale,
+                _label('pixels/um', 'Camera pixels per micron of sample', 70),
+                stretch=1,
+            )
         )
-        files_row.addWidget(
-            button('Save method as...', 'Save this method to a file', self._save_method)
+
+        self._fluorescent = QCheckBox()
+        fluorescent_tip = (
+            'Is the image fluorescence or transmitted\nbright objects or bright background'
         )
-        method_form.addRow(files_row)
-        self._fluorescent = QCheckBox('Fluorescent mode')
-        self._fluorescent.setToolTip(
-            'Bright cells on a dark field; off counts dark cells on a bright field'
-        )
+        self._fluorescent.setToolTip(fluorescent_tip)
         self._fluorescent.clicked.connect(self._fluorescent_set)
-        method_form.addRow(self._fluorescent)
+        column.addWidget(
+            _row(self._fluorescent, _label('Fluorescent Image', fluorescent_tip, 0), stretch=1)
+        )
+
+        threshold_tip = 'Object threshold against background'
         self._threshold = ArmedSlider(Qt.Orientation.Horizontal)
         self._threshold.setRange(0, 100)
-        self._threshold.setToolTip('The brightness that separates a cell from the field')
+        self._threshold.setToolTip(threshold_tip)
         # The words follow the drag; the method changes once, as the person lets go.
         self._threshold.valueChanged.connect(
             lambda value: self._threshold_words.setText(f'{value} %')
         )
         self._threshold.set_by_hand.connect(lambda: self._threshold_set(self._threshold.value()))
         self._threshold_words = QLabel()
-        threshold_row = QHBoxLayout()
-        threshold_row.addWidget(self._threshold, 1)
-        threshold_row.addWidget(self._threshold_words)
-        method_form.addRow('Threshold', threshold_row)
-        self._scale = QLabel()
-        self._scale.setToolTip("Pixels per um the count measures at; blank, each image's own scale")
-        method_form.addRow('Pixels/\u03bcm', self._scale)
+        self._threshold_words.setFixedWidth(110)
+        column.addWidget(
+            _row(
+                _label('Threshold', threshold_tip, 100),
+                self._threshold,
+                self._threshold_words,
+                stretch=1,
+            )
+        )
+
         # What the size sliders stand for: the session's answer for the method.
         self._size_scale = post.cell_count_size_scale(self._method)
         self._sliders: dict[str, RangeSlider] = {}
@@ -178,63 +211,67 @@ class CellCountPanel(Panel):
             slider.released.connect(lambda low, high, row=row: self._filter_set(row, low, high))
             words = QLabel()
             words.setFixedWidth(110)
-            label = QLabel(row.words)
-            label.setToolTip(row.tooltip)
-            filter_row = QHBoxLayout()
-            filter_row.addWidget(slider, 1)
-            filter_row.addWidget(words)
-            method_form.addRow(label, filter_row)
+            column.addWidget(_row(_label(row.words, row.tooltip, 100), slider, words, stretch=1))
             self._sliders[row.name] = slider
             self._slider_words[row.name] = words
         self._take_size_scale()
 
+        column.addWidget(
+            narrow(
+                button(
+                    'Save Method As...',
+                    'Store analysis settings in a Method file',
+                    self._save_method,
+                )
+            )
+        )
+        column.addWidget(
+            narrow(button('Load Method', 'Retrieve a saved analysis Method', self._load_method))
+        )
         self._channel = QComboBox()
+        self._channel.setToolTip('Count the images of every channel, or of one')
         self._channel.addItem(ALL_CHANNELS, None)
         for channel in self.session.channel_colors:
             self._channel.addItem(channel, channel)
         self._channel.activated.connect(
             lambda index: gui_logger.select('CELL_COUNT_CHANNEL', self._channel.currentText())
         )
+        column.addWidget(narrow(self._channel))
         self.folder = FolderField(
             self.session,
             title='Folder to count',
             log_name='CELL_COUNT_FOLDER',
             tip='Choose the folder whose images are counted',
         )
-        count_box = QGroupBox('Count')
-        count_form = QFormLayout(count_box)
-        count_form.addRow('Channel', self._channel)
-        count_form.addRow(
-            button(
-                'Count folder', 'Count the cells in every image of the folder', self.count_folder
+        column.addWidget(self.folder)
+        column.addWidget(
+            narrow(
+                button(
+                    'Apply Method to Folder',
+                    'Analyze all images in a folder according to the current Method',
+                    self.count_folder,
+                )
             )
         )
-        preview = QLabel(
-            'Preview of one image: not in this window yet (the API offers no read of an image to count).'
-        )
-        preview.setWordWrap(True)
-        preview.setEnabled(False)
-        count_form.addRow(preview)
         self.work = BuildWork(self.session)
+        column.addWidget(self.work)
+        column.addStretch(1)
 
         self._controls = QWidget()
-        controls = QVBoxLayout(self._controls)
-        controls.setContentsMargins(0, 0, 0, 0)
-        controls.addWidget(method_box)
-        controls.addWidget(self.folder)
-        controls.addWidget(count_box)
-        body = QWidget()
-        layout = QVBoxLayout(body)
-        layout.addWidget(self._controls)
-        layout.addWidget(self.work)
-        layout.addStretch(1)
+        self._controls.setLayout(column)
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        scroll.setWidget(body)
-        outer = QVBoxLayout(self)
+        scroll.setWidget(self._controls)
+        # Kivy's preview of one image fills the right: empty until the API
+        # offers the read of an image to count.
+        preview = QLabel()
+        preview.setStyleSheet('background: black;')
+        outer = QHBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
-        outer.addWidget(scroll)
+        # Kivy's split: the controls 0.45 of the width, the preview the rest.
+        outer.addWidget(scroll, 45)
+        outer.addWidget(preview, 55)
 
         self.session.add_status_listener(self._status_edge)
         self.redraw()

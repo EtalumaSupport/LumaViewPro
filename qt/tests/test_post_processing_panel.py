@@ -113,6 +113,25 @@ def test_the_panels_build_count_and_report_on_a_saved_z_stack():
             ['QLabel', 'Sharpen'],
             ['QCheckBox', ''],
         ]
+        # Object Analysis holds Analyze, which opens Kivy's popup over the window (PP4, PP41).
+        assert shown['pages']['Object Analysis'] == [
+            ['QPushButton', 'Analyze', 'Count and measure objects in images'],
+        ]
+        assert shown['analysis_dialog'] == {
+            'title': 'Post Processing - Object Analysis',
+            'modal': 'ApplicationModal',
+            'shown': True,
+            'share': [0.85, 0.85],
+        }
+        # Its controls in Kivy's order and words (PP43, PP47, PP48, PP53-PP56); the
+        # pixel ratio is shown, not typed, until the API offers it (PP46).
+        rows = shown['analysis_rows']
+        labels = [words for kind, words in rows if kind == 'QLabel' and words]
+        assert labels[:3] == ['Pixel Ratio', 'pixels/um', 'Fluorescent Image']
+        assert 'Threshold' in labels
+        buttons = [words for kind, words in rows if kind == 'QPushButton']
+        assert buttons[:2] == ['Save Method As...', 'Load Method']
+        assert buttons[-1] == 'Apply Method to Folder'
         # Quick Enhance greys while its build runs and comes back at the answer (PP8).
         assert shown['enhance_greyed'] and shown['enhance_back']
         assert len(shown['slices']) == 5

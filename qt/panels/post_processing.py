@@ -6,8 +6,9 @@ Kivy's order, Create Video open at start, a person's open of each recorded
 as Kivy's (``POST_PROCESSING_TOOL``, the section's item): Create Video,
 Stitch (quality and fast preview), Composite Generation, Z-Projection,
 Quick Enhance of an image or a folder, each one call to
-``session.post_processing``, and Object Analysis
-(``qt.panels.post_processing_cell_count``). Opening the last save folder is
+``session.post_processing``, and Object Analysis, whose Analyze opens
+``qt.panels.post_processing_cell_count`` in a popup over the window, as
+Kivy's. Opening the last save folder is
 the camera row's, as it is the Kivy window's.
 
 The builds are greyed while the session locks the controls; Object Analysis
@@ -32,11 +33,12 @@ from typing import TYPE_CHECKING
 import pathlib
 
 import numpy as np
-from PySide6.QtCore import QRegularExpression
+from PySide6.QtCore import QRegularExpression, Qt
 from PySide6.QtGui import QRegularExpressionValidator
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
+    QDialog,
     QFileDialog,
     QHBoxLayout,
     QLabel,
@@ -61,6 +63,8 @@ if TYPE_CHECKING:
 
 # The image dialog's filter: every image the project reads, as Kivy's.
 _IMAGES = f'Images ({" ".join(f"*{suffix}" for suffix in sorted(IMAGE_SUFFIXES))})'
+
+_ANALYSIS_TITLE = 'Post Processing - Object Analysis'
 
 # How long an enhanced image stays in the live view as it is saved.
 _HELD_S = 1.0
@@ -239,14 +243,19 @@ class PostProcessingPanel(Panel):
         # True from a Quick Enhance's send to its answer: Kivy greys the section meanwhile.
         self._enhancing = False
 
+        # Object Analysis is a popup over the window, as Kivy's, opened by Analyze.
         self.object_analysis = CellCountPanel(context)
+        self._analysis_dialog: QDialog | None = None
+        analysis_page = _page(
+            narrow(button('Analyze', 'Count and measure objects in images', self.open_cell_count))
+        )
         sections = [
             Section('Create Video', 'VIDEO', video_page),
             Section('Stitch', 'STITCH', stitch_page),
             Section('Composite Generation', 'COMPOSITE', composite_page),
             Section('Z-Projection', 'Z_PROJECTION', zproject_page),
             Section('Quick Enhance', 'QUICK_ENHANCE', enhance_page),
-            Section('Object Analysis', 'OBJECT_ANALYSIS', self.object_analysis),
+            Section('Object Analysis', 'OBJECT_ANALYSIS', analysis_page),
         ]
         if not self.session.scope.capabilities.has_xy_stage:
             # A stitch needs tiles, which need a stage: Kivy hides the section.
@@ -273,6 +282,23 @@ class PostProcessingPanel(Panel):
         self.redraw()
 
     # -- what a person does ------------------------------------------------
+
+    def open_cell_count(self) -> QDialog:
+        """Open Object Analysis over the window, 85% of it, as Kivy's popup; the one dialog, made at the first open."""
+        gui_logger.button('OPEN_CELL_COUNT')
+        if self._analysis_dialog is None:
+            dialog = QDialog(self.window())
+            dialog.setWindowTitle(_ANALYSIS_TITLE)
+            dialog.setWindowModality(Qt.WindowModality.ApplicationModal)
+            layout = QVBoxLayout(dialog)
+            layout.addWidget(self.object_analysis)
+            dialog.finished.connect(lambda _result: gui_logger.dialog_closed(_ANALYSIS_TITLE))
+            self._analysis_dialog = dialog
+        window = self.window()
+        self._analysis_dialog.resize(round(window.width() * 0.85), round(window.height() * 0.85))
+        gui_logger.dialog(_ANALYSIS_TITLE, '')
+        self._analysis_dialog.show()
+        return self._analysis_dialog
 
     def _zproject(self) -> None:
         method = self._method.currentData()
@@ -392,6 +418,8 @@ class PostProcessingPanel(Panel):
         self.work.redraw()
 
     def close_panel(self) -> None:
+        if self._analysis_dialog is not None:
+            self._analysis_dialog.close()
         self.object_analysis.close_panel()
         self.session.remove_status_listener(self._status_edge)
         self.session.remove_settings_listener(self._settings_stored)

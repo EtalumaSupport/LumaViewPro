@@ -113,9 +113,16 @@ def main() -> None:
             open_channel_panel=lambda: None,
             protocol_editor=lambda: None,
         )
+        # The panel in its sidebar, in a window at the main window's least size:
+        # Object Analysis opens at 85% of the window, as Kivy's popup.
+        from PySide6.QtWidgets import QWidget
+
+        window = QWidget()
+        window.resize(1024, 600)
         panel = PostProcessingPanel(context)
-        panel.resize(460, 900)
-        panel.show()
+        panel.setParent(window)
+        panel.setGeometry(0, 0, 460, 600)
+        window.show()
         tools = panel.tools
         sections = [(section.title, section.log_item) for section in tools.sections]
         open_at_start = tools.itemText(tools.currentIndex())
@@ -123,7 +130,6 @@ def main() -> None:
         pages = {
             section.title: _controls(tools.widget(index))
             for index, section in enumerate(tools.sections)
-            if section.title != 'Object Analysis'
         }
 
         panel.folder.set_folder(run_dir)
@@ -167,7 +173,19 @@ def main() -> None:
         # the slider, the method saved and loaded back, then the stack's
         # folder counted by it.
         tools.setCurrentIndex(5)
+        _press(panel, 'Analyze')
+        dialog = panel._analysis_dialog
+        analysis_dialog = {
+            'title': dialog.windowTitle(),
+            'modal': dialog.windowModality().name,
+            'shown': dialog.isVisible(),
+            'share': [
+                round(dialog.width() / panel.window().width(), 2),
+                round(dialog.height() / panel.window().height(), 2),
+            ],
+        }
         counting = panel.object_analysis
+        analysis_rows = [row[:2] for row in _controls(counting._controls)]
         counting._threshold.setValue(35)
         counting._threshold.set_by_hand.emit()  # as a person lets go of it
         method_file = ROOT / 'method_35.json'
@@ -225,7 +243,7 @@ def main() -> None:
             )
         ]
         counting.folder.set_folder(run_dir)
-        _press(counting, 'Count folder')
+        _press(counting, 'Apply Method to Folder')
         counted = _wait_for(app, lambda: bool(counting.work.said()), 120)
         count_said = counting.work.said()
         _wait_for(app, lambda: False, 0.3)
@@ -239,6 +257,8 @@ def main() -> None:
                     'run_dir': str(run_dir),
                     'sections': sections,
                     'pages': pages,
+                    'analysis_dialog': analysis_dialog,
+                    'analysis_rows': analysis_rows,
                     'enhance_greyed': enhance_greyed,
                     'enhance_back': enhance_back,
                     'open_at_start': open_at_start,
