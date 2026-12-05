@@ -13,14 +13,20 @@ channel, so a refused show, a run's step or a REST client's show moves the
 open drawer back or on. The controls are one body, moved under the open bar,
 since only the shown channel's are ever drawn.
 
-The open drawer's controls, as Kivy's has them:
+The open drawer's controls, in Kivy's sections and order
+(``<ChannelControl>``), each heading and its rule in the channel's colour
+lightened, as Kivy's drawer chrome:
 
-- Light: the LED switch (``light_shown_channel``) and its current.
-- Camera: Auto Gain/Exp, gain, exposure, the sum (luminescence), false
-  colour, and the histogram of the newest frame.
-- Protocol: autofocus, what the channel acquires, a video step's length and
-  the composite brightness threshold.
+- Illumination: Enable LED (``light_shown_channel``), lit in the channel's
+  colour while on, and the LED's current.
+- Camera: Auto Gain/Exp, gain, exposure, the sum (luminescence).
 - Focus: save the channel's focus, go to it.
+- Protocol Settings: autofocus.
+- Video Settings: a video step's length.
+- Acquire Settings: what the channel acquires, and the composite
+  brightness threshold.
+- The histogram of the newest frame, then Display Properties: false
+  colour and the histogram's log scale.
 
 Every value goes to ``ScopeSession.set_channel_settings``: the Session
 judges it, clamps it to the hardware and tells (``ValueClampedNotice``), or
@@ -43,21 +49,22 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QSize, Qt
-from PySide6.QtGui import QColor, QIcon, QPixmap
+from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QButtonGroup,
     QCheckBox,
-    QGroupBox,
     QHBoxLayout,
     QLabel,
     QPushButton,
     QRadioButton,
     QScrollArea,
     QSizePolicy,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
 
+from _lumascope.lib.build_files import build_file
 from _lumascope.modules import channel_record, gui_logger, gui_request, image_mode
 from _lumascope.modules.acquire_mode import AcquireMode
 from _lumascope.modules.finite_number import SUM_COUNT_RANGE
@@ -84,6 +91,12 @@ _PLACEHOLDER_GAIN_DB = (0.0, 48.0)
 _PLACEHOLDER_EXPOSURE_MS = (0.01, 1000.0)
 # A drawer's swatch, as Kivy draws it beside the title.
 _SWATCH_SIZE = (28, 16)
+# Kivy's Enable LED switch and histogram box.
+_LED_SWITCH_SIZE = (45, 30)
+_HISTOGRAM_HEIGHT = 128
+# How far a heading's colour moves from its channel's toward white, as Kivy's
+# drawer chrome: pure blue becomes (0.4, 0.4, 1.0), readable on the panel.
+_CHROME_LIGHTENING = 0.4
 # A video step's slider: the Kivy window's span.
 _VIDEO_DURATION_SLIDER_S = (1.0, 60.0)
 
@@ -146,6 +159,7 @@ class _RowSpec:
         offered: Whether the shown channel shows the row.
         span: The slider's ends for the shown channel.
         row: The row's widget's construction arguments.
+        tooltip: Kivy's tooltip on the row's label.
     """
 
     field: str
@@ -157,6 +171,7 @@ class _RowSpec:
     offered: Callable[[_Shown], bool]
     span: Callable[[ScopeSession, _Shown], tuple[float, float]]
     row: dict
+    tooltip: str = ''
 
 
 def _illumination_span(session: ScopeSession, shown: _Shown) -> tuple[float, float]:
@@ -165,10 +180,9 @@ def _illumination_span(session: ScopeSession, shown: _Shown) -> tuple[float, flo
 
 
 def _gain_span(session: ScopeSession, shown: _Shown) -> tuple[float, float]:
-    limits = session.scope.camera.known_setting_limits
+    # From 0, as Kivy's slider; its floor is the API-gaps row's (I34, I37).
     maximum = session.channel_slider_maxima(shown.channel).slider_max_gain_db
-    low = limits.gain_min_db if limits is not None and limits.gain_min_db is not None else 0.0
-    return (low, maximum) if maximum is not None else _PLACEHOLDER_GAIN_DB
+    return (0.0, maximum) if maximum is not None else _PLACEHOLDER_GAIN_DB
 
 
 def _exposure_span(session: ScopeSession, shown: _Shown) -> tuple[float, float]:
@@ -200,6 +214,7 @@ _LIGHT_ROWS = (
         _lit_by_an_led,
         _illumination_span,
         {'step': 1.0, 'decimals': 0, 'live': True},
+        'Adjust LED brightness',
     ),
 )
 _CAMERA_ROWS = (
@@ -213,6 +228,7 @@ _CAMERA_ROWS = (
         lambda shown: True,
         _gain_span,
         {'step': 0.1, 'decimals': 1, 'live': True},
+        'Adjust camera gain setting',
     ),
     _RowSpec(
         'exposure_ms',
@@ -223,7 +239,8 @@ _CAMERA_ROWS = (
         True,
         lambda shown: True,
         _exposure_span,
-        {'step': 0.01, 'decimals': 2, 'logarithmic': True, 'live': True},
+        {'step': 0.01, 'decimals': 2, 'live': True},
+        'Adjust camera exposure setting',
     ),
     _RowSpec(
         'frames_summed',
@@ -237,18 +254,21 @@ _CAMERA_ROWS = (
         {'step': 1.0, 'decimals': 0, 'integer': True},
     ),
 )
-_PROTOCOL_ROWS = (
+_VIDEO_ROWS = (
     _RowSpec(
         'video_duration_s',
-        'Video (s)',
+        'Duration (s)',
         'VIDEO_DURATION',
         'VIDEO_DURATION',
         None,
         False,
         lambda shown: True,
         lambda session, shown: _VIDEO_DURATION_SLIDER_S,
-        {'step': 1.0, 'decimals': 0},
+        {'step': 1.0, 'decimals': 0, 'integer': True},
+        'Recording time for Protocol videos',
     ),
+)
+_ACQUIRE_ROWS = (
     _RowSpec(
         'composite_brightness_threshold_pct',
         'CBT (%)',
@@ -264,14 +284,15 @@ _PROTOCOL_ROWS = (
             float(COMPOSITE_THRESHOLD_RANGE[1]),
         ),
         {'step': 1.0, 'decimals': 1},
+        'Minimum Composite Brightness Threshold for Composite acquisition',
     ),
 )
 
-# What a channel's acquire choice is called, in the order the choices are shown.
-_ACQUIRE_CHOICES: tuple[tuple[AcquireMode | None, str], ...] = (
-    (None, 'None'),
-    (AcquireMode.IMAGE, 'Image'),
-    (AcquireMode.VIDEO, 'Video'),
+# A channel's acquire choices, in the order shown: the mode, its words, Kivy's tooltip.
+_ACQUIRE_CHOICES: tuple[tuple[AcquireMode | None, str, str], ...] = (
+    (None, 'None', 'Channel not used in Protocol or Manual Composite Acquisition'),
+    (AcquireMode.IMAGE, 'Image', 'Acquire image in Protocol'),
+    (AcquireMode.VIDEO, 'Video', 'Acquire video in Protocol'),
 )
 
 
@@ -291,6 +312,47 @@ def _swatch(colour: tuple[float, float, float]) -> QIcon:
     return QIcon(pixmap)
 
 
+def _lightened(colour: tuple[float, float, float]) -> tuple[float, float, float]:
+    return tuple(weight + (1.0 - weight) * _CHROME_LIGHTENING for weight in colour)
+
+
+def _css(colour: tuple[float, float, float]) -> str:
+    red, green, blue = (round(weight * 255) for weight in colour)
+    return f'rgb({red}, {green}, {blue})'
+
+
+class _Heading(QLabel):
+    """A section's heading, as Kivy's: its words over a rule, both in the channel's chrome colour."""
+
+    def __init__(self, title: str, tooltip: str) -> None:
+        super().__init__(title)
+        self.setToolTip(tooltip)
+        self.tint((0.5, 0.5, 0.5))
+
+    def tint(self, colour: tuple[float, float, float]) -> None:
+        css = _css(colour)
+        self.setStyleSheet(
+            f'QLabel {{ color: {css}; font-weight: bold; border-bottom: 1px solid {css};'
+            ' padding-top: 6px; }'
+        )
+
+
+def _led_switch_icon(tint: tuple[float, float, float]) -> QIcon:
+    """Kivy's Enable LED switch: ToggleL off, the white ToggleRW lit in ``tint`` on."""
+    off = QPixmap(build_file('data/icons/ToggleL.png'))
+    on = QPixmap(build_file('data/icons/ToggleRW.png'))
+    painter = QPainter(on)
+    painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Multiply)
+    painter.fillRect(on.rect(), QColor.fromRgbF(*tint))
+    painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_DestinationIn)
+    painter.drawPixmap(0, 0, QPixmap(build_file('data/icons/ToggleRW.png')))
+    painter.end()
+    icon = QIcon()
+    icon.addPixmap(off, QIcon.Mode.Normal, QIcon.State.Off)
+    icon.addPixmap(on, QIcon.Mode.Normal, QIcon.State.On)
+    return icon
+
+
 class IlluminationPanel(Panel):
     """The shown channel's light, camera and protocol settings, and the buttons that choose it."""
 
@@ -307,73 +369,47 @@ class IlluminationPanel(Panel):
         self._channel_buttons.setExclusive(True)
         self._channel_buttons.idClicked.connect(self._channel_clicked)
 
-        # Light.
-        self._led = QPushButton('LED off')
-        self._led.setCheckable(True)
-        self._led.clicked.connect(self._led_pressed)
-        self._led.setToolTip("Turn on the shown channel's LED")
+        # The open drawer's controls, one section under another, as Kivy's.
+        body = QWidget()
+        self._body_layout = QVBoxLayout(body)
+
         self._rows: dict[str, tuple[_RowSpec, ValueRow]] = {}
-        light = QGroupBox('Illumination')
-        light_layout = QVBoxLayout(light)
-        light_layout.addWidget(self._led)
-        for spec in _LIGHT_ROWS:
-            light_layout.addWidget(self._make_row(spec))
-        self._light_box = light
+        self._headings: list[_Heading] = []
+
+        # Illumination: Enable LED, then its current.
+        self._led = QToolButton()
+        self._led.setCheckable(True)
+        self._led.setFixedSize(*_LED_SWITCH_SIZE)
+        self._led.setIconSize(QSize(*_LED_SWITCH_SIZE))
+        self._led.setStyleSheet('QToolButton { border: none; background: transparent; }')
+        self._led.setToolTip('Turn on channel LED')
+        self._led.clicked.connect(self._led_pressed)
+        self._led_tint: tuple[float, float, float] | None = None
+        led_label = QLabel('Enable LED')
+        led_label.setToolTip('Turn on channel LED')
+        led_row = QHBoxLayout()
+        led_row.addWidget(led_label, 1)
+        led_row.addWidget(self._led)
+        self._light_box = self._section('Illumination', '', led_row, *_LIGHT_ROWS)
 
         # Camera.
-        camera = QGroupBox('Camera')
-        camera_layout = QVBoxLayout(camera)
         self._auto_gain = QCheckBox('Auto Gain/Exp')
         self._auto_gain.setToolTip(
             'Turn on autogain/exposure for this channel\n'
             'illumination should be between 10-30 for transmitted channels\n'
-            'and 50-400 for fluorescence channels'
+            'and 50-400 for fluorescence channels\n'
+            'exposure will be minimized with gain compensation'
         )
         self._auto_gain.clicked.connect(self._auto_gain_pressed)
-        camera_layout.addWidget(self._auto_gain)
-        for spec in _CAMERA_ROWS:
-            camera_layout.addWidget(self._make_row(spec))
         self._sum_hint = QLabel(
             '8-bit mode saves at 8-bit -- the added range from summing/binning is not kept. '
             'Switch to a full-depth mode to preserve it.'
         )
         self._sum_hint.setWordWrap(True)
         self._sum_hint.setStyleSheet('color: #e0a040;')
-        camera_layout.addWidget(self._sum_hint)
-        self._false_color = QCheckBox('False Color')
-        self._false_color.clicked.connect(self._false_color_pressed)
-        camera_layout.addWidget(self._false_color)
-        self._histogram = Histogram(session)
-        camera_layout.addWidget(self._histogram)
-        self._log_histogram = QCheckBox('Log histogram')
-        self._log_histogram.clicked.connect(self._log_histogram_pressed)
-        camera_layout.addWidget(self._log_histogram)
-
-        # Protocol.
-        protocol = QGroupBox('Protocol Settings')
-        protocol_layout = QVBoxLayout(protocol)
-        self._autofocus = QCheckBox('Auto Focus')
-        self._autofocus.setToolTip(
-            'Enable image contrast-based autofocus in Protocol for this channel '
-            'and manual Composite acquisition'
-        )
-        self._autofocus.clicked.connect(self._autofocus_pressed)
-        protocol_layout.addWidget(self._autofocus)
-        acquire_row = QHBoxLayout()
-        acquire_row.addWidget(QLabel('Acquire'))
-        self._acquire = QButtonGroup(self)
-        for index, (_mode, words) in enumerate(_ACQUIRE_CHOICES):
-            button = QRadioButton(words)
-            self._acquire.addButton(button, index)
-            acquire_row.addWidget(button)
-        self._acquire.idClicked.connect(self._acquire_pressed)
-        protocol_layout.addLayout(acquire_row)
-        for spec in _PROTOCOL_ROWS:
-            protocol_layout.addWidget(self._make_row(spec))
+        self._section('Camera', '', self._auto_gain, *_CAMERA_ROWS, self._sum_hint)
 
         # Focus.
-        focus = QGroupBox('Focus')
-        focus_layout = QHBoxLayout(focus)
         self._save_focus = QPushButton('Save Focus')
         self._save_focus.setToolTip(
             'Save the current focus for this channel; no protocol step changes'
@@ -382,15 +418,59 @@ class IlluminationPanel(Panel):
         self._go_to_focus = QPushButton('Go to Focus')
         self._go_to_focus.setToolTip('Go to the previously saved focus')
         self._go_to_focus.clicked.connect(self._go_to_focus_pressed)
-        focus_layout.addWidget(self._save_focus)
-        focus_layout.addWidget(self._go_to_focus)
-        self._focus_box = focus
+        focus_row = QHBoxLayout()
+        focus_row.addWidget(self._save_focus)
+        focus_row.addWidget(self._go_to_focus)
+        self._focus_box = self._section('Focus', '', focus_row)
 
-        body = QWidget()
-        body_layout = QVBoxLayout(body)
-        for group in (light, camera, protocol, focus):
-            body_layout.addWidget(group)
-        body_layout.addStretch(1)
+        # Protocol Settings.
+        self._autofocus = QCheckBox('Auto Focus')
+        self._autofocus.setToolTip(
+            'Enable image contrast-based autofocus in Protocol for this channel '
+            'and manual Composite acquisition'
+        )
+        self._autofocus.clicked.connect(self._autofocus_pressed)
+        self._protocol_box = self._section('Protocol Settings', '', self._autofocus)
+
+        # Video Settings.
+        self._section(
+            'Video Settings', 'Define length of Protocol video at each Interval', *_VIDEO_ROWS
+        )
+
+        # Acquire Settings: the three choices, then the composite threshold.
+        acquire_row = QHBoxLayout()
+        self._acquire = QButtonGroup(self)
+        for index, (_mode, words, tip) in enumerate(_ACQUIRE_CHOICES):
+            choice = QRadioButton(words)
+            choice.setToolTip(tip)
+            self._acquire.addButton(choice, index)
+            acquire_row.addWidget(choice)
+        self._acquire.idClicked.connect(self._acquire_pressed)
+        self._section(
+            'Acquire Settings', 'Choose channel activity for Protocol', acquire_row, *_ACQUIRE_ROWS
+        )
+
+        # The newest frame's histogram, then Display Properties.
+        self._histogram = Histogram(session)
+        self._histogram.setFixedHeight(_HISTOGRAM_HEIGHT)
+        self._false_color = QCheckBox('False Color')
+        self._false_color.setToolTip('Apply false emission color to image')
+        self._false_color.clicked.connect(self._false_color_pressed)
+        self._log_histogram = QCheckBox('Log')
+        self._log_histogram.setToolTip("Show the histogram's counts on a log scale")
+        self._log_histogram.clicked.connect(self._log_histogram_pressed)
+        display_row = QHBoxLayout()
+        display_row.addWidget(self._false_color)
+        display_row.addWidget(self._log_histogram)
+        display_row.addStretch(1)
+        self._body_layout.addWidget(self._histogram)
+        self._section(
+            'Display Properties',
+            'Histogram log display and false color channel images',
+            display_row,
+        )
+        self._body_layout.addStretch(1)
+
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setWidget(body)
@@ -412,8 +492,27 @@ class IlluminationPanel(Panel):
         )
         self.redraw()
 
+    def _section(self, title: str, tooltip: str, *items) -> QWidget:
+        """A heading and ``items`` (widgets, layouts or row specs) under it, added to the body."""
+        section = QWidget()
+        layout = QVBoxLayout(section)
+        layout.setContentsMargins(0, 0, 0, 0)
+        heading = _Heading(title, tooltip)
+        self._headings.append(heading)
+        layout.addWidget(heading)
+        for item in items:
+            if isinstance(item, _RowSpec):
+                layout.addWidget(self._make_row(item))
+            elif isinstance(item, QWidget):
+                layout.addWidget(item)
+            else:
+                layout.addLayout(item)
+        self._body_layout.addWidget(section)
+        return section
+
     def _make_row(self, spec: _RowSpec) -> ValueRow:
         row = ValueRow(spec.label, **spec.row)
+        row.set_tooltip(spec.tooltip)
         row.committed.connect(functools.partial(self._row_committed, spec))
         row.typed_unread.connect(functools.partial(self._row_typed_unread, spec))
         row.released.connect(self.redraw)
@@ -474,10 +573,15 @@ class IlluminationPanel(Panel):
         self._open_drawer(shown.channel)
 
         # Light.
+        chrome = _lightened(shown.colour)
+        for heading in self._headings:
+            heading.tint(chrome)
         self._light_box.setVisible(_lit_by_an_led(shown))
+        if self._led_tint != chrome:
+            self._led_tint = chrome
+            self._led.setIcon(_led_switch_icon(chrome))
         with signals_blocked(self._led):
             self._led.setChecked(shown.lit)
-        self._led.setText('LED on' if shown.lit else 'LED off')
 
         # Camera.
         self._auto_gain.setVisible(
@@ -507,10 +611,10 @@ class IlluminationPanel(Panel):
             self._false_color.setChecked(bool(settings.false_color))
 
         # Protocol.
-        self._autofocus.setVisible(shown.has_focus)
+        self._protocol_box.setVisible(shown.has_focus)
         with signals_blocked(self._autofocus):
             self._autofocus.setChecked(bool(settings.autofocus))
-        acquired = [mode for mode, _words in _ACQUIRE_CHOICES]
+        acquired = [mode for mode, _words, _tip in _ACQUIRE_CHOICES]
         if settings.acquire in acquired:
             self._acquire.button(acquired.index(settings.acquire)).setChecked(True)
 

@@ -138,6 +138,20 @@ def main() -> None:
     results['first_shown'] = shown
     results['first_gain_box'] = rows['gain_db']._box.text()
     results['first_gain_stored'] = stored('gain_db')
+    # The drawer's sections and words, as built.
+    results['headings'] = [[heading.text(), heading.toolTip()] for heading in panel._headings]
+    results['row_words'] = {
+        field: [row._label.text(), row._label.toolTip()]
+        for field, (_spec, row) in panel._rows.items()
+    }
+    results['acquire_words'] = [[b.text(), b.toolTip()] for b in panel._acquire.buttons()]
+    results['display_words'] = [
+        [panel._false_color.text(), panel._false_color.toolTip()],
+        [panel._log_histogram.text(), panel._log_histogram.toolTip()],
+    ]
+    results['slider_takes_keys'] = any(
+        row._slider.focusPolicy() != Qt.FocusPolicy.NoFocus for _spec, row in panel._rows.values()
+    )
     results['channel_bars'] = [
         {'title': bar.text(), 'tooltip': bar.toolTip()} for bar in panel._channel_buttons.buttons()
     ]
@@ -186,7 +200,7 @@ def main() -> None:
     QTest.mouseClick(panel._led, Qt.MouseButton.LeftButton)
     results['led_toggled'] = pump_until(lambda: session.shown_channel.lit != lit_before)
     settle()
-    results['led_button'] = {'checked': panel._led.isChecked(), 'text': panel._led.text()}
+    results['led_button'] = {'checked': panel._led.isChecked(), 'tooltip': panel._led.toolTip()}
     if not session.shown_channel.lit:
         QTest.mouseClick(panel._led, Qt.MouseButton.LeftButton)
         pump_until(lambda: session.shown_channel.lit)

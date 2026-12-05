@@ -17,15 +17,11 @@ from __future__ import annotations
 
 import contextlib
 import enum
-import math
 from collections.abc import Iterator
 
 from PySide6.QtCore import QLocale, QObject, Qt, Signal
 from PySide6.QtGui import QDoubleValidator, QFocusEvent, QIntValidator
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QSlider, QWidget
-
-# How many positions a slider with a logarithmic scale has.
-_LOG_POSITIONS = 1000
 
 
 class Gesture(enum.StrEnum):
@@ -57,7 +53,7 @@ class ValueRow(QWidget):
 
     Signals:
         committed(value, gesture): the person moved the slider (each step
-            when ``live``, else on its release or a key step) or typed a
+            when ``live``, else on its release or a press on its track) or typed a
             number and pressed Enter or left the box.
         typed_unread(text): the person left the box holding no number.
         released(): the person let go of the slider.
@@ -74,7 +70,6 @@ class ValueRow(QWidget):
         step: float,
         decimals: int,
         integer: bool = False,
-        logarithmic: bool = False,
         live: bool = False,
         parent: QWidget | None = None,
     ) -> None:
@@ -82,7 +77,6 @@ class ValueRow(QWidget):
         self._step = step
         self._decimals = decimals
         self._integer = integer
-        self._logarithmic = logarithmic
         self._live = live
         self._low = 0.0
         self._high = 1.0
@@ -90,6 +84,8 @@ class ValueRow(QWidget):
         self._label = QLabel(label)
         self._label.setMinimumWidth(72)
         self._slider = QSlider(Qt.Orientation.Horizontal)
+        # A mouse's alone, as Kivy's slider takes no keys.
+        self._slider.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self._box = _TypedBox()
         self._box.setFixedWidth(72)
         self._box.setAlignment(Qt.AlignmentFlag.AlignRight)
@@ -116,10 +112,7 @@ class ValueRow(QWidget):
     def set_range(self, low: float, high: float) -> None:
         """Show the slider from ``low`` to ``high``; the box takes any number."""
         self._low, self._high = float(low), float(high)
-        if self._logarithmic:
-            positions = _LOG_POSITIONS
-        else:
-            positions = max(1, round((self._high - self._low) / self._step))
+        positions = max(1, round((self._high - self._low) / self._step))
         with signals_blocked(self._slider):
             self._slider.setRange(0, positions)
 
@@ -156,20 +149,12 @@ class ValueRow(QWidget):
         if high <= low:
             return 0
         shown = min(max(float(value), low), high)
-        if self._logarithmic:
-            if low <= 0 or shown <= 0:
-                return 0
-            fraction = math.log(shown / low) / math.log(high / low)
-            return round(fraction * self._slider.maximum())
         return round((shown - low) / (high - low) * self._slider.maximum())
 
     def _value_at(self, position: int) -> float:
         low, high = self._low, self._high
         fraction = position / max(1, self._slider.maximum())
-        if self._logarithmic and low > 0:
-            value = low * (high / low) ** fraction
-        else:
-            value = low + (high - low) * fraction
+        value = low + (high - low) * fraction
         if self._integer:
             return float(round(value))
         return round(value, self._decimals)

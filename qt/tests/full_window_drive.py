@@ -61,7 +61,7 @@ def _scenario(host, report: dict):
     window.select_panel('Image Settings')
     illumination._led.click()
     yield 1.5
-    note('led', lit=session.shown_channel.lit, button=illumination._led.text())
+    note('led', lit=session.shown_channel.lit, checked=illumination._led.isChecked())
     shot('image_settings', 'Image Settings')
     image_button = next(b for b in illumination._acquire.buttons() if b.text() == 'Image')
     image_button.click()

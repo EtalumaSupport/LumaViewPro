@@ -84,7 +84,7 @@ def test_the_illumination_slider_stores_where_it_was_moved(driven):
 def test_the_led_button_lights_the_shown_channel_and_the_histogram_draws(driven):
     results, _errors = driven
     assert results['led_toggled'] is True
-    assert results['led_button'] == {'checked': True, 'text': 'LED on'}
+    assert results['led_button'] == {'checked': True, 'tooltip': 'Turn on channel LED'}
     assert results['histogram_drawn'] is True
 
 
@@ -122,3 +122,38 @@ def test_false_colour_acquire_and_an_outside_write(driven):
 def test_nothing_is_logged_as_an_error(driven):
     _results, errors = driven
     assert errors == []
+
+
+def test_a_drawer_has_kivys_sections_in_kivys_order_with_kivys_words(driven):
+    """Kivy's <ChannelControl>: its headings in order, their tooltips, each row's words; no slider takes keys."""
+    results, _errors = driven
+    assert results['headings'] == [
+        ['Illumination', ''],
+        ['Camera', ''],
+        ['Focus', ''],
+        ['Protocol Settings', ''],
+        ['Video Settings', 'Define length of Protocol video at each Interval'],
+        ['Acquire Settings', 'Choose channel activity for Protocol'],
+        ['Display Properties', 'Histogram log display and false color channel images'],
+    ]
+    assert results['row_words'] == {
+        'illumination_ma': ['LED (mA)', 'Adjust LED brightness'],
+        'gain_db': ['Gain (dB)', 'Adjust camera gain setting'],
+        'exposure_ms': ['Exp (ms)', 'Adjust camera exposure setting'],
+        'frames_summed': ['Sum', ''],
+        'video_duration_s': ['Duration (s)', 'Recording time for Protocol videos'],
+        'composite_brightness_threshold_pct': [
+            'CBT (%)',
+            'Minimum Composite Brightness Threshold for Composite acquisition',
+        ],
+    }
+    assert results['acquire_words'] == [
+        ['None', 'Channel not used in Protocol or Manual Composite Acquisition'],
+        ['Image', 'Acquire image in Protocol'],
+        ['Video', 'Acquire video in Protocol'],
+    ]
+    assert results['display_words'] == [
+        ['False Color', 'Apply false emission color to image'],
+        ['Log', "Show the histogram's counts on a log scale"],
+    ]
+    assert results['slider_takes_keys'] is False
