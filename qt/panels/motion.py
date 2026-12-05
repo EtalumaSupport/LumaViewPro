@@ -29,6 +29,7 @@ outcome is read when its operation settles, through ``submit``, so the
 executor reports it. Whether a move may happen, how far a jog goes and what
 the stage can reach are the API's; the panel greys its controls while the
 session's controls lock says so, and checks nothing else.
+- Autofocus, under focus (``qt.panels.motion_autofocus``).
 """
 
 from __future__ import annotations
@@ -55,6 +56,7 @@ from _lumascope.modules.coord_transformations import PlateLocation
 from _lumascope.modules.debounce import debounce
 from _lumascope.modules.ui_queue import schedule_ui_latest
 from qt.panels import Panel, PanelContext, Section
+from qt.panels.motion_autofocus import AutofocusButton
 
 if TYPE_CHECKING:
     from _lumascope.modules.lumascope_api import AxisPosition, TurretStatus
@@ -127,8 +129,12 @@ class MotionPanel(Panel):
         layout = QVBoxLayout(self._objective_section)
         layout.addWidget(self._build_objective(has_turret=capabilities.has_turret))
         self._z_group = self._build_z() if capabilities.has_focus else None
+        self._autofocus: AutofocusButton | None = None
         if self._z_group is not None:
             layout.addWidget(self._z_group)
+            # Under the focus block, outside its lock: a run it started stays stoppable.
+            self._autofocus = AutofocusButton(context)
+            layout.addWidget(self._autofocus)
         layout.addStretch(1)
         # XY Stage Control, on a scope with an XY stage, as Kivy inserts it.
         self._map_holder: QWidget | None = None
@@ -630,6 +636,8 @@ class MotionPanel(Panel):
 
     def close_panel(self) -> None:
         self._z_slider_settle.stop()
+        if self._autofocus is not None:
+            self._autofocus.release()
         motion = self.session.scope.motion
         motion.remove_position_listener(self._position_changed)
         motion.remove_turret_listener(self._turret_changed)

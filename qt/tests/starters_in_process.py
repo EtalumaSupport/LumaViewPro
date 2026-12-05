@@ -75,13 +75,17 @@ class _Spied:
 def test_every_starter_pressed_off_a_refused_edit_starts_nothing(session, monkeypatch, tmp_path):
     app, session = session
     from qt.panels.capture import CapturePanel
+    from qt.panels.motion_autofocus import AutofocusButton
     from qt.panels.protocol import ProtocolPanel
 
     root = QWidget()
     layout = QHBoxLayout(root)
     capture = CapturePanel(panel_context(session))
     protocol = ProtocolPanel(panel_context(session))
+    # Objective Control's Autofocus, the one starter outside these two panels.
+    autofocus = AutofocusButton(panel_context(session))
     layout.addWidget(capture)
+    layout.addWidget(autofocus)
     layout.addWidget(protocol)
     root.resize(1400, 1600)
     root.show()
@@ -114,7 +118,7 @@ def test_every_starter_pressed_off_a_refused_edit_starts_nothing(session, monkey
         'LIVE_CAPTURE': capture._capture,
         'COMPOSITE_CAPTURE': capture._composite,
         'RECORD': capture._record,
-        'AUTOFOCUS': capture._autofocus,
+        'AUTOFOCUS': autofocus,
         'PROTOCOL_SCAN': protocol.runs._buttons['scan'],
         'PROTOCOL_RUN': protocol.runs._buttons['protocol'],
         'ZSTACK': protocol.zstack.acquire,
@@ -156,4 +160,5 @@ def test_every_starter_pressed_off_a_refused_edit_starts_nothing(session, monkey
         assert not_reached == []
         assert started_anyway == []
     finally:
+        autofocus.release()
         root.close()

@@ -8,8 +8,9 @@ screenshot's path.
 
 Every control is worked as a person works it -- a click, a typed box
 committed, a click on the plate map -- and what is recorded is what the
-panel then shows and where the API says the stage is. The panel uses no
-live view or scheduler; the context carries None for both.
+panel then shows and where the API says the stage is. The drive presses no
+Autofocus, so the context carries no live view; the scheduler is Autofocus's
+redraw tick.
 """
 
 from __future__ import annotations
@@ -49,6 +50,7 @@ def main() -> None:
     with isolated_session(INSTALLATION) as session:
         install_ui_dispatcher()
         from qt.panels import PanelContext
+        from qt.dispatch import QtScheduler
         from qt.objective_question import ObjectiveAsker
         from qt.panels.motion_stage_map import StageMap
         from qt.panels.motion import MotionPanel
@@ -74,7 +76,7 @@ def main() -> None:
             PanelContext(
                 session=session,
                 live_view=None,
-                scheduler=None,
+                scheduler=QtScheduler(),
                 objective=objective,
                 stage_map=StageMap(session),
             )

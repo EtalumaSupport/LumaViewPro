@@ -1,5 +1,5 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""The Capture panel: the Kivy window's camera row under the live image, and its one-shot autofocus.
+"""The Capture panel: the Kivy window's camera row, one centred row of icons over the live image.
 
 What it offers, each a request to the API and nothing decided here:
 
@@ -10,10 +10,7 @@ What it offers, each a request to the API and nothing decided here:
   Stop of the one this button started; each captured frame is held briefly,
   the merged composite for ``capture_shown_s`` once the run has merged it.
 - Record: a manual recording (``session.manual_recording``), or its Stop.
-- Autofocus: one autofocus on the shown channel
-  (``ProtocolRunner.start_autofocus``), or the Stop of the one this button
-  started.
-- The save folder: shown, chosen (``session.set_live_folder``), and the last
+- The save folder: chosen (``session.set_live_folder``), and the last
   save's folder opened in the system's file browser.
 - Fit: the whole frame in the live view.
 - STOP: ``stop_motion``, lit while the session says a press has something
@@ -25,30 +22,30 @@ the image's top centre while a client holds the control session.
 Whether a press means Stop is the API's answer (is this button's run still
 live, is a recording open), never the button's checked state, which Qt
 flips on the click: every button is drawn again from the API afterwards.
-Composite and Autofocus are disabled from their press until their own
-request's redraw, so a second press cannot race the first to the worker.
+Composite is disabled from its press until its own request's redraw, so a
+second press cannot race the first to the worker.
+
+The row is Kivy's ``toolbar_id`` (``ui/lumaviewpro.kv``): its order, its
+40 dp icons from ``data/icons`` (each with its pressed image, a toggle's
+shown while it is on), its tooltips, and a 30 dp gap before STOP.
 """
 
 from __future__ import annotations
 
 import logging
+import pathlib
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import QUrl
+from PySide6.QtCore import QSize, QUrl
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import (
-    QFileDialog,
-    QHBoxLayout,
-    QLabel,
-    QPushButton,
-    QSizePolicy,
-    QVBoxLayout,
-)
+from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QPushButton, QToolButton
 
+from _lumascope.lib.build_files import build_file
 from _lumascope.modules import gui_logger, gui_request, image_utils
 from _lumascope.modules.run_events import RunEvents
-from _lumascope.modules.ui_queue import schedule_ui, schedule_ui_latest
+from _lumascope.modules.ui_queue import schedule_ui_latest
 from qt.panels import Panel, PanelContext, Place
+from qt.panels.held_frames import hold, hold_brief
 
 if TYPE_CHECKING:
     import numpy as np
@@ -58,12 +55,12 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger('LVP.qt.panels.capture')
 
-# How long a run's captured frame stays on the live view before live frames
-# come back: long enough to see, short against a run's step. The Kivy
-# window's figure.
-BRIEF_HOLD_S = 1.0
+# Kivy's row: 40 dp buttons, 5 dp apart and padded 5 dp, a 30 dp gap before STOP.
+ICON_SIZE = QSize(40, 40)
+ROW_SPACING = 5
+STOP_GAP = 30
 
-# How often the panel redraws from the API: the recording's elapsed time, and
+# How often the panel redraws from the API: Record as a recording ends, and
 # STOP, which follows every move and home as well as the run-state edges.
 REDRAW_TICK_S = 0.2
 
@@ -75,6 +72,27 @@ STOP_STYLE = (
 )
 
 
+def icon_button(name: str, tooltip: str, *, toggle: bool = False, down: str = '') -> QToolButton:
+    """One of Kivy's 40 dp icon buttons: ``data/icons/<name>.png``, its pressed image while pressed.
+
+    The pressed image is ``<name>_down.png`` unless ``down`` names another; a
+    toggle shows it while it is on as well, as Kivy's ``IconToggleButton``.
+    """
+    # Forward slashes, which a style sheet's url() reads on every platform.
+    normal = pathlib.Path(build_file(f'data/icons/{name}.png')).as_posix()
+    pressed = pathlib.Path(build_file(f'data/icons/{down or name + "_down"}.png')).as_posix()
+    button = QToolButton()
+    button.setFixedSize(ICON_SIZE)
+    button.setToolTip(tooltip)
+    button.setCheckable(toggle)
+    pressed_states = 'QToolButton:pressed, QToolButton:checked' if toggle else 'QToolButton:pressed'
+    button.setStyleSheet(
+        f'QToolButton {{ border: none; background: transparent; border-image: url("{normal}"); }}'
+        f'{pressed_states} {{ border-image: url("{pressed}"); }}'
+    )
+    return button
+
+
 class CapturePanel(Panel):
     title = 'Capture'
     place = Place.CAMERA_ROW
@@ -84,77 +102,62 @@ class CapturePanel(Panel):
         # The operations this panel's own buttons started: what their Stop
         # names. The engine answers whether each is still live.
         self._composite_run: Operation[RunOutcome] | None = None
-        self._autofocus_run: Operation[RunOutcome] | None = None
         # True from a press until that request's redraw.
         self._composite_pending = False
-        self._autofocus_pending = False
         # The last drawing of each button, so the interaction log records a
         # change once rather than at every tick.
         self._logged: dict[str, str] = {}
 
-        self._open_folder = QPushButton('Open Last Save Folder')
+        self._open_folder = icon_button('photos', 'Open Last Save Folder')
         self._open_folder.clicked.connect(self._open_last_save_folder)
-        self._choose_folder = QPushButton('Save Folder...')
+        self._choose_folder = icon_button(
+            'folder', 'Set destination folder for image & video files'
+        )
         self._choose_folder.clicked.connect(self._choose_save_folder)
-        self._folder = QLabel()
-        self._folder.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-        self._folder.setToolTip('Where stills, composites, recordings and runs are saved')
-
-        self._capture = QPushButton('Capture')
-        self._capture.setToolTip('Save a still of the shown channel')
+        self._capture = icon_button('capture', 'Snap live image')
         self._capture.clicked.connect(self._capture_still)
-        self._composite = QPushButton('Composite', checkable=True)
-        self._composite.setToolTip(
-            'Acquire a composite image of the channels set to acquire,\n'
-            'including either bright field or phase contrast'
+        self._composite = icon_button(
+            'composite',
+            'Acquire composite fluorescence image for channels set to acquire\n'
+            'including either bright field or phase contrast',
+            toggle=True,
         )
         self._composite.clicked.connect(self._composite_pressed)
-        self._record = QPushButton('Record', checkable=True)
-        self._record.setToolTip(
-            'Record the live image as an mp4 video or as individual frames\n'
-            '(time limit set in the video settings)'
+        self._record = icon_button(
+            'record',
+            'Record live image stream as an mp4 video or as individual frames\n'
+            '(time limit set in Advanced Settings)',
+            toggle=True,
+            down='stop',
         )
         self._record.clicked.connect(self._record_pressed)
-        self._autofocus = QPushButton('Autofocus', checkable=True)
-        self._autofocus.setToolTip(
-            'Autofocus on the shown channel; set the objective first, and start\n'
-            'within a reasonable range of the true focus'
-        )
-        self._autofocus.clicked.connect(self._autofocus_pressed)
-        self._fit = QPushButton('Fit')
-        self._fit.setToolTip('Fit the live image to the window')
+        self._fit = icon_button('fit', 'Fit live image to window')
         self._fit.clicked.connect(self._fit_image)
         self._stop = QPushButton('STOP')
+        self._stop.setFixedSize(ICON_SIZE)
         self._stop.setStyleSheet(STOP_STYLE)
         self._stop.setToolTip('Stop the stage and whatever is driving it')
         self._stop.clicked.connect(self._stop_pressed)
 
-        # Each button as wide as its widest words, so the row does not shift
-        # as a recording's seconds count up or a run's button turns to Stop.
-        for button, widest in (
-            (self._composite, 'Stop Composite'),
-            (self._record, 'Stop (999.9 s)'),
-            (self._autofocus, 'Stopping...'),
-        ):
-            button.setMinimumWidth(button.fontMetrics().horizontalAdvance(widest) + 32)
-        row = QHBoxLayout()
-        for widget in (self._capture, self._composite, self._record, self._autofocus):
-            row.addWidget(widget)
-        row.addSpacing(16)
-        row.addWidget(self._fit)
+        row = QHBoxLayout(self)
+        row.setContentsMargins(ROW_SPACING, ROW_SPACING, ROW_SPACING, ROW_SPACING)
+        row.setSpacing(ROW_SPACING)
+        # Packed at its own width, as Kivy's minimum_width row, whatever width it is given.
         row.addStretch(1)
+        for widget in (
+            self._open_folder,
+            self._choose_folder,
+            self._capture,
+            self._composite,
+            self._record,
+            self._fit,
+        ):
+            row.addWidget(widget)
+        row.addSpacing(STOP_GAP)
         row.addWidget(self._stop)
-        folder_row = QHBoxLayout()
-        folder_row.addWidget(self._open_folder)
-        folder_row.addWidget(self._choose_folder)
-        folder_row.addWidget(self._folder, 1)
-        layout = QVBoxLayout(self)
-        layout.addLayout(row)
-        layout.addLayout(folder_row)
-        layout.addStretch(1)
+        row.addStretch(1)
 
         self.session.add_status_listener(self._status_edge)
-        self.session.add_settings_listener(self._settings_written)
         self._tick = context.scheduler.schedule_interval(self.redraw, REDRAW_TICK_S)
         self.redraw()
 
@@ -163,22 +166,7 @@ class CapturePanel(Panel):
     def _status_edge(self) -> None:
         schedule_ui_latest((self, 'draw'), lambda dt: self.redraw())
 
-    def _settings_written(self, paths: tuple[str, ...]) -> None:
-        if 'live_folder' in paths:
-            schedule_ui_latest((self, 'draw'), lambda dt: self.redraw())
-
     # ---- held frames ----
-
-    def _hold(
-        self, image: np.ndarray, significant_bits: int, seconds: float, channel: str | None
-    ) -> None:
-        """Show ``image`` on the live view for ``seconds``; from any thread, drawn on the UI thread."""
-        live_view = self.context.live_view
-        schedule_ui(
-            lambda dt: live_view.show_held(
-                image, significant_bits, seconds=seconds, channel=channel
-            )
-        )
 
     def _hold_still(
         self, image: np.ndarray, frames_summed: int, significant_bits: int, channel: str
@@ -188,13 +176,8 @@ class CapturePanel(Panel):
         A sum is shown against one frame's white, as its file renders it, so
         the depth handed on is the frame's, not the sum's.
         """
-        self._hold(image, significant_bits, float(self.session.setting('capture_shown_s')), channel)
-
-    def _hold_brief(
-        self, image: np.ndarray, frames_summed: int, significant_bits: int, channel: str
-    ) -> None:
-        """A run's ``frame_captured``, on the run's thread: hold each frame briefly in its channel's colour."""
-        self._hold(image, significant_bits, BRIEF_HOLD_S, channel)
+        seconds = float(self.session.setting('capture_shown_s'))
+        hold(self.context.live_view, image, significant_bits, seconds, channel)
 
     def _show_merged_composite(self, run: Operation[RunOutcome]) -> None:
         """The composite's done-callback, on the operations' callback thread: hold the merge it saved.
@@ -210,7 +193,8 @@ class CapturePanel(Panel):
         image, significant_bits, _white = image_utils.load_pixels(
             outcome.artifact_path, collapse_legacy_false_color=False
         )
-        self._hold(image, significant_bits, float(self.session.setting('capture_shown_s')), None)
+        seconds = float(self.session.setting('capture_shown_s'))
+        hold(self.context.live_view, image, significant_bits, seconds, None)
 
     # ---- the buttons ----
 
@@ -257,7 +241,7 @@ class CapturePanel(Panel):
             return
         if gui_request.start_pressed_off_a_refused_edit('Composite', self._composite_done):
             return
-        events = RunEvents(frame_captured=self._hold_brief)
+        events = RunEvents(frame_captured=hold_brief(self.context.live_view))
 
         def start() -> None:
             started = session.protocol_runner().start_composite(
@@ -303,46 +287,6 @@ class CapturePanel(Panel):
         gui_request.submit_reported(
             start, self.redraw, 'RECORD', lane=session.executor_bundle.worker_pool
         )
-
-    def _autofocus_pressed(self) -> None:
-        gui_logger.button('AUTOFOCUS')
-        session = self.session
-        run = self._autofocus_run
-        self._autofocus_pending = True
-        self.redraw()
-        if run is not None and run.progress().is_live:
-            gui_request.submit_reported(
-                run.stop,
-                self._autofocus_done,
-                'AUTOFOCUS',
-                lane=session.executor_bundle.worker_pool,
-                stop=True,
-            )
-            return
-        if gui_request.start_pressed_off_a_refused_edit('Autofocus', self._autofocus_done):
-            return
-        channel = session.shown_channel.channel
-        engineering_mode = session.engineering_mode
-        events = RunEvents(
-            frame_captured=self._hold_brief,
-            run_ended=lambda *_ended: self.redraw(),
-            on_ui_thread=True,
-        )
-
-        def start() -> None:
-            self._autofocus_run = session.protocol_runner().start_autofocus(
-                channel=channel,
-                save_characterization_data=engineering_mode,
-                events=events,
-            )
-
-        gui_request.submit_reported(
-            start, self._autofocus_done, 'AUTOFOCUS', lane=session.executor_bundle.worker_pool
-        )
-
-    def _autofocus_done(self) -> None:
-        self._autofocus_pending = False
-        self.redraw()
 
     def _fit_image(self) -> None:
         gui_logger.button('FIT_IMAGE')
@@ -400,13 +344,11 @@ class CapturePanel(Panel):
 
         self._capture.setEnabled(not locked)
         self._choose_folder.setEnabled(not locked)
-        self._folder.setText(str(session.setting('live_folder')))
 
         composite_held = session.held_by_other(self._composite_run)
         run = self._composite_run
         live = run is not None and run.progress().is_live
         self._composite.setChecked(live)
-        self._composite.setText('Stop Composite' if live else 'Composite')
         self._composite.setEnabled(not (composite_held or self._composite_pending))
         self._log_drawn(
             'COMPOSITE_BUTTON', f'{"Stop" if live else "Composite"} held={composite_held}'
@@ -415,25 +357,10 @@ class CapturePanel(Panel):
         recording = session.manual_recording
         recording_now = recording.is_recording
         self._record.setChecked(recording_now)
-        self._record.setText(f'Stop ({recording.elapsed_s:.1f} s)' if recording_now else 'Record')
         self._record.setEnabled(not lock.run_lockout)
         self._log_drawn(
             'RECORD_BUTTON', f'{"Stop" if recording_now else "Record"} held={lock.named}'
         )
-
-        autofocus_held = session.held_by_other(self._autofocus_run)
-        progress = None if self._autofocus_run is None else self._autofocus_run.progress()
-        focusing = progress is not None and progress.is_live
-        if not focusing:
-            text = 'Autofocus'
-        elif progress.is_stopping:
-            text = 'Stopping...'
-        else:
-            text = 'Focusing...'
-        self._autofocus.setChecked(focusing)
-        self._autofocus.setText(text)
-        self._autofocus.setEnabled(not (autofocus_held or self._autofocus_pending))
-        self._log_drawn('AUTOFOCUS_BUTTON', f'{text} held={autofocus_held}')
 
         capabilities = session.scope.capabilities
         motors = capabilities.has_xy_stage or capabilities.has_focus or capabilities.has_turret
@@ -444,5 +371,4 @@ class CapturePanel(Panel):
 
     def close_panel(self) -> None:
         self.session.remove_status_listener(self._status_edge)
-        self.session.remove_settings_listener(self._settings_written)
         self.context.scheduler.unschedule(self._tick)

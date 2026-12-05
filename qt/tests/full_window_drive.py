@@ -82,7 +82,7 @@ def _scenario(host, report: dict):
     note('back_to_bf', shown=session.shown_channel.channel, lit=session.shown_channel.lit)
 
     # ---- Motion ----
-    motion = panels['Motion']
+    motion = panels['Objective Control']
     window.select_panel('Objective Control')
     x_before = session.scope.motion.target_positions.get('X')
     motion._xy_jog_buttons[('X', 1, False)].click()
@@ -105,19 +105,21 @@ def _scenario(host, report: dict):
     capture._record.click()
     yield 3.0
     note(
-        'recording', recording=session.manual_recording.is_recording, button=capture._record.text()
+        'recording',
+        recording=session.manual_recording.is_recording,
+        checked=capture._record.isChecked(),
     )
     capture._record.click()
     yield (lambda: not session.manual_recording.is_recording and idle(), 30)
-    note('recording_stopped', button=capture._record.text())
-    capture._autofocus.click()
+    note('recording_stopped', checked=capture._record.isChecked())
+    motion._autofocus.click()
     yield 1.0
-    note('autofocus_running', button=capture._autofocus.text())
+    note('autofocus_running', button=motion._autofocus.text())
     yield (
-        lambda: idle() and capture._autofocus.isEnabled() and not capture._autofocus.isChecked(),
+        lambda: idle() and motion._autofocus.isEnabled() and not motion._autofocus.isChecked(),
         180,
     )
-    note('autofocus_done', button=capture._autofocus.text())
+    note('autofocus_done', button=motion._autofocus.text())
 
     # ---- Protocol: a z-stack first, for the post-processing panels ----
     protocol = panels['Protocol']
@@ -134,7 +136,7 @@ def _scenario(host, report: dict):
     note('zstack_done', last_save_folder=str(session.last_save_folder))
 
     # ---- Post-processing ----
-    post = panels['Post-processing']
+    post = panels['Post Processing']
     window.select_panel('Post Processing')
     press(post, 'Last saved')
     press(post, 'Z-Project')
@@ -169,7 +171,7 @@ def _scenario(host, report: dict):
     shot('protocol', 'Protocol')
 
     # ---- Settings ----
-    settings = panels['Settings']
+    settings = panels['Microscope Settings']
     window.select_panel('Microscope Settings')
     settings._crosshairs.click()
     yield 1.0

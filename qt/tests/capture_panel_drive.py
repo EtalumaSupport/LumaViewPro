@@ -182,27 +182,31 @@ def main() -> None:
         panel._record.click()
         report['recording_started'] = pump_until(lambda: session.manual_recording.is_recording, 20)
         pump_until(lambda: False, 2.0)
-        report['record_text_while_recording'] = panel._record.text()
         report['record_checked_while_recording'] = panel._record.isChecked()
         report['stop_lit_while_recording'] = panel._stop.isEnabled()
         panel._record.click()
         report['recording_ended'] = pump_until(lambda: not session.manual_recording.is_busy, 60)
         pump_until(lambda: False, 0.5)
-        report['record_text_after'] = panel._record.text()
+        report['record_checked_after'] = panel._record.isChecked()
         report['recording_files'] = saved('*.mp4')
 
-        # A one-shot autofocus on the shown channel: Focusing..., then Autofocus again.
-        panel._autofocus.click()
-        report['autofocus_live'] = pump_until(lambda: panel._autofocus.text() != 'Autofocus', 20)
-        report['autofocus_text_while_live'] = panel._autofocus.text()
+        # Objective Control's Autofocus, on the same window's context (its held
+        # frames go to this live view): Focusing..., then Autofocus again.
+        from qt.panels.motion_autofocus import AutofocusButton
+
+        autofocus = AutofocusButton(panel.context)
+        autofocus.click()
+        report['autofocus_live'] = pump_until(lambda: autofocus.text() != 'Autofocus', 20)
+        report['autofocus_text_while_live'] = autofocus.text()
         report['autofocus_ended'] = pump_until(
-            lambda: panel._autofocus_run is not None and panel._autofocus_run.done(), 180
+            lambda: autofocus.run is not None and autofocus.run.done(), 180
         )
         pump_until(lambda: False, 0.5)
-        report['autofocus_text_after'] = panel._autofocus.text()
+        report['autofocus_text_after'] = autofocus.text()
         report['autofocus_outcome'] = (
-            repr(panel._autofocus_run.result()) if report['autofocus_ended'] else None
+            repr(autofocus.run.result()) if report['autofocus_ended'] else None
         )
+        autofocus.release()
 
         # A composite with the template's channels, none set to acquire: the engine refuses it.
         refused_before = len(report['outcomes'])
@@ -221,8 +225,7 @@ def main() -> None:
                 session.set_channel_settings(channel, acquire=AcquireMode.IMAGE)
         held_before = len(live_view.held)
         panel._composite.click()
-        report['composite_live'] = pump_until(lambda: panel._composite.text() != 'Composite', 30)
-        report['composite_text_while_live'] = panel._composite.text()
+        report['composite_live'] = pump_until(panel._composite.isChecked, 30)
         report['composite_settled'] = pump_until(
             lambda: panel._composite_run is not None and panel._composite_run.done(), 240
         )
@@ -230,7 +233,7 @@ def main() -> None:
         pump_until(lambda: any(h['channel'] is None for h in live_view.held[held_before:]), 10)
         grab_live('composite')
         pump_until(lambda: False, 1.5)
-        report['composite_text_after'] = panel._composite.text()
+        report['composite_checked_after'] = panel._composite.isChecked()
         report['composite_outcome'] = (
             repr(panel._composite_run.result()) if report['composite_settled'] else None
         )
@@ -248,22 +251,40 @@ def main() -> None:
             lane=session.executor_bundle.worker_pool,
         )
         pump_until(lambda: len(report['outcomes']) > refused_before, 10)
-        report['folder_shown'] = panel._folder.text()
+        report['folder_stored'] = str(session.setting('live_folder'))
 
         report['held'] = live_view.held
+        # The row's widgets, left to right.
+        row = panel.layout()
+        report['row'] = [
+            name
+            for i in range(row.count())
+            if (widget := row.itemAt(i).widget()) is not None
+            for name, candidate in (
+                ('open_folder', panel._open_folder),
+                ('choose_folder', panel._choose_folder),
+                ('capture', panel._capture),
+                ('composite', panel._composite),
+                ('record', panel._record),
+                ('fit', panel._fit),
+                ('stop', panel._stop),
+            )
+            if candidate is widget
+        ]
         report['buttons'] = {
             name: {
-                'text': button.text(),
+                'tooltip': button.toolTip(),
                 'enabled': button.isEnabled(),
                 'visible': button.isVisible(),
             }
             for name, button in (
+                ('open_folder', panel._open_folder),
+                ('choose_folder', panel._choose_folder),
                 ('capture', panel._capture),
                 ('composite', panel._composite),
                 ('record', panel._record),
-                ('autofocus', panel._autofocus),
+                ('fit', panel._fit),
                 ('stop', panel._stop),
-                ('choose_folder', panel._choose_folder),
             )
         }
         panel.grab().save(str(SCREENSHOT))

@@ -46,8 +46,9 @@ def _drive(installation) -> dict:
 
 def test_the_capture_panels_buttons_save_record_focus_and_compose_through_the_session():
     """Capture saves a still of the shown channel and holds it; Record starts and its Stop ends a recording;
-    Autofocus runs once and is drawn back; Composite is refused by the engine with too few channels and
-    runs with two; a refused save folder is reported and the stored folder stays shown.
+    Objective Control's Autofocus runs once and is drawn back; Composite is refused by the engine with too
+    few channels and runs with two; a refused save folder is reported and the stored folder kept; the row
+    is Kivy's icons in Kivy's order, with Kivy's tooltips.
     """
     installation = make_installation(prefix='lvp_qt_capture_test_')
     try:
@@ -61,12 +62,11 @@ def test_the_capture_panels_buttons_save_record_focus_and_compose_through_the_se
 
         # The recording: drawn as its Stop while it records, as Record once it has ended, its file written.
         assert report['recording_started'] and report['record_checked_while_recording']
-        assert report['record_text_while_recording'].startswith('Stop (')
         assert report['stop_lit_while_recording']
-        assert report['recording_ended'] and report['record_text_after'] == 'Record'
+        assert report['recording_ended'] and not report['record_checked_after']
         assert len(report['recording_files']) == 1
 
-        # The autofocus: Focusing... while its run is live, Autofocus once it has completed.
+        # Objective Control's autofocus: Focusing... while its run is live, Autofocus once it has completed.
         assert report['autofocus_text_while_live'] == 'Focusing...'
         assert report['autofocus_text_after'] == 'Autofocus'
         assert 'RunStatus.COMPLETED' in report['autofocus_outcome']
@@ -76,19 +76,35 @@ def test_the_capture_panels_buttons_save_record_focus_and_compose_through_the_se
         assert report['composite_refusal'][0]['solicited']
         assert not report['composite_run_after_refusal']
 
-        # The composite with two channels: its Stop while live, each frame held briefly in its channel,
+        # The composite with two channels: on while live, each frame held briefly in its channel,
         # then the merge held as the colour image it is.
-        assert report['composite_text_while_live'] == 'Stop Composite'
-        assert report['composite_text_after'] == 'Composite'
+        assert report['composite_live'] and not report['composite_checked_after']
         assert 'RunStatus.COMPLETED' in report['composite_outcome']
         held = report['composite_held']
         assert [(h['channel'], h['seconds']) for h in held[:2]] == [('BF', 1.0), ('Ex488', 1.0)]
         assert held[2]['channel'] is None and held[2]['shape'][2] == 3 and held[2]['seconds'] == 2.0
         assert any('/Composite/' in f for f in report['composite_files'])
 
-        # The refused folder: reported, and the folder shown is the stored one.
+        # The refused folder: reported, and the stored folder kept.
         assert report['outcomes'][-1]['title'] == 'Value Out of Range'
-        assert report['folder_shown'] == str(installation.live_folder)
+        assert report['folder_stored'] == str(installation.live_folder)
+
+        # Kivy's camera row: its order, its words, a 30 dp gap before STOP; Autofocus is not on it.
+        assert report['row'] == [
+            'open_folder',
+            'choose_folder',
+            'capture',
+            'composite',
+            'record',
+            'fit',
+            'stop',
+        ]
+        tooltips = {name: b['tooltip'] for name, b in report['buttons'].items()}
+        assert tooltips['open_folder'] == 'Open Last Save Folder'
+        assert tooltips['choose_folder'] == 'Set destination folder for image & video files'
+        assert tooltips['capture'] == 'Snap live image'
+        assert tooltips['fit'] == 'Fit live image to window'
+        assert tooltips['record'].endswith('(time limit set in Advanced Settings)')
 
         assert report['fits'] == 1
         errors = [
