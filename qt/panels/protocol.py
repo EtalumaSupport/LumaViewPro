@@ -276,13 +276,16 @@ class ProtocolPanel(Panel):
             'Apply', 'Tile the steps not yet tiled', self._apply_tiling_pressed
         )
         self.apply_tiling_button.setFixedWidth(50)
-        outer.addWidget(
-            _row(
-                _label('Tiling', 'The tile grid New and Apply use'),
-                self.tiling,
-                self.apply_tiling_button,
-            )
+        tiling_row = _row(
+            _label('Tiling', 'The tile grid New and Apply use'),
+            self.tiling,
+            self.apply_tiling_button,
         )
+        outer.addWidget(tiling_row)
+        if not capabilities.has_xy_stage:
+            # No stage to tile with: the row is hidden, as Kivy's, and New makes untiled steps.
+            tiling_row.hide()
+            self.tiling.setCurrentText('1x1')
         self.apply_zstack_button = _button(
             'Apply', 'Create Z-stack around unstacked Steps', self._apply_zstacking_pressed
         )
