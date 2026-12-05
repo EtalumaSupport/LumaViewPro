@@ -1,13 +1,19 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
 """The Image Settings panel: the shown channel, its light, its camera settings and its protocol settings.
 
-A button per channel the unit has (``scope.channel_identity``), in the
-release's order, each beside a swatch of the channel's colour. Pressing one
-asks the Session to show that channel (``show_channel``); the buttons and every control
-below them draw the Session's shown channel, so a refused show, a run's step
-or a REST client's show moves them back or on.
+Kivy's channel drawers (``<ChannelDrawer>``, ``ui/image_settings.py``): a
+vertical accordion with a title bar per channel the unit has
+(``scope.channel_identity``), in the release's order, each its channel's
+title beside a swatch of its colour. The shown channel's drawer is the open
+one, its controls under its bar and the other bars stacked below. A press on
+a closed bar asks the Session to show that channel (``show_channel``),
+recorded as Kivy's drawer records it (``CHANNEL``, the channel); a press on
+the open one is nothing, as in Kivy. The drawers draw the Session's shown
+channel, so a refused show, a run's step or a REST client's show moves the
+open drawer back or on. The controls are one body, moved under the open bar,
+since only the shown channel's are ever drawn.
 
-Under the buttons, the shown channel's controls, as the Kivy drawer has them:
+The open drawer's controls, as Kivy's has them:
 
 - Light: the LED switch (``light_shown_channel``) and its current.
 - Camera: Auto Gain/Exp, gain, exposure, the sum (luminescence), false
@@ -36,7 +42,7 @@ import functools
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QColor, QIcon, QPixmap
 from PySide6.QtWidgets import (
     QButtonGroup,
@@ -47,7 +53,7 @@ from PySide6.QtWidgets import (
     QPushButton,
     QRadioButton,
     QScrollArea,
-    QGridLayout,
+    QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
@@ -76,8 +82,8 @@ HISTOGRAM_INTERVAL_S = 0.5
 _PLACEHOLDER_ILLUMINATION_MA = (0.0, 500.0)
 _PLACEHOLDER_GAIN_DB = (0.0, 48.0)
 _PLACEHOLDER_EXPOSURE_MS = (0.01, 1000.0)
-# How many channel buttons share a row.
-_CHANNELS_PER_ROW = 4
+# A drawer's swatch, as Kivy draws it beside the title.
+_SWATCH_SIZE = (28, 16)
 # A video step's slider: the Kivy window's span.
 _VIDEO_DURATION_SLIDER_S = (1.0, 60.0)
 
@@ -269,13 +275,18 @@ _ACQUIRE_CHOICES: tuple[tuple[AcquireMode | None, str], ...] = (
 )
 
 
-def _button_title(record: ChannelRecord) -> str:
-    """A channel button's words: the channel's label, as files record it ('488 nm', 'Brightfield')."""
+def _drawer_title(record: ChannelRecord) -> str:
+    """A drawer's title, as Kivy's: a fluorescence channel's label is a bare wavelength
+    (``'488 nm'``), so its drawer says what that wavelength is; any other channel's
+    label is already its name. The label itself is what files record, so only the
+    title says more."""
+    if record.modality == channel_record.Modality.FLUORESCENCE:
+        return f'{record.label} Excitation'
     return record.label
 
 
 def _swatch(colour: tuple[float, float, float]) -> QIcon:
-    pixmap = QPixmap(12, 12)
+    pixmap = QPixmap(*_SWATCH_SIZE)
     pixmap.fill(QColor.fromRgbF(*colour))
     return QIcon(pixmap)
 
@@ -289,16 +300,12 @@ class IlluminationPanel(Panel):
     def __init__(self, context: PanelContext) -> None:
         super().__init__(context)
         session = self.session
-        # The channels the buttons show, in button order: the unit's, as its
+        # The channels the drawers show, in drawer order: the unit's, as its
         # identity names them when the panel is built.
         self._channel_keys: list[str] = []
         self._channel_buttons = QButtonGroup(self)
         self._channel_buttons.setExclusive(True)
         self._channel_buttons.idClicked.connect(self._channel_clicked)
-        self._channel_grid = QWidget()
-
-        self._heading = QLabel()
-        self._heading.setStyleSheet('font-weight: bold;')
 
         # Light.
         self._led = QPushButton('LED off')
@@ -381,7 +388,6 @@ class IlluminationPanel(Panel):
 
         body = QWidget()
         body_layout = QVBoxLayout(body)
-        body_layout.addWidget(self._heading)
         for group in (light, camera, protocol, focus):
             body_layout.addWidget(group)
         body_layout.addStretch(1)
@@ -389,13 +395,14 @@ class IlluminationPanel(Panel):
         scroll.setWidgetResizable(True)
         scroll.setWidget(body)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self._open_body = scroll
 
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(4, 4, 4, 4)
-        layout.addWidget(self._channel_grid)
-        layout.addWidget(scroll, 1)
-
-        self._draw_channel_buttons()
+        # The drawers: a title bar per channel, the open one's body under it.
+        self._drawers = QVBoxLayout(self)
+        self._drawers.setContentsMargins(4, 4, 4, 4)
+        self._drawers.setSpacing(2)
+        self._draw_channel_bars()
+        self._drawers.insertWidget(1, scroll, 1)
         session.add_shown_channel_listener(self._shown_channel_moved)
         session.add_settings_listener(self._settings_changed)
         session.scope.illumination.add_led_listener(self._led_changed)
@@ -429,19 +436,28 @@ class IlluminationPanel(Panel):
 
     # -- drawing --------------------------------------------------------------
 
-    def _draw_channel_buttons(self) -> None:
-        """One button per channel the unit has, titled by its label beside its colour, four to a row."""
+    def _draw_channel_bars(self) -> None:
+        """A drawer's title bar per channel the unit has: its title beside a swatch of its colour."""
         colours = self.session.channel_colors
-        grid = QGridLayout(self._channel_grid)
-        grid.setContentsMargins(0, 0, 0, 0)
-        grid.setSpacing(2)
         for index, record in enumerate(self.session.scope.channel_identity.channels):
-            button = QPushButton(_swatch(colours[record.key_name]), _button_title(record))
-            button.setCheckable(True)
-            button.setToolTip(record.key_name)
-            self._channel_buttons.addButton(button, index)
-            grid.addWidget(button, index // _CHANNELS_PER_ROW, index % _CHANNELS_PER_ROW)
+            bar = QPushButton(_swatch(colours[record.key_name]), _drawer_title(record))
+            bar.setIconSize(QSize(*_SWATCH_SIZE))
+            bar.setCheckable(True)
+            bar.setStyleSheet('text-align: left; padding: 4px 8px;')
+            bar.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+            self._channel_buttons.addButton(bar, index)
+            self._drawers.addWidget(bar)
             self._channel_keys.append(record.key_name)
+
+    def _open_drawer(self, channel: str) -> None:
+        """Move the controls under ``channel``'s bar, the bars after it below them."""
+        if channel not in self._channel_keys:
+            return
+        index = self._channel_keys.index(channel)
+        self._channel_buttons.button(index).setChecked(True)
+        if self._drawers.indexOf(self._open_body) != index + 1:
+            self._drawers.removeWidget(self._open_body)
+            self._drawers.insertWidget(index + 1, self._open_body, 1)
 
     def redraw(self) -> None:
         """Draw every control from the API's state now.
@@ -455,12 +471,7 @@ class IlluminationPanel(Panel):
         settings = shown.settings
         self.setEnabled(not session.controls_lock.controls_locked)
 
-        if shown.channel in self._channel_keys:
-            self._channel_buttons.button(self._channel_keys.index(shown.channel)).setChecked(True)
-        title = shown.record.label if shown.record is not None else shown.channel
-        if _modality(shown) == channel_record.Modality.FLUORESCENCE:
-            title = f'{title} Excitation'
-        self._heading.setText(title)
+        self._open_drawer(shown.channel)
 
         # Light.
         self._light_box.setVisible(_lit_by_an_led(shown))
@@ -542,8 +553,11 @@ class IlluminationPanel(Panel):
 
     def _channel_clicked(self, index: int) -> None:
         channel = self._channel_keys[index]
-        gui_logger.select('SHOW_CHANNEL', channel)
         session = self.session
+        if channel == session.shown_channel.channel:
+            # The open drawer's bar: nothing, as Kivy's open drawer takes no press.
+            return
+        gui_logger.select('CHANNEL', channel)
         gui_request.submit_reported(
             lambda: session.show_channel(channel),
             self.redraw,

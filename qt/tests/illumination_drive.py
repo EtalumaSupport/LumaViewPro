@@ -137,7 +137,9 @@ def main() -> None:
     results['first_shown'] = shown
     results['first_gain_box'] = rows['gain_db']._box.text()
     results['first_gain_stored'] = stored('gain_db')
-    results['channel_buttons'] = [button.text() for button in panel._channel_buttons.buttons()]
+    results['channel_bars'] = [
+        {'title': bar.text(), 'tooltip': bar.toolTip()} for bar in panel._channel_buttons.buttons()
+    ]
 
     # A typed gain is stored and shown.
     type_into(rows['gain_db'], '3.5')
@@ -211,7 +213,7 @@ def main() -> None:
         rows['exposure_ms'].isEnabled(),
     ]
 
-    # Pressing a fluorescence channel's button shows it; the panel follows.
+    # Pressing a fluorescence channel's drawer shows it; its drawer opens under its bar.
     records = session.scope.channel_identity.channels
     fluorescence = next(record for record in records if record.modality == Modality.FLUORESCENCE)
     index = [record.key_name for record in records].index(fluorescence.key_name)
@@ -220,8 +222,8 @@ def main() -> None:
         lambda: session.shown_channel.channel == fluorescence.key_name
     )
     settle()
-    results['heading_after_move'] = panel._heading.text()
-    results['checked_button_after_move'] = panel._channel_buttons.checkedButton().text()
+    results['open_bar_after_move'] = panel._channel_buttons.checkedButton().text()
+    results['body_under_open_bar'] = panel._drawers.indexOf(panel._open_body) == index + 1
     results['false_color_visible'] = panel._false_color.isVisibleTo(panel)
     results['illumination_box_after_move'] = illumination._box.text()
     results['illumination_stored_after_move'] = stored('illumination_ma')

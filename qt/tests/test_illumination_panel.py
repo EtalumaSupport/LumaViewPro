@@ -97,11 +97,15 @@ def test_auto_gain_greys_gain_and_exposure_while_it_runs(driven):
     assert results['auto_gain_off_rows_enabled'] == [True, True]
 
 
-def test_a_channel_button_shows_its_channel_and_the_panel_follows(driven):
+def test_a_channel_drawer_shows_its_channel_and_opens_under_its_bar(driven):
+    """Kivy's drawers: a fluorescence channel titled as its excitation, no key name shown; a press
+    on a closed bar shows the channel, and its controls open under its bar."""
     results, _errors = driven
+    assert all(bar['tooltip'] == '' for bar in results['channel_bars'])
+    assert any(bar['title'].endswith(' Excitation') for bar in results['channel_bars'])
     assert results['shown_moved'] is True
-    assert results['heading_after_move'].endswith(' Excitation')
-    assert results['heading_after_move'].startswith(results['checked_button_after_move'])
+    assert results['open_bar_after_move'].endswith(' Excitation')
+    assert results['body_under_open_bar'] is True
     assert results['false_color_visible'] is True
     assert (
         results['illumination_box_after_move'] == f'{results["illumination_stored_after_move"]:g}'
