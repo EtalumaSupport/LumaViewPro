@@ -22,7 +22,7 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from typing import NamedTuple
 
 # Columns and lines kept free around the text, for the window's frame and
@@ -71,10 +71,10 @@ def bring_to_front(window) -> None:
     window.focus_force()
 
 
-def _start_on_windows(script: str, args: Sequence[str]) -> str | None:
+def _start_on_windows(script: str) -> str | None:
     # The .bat opens in its own console exactly as a double click opens it,
     # and finds its folder from its own path, whatever the working folder.
-    os.startfile(script, arguments=' '.join(args))
+    os.startfile(script)
     return None
 
 
@@ -96,12 +96,12 @@ _TERMINAL_RUNS_ITS_ARGUMENTS = (
 )
 
 
-def _start_on_mac(script: str, args: Sequence[str]) -> str | None:
+def _start_on_mac(script: str) -> str | None:
     lines = [arg for line in _TERMINAL_RUNS_ITS_ARGUMENTS for arg in ('-e', line)]
     # Waited for, so a refusal (a declined automation prompt among them) is
     # shown rather than lost.
     done = subprocess.run(
-        ['osascript', *lines, script, *args], capture_output=True, text=True, check=False
+        ['osascript', *lines, script], capture_output=True, text=True, check=False
     )
     if done.returncode != 0:
         return done.stderr.strip() or f'osascript exited {done.returncode}'
@@ -109,20 +109,20 @@ def _start_on_mac(script: str, args: Sequence[str]) -> str | None:
 
 
 # Linux has no standard terminal to open the script in; there the words name it.
-_STARTERS: dict[str, Callable[[str, Sequence[str]], str | None]] = {
+_STARTERS: dict[str, Callable[[str], str | None]] = {
     'win32': _start_on_windows,
     'darwin': _start_on_mac,
 }
 
 
-def start_install_script(script: str, args: Sequence[str]) -> str | None:
+def start_install_script(script: str) -> str | None:
     """Start the install script where the user can watch it, without waiting for it.
 
     Returns:
         None once it has started; else why it could not be.
     """
     try:
-        return _STARTERS[sys.platform](script, args)
+        return _STARTERS[sys.platform](script)
     except OSError as e:
         return str(e)
 
@@ -141,7 +141,6 @@ def build(
     words: str,
     *,
     install_script: str | None = None,
-    install_args: Sequence[str] = (),
     pip_line: str | None = None,
 ) -> _Window:
     """Lay the refusal out in ``root``, a Tk root, without showing it."""
@@ -183,7 +182,7 @@ def build(
     status.grid(row=2, column=0, sticky='ew', pady=(8, 0))
 
     def run_script():
-        failure = start_install_script(install_script, install_args)
+        failure = start_install_script(install_script)
         if failure is None:
             root.destroy()
         else:
@@ -221,7 +220,6 @@ def show_refusal(
     words: str,
     *,
     install_script: str | None = None,
-    install_args: Sequence[str] = (),
     pip_line: str | None = None,
 ) -> str | None:
     """Show a refusal in front of every window until the user closes it.
@@ -231,7 +229,6 @@ def show_refusal(
         words: The refusal, shown unwrapped.
         install_script: The install script a button starts, where the
             platform can open it in a terminal; no button when None.
-        install_args: The arguments it is started with.
         pip_line: The command a button copies; no button when None.
 
     Returns:
@@ -252,7 +249,6 @@ def show_refusal(
         title,
         words,
         install_script=install_script,
-        install_args=install_args,
         pip_line=pip_line,
     )
     # Sized without update(), which never returns once a window is mapped

@@ -60,8 +60,8 @@ def install(site: pathlib.Path, src: pathlib.Path) -> str | None:
     except PermissionError as e:
         raise RefusedError(
             f'{site} cannot be written by this user, so {PTH} cannot be installed there. '
-            'Install into a virtual environment instead: install_mac.sh and install_linux.sh '
-            'always make one, and install_windows.bat --venv does.'
+            'Install into a virtual environment instead: install_mac.sh, install_linux.sh and '
+            'install_windows.bat each make one.'
         ) from e
     return previous if previous not in (None, str(src)) else None
 

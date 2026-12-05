@@ -136,7 +136,6 @@ def test_the_refusal_carries_its_fix_as_the_words_state_it(monkeypatch):
     refusal = _refusal(monkeypatch, 'darwin', in_venv=False, has_pip=True, externally_managed=False)
 
     assert refusal.install_script == str(REPO / 'scripts' / 'install_mac.sh')
-    assert refusal.install_args == ()
     assert refusal.pip_line == f'"/py/bin/python3" -m pip install -r "{REPO / "requirements.txt"}"'
     assert f'    {refusal.pip_line}' in str(refusal)
 
@@ -154,15 +153,14 @@ def test_a_python_that_cannot_install_into_itself_is_given_no_pip_line(monkeypat
         assert f'\n    {REPO / "scripts" / "install_linux.sh"}\n' in words
 
 
-def test_a_windows_venv_s_python_is_told_to_update_its_venv(monkeypatch):
-    venv = _refusal(monkeypatch, 'win32', in_venv=True, has_pip=True, externally_managed=False)
-    system = _refusal(monkeypatch, 'win32', in_venv=False, has_pip=True, externally_managed=False)
+def test_windows_is_told_its_install_script_and_the_venv_python_it_installs_into(monkeypatch):
+    pipless = _refusal(monkeypatch, 'win32', in_venv=False, has_pip=False, externally_managed=False)
     script = str(REPO / 'scripts' / 'install_windows.bat')
+    words = str(pipless)
 
-    assert (venv.install_script, venv.install_args) == (script, ('--venv',))
-    assert (system.install_script, system.install_args) == (script, ())
-    assert f'\n    {script} --venv\n    {REPO / "run.bat"}\n' in str(venv)
-    assert f'\n    {script}\n    {REPO / "run.bat"}\n' in str(system)
+    assert pipless.install_script == script
+    assert f'\n    {script}\n    {REPO / "run.bat"}\n' in words
+    assert words.endswith(f'installs into:\n    {REPO / "venv" / "Scripts" / "python.exe"}')
 
 
 def _child(tmp_path, code, *, stand_in=True):

@@ -86,7 +86,7 @@ Install scripts are provided in the `scripts/` folder. They check your Python ve
 | macOS | `scripts/install_mac.sh` | `bash scripts/install_mac.sh` |
 | Linux | `scripts/install_linux.sh` | `bash scripts/install_linux.sh` |
 
-The macOS and Linux scripts always install into a virtual environment (`venv/`). On Windows, add `--venv` to install in a virtual environment instead of system Python (`scripts\install_windows.bat --venv`).
+Each script installs into a virtual environment, the `venv` folder in the LumaViewPro folder, and writes the run script that starts LumaViewPro with its Python (`run.bat` on Windows, `run.sh` on macOS and Linux). Another program's `pip install` cannot change LumaViewPro's packages there, and LumaViewPro's versions change no other program's packages. To run your own program or the REST server with that Python, use `venv\Scripts\python` on Windows and `venv/bin/python` on macOS and Linux.
 
 **Note:** The camera SDK (Basler pylon, or IDS peak for an IDS camera) must still be installed separately -- see platform instructions below.
 
@@ -112,15 +112,16 @@ The macOS and Linux scripts always install into a virtual environment (`venv/`).
    - Open Command Prompt and navigate to the LumaViewPro folder:
    ```
    cd path\to\LumaViewPro
-   pip install -r requirements.txt
-   python scripts\install_lumascope_pth.py
+   python -m venv venv
+   venv\Scripts\python -m pip install -r requirements.txt
+   venv\Scripts\python scripts\install_lumascope_pth.py
    ```
 
-   The second line makes the API (`lumascope`) importable by that Python.
+   The second line makes the virtual environment `venv`, as the install script does; the fourth makes the API (`lumascope`) importable by its Python.
 
 5. **Run LumaViewPro**
    ```
-   python lumaviewpro.py
+   venv\Scripts\python lumaviewpro.py
    ```
 
 ### Manual Install: macOS

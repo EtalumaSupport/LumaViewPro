@@ -16,8 +16,7 @@ Python reaches it. Get the source and run its install script, as LumaViewPro's
 (Python 3.12 or 3.13): the script makes `lumascope` importable by the Python
 it installed into, and that Python runs your program. On macOS and Linux the
 script installs into `venv/` in the source folder, so run your program with
-`venv/bin/python`; on Windows it installs into the Python 3.12 or 3.13 it
-finds and names (`Using: ...`), or into `venv\` with `--venv`, run as
+`venv/bin/python`; on Windows into `venv\`, so run it with
 `venv\Scripts\python`. A Python it did not
 install into fails at the import, `ModuleNotFoundError: No module named
 'lumascope'`. A Python whose installed packages are not the ones

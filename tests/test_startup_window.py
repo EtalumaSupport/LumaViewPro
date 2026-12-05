@@ -34,18 +34,13 @@ def test_the_text_is_as_wide_as_its_longest_line_and_scrolls_past_the_cap():
     assert layout(WORDS, max_columns=30, max_lines=3) == TextLayout(30, 3, True)
 
 
-def test_windows_starts_the_script_with_its_arguments(monkeypatch):
+def test_windows_starts_the_script_by_its_path(monkeypatch):
     started = []
     monkeypatch.setattr(sys, 'platform', 'win32')
-    monkeypatch.setattr(
-        startup_window.os,
-        'startfile',
-        lambda path, arguments: started.append((path, arguments)),
-        raising=False,
-    )
+    monkeypatch.setattr(startup_window.os, 'startfile', started.append, raising=False)
 
-    assert start_install_script(r'C:\lvp (13)\scripts\install_windows.bat', ('--venv',)) is None
-    assert started == [(r'C:\lvp (13)\scripts\install_windows.bat', '--venv')]
+    assert start_install_script(r'C:\lvp (13)\scripts\install_windows.bat') is None
+    assert started == [r'C:\lvp (13)\scripts\install_windows.bat']
 
 
 def test_the_mac_hands_terminal_the_path_as_an_argument_and_reports_a_refusal(monkeypatch):
@@ -59,7 +54,7 @@ def test_the_mac_hands_terminal_the_path_as_an_argument_and_reports_a_refusal(mo
     monkeypatch.setattr(startup_window.subprocess, 'run', osascript)
     script = '/Users/a/Downloads/LumaViewPro "x"/scripts/install_mac.sh'
 
-    assert start_install_script(script, ()) == 'Not authorized to send Apple events.'
+    assert start_install_script(script) == 'Not authorized to send Apple events.'
     (command,) = calls
     assert command[0] == 'osascript'
     assert command[-1] == script
@@ -70,13 +65,13 @@ def test_the_mac_hands_terminal_the_path_as_an_argument_and_reports_a_refusal(mo
 
 
 def test_a_start_that_raises_is_returned_as_its_error(monkeypatch):
-    def startfile(path, arguments):
+    def startfile(path):
         raise FileNotFoundError(2, 'The system cannot find the file specified', path)
 
     monkeypatch.setattr(sys, 'platform', 'win32')
     monkeypatch.setattr(startup_window.os, 'startfile', startfile, raising=False)
 
-    assert 'The system cannot find the file specified' in start_install_script(r'C:\x.bat', ())
+    assert 'The system cannot find the file specified' in start_install_script(r'C:\x.bat')
 
 
 def test_the_window_returns_its_own_failure_and_writes_nothing(monkeypatch, capsys):
