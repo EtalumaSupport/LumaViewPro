@@ -76,16 +76,16 @@ class TestRecoveringAStuckWriter:
                 runner,
                 run_parent,
                 'C1',
-                RunEvents(files_written=lambda _run_dir, files_: files.append(files_)),
+                RunEvents(files_written=lambda written: files.append(written.outcome)),
             )
             assert started.acquire(timeout=WAIT_S)
             time.sleep(0.5)
             (images,) = session.live_work.work
             assert images.kind == live_work.WorkKind.RUN_FILES and images.stuck_write is not None
 
-            abandoned = session.apply_remedy(FileWriterStalledError.recovery(1).member)
+            answer = session.apply_remedy(FileWriterStalledError.recovery(1).member)
 
-            assert abandoned == 1
+            assert answer.images_given_up == 1
             assert not session.live_work.has(live_work.WorkKind.RUN_FILES)
             deadline = time.monotonic() + WAIT_S
             while not files and time.monotonic() < deadline:

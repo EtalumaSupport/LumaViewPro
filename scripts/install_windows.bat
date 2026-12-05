@@ -1,10 +1,13 @@
 @echo off
 REM LumaViewPro Windows install script
-REM Scans for Python 3.12-3.13, installs dependencies.
+REM Scans for Python 3.12-3.13 and installs the dependencies into a virtual
+REM environment, venv\ in the source folder, as install_mac.sh and
+REM install_linux.sh do: another program's pip install cannot move
+REM LumaViewPro's packages there, and LumaViewPro's pins move no other
+REM program's.
 REM
 REM Usage:
-REM   install_windows.bat          Install into system Python (default)
-REM   install_windows.bat --venv   Install into a virtual environment
+REM   install_windows.bat
 
 setlocal
 
@@ -12,10 +15,6 @@ echo =========================================
 echo  LumaViewPro Installer
 echo =========================================
 echo.
-
-REM --- Parse arguments ---
-set "USE_VENV=0"
-if "%~1"=="--venv" set "USE_VENV=1"
 
 REM --- Find project root (parent of scripts/) ---
 pushd "%~dp0.."
@@ -59,53 +58,7 @@ REM Show what we found
 echo Using: %BEST_PY%
 echo.
 
-if "%USE_VENV%"=="1" goto :venv_install
-
-REM =========================================
-REM  System Python install (default)
-REM =========================================
-echo Installing into system Python...
-echo.
-
-%BEST_PY% -m pip install --upgrade pip --quiet
-%BEST_PY% -m pip install -r "%PROJECT_DIR%\requirements.txt"
-if errorlevel 1 (
-    echo.
-    echo Error: pip install failed.
-    pause
-    exit /b 1
-)
-%BEST_PY% "%PROJECT_DIR%\scripts\install_lumascope_pth.py"
-if errorlevel 1 (
-    pause
-    exit /b 1
-)
-%BEST_PY% "%PROJECT_DIR%\scripts\install_gpu_preference.py"
-if errorlevel 1 (
-    pause
-    exit /b 1
-)
-
-REM --- Create run.bat using system Python ---
->"%PROJECT_DIR%\run.bat" (
-    echo @echo off
-    echo cd /d "%%~dp0"
-    echo %BEST_PY% lumaviewpro.py %%*
-)
-
->"%PROJECT_DIR%\run_simulate.bat" (
-    echo @echo off
-    echo cd /d "%%~dp0"
-    echo %BEST_PY% lumaviewpro.py --simulate %%*
-)
-
-goto :done
-
-REM =========================================
-REM  Virtual environment install (--venv)
-REM =========================================
-:venv_install
-echo Installing into virtual environment...
+echo Installing into %VENV_DIR%...
 echo.
 
 REM --- Check for existing venv ---

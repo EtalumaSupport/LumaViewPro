@@ -104,7 +104,7 @@ def test_a_jog_after_a_failed_home_is_refused_by_the_motion_gate_not_the_objecti
 
     for axis, steps, coarse in (('Z', 1, False), ('X', -1, True)):
         with pytest.raises(AxisStateUnknownError) as refused:
-            motion.start_jog(axis, steps, coarse)
+            motion.start_jog(axis, steps, coarse=coarse)
         assert refused.value.reason == 'position_unknown'
         assert set(refused.value.axes_without_position) == {'X', 'Y', 'Z', 'T'}
 

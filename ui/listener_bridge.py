@@ -230,16 +230,17 @@ class UIListenerBridge:
 
     # ------------------ Listener implementations ------------------
 
-    def _on_position_change(self, axis, at):
+    def _on_position_change(self, changed):
         """Position listener -- XY motion redraws the stage; Z the Z slider and text.
 
         Fires from the IO worker thread (or whichever thread mutated the
         position cache), for every move a run, an autofocus or a person
-        makes. ``at`` is the axis's ``AxisPosition``: its polled position,
-        None while it homes or is unknown. A state: the UI thread shows the
-        newest position of each.
+        makes. ``changed`` is the ``PositionChanged``: the axis, and its
+        ``AxisPosition`` with its polled position, None while it homes or is
+        unknown. A state: the UI thread shows the newest position of each.
         """
         ctx = self._ctx
+        axis, at = changed.axis, changed.axis_position
         self._draw_stop()
         if axis in ('X', 'Y'):
 
@@ -255,12 +256,12 @@ class UIListenerBridge:
         if axis == 'Z':
             schedule_ui_latest((self, 'z'), lambda dt: z_ctrl.show_z(at.position_um))
 
-    def _on_turret_change(self, at):
+    def _on_turret_change(self, changed):
         """Turret listener -- the turret buttons follow every turret change, whoever made it.
 
-        A REST client's turret move included. ``at`` is the ``TurretStatus``;
-        the display reads the slot from the API when it redraws. A state:
-        the UI thread draws the newest.
+        A REST client's turret move included. ``changed`` is the
+        ``TurretChanged``; the display reads the slot from the API when it
+        redraws. A state: the UI thread draws the newest.
         """
         self._draw_stop()
         z_ctrl = self._ctx.motion_settings.ids.get('verticalcontrol_id')
@@ -274,11 +275,13 @@ class UIListenerBridge:
         """STOP follows each move: an axis moving, homing or unknown lights it."""
         schedule_ui_latest((self, 'stop'), lambda dt: self._ctx.lumaview.draw_stop_button())
 
-    def _on_led_state_changed(self, address, name, state, illumination_ma):
+    def _on_led_state_changed(self, changed):
         """LED listener -- rapid stim pulses leave one UI update waiting per address.
 
         Replaces all manual ``update_led_toggle_ui()`` calls.
         """
+
+        address = changed.address
 
         def _update_led_ui(dt, a=address):
             if not self._ctx.ready:
@@ -293,7 +296,7 @@ class UIListenerBridge:
 
         schedule_ui_latest((self, 'led', address), _update_led_ui)
 
-    def _on_shown_channel_changed(self, channel, lit):
+    def _on_shown_channel_changed(self, shown):
         """Shown-channel listener -- the drawers draw the Session's shown channel.
 
         In a run too: a run's steps move the shown channel, and the drawer
@@ -308,7 +311,7 @@ class UIListenerBridge:
 
         schedule_ui_latest((self, 'shown_channel'), _draw)
 
-    def _on_settings_changed(self, paths):
+    def _on_settings_changed(self, stored):
         """Settings listener -- every panel showing a changed setting redraws it from the store.
 
         Whoever wrote it: the window's own writes are redrawn too, so it
@@ -316,7 +319,7 @@ class UIListenerBridge:
         before the redraw runs are gathered and each redraw they route to
         runs once, on the UI thread, reading the store as it is then.
         """
-        changed = dict.fromkeys(paths)
+        changed = dict.fromkeys(stored.paths)
         with self._settings_lock:
             self._settings_pending.update(changed)
 

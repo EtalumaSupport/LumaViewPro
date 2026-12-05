@@ -20,7 +20,7 @@ libraries here -- the stub must work on machines without them.
 
 from __future__ import annotations
 
-from unittest.mock import MagicMock
+from tests.stand_in import StandIn
 
 
 class USBError(OSError):
@@ -47,10 +47,10 @@ class USBErrorNotFound(Libusb1Error):  # noqa: N818 -- mirrors the library's cla
     pass
 
 
-core = MagicMock(name='usb.core', USBError=USBError, USBTimeoutError=USBTimeoutError)
-util = MagicMock(name='usb.util')
-usb = MagicMock(name='usb', core=core, util=util)
-usb1 = MagicMock(
+core = StandIn(name='usb.core', USBError=USBError, USBTimeoutError=USBTimeoutError)
+util = StandIn(name='usb.util')
+usb = StandIn(name='usb', core=core, util=util)
+usb1 = StandIn(
     name='usb1',
     USBError=Libusb1Error,
     USBErrorTimeout=USBErrorTimeout,

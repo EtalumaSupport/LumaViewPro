@@ -345,7 +345,7 @@ class VerticalControl(BoxLayout):
         engineering_mode = ctx.session.engineering_mode
         events = RunEvents(
             frame_captured=show_captured_frame,
-            run_ended=lambda *_ended: self._focus_run_ended(channel),
+            run_ended=lambda _ended: self._focus_run_ended(channel),
             on_ui_thread=True,
         )
 

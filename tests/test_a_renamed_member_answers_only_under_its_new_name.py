@@ -121,13 +121,6 @@ RENAMED = [
     ('POST', 'show_channel', {'layer': LED0}, 'show_channel', {'channel': LED0}),
     (
         'POST',
-        'scope/camera/apply',
-        {'gain_db': 1.0, 'exposure_ms': 10.0, 'layer': 'BF'},
-        'scope/camera/apply',
-        {'gain_db': 1.0, 'exposure_ms': 10.0, 'channel': 'BF'},
-    ),
-    (
-        'POST',
         'add_step',
         {'protocol': PROTOCOL, 'layers': ['BF']},
         'add_step',
@@ -211,13 +204,35 @@ RENAMED = [
         },
     ),
     (
+        'POST',
+        'scope/motion/start_move_z',
+        {'z_um': 1000.0, 'overshoot_enabled': True},
+        'scope/motion/start_move_z',
+        {'z_um': 1000.0, 'approach_from_below': True},
+    ),
+    (
+        'POST',
+        'scope/motion/start_move_z_by',
+        {'dz_um': 10.0, 'overshoot_enabled': True},
+        'scope/motion/start_move_z_by',
+        {'dz_um': 10.0, 'approach_from_below': True},
+    ),
+    # One row for both keys: a second home asked while the first drives is
+    # refused 'home_in_flight', so a second row's new name could not answer.
+    (
+        'POST',
+        'scope/motion/start_home',
+        {'axis': 'Z', 'put_back': False},
+        'scope/motion/start_home',
+        {'target': 'Z', 'restore': False},
+    ),
+    (
         'GET',
         'scope/plate',
         {'labware_id': '96 well microplate'},
         'scope/labware',
         {'labware_id': '96 well microplate'},
     ),
-    ('GET', 'manual_recording/save_folder', {}, 'manual_recording/recording_dir', {}),
 ]
 
 

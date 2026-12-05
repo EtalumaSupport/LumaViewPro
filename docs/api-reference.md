@@ -78,6 +78,7 @@ NaN stays a NaN, and a key keeps its type.
 - [`AutoGainSettings`](#AutoGainSettings)
 - [`AxisLimits`](#AxisLimits)
 - [`AxisPosition`](#AxisPosition)
+- [`BlackLevelLimits`](#BlackLevelLimits)
 - [`BringUpRecord`](#BringUpRecord)
 - [`BuildResult`](#BuildResult)
 - [`BuildStep`](#BuildStep)
@@ -85,7 +86,6 @@ NaN stays a NaN, and a key keeps its type.
 - [`CameraLimits`](#CameraLimits)
 - [`CameraLink`](#CameraLink)
 - [`CameraSettingLimits`](#CameraSettingLimits)
-- [`CameraSettingsInEffect`](#CameraSettingsInEffect)
 - [`CaptureTally`](#CaptureTally)
 - [`CapturedStill`](#CapturedStill)
 - [`CellCountFilters`](#CellCountFilters)
@@ -118,7 +118,7 @@ NaN stays a NaN, and a key keeps its type.
 - [`FocusFailure`](#FocusFailure)
 - [`Frame`](#Frame)
 - [`FrameCaptured`](#FrameCaptured)
-- [`FrameDelivered`](#FrameDelivered)
+- [`FramePointPlate`](#FramePointPlate)
 - [`FrameRecord`](#FrameRecord)
 - [`FrameRule`](#FrameRule)
 - [`FrameSize`](#FrameSize)
@@ -158,6 +158,7 @@ NaN stays a NaN, and a key keeps its type.
 - [`Reach`](#Reach)
 - [`RecordingFinished`](#RecordingFinished)
 - [`Remedy`](#Remedy)
+- [`RemedyAnswer`](#RemedyAnswer)
 - [`RunEnded`](#RunEnded)
 - [`RunEvents`](#RunEvents)
 - [`RunFiles`](#RunFiles)
@@ -190,7 +191,6 @@ NaN stays a NaN, and a key keeps its type.
 - [`StepStarted`](#StepStarted)
 - [`Stitch`](#Stitch)
 - [`Substitution`](#Substitution)
-- [`SumProgress`](#SumProgress)
 - [`SupportReportSaved`](#SupportReportSaved)
 - [`TilingConfig`](#TilingConfig)
 - [`TurretChanged`](#TurretChanged)
@@ -375,8 +375,8 @@ Session things are its members; hardware is `scope`
 |---|---|
 | [`acting_in_control`](#ScopeSession.acting_in_control) | Act in the control session named by its id for the length of a `with` block. |
 | [`add_outcome_listener`](#ScopeSession.add_outcome_listener) | Hear every outcome the scope reports from now on. |
-| [`add_settings_listener`](#ScopeSession.add_settings_listener) | Call `listener(paths)` after each write that stores settings. |
-| [`add_shown_channel_listener`](#ScopeSession.add_shown_channel_listener) | Tell `listener` `(channel, lit)` each time the shown channel moves, or the session lights or darkens it. |
+| [`add_settings_listener`](#ScopeSession.add_settings_listener) | Call `listener(changed)` after each write that stores settings. |
+| [`add_shown_channel_listener`](#ScopeSession.add_shown_channel_listener) | Tell `listener` the `ShownChannel` each time the shown channel moves, or the session lights or darkens it. |
 | [`add_status_listener`](#ScopeSession.add_status_listener) | Call `listener()` once now and again at each change of `status`'s run state. |
 | [`add_step`](#ScopeSession.add_step) | Add a step to `protocol` from this session's settings and live position. |
 | [`app_version`](#ScopeSession.app_version) | The application's version, `4.0.0-beta36`; None where the build has none. |
@@ -555,32 +555,32 @@ per process. `shutdown()` removes the listener.
 ### `ScopeSession.add_settings_listener`
 
 ```python
-def add_settings_listener(self, listener: Callable[[tuple[str, ...]], None]) -> None
+def add_settings_listener(self, listener: Callable[[SettingsChanged], None]) -> None
 ```
 
 Marks: in-process; event: [`SettingsChanged`](#SettingsChanged).  
 Raises nothing.
 
-Call `listener(paths)` after each write that stores settings.
+Call `listener(changed)` after each write that stores settings.
 
 Whoever wrote them -- the GUI, a client, a script, the camera
 storing what it applied.
 
 **Args**
 
-- `listener`: Called as `listener(paths)`, `paths` every dotted path that write stored: a member that writes several settings calls once. Called on the writer's thread, outside the settings lock, so a GUI listener schedules its drawing.
+- `listener`: Called as `listener(changed)`, a `SettingsChanged` whose `paths` are every dotted path that write stored: a member that writes several settings calls once. Called on the writer's thread, outside the settings lock, so a GUI listener schedules its drawing.
 
 <a id="ScopeSession.add_shown_channel_listener"></a>
 ### `ScopeSession.add_shown_channel_listener`
 
 ```python
-def add_shown_channel_listener(self, listener: Callable[[str, bool], None]) -> None
+def add_shown_channel_listener(self, listener: Callable[[ShownChannel], None]) -> None
 ```
 
 Marks: in-process; event: [`ShownChannel`](#ShownChannel).  
 Raises nothing.
 
-Tell `listener` `(channel, lit)` each time the shown channel moves, or the session lights or darkens it.
+Tell `listener` the `ShownChannel` each time the shown channel moves, or the session lights or darkens it.
 
 The session's own acts are told: `show_channel`,
 `light_shown_channel` and `go_to_step`, and a run's step when it
@@ -590,7 +590,7 @@ LED write, a run's light, its end policy -- is an `led` event
 
 **Args**
 
-- `listener`: Called as `listener(channel, lit)`, the channel now shown and whether its LED is lit, on the thread that changed it, so a GUI listener schedules its drawing.
+- `listener`: Called as `listener(shown)`, the `ShownChannel` now shown and whether its LED is lit, on the thread that changed it, so a GUI listener schedules its drawing.
 
 <a id="ScopeSession.add_status_listener"></a>
 ### `ScopeSession.add_status_listener`
@@ -728,7 +728,7 @@ Z and keeps its spacing. Returns how many steps took it.
 ### `ScopeSession.apply_remedy`
 
 ```python
-def apply_remedy(self, remedy: RemedyName) -> int | tuple[UsbIdentityBindings, ...]
+def apply_remedy(self, remedy: RemedyName) -> RemedyAnswer
 ```
 
 Marks: enters: `guarded_write`.  
@@ -747,7 +747,7 @@ whether it applies now, and refuses if not.
 
 **Returns**
 
-The remedy's own answer: `recover_file_writer` answers how many of the run's images it gave up on, `repair_camera_driver` the camera's USB identity bindings read after the repair.
+The remedy's answer, in its own field: `recover_file_writer`'s `images_given_up`, how many of the run's images it gave up on; `repair_camera_driver`'s `usb_bindings`, the camera's USB identity bindings read after the repair.
 
 **Raises**
 
@@ -934,12 +934,10 @@ def capture_still(
     *,
     force_to_8bit: bool = True,
     accept_dark: bool = False,
-    exclude_sources: tuple[FrameValiditySource, ...] = (),
     all_ones_check: bool = False,
     timeout_s: float = 0.0,
     frames_summed: int = 1,
     sum_delay_s: float = 0.0,
-    sum_iteration_callback: Callable[[SumProgress], None] | None = None,
     exposed_after_call: bool = False,
 ) -> CapturedStill
 ```
@@ -950,21 +948,18 @@ Take one image and hand it back with its record; nothing is saved (`manual_captu
 
 In-process: a CapturedStill has no wire form. On the wire it is
 `POST /api/v1/still`, at the camera's own depth, taking every
-argument but `force_to_8bit`, `exclude_sources` and
-`sum_iteration_callback`: the record as JSON, then the image's
-bytes; a Python caller is handed the array.
+argument but `force_to_8bit`: the record as JSON, then the
+image's bytes; a Python caller is handed the array.
 
 **Args**
 
-- `channel`: Must name the shown channel (else `'channel_not_shown'`): the camera takes that channel's stored exposure, gain and auto-gain for the frame, and keeps them. After a raw camera write (`CameraAPI.set_gain_db`, `set_exposure_ms`, `apply`) the camera holds no channel's settings, and none are written: the raw values stand, and the record's `held_channel` is None. None (the default) takes the camera as it is set.
+- `channel`: Must name the shown channel (else `'channel_not_shown'`): the camera takes that channel's stored exposure, gain and auto-gain for the frame, and keeps them. After a raw camera write (`CameraAPI.set_gain_db`, `set_exposure_ms`, `set_auto_gain`) the camera holds no channel's settings, and none are written: the raw values stand, and the record's `held_channel` is None. None (the default) takes the camera as it is set.
 - `force_to_8bit`: Convert the image to 8 bits; False keeps the camera's depth (`CapturedStill.significant_bits`).
 - `accept_dark`: Skip the dark-frame judgment: a frame with essentially no lit pixel while a channel is lit is kept at once, its record's `dark` None. False (the default) retries such a frame until `timeout_s` and then keeps it, its record's `dark` True.
-- `exclude_sources`: Hardware changes to ignore for validity, e.g. `(FrameValiditySource.Z_MOVE,)`. The frame returned can predate an excluded change, so a frame that is measured or recorded never excludes one.
 - `all_ones_check`: Measure the frame's saturation: a blown frame is grabbed again once and, blown again, kept; the record carries the fraction either way. False leaves both None.
 - `timeout_s`: Seconds each grab keeps taking frames for one that passes its checks, once the stale frames are passed over, from 0 to 30 days; 0, the default, gives each grab one try.
 - `frames_summed`: How many frames are summed into the image; above 100, 100 are, the record's `frames_summed` says 100, and the capture, once taken, reports one `'value_clamped'` notice.
 - `sum_delay_s`: The wait, in seconds, between summed frames.
-- `sum_iteration_callback`: Called after each summed frame with how far the sum has got (`SumProgress`), on the camera's lane; None calls nothing. A still of one frame calls nothing.
 - `exposed_after_call`: True keeps only a frame exposed after this call, for a caller that changed what the camera sees outside LVP (its own light or shutter) and waited for it to settle. False (the default) waits for LVP's own changes only, so the frame can predate a change made outside LVP.
 
 **Returns**
@@ -2077,7 +2072,6 @@ def make_support_report(
     self,
     *,
     output_dir: FilePath,
-    include_bandwidth_test: bool = False,
     on_progress: ProgressCallback | None = None,
 ) -> SupportReportSaved
 ```
@@ -2094,7 +2088,6 @@ written into the ZIP; the report does not stop for it.
 
 **Args**
 
-- `include_bandwidth_test`: Also time the camera's frame delivery (adds minutes).
 - `output_dir`: The folder the ZIP is written into, made if it is missing. A host that writes where a person looks passes the user's desktop; the session chooses none.
 - `on_progress`: Called with a percentage and what the report is doing, from the thread the report runs on.
 
@@ -2120,7 +2113,6 @@ def start_make_support_report(
     self,
     *,
     output_dir: FilePath,
-    include_bandwidth_test: bool = False,
     on_progress: ProgressCallback | None = None,
 ) -> Operation[SupportReportSaved]
 ```
@@ -2139,7 +2131,6 @@ started during either waits for it to end.
 **Args**
 
 - `output_dir`: As for `make_support_report`.
-- `include_bandwidth_test`: As for `make_support_report`.
 - `on_progress`: As for `make_support_report`.
 
 **Raises**
@@ -2501,7 +2492,7 @@ Stop `listener` hearing outcomes; a listener never added is a no-op.
 ### `ScopeSession.remove_settings_listener`
 
 ```python
-def remove_settings_listener(self, listener: Callable[[tuple[str, ...]], None]) -> None
+def remove_settings_listener(self, listener: Callable[[SettingsChanged], None]) -> None
 ```
 
 Marks: in-process.  
@@ -2517,7 +2508,10 @@ Stop telling `listener`; a listener never added is a no-op.
 ### `ScopeSession.remove_shown_channel_listener`
 
 ```python
-def remove_shown_channel_listener(self, listener: Callable[[str, bool], None]) -> None
+def remove_shown_channel_listener(
+    self,
+    listener: Callable[[ShownChannel], None],
+) -> None
 ```
 
 Marks: in-process.  
@@ -2581,18 +2575,25 @@ Give step `step_index` of `protocol` the label `name`; returns its new name.
 def renew_control(self, session_id: str) -> None
 ```
 
-Route: `POST /api/v1/renew_control`.  
-Raises nothing.
+Route: `POST /api/v1/renew_control`.
 
 Renew the control session named by its id, so it does not go silent (`take_control`).
 
 Every call in the session renews it; this renews it without one. The
 REST server renews it for every request that names it, a job poll
-included. An id that names no live session renews nothing.
+included.
 
 **Args**
 
 - `session_id`: The `id` the session was taken with.
+
+**Raises**
+
+- `ControlSessionRefusedError`: `'control_session_ended'`, no session is held, or the live one has another id: the session has ended, and its holder takes control again to act.
+
+**Outcomes by REST status**
+
+- 422: [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_ended`](#reason-control_session_ended)
 
 <a id="ScopeSession.retire_set_aside_settings"></a>
 ### `ScopeSession.retire_set_aside_settings`
@@ -2630,13 +2631,7 @@ path, or None when nothing was provisional.
 ### `ScopeSession.run_application_session`
 
 ```python
-def run_application_session(
-    self,
-    *,
-    disable_homing: bool = False,
-    home_fn: Callable[[HomeTarget], object] | None = None,
-    turret_fn: Callable[[int], object] | None = None,
-) -> None
+def run_application_session(self, *, disable_homing: bool = False) -> None
 ```
 
 Marks: in-process.
@@ -2650,8 +2645,6 @@ operation would.
 **Args**
 
 - `disable_homing`: If True, issue no startup motion at all.
-- `home_fn`: Callable taking a `HomeTarget` that homes it and raises as `MotionAPI.home` does; the startup motion hands it `HomeTarget.ALL`. Defaults to the motion API's home that puts nothing back.
-- `turret_fn`: Callable taking a turret slot. Defaults to the motion API.
 
 **Raises**
 
@@ -3488,13 +3481,7 @@ The data folder this session runs on: its scope's, never a copy.
 ### `ScopeSession.start_application_session`
 
 ```python
-def start_application_session(
-    self,
-    *,
-    disable_homing: bool = False,
-    home_fn: Callable[[HomeTarget], object] | None = None,
-    turret_fn: Callable[[int], object] | None = None,
-) -> Operation[None]
+def start_application_session(self, *, disable_homing: bool = False) -> Operation[None]
 ```
 
 Marks: in-process; stopped by [`Operation.stop`](#Operation.stop).
@@ -3550,8 +3537,6 @@ has ended reads it.
 **Args**
 
 - `disable_homing`: If True, issue no startup motion at all.
-- `home_fn`: Callable taking a `HomeTarget` that homes it and raises as `MotionAPI.home` does; the startup motion hands it `HomeTarget.ALL`. Defaults to the motion API's home that puts nothing back.
-- `turret_fn`: Callable taking a turret slot. Defaults to the motion API.
 
 **Raises**
 
@@ -4052,10 +4037,7 @@ The manual recording: start it, stop it, and read how far its saving has got; on
 | Member | Summary |
 |---|---|
 | [`elapsed_s`](#ManualRecordingController.elapsed_s) | Seconds since the recording started; 0.0 when idle. |
-| [`is_draining`](#ManualRecordingController.is_draining) | True from the recording's start until every frame it took is written, while it records as well. |
 | [`is_recording`](#ManualRecordingController.is_recording) | True from `start` until the recording stops taking frames. |
-| [`pending_writes`](#ManualRecordingController.pending_writes) | Frames taken but not yet on disk. |
-| [`recording_dir`](#ManualRecordingController.recording_dir) | The active (or last) recording's output folder. |
 | [`start`](#ManualRecordingController.start) | Start a recording of the shown channel into the live folder; returns its operation. |
 | [`stop`](#ManualRecordingController.stop) | Stop taking frames; frames already taken are still written. |
 
@@ -4071,24 +4053,6 @@ Route: `GET /api/v1/manual_recording/elapsed_s`.
 Raises nothing.
 
 Seconds since the recording started; 0.0 when idle.
-
-<a id="ManualRecordingController.is_draining"></a>
-### `ManualRecordingController.is_draining`
-
-```python
-is_draining: bool  # property
-```
-
-Marks: reads (changes nothing).  
-Route: `GET /api/v1/manual_recording/is_draining`.  
-Raises nothing.
-
-True from the recording's start until every frame it took is written, while it records as well.
-
-It does not tell recording from saving: `is_recording` does, so
-a recording is saving while this is True and `is_recording` is
-False. A discard (`ScopeSession.discard_pending_video`) ends it at
-once.
 
 <a id="ManualRecordingController.is_recording"></a>
 ### `ManualRecordingController.is_recording`
@@ -4106,32 +4070,6 @@ True from `start` until the recording stops taking frames.
 It stops at `stop`, or at an end `RecordingFinished.end_reason`
 names, such as the duration limit (`video.max_duration_s`), the disk
 running short, a lost or stalled camera, a failed write.
-
-<a id="ManualRecordingController.pending_writes"></a>
-### `ManualRecordingController.pending_writes`
-
-```python
-pending_writes: int  # property
-```
-
-Marks: reads (changes nothing).  
-Route: `GET /api/v1/manual_recording/pending_writes`.  
-Raises nothing.
-
-Frames taken but not yet on disk.
-
-<a id="ManualRecordingController.recording_dir"></a>
-### `ManualRecordingController.recording_dir`
-
-```python
-recording_dir: Path | None  # property
-```
-
-Marks: reads (changes nothing).  
-Route: `GET /api/v1/manual_recording/recording_dir`.  
-Raises nothing.
-
-The active (or last) recording's output folder.
 
 <a id="ManualRecordingController.start"></a>
 ### `ManualRecordingController.start`
@@ -4985,7 +4923,6 @@ stored settings (`ScopeSession.set_channel_settings`).
 | [`applied_auto_gain_for`](#CameraAPI.applied_auto_gain_for) | What a stored auto-gain preference becomes on the attached camera. |
 | [`applied_exposure_ms_for`](#CameraAPI.applied_exposure_ms_for) | What a stored exposure becomes on the attached camera. |
 | [`applied_gain_db_for`](#CameraAPI.applied_gain_db_for) | What a stored gain becomes on the attached camera. |
-| [`apply`](#CameraAPI.apply) | Apply a gain, an exposure and an auto-gain mode in one batched call, and wait. |
 | [`auto_exposure`](#CameraAPI.auto_exposure) | The camera's auto-exposure mode, as the camera last reported or took it; None when unknown. Its writers: `set_auto_exposure`; auto-gain, whose arm, lock and one-shot switch exposure with the gain; and a fresh read of the camera's mode. |
 | [`auto_gain`](#CameraAPI.auto_gain) | The camera's auto-gain mode, as the camera last reported or took it; None when unknown. Its writers: an arm, the lock that ends it, a one-shot (`ONCE` until a read finds it ended), and a fresh read of the camera's mode. |
 | [`binning`](#CameraAPI.binning) | The binning factor the camera last reported or took; None when unknown. |
@@ -5098,63 +5035,6 @@ so a camera with a wider range takes it again.
 **Outcomes by REST status**
 
 - 500: [`CameraReadFailedError`](#CameraReadFailedError): [`camera_read_failed`](#reason-camera_read_failed)
-
-<a id="CameraAPI.apply"></a>
-### `CameraAPI.apply`
-
-```python
-def apply(
-    self,
-    gain_db: float,
-    exposure_ms: float,
-    auto_gain: CameraAutoMode | None = None,
-    auto_gain_settings: AutoGainSettings | None = None,
-    resume_after_capture: bool = True,
-    channel: str | None = None,
-) -> CameraSettingsInEffect
-```
-
-Marks: enters: `lane_call`.  
-Route: `POST /api/v1/scope/camera/apply`.
-
-Apply a gain, an exposure and an auto-gain mode in one batched call, and wait.
-
-The batch is one command on the camera's lane, so no other camera
-command lands between its writes. Turning auto-gain off goes first
-and arming it last, so the gain and the exposure are written with
-the camera's loop off; an arm may lower the exposure to its own
-ceiling, `auto_gain_settings`' `max_exposure_ms`. Every write is
-attempted even when an earlier one is refused, so one refused setting
-does not leave the others at a previous channel's values; the refusal
-is raised once all have run. A gain or an exposure past the camera's
-range is set at its end and told, in one notice for both, as
-`set_gain_db` and `set_exposure_ms` tell theirs.
-
-**Args**
-
-- `gain_db`: The gain in dB, at least 0.
-- `exposure_ms`: The exposure time in milliseconds, above 0.
-- `auto_gain`: The auto-gain mode the camera is left in: `CameraAutoMode.CONTINUOUS` arms it from `auto_gain_settings`; `OFF` turns it off; None, the default, leaves the mode as it is and writes none.
-- `auto_gain_settings`: The arm's settings; given with `CONTINUOUS`, and only with it.
-- `resume_after_capture`: With `auto_gain` `CONTINUOUS`, whether a capture that locks the arm re-arms it afterwards (live view) or leaves the camera at the locked values (a protocol step).
-- `channel`: The channel these settings belong to, named in the log line; None, the default, names none.
-
-**Returns**
-
-CameraSettingsInEffect: The gain and the exposure now in effect.
-
-**Raises**
-
-- `ArgumentRefusedError`: `'not_offered'`, an `auto_gain` other than `CONTINUOUS` or `OFF`; `'missing_key'`, `CONTINUOUS` without `auto_gain_settings`; `'not_read'`, `auto_gain_settings` with any other `auto_gain`; `'not_a_number'`, one of the settings, the gain or the exposure is not a finite number; `'out_of_range'`, the gain is below 0, the exposure 0 or below, or one of the settings outside its range; `'gain_range_inverted'`, the settings' minimum gain is above their maximum; `'not_offered'`, the settings' `profile` is not an `AutoGainProfile`. Nothing was written.
-- `HardwareCommandRefusedError`: `'not_connected'`, naming the camera, with none connected; nothing was written.
-- `CameraSettingRejected`: The camera did not take the gain, the exposure or the auto-gain change. When more than one, `setting` names each, comma-separated, `requested` holds their values in that order, the message carries each sentence, and the reason is the first any of them carries of `'camera_no_answer'`, `'camera_read_failed'` and `'camera_rejected'`. With the camera's range unread (`setting_limits`), `'camera_read_failed'` naming the gain, the exposure and the auto-gain mode asked for, none of which was written.
-
-**Outcomes by REST status**
-
-- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
-- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_offered`](#reason-not_offered), [`missing_key`](#reason-missing_key), [`not_read`](#reason-not_read), [`out_of_range`](#reason-out_of_range), [`gain_range_inverted`](#reason-gain_range_inverted); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`activity_ended`](#reason-activity_ended)
-- 500: [`CameraSettingRejected`](#CameraSettingRejected): [`camera_no_answer`](#reason-camera_no_answer), [`camera_read_failed`](#reason-camera_read_failed), [`camera_rejected`](#reason-camera_rejected); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
-- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
 
 <a id="CameraAPI.auto_exposure"></a>
 ### `CameraAPI.auto_exposure`
@@ -5485,7 +5365,7 @@ float | None: The black level; None when the camera reports none.
 ### `CameraAPI.read_black_level_range`
 
 ```python
-def read_black_level_range(self) -> tuple[float, float] | None
+def read_black_level_range(self) -> BlackLevelLimits | None
 ```
 
 Marks: reads (changes nothing); enters: `lane_override`.  
@@ -5504,7 +5384,7 @@ Read live, never held: the range follows the pixel format.
 
 **Returns**
 
-tuple[float, float] | None: `(minimum, maximum)`; None when the camera has no black level setting. A camera holding its black level automatically still answers its range; `set_black_level` is then refused by the camera.
+The camera's lowest and highest black level; None when the camera has no black level setting. A camera holding its black level automatically still answers its range; `set_black_level` is then refused by the camera.
 
 **Raises**
 
@@ -5708,8 +5588,6 @@ def set_auto_gain(
     self,
     mode: CameraAutoMode,
     settings: AutoGainSettings | None = None,
-    *,
-    resume_after_capture: bool = True,
 ) -> None
 ```
 
@@ -5729,8 +5607,7 @@ that channel uses, is `ScopeSession.set_channel_settings`' `auto_gain`.
 **Args**
 
 - `mode`: `CameraAutoMode.CONTINUOUS` to arm auto-gain, or `OFF` (`'Continuous'` or `'Off'` on the wire). Continuous auto-gain runs the camera's exposure loop with it.
-- `settings`: What the arm aims for and settles in; given with `CONTINUOUS`, and only with it.
-- `resume_after_capture`: With `CONTINUOUS`, whether a capture that locks this arm re-arms it afterwards (live view) or leaves the camera at the locked values (a protocol step).
+- `settings`: What the arm aims for and settles in; given with `CONTINUOUS`, and only with it. A capture that locks the arm re-arms it afterwards, as live view does.
 
 **Raises**
 
@@ -6257,10 +6134,7 @@ listener registry.
 ### `IlluminationAPI.add_led_listener`
 
 ```python
-def add_led_listener(
-    self,
-    listener: Callable[[int, str | None, LedState, float | None], None],
-) -> None
+def add_led_listener(self, listener: Callable[[LedReading], None]) -> None
 ```
 
 Marks: in-process; event: [`LedReading`](#LedReading).  
@@ -6268,15 +6142,14 @@ Raises nothing.
 
 Register a callback for LED state changes.
 
-The listener is called with the changed address's reading,
-`(address, channel, state, illumination_ma)` as `LedReading`
-holds them, whenever any LED address changes state. It fires from
-the thread that caused the change, so listeners **must** hand any
-UI work to their own UI thread.
+The listener is called with the changed address's `LedReading`
+whenever any LED address changes state. It fires from the thread
+that caused the change, so listeners **must** hand any UI work to
+their own UI thread.
 
 **Args**
 
-- `listener`: `callable(address: int, channel: str | None, state: LedState, illumination_ma: float | None)`
+- `listener`: `callable(reading: LedReading)`
 
 <a id="IlluminationAPI.led_off"></a>
 ### `IlluminationAPI.led_off`
@@ -6412,10 +6285,7 @@ nothing is believed lit.
 ### `IlluminationAPI.remove_led_listener`
 
 ```python
-def remove_led_listener(
-    self,
-    listener: Callable[[int, str | None, LedState, float | None], None],
-) -> None
+def remove_led_listener(self, listener: Callable[[LedReading], None]) -> None
 ```
 
 Marks: in-process.  
@@ -6494,7 +6364,7 @@ def add_frame_listener(
 ) -> None
 ```
 
-Marks: in-process; event: [`FrameDelivered`](#FrameDelivered).
+Marks: in-process; event: [`Frame`](#Frame).
 
 Call `listener(frame)` with every frame the camera delivers.
 
@@ -6776,7 +6646,7 @@ form, `move_*` or `home`, waits and is in-process only.
 | [`axis_limits`](#MotionAPI.axis_limits) | Get the travel limits for an axis, in um. |
 | [`axis_positions`](#MotionAPI.axis_positions) | Every stage axis's state and its position, or None where the position is not known. |
 | [`floor_focus_z_um`](#MotionAPI.floor_focus_z_um) | The Z, in um, at which the optics focus on the stage floor. |
-| [`home`](#MotionAPI.home) | Home the given axis set, and wait for it. |
+| [`home`](#MotionAPI.home) | Home the given target, and wait for it. |
 | [`start_home`](#MotionAPI.start_home) | Start the home `home` runs, without waiting for it; returns its `Operation`. |
 | [`jog_step_um`](#MotionAPI.jog_step_um) | The jog step for `axis` under the active objective. |
 | [`move_to_plate`](#MotionAPI.move_to_plate) | Move X and Y to `at` on the selected plate, and return once they have arrived. |
@@ -6812,10 +6682,7 @@ form, `move_*` or `home`, waits and is in-process only.
 ### `MotionAPI.add_position_listener`
 
 ```python
-def add_position_listener(
-    self,
-    listener: Callable[[StageAxis, AxisPosition], None],
-) -> None
+def add_position_listener(self, listener: Callable[[PositionChanged], None]) -> None
 ```
 
 Marks: in-process; event: [`PositionChanged`](#PositionChanged).  
@@ -6823,8 +6690,8 @@ Raises nothing.
 
 Register a callback for position/state changes on a stage axis: X, Y or Z.
 
-The listener is called with `(axis, AxisPosition)` whenever the
-position cache or axis state changes: the axis's state and its
+The listener is called with a `PositionChanged` whenever the
+position cache or axis state changes: the axis, its state and its
 polled position as `axis_positions` answers them then, from the
 same snapshot -- not the target, and no position (None) while the
 axis is HOMING or UNKNOWN. The turret's changes go to
@@ -6834,13 +6701,13 @@ hand any UI work to their own UI thread.
 
 **Args**
 
-- `listener`: `callable(axis: StageAxis, at: AxisPosition)`
+- `listener`: `callable(changed: PositionChanged)`
 
 <a id="MotionAPI.add_turret_listener"></a>
 ### `MotionAPI.add_turret_listener`
 
 ```python
-def add_turret_listener(self, listener: Callable[[TurretStatus], None]) -> None
+def add_turret_listener(self, listener: Callable[[TurretChanged], None]) -> None
 ```
 
 Marks: in-process; event: [`TurretChanged`](#TurretChanged).  
@@ -6848,18 +6715,19 @@ Raises nothing.
 
 Register a callback for each change of the turret's state or slot.
 
-The listener is called with the `TurretStatus` that
-`turret_status` answers then: on each change of the turret's state
-(homing, moving, idle, unknown), on each read the motion monitor
-makes of it while it turns, and once the slot a turret command
-reached is recorded, which is after the turret says idle. It fires
+The listener is called with a `TurretChanged` holding the
+`TurretStatus` that `turret_status` answers then: on each
+change of the turret's state (homing, moving, idle, unknown), on
+each read the motion monitor makes of it while it turns, and once
+the slot a turret command reached is recorded, which is after the
+turret says idle. It fires
 from the thread that caused the change, so listeners **must**
 hand any UI work to their own UI thread. Never called on a
 scope with no turret.
 
 **Args**
 
-- `listener`: `callable(at: TurretStatus)`
+- `listener`: `callable(changed: TurretChanged)`
 
 <a id="MotionAPI.axes_without_position"></a>
 ### `MotionAPI.axes_without_position`
@@ -6981,12 +6849,12 @@ to focus on lies below it, so a focus search starts here, and
 ### `MotionAPI.home`
 
 ```python
-def home(self, axis: HomeTarget = HomeTarget.ALL, put_back: bool | None = None) -> None
+def home(self, target: HomeTarget = HomeTarget.ALL, restore: bool | None = None) -> None
 ```
 
 Marks: in-process; enters: `lane_call`.
 
-Home the given axis set, and wait for it.
+Home the given target, and wait for it.
 
 Returns only when the home established a reference: every homed
 axis has a known position (for `'ALL'`, the axes the board has).
@@ -7011,20 +6879,20 @@ runs as that activity's work and takes no claim of its own.
 
 **Args**
 
-- `axis`: `'Z'` homes the Z axis only. `'T'` homes the turret (parks Z at 0, homes T, restores Z), and is refused while any axis has no known position, since its park is a move. `'ALL'` (default) homes every axis the board has; the firmware routine homes Z, then T, then X/Y. `'ALL'` and `'Z'` run whatever the axes' state.
-- `put_back`: Whether the home puts the turret and Z back; None (default) as the stored setting `motion.restore_after_home` says, read when the home is asked.
+- `target`: `'Z'` homes the Z axis only. `'T'` homes the turret (parks Z at 0, homes T, restores Z), and is refused while any axis has no known position, since its park is a move. `'ALL'` (default) homes every axis the board has; the firmware routine homes Z, then T, then X/Y. `'ALL'` and `'Z'` run whatever the axes' state.
+- `restore`: Whether the home puts the turret and Z back; None (default) as the stored setting `motion.restore_after_home` says, read when the home is asked.
 
 **Raises**
 
 - `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread; nothing was started (`start_home` is the form for a button).
-- `ArgumentRefusedError`: `'not_offered'`, `axis` is not `'Z'`, `'T'` or `'ALL'`; nothing was asked of the scope.
-- `HardwareCommandRefusedError`: `'not_connected'` or `'axis_absent'`, no motor controller, or no Z or turret to home; `'exclusive_activity_running'`, a run, a diagnostic or a recording holds the scope; `'home_in_flight'`, a home asked earlier, by any caller, has not ended; `'lid_open_before_motion'`, the stage's lid is open, or `'stage_unpowered_before_motion'`, the stage has no power, and nothing moves. After a home that succeeded, the put-back's move refused before it drove (`'lid_open_before_motion'`, `'monitor_ended'`). For `'T'`, the Z park before the turret's home refused before Z moved (`'monitor_ended'`, or an interlock reason), the turret as it was.
+- `ArgumentRefusedError`: `'not_offered'`, `target` is not `'Z'`, `'T'` or `'ALL'`; nothing was asked of the scope.
+- `HardwareCommandRefusedError`: `'not_connected'` or `'axis_absent'`, no motor controller, or no Z or turret to home; `'exclusive_activity_running'`, a run, a diagnostic or a recording holds the scope; `'home_in_flight'`, a home asked earlier, by any caller, has not ended; `'lid_open_before_motion'`, the stage's lid is open, or `'stage_unpowered_before_motion'`, the stage has no power, and nothing moves. After a home that succeeded, the restore's move refused before it drove (`'lid_open_before_motion'`, `'monitor_ended'`). For `'T'`, the Z park before the turret's home refused before Z moved (`'monitor_ended'`, or an interlock reason), the turret as it was.
 - `HomingFaultError`: the home was driven and did not establish a reference: `'driver_failed'`, the driver raised; `'board_lost'`, the motor board is no longer connected; `'position_unread_after_move'`, a homed axis's position could not be read; `'lid_open'`, the lid was opened while the home moved. The axes it names are UNKNOWN.
 - `HomingStoppedError`: a Stop ended the home. The axes it names are UNKNOWN; none, when the Stop landed before the home was driven.
 - `AxisStateUnknownError`: for `'T'`, an axis of the scope has no known position; nothing was driven. `'ALL'` recovers it.
-- `MoveFaultError`: for `'T'`, `'driver_failed'`, the board did not take a command; or the Z park before the turret's home or the Z restore after it did not arrive and Z is UNKNOWN, the motion monitor's `'stalled'`, `'board_lost'`, `'position_unread_after_move'`, `'status_unread'` or `'monitor_ended_mid_move'`, or `'faulted'`; see `start_move_z`. The turret keeps its state and slot when it was never driven, else it is UNKNOWN. A park refused before Z moved is a `HardwareCommandRefusedError`, above. After a home that succeeded, the put-back's turret change or Z move did not arrive; every homed axis keeps the position the home established.
-- `MoveStoppedError`: for `'T'`, `'stopped'`, a Stop ended the Z park or the Z restore, or `'lid_open_mid_move'`, the lid was opened while Z moved, the turret as for `MoveFaultError`; or either ended the put-back after a home that succeeded, every homed axis keeping the position the home established. The home holds the scope, so no other move takes Z from it.
-- `ConfigurationDefectError`: `'scope_not_composed'`, `put_back` is None on a scope no session composes, which has no setting to read; nothing was asked of the scope.
+- `MoveFaultError`: for `'T'`, `'driver_failed'`, the board did not take a command; or the Z park before the turret's home or the Z restore after it did not arrive and Z is UNKNOWN, the motion monitor's `'stalled'`, `'board_lost'`, `'position_unread_after_move'`, `'status_unread'` or `'monitor_ended_mid_move'`, or `'faulted'`; see `start_move_z`. The turret keeps its state and slot when it was never driven, else it is UNKNOWN. A park refused before Z moved is a `HardwareCommandRefusedError`, above. After a home that succeeded, the restore's turret change or Z move did not arrive; every homed axis keeps the position the home established.
+- `MoveStoppedError`: for `'T'`, `'stopped'`, a Stop ended the Z park or the Z restore, or `'lid_open_mid_move'`, the lid was opened while Z moved, the turret as for `MoveFaultError`; or either ended the restore after a home that succeeded, every homed axis keeping the position the home established. The home holds the scope, so no other move takes Z from it.
+- `ConfigurationDefectError`: `'scope_not_composed'`, `restore` is None on a scope no session composes, which has no setting to read; nothing was asked of the scope.
 
 **Outcomes**
 
@@ -7046,8 +6914,8 @@ runs as that activity's work and takes no claim of its own.
 ```python
 def start_home(
     self,
-    axis: HomeTarget = HomeTarget.ALL,
-    put_back: bool | None = None,
+    target: HomeTarget = HomeTarget.ALL,
+    restore: bool | None = None,
 ) -> Operation[None]
 ```
 
@@ -7067,12 +6935,12 @@ a home, and nothing once the home has ended.
 
 **Args**
 
-- `axis`: What to home: `'Z'`, `'T'` (the turret) or `'ALL'`, every axis the scope has.
-- `put_back`: Whether the home puts the turret and Z back, as for `home`.
+- `target`: What to home: `'Z'`, `'T'` (the turret) or `'ALL'`, every axis the scope has.
+- `restore`: Whether the home puts the turret and Z back, as for `home`.
 
 **Raises**
 
-- `ArgumentRefusedError`: `'not_offered'`, `axis` is not `'Z'`, `'T'` or `'ALL'`; nothing was asked of the scope.
+- `ArgumentRefusedError`: `'not_offered'`, `target` is not `'Z'`, `'T'` or `'ALL'`; nothing was asked of the scope.
 - `HardwareCommandRefusedError`: `'not_connected'`, no motor controller, or `'axis_absent'`, no turret for `'T'`, asked before the scope is taken; `'home_in_flight'`, while a home asked earlier has not ended; or the home was refused as `home` is refused.
 - `ConfigurationDefectError`: `'scope_not_composed'`, as for `home`.
 
@@ -7089,7 +6957,7 @@ The route answers `202` with the operation's job. An outcome below is the route'
 ### `MotionAPI.jog_step_um`
 
 ```python
-def jog_step_um(self, axis: StageAxis, coarse: bool) -> float
+def jog_step_um(self, axis: StageAxis, *, coarse: bool) -> float
 ```
 
 Marks: reads (changes nothing).  
@@ -7377,7 +7245,7 @@ The route answers `202` with the operation's job. An outcome below is the route'
 ### `MotionAPI.move_turret`
 
 ```python
-def move_turret(self, slot: int, restore_z: bool = True) -> None
+def move_turret(self, slot: int, *, restore_z: bool = True) -> None
 ```
 
 Marks: in-process; enters: `lane_call`.
@@ -7417,7 +7285,7 @@ its own.
 ### `MotionAPI.start_move_turret`
 
 ```python
-def start_move_turret(self, slot: int, restore_z: bool = True) -> Operation[None]
+def start_move_turret(self, slot: int, *, restore_z: bool = True) -> Operation[None]
 ```
 
 Marks: stopped by [`Operation.stop`](#Operation.stop); enters: `lane_submit`.  
@@ -7458,6 +7326,7 @@ def move_xy(
     self,
     x_um: float | None = None,
     y_um: float | None = None,
+    *,
     ignore_limits: bool = False,
 ) -> None
 ```
@@ -7506,6 +7375,7 @@ def start_move_xy(
     self,
     x_um: float | None = None,
     y_um: float | None = None,
+    *,
     ignore_limits: bool = False,
 ) -> Operation[None]
 ```
@@ -7643,7 +7513,8 @@ The route answers `202` with the operation's job. An outcome below is the route'
 def move_z(
     self,
     z_um: float,
-    overshoot_enabled: bool | None = None,
+    *,
+    approach_from_below: bool = True,
     ignore_limits: bool = False,
 ) -> None
 ```
@@ -7657,7 +7528,7 @@ Move Z to a place, in um, and return once it has arrived.
 **Args**
 
 - `z_um`: Where Z goes, in um.
-- `overshoot_enabled`: None for the API's approach from below; True or False forces the approach on or off, as `start_move_z` says.
+- `approach_from_below`: Whether Z approaches the target from below, as `start_move_z` says; True, the default.
 - `ignore_limits`: True to drive past Z's configured travel, never past the motor's safety limit. In-process only: a wire request that sends it is refused as `invalid_request`.
 
 **Raises**
@@ -7689,7 +7560,8 @@ Move Z to a place, in um, and return once it has arrived.
 def start_move_z(
     self,
     z_um: float,
-    overshoot_enabled: bool | None = None,
+    *,
+    approach_from_below: bool = True,
     ignore_limits: bool = False,
 ) -> Operation[None]
 ```
@@ -7707,7 +7579,7 @@ the target and then up to it, and both run after the return.
 **Args**
 
 - `z_um`: Where Z goes, in um.
-- `overshoot_enabled`: Whether Z approaches the target from below, taking the backlash the same way each time; None, the default, approaches from below.
+- `approach_from_below`: Whether Z approaches the target from below, taking the backlash the same way each time; True, the default.
 - `ignore_limits`: True to drive past Z's configured travel, never past the motor's safety limit. In-process only: a wire request that sends it is refused as `invalid_request`.
 
 **Returns**
@@ -7735,7 +7607,7 @@ The route answers `202` with the operation's job. An outcome below is the route'
 ### `MotionAPI.move_z_by`
 
 ```python
-def move_z_by(self, dz_um: float, overshoot_enabled: bool | None = None) -> None
+def move_z_by(self, dz_um: float, *, approach_from_below: bool = False) -> None
 ```
 
 Marks: in-process; enters: `lane_call`.
@@ -7747,7 +7619,7 @@ Move Z by a distance, in um, and return once it has arrived.
 **Args**
 
 - `dz_um`: How far Z moves, in um.
-- `overshoot_enabled`: Whether Z approaches the target from below, taking the backlash the same way each time; None, the default, does not.
+- `approach_from_below`: Whether Z approaches the target from below, taking the backlash the same way each time; False, the default.
 
 **Raises**
 
@@ -7778,7 +7650,8 @@ Move Z by a distance, in um, and return once it has arrived.
 def start_move_z_by(
     self,
     dz_um: float,
-    overshoot_enabled: bool | None = None,
+    *,
+    approach_from_below: bool = False,
 ) -> Operation[None]
 ```
 
@@ -7792,12 +7665,12 @@ way is added to: that move then ends `MoveStoppedError`
 `'superseded'` at once, though the stage still travels its
 distance, and only the last of moves added one to another ends with
 the motion. A move by a distance takes no approach from below
-unless `overshoot_enabled` asks for one.
+unless `approach_from_below` asks for one.
 
 **Args**
 
 - `dz_um`: How far Z moves, in um.
-- `overshoot_enabled`: Whether Z approaches the target from below, taking the backlash the same way each time; None, the default, does not.
+- `approach_from_below`: Whether Z approaches the target from below, taking the backlash the same way each time; False, the default.
 
 **Returns**
 
@@ -7909,10 +7782,7 @@ frozenset[Interlock]: The open interlocks.
 ### `MotionAPI.remove_position_listener`
 
 ```python
-def remove_position_listener(
-    self,
-    listener: Callable[[StageAxis, AxisPosition], None],
-) -> None
+def remove_position_listener(self, listener: Callable[[PositionChanged], None]) -> None
 ```
 
 Marks: in-process.  
@@ -7928,7 +7798,7 @@ Unregister a position listener.
 ### `MotionAPI.remove_turret_listener`
 
 ```python
-def remove_turret_listener(self, listener: Callable[[TurretStatus], None]) -> None
+def remove_turret_listener(self, listener: Callable[[TurretChanged], None]) -> None
 ```
 
 Marks: in-process.  
@@ -8073,7 +7943,7 @@ The route answers `202` with the operation's job. An outcome below is the route'
 ### `MotionAPI.start_jog`
 
 ```python
-def start_jog(self, axis: StageAxis, steps: float, coarse: bool) -> Operation[None]
+def start_jog(self, axis: StageAxis, steps: float, *, coarse: bool) -> Operation[None]
 ```
 
 Marks: stopped by [`Operation.stop`](#Operation.stop); enters: `lane_call`.  
@@ -8327,11 +8197,7 @@ StageDistance: Positive `dx_um` for a point right of center, positive `dy_um` fo
 ### `RuntimeState.frame_point_plate`
 
 ```python
-def frame_point_plate(
-    self,
-    x_fraction: float,
-    y_fraction: float,
-) -> coord_transformations.PlateLocation | HardwareCommandRefusedError | AxisStateUnknownError | ObjectiveUnknownError | PixelSizeUnknownError
+def frame_point_plate(self, x_fraction: float, y_fraction: float) -> FramePointPlate
 ```
 
 Marks: reads (changes nothing).  
@@ -8354,7 +8220,7 @@ It answers mid-move, where the frame is that instant.
 
 **Returns**
 
-The `PlateLocation`, in mm, `z_um` None; or the first reason it is unknown, in this order: `HardwareCommandRefusedError`, `'scope_disconnected'`, `'not_connected'` or `'axis_absent'`, the scope has no motor controller or no X or Y; `AxisStateUnknownError`, X or Y does not know its position, homing or lost; then the field of view's refusal (`optics_status`).
+The point's plate position, or the first reason it is unknown (`FramePointPlate.location`).
 
 **Raises**
 
@@ -9412,13 +9278,14 @@ The result of locking an auto-gain arm.
 
 A record ([`to_dict()`](#to_dict)).  
 Held in: [`AutoGainLock.settings`](#AutoGainLock.settings).  
-Taken by: [`CameraAPI.apply`](#CameraAPI.apply), [`CameraAPI.set_auto_gain`](#CameraAPI.set_auto_gain).
+Taken by: [`CameraAPI.set_auto_gain`](#CameraAPI.set_auto_gain).
 
 What the camera's auto-gain aims for, and the bounds it settles in.
 
-Building one judges nothing; the member that takes it (`set_auto_gain`,
-`apply`) refuses a field outside its range, `'out_of_range'`, and a
-minimum gain above the maximum, `'gain_range_inverted'`.
+Building one judges nothing; the member that takes it
+(`set_auto_gain`) refuses a field outside its range,
+`'out_of_range'`, and a minimum gain above the maximum,
+`'gain_range_inverted'`.
 
 **Fields**
 
@@ -9447,8 +9314,7 @@ An axis's travel, in um: a move outside it is refused.
 
 A record ([`to_dict()`](#to_dict)).  
 Returned by: [`MotionAPI.axis_positions`](#MotionAPI.axis_positions).  
-Held in: [`PositionChanged.at`](#PositionChanged.at), [`Status.axes`](#Status.axes).  
-Handed to a callback of: [`MotionAPI.add_position_listener`](#MotionAPI.add_position_listener), [`MotionAPI.remove_position_listener`](#MotionAPI.remove_position_listener).
+Held in: [`PositionChanged.axis_position`](#PositionChanged.axis_position), [`Status.axes`](#Status.axes).
 
 One stage axis's state and its position, read together: X, Y or Z.
 
@@ -9458,6 +9324,22 @@ The turret has a slot, not a position: `TurretStatus`.
 
 - <a id="AxisPosition.position_um"></a>`position_um`: `float | None` -- The axis's last reported position, in um. None unless the axis is IDLE or MOVING: an axis whose reference is lost or still being established keeps answering the last number it reported, and a caller writing a position into a file must not be handed it.
 - <a id="AxisPosition.state"></a>`state`: `AxisState` -- The axis's `AxisState`.
+
+<a id="BlackLevelLimits"></a>
+## `lumascope.BlackLevelLimits`
+
+A record ([`to_dict()`](#to_dict)).  
+Returned by: [`CameraAPI.read_black_level_range`](#CameraAPI.read_black_level_range).
+
+The black level the attached camera takes now (`CameraAPI.read_black_level_range`).
+
+The camera's own range for its current pixel format, in the units of
+`read_black_level`; it changes with the format.
+
+**Fields**
+
+- <a id="BlackLevelLimits.max"></a>`max`: `float` -- The highest black level the camera takes.
+- <a id="BlackLevelLimits.min"></a>`min`: `float` -- The lowest black level the camera takes.
 
 <a id="BringUpRecord"></a>
 ## `lumascope.BringUpRecord`
@@ -9586,22 +9468,6 @@ camera does not declare is None, and that end is not checked.
 - <a id="CameraSettingLimits.exposure_min_ms"></a>`exposure_min_ms`: `float | None` -- The shortest exposure the camera takes, in ms.
 - <a id="CameraSettingLimits.gain_max_db"></a>`gain_max_db`: `float | None` -- The most gain the camera applies, digital stage included, in dB.
 - <a id="CameraSettingLimits.gain_min_db"></a>`gain_min_db`: `float | None` -- The least gain the camera takes, in dB.
-
-<a id="CameraSettingsInEffect"></a>
-## `lumascope.CameraSettingsInEffect`
-
-A record ([`to_dict()`](#to_dict)).  
-Returned by: [`CameraAPI.apply`](#CameraAPI.apply).
-
-The gain and the exposure on the camera after a write (`apply`).
-
-Each differs from the request when it was past the camera's range or
-the camera snapped it.
-
-**Fields**
-
-- <a id="CameraSettingsInEffect.exposure_ms"></a>`exposure_ms`: `float | None` -- The exposure now in effect, in ms; None when it is not known (`set_exposure_ms` says when) or the write asked for none.
-- <a id="CameraSettingsInEffect.gain_db"></a>`gain_db`: `float | None` -- The gain now in effect, in dB; None when it is not known (`set_gain_db` says when) or the write asked for none.
 
 <a id="CaptureTally"></a>
 ## `lumascope.CaptureTally`
@@ -10222,9 +10088,9 @@ One step whose autofocus did not focus; the run went on at its fallback Z.
 ## `lumascope.Frame`
 
 In-process only: `image` has no wire form.  
-Held in: [`FrameDelivered.frame`](#FrameDelivered.frame).  
 Taken by: [`ImagingAPI.judge_frame`](#ImagingAPI.judge_frame), [`SimulationAPI.exposed_under`](#SimulationAPI.exposed_under).  
-Handed to a callback of: [`ImagingAPI.add_frame_listener`](#ImagingAPI.add_frame_listener), [`ImagingAPI.remove_frame_listener`](#ImagingAPI.remove_frame_listener), [`LiveProcessingRegistry.register`](#LiveProcessingRegistry.register).
+Handed to a callback of: [`ImagingAPI.remove_frame_listener`](#ImagingAPI.remove_frame_listener), [`LiveProcessingRegistry.register`](#LiveProcessingRegistry.register).  
+Delivered by: [`ImagingAPI.add_frame_listener`](#ImagingAPI.add_frame_listener).
 
 One delivered frame and the facts known when it was stored.
 
@@ -10260,17 +10126,21 @@ A `frame_captured` event, sent for each frame whose write the run's writer has t
 - <a id="FrameCaptured.frames_summed"></a>`frames_summed`: `int` -- How many frames are summed into `image`; 1 for a single frame.
 - <a id="FrameCaptured.image"></a>`image`: `np.ndarray` -- The frame as its file gets it, a sum when summing; read-only.
 
-<a id="FrameDelivered"></a>
-## `lumascope.FrameDelivered`
+<a id="FramePointPlate"></a>
+## `lumascope.FramePointPlate`
 
-In-process only: `Frame.image` has no wire form.  
-Delivered by: [`ImagingAPI.add_frame_listener`](#ImagingAPI.add_frame_listener).
+A record ([`to_dict()`](#to_dict)).  
+Returned by: [`RuntimeState.frame_point_plate`](#RuntimeState.frame_point_plate).
 
-A frame the camera delivered.
+The plate position of a point of the camera's frame, or why it is unknown (`RuntimeState.frame_point_plate`).
+
+The state a display shows, read with no catch, as `OpticsStatus` is:
+an unknown is answered as the refusal that says why, its reason and
+sentence, never raised and never a bare None.
 
 **Fields**
 
-- <a id="FrameDelivered.frame"></a>`frame`: `Frame` -- The frame's `Frame` record: the read-only image, its arrival number and times, its depth, and its chunk data when the camera sends any.
+- <a id="FramePointPlate.location"></a>`location`: `coord_transformations.PlateLocation | HardwareCommandRefusedError | AxisStateUnknownError | ObjectiveUnknownError | PixelSizeUnknownError` -- The `PlateLocation`, in mm, `z_um` None; or the first reason it is unknown, in this order: `HardwareCommandRefusedError`, `'scope_disconnected'`, `'not_connected'` or `'axis_absent'`, the scope has no motor controller or no X or Y; `AxisStateUnknownError`, X or Y does not know its position, homing or lost; then the field of view's refusal (`OpticsStatus.field_of_view`).
 
 <a id="FrameRecord"></a>
 ## `lumascope.FrameRecord`
@@ -10635,6 +10505,7 @@ peripheral).
 A record ([`to_dict()`](#to_dict)).  
 Returned by: [`IlluminationAPI.led_states`](#IlluminationAPI.led_states).  
 Taken by: [`IlluminationAPI.restore_led_state`](#IlluminationAPI.restore_led_state).  
+Handed to a callback of: [`IlluminationAPI.remove_led_listener`](#IlluminationAPI.remove_led_listener).  
 Delivered by: [`IlluminationAPI.add_led_listener`](#IlluminationAPI.add_led_listener).
 
 One LED address: the channel it lights, what it is doing, and its current.
@@ -10844,7 +10715,7 @@ One objective of the installation's catalog, read once at bring-up.
 - <a id="Objective.autofocus_half_range_um"></a>`autofocus_half_range_um`: `float` -- How far, in um, autofocus searches either side of where it starts.
 - <a id="Objective.autofocus_step_max_um"></a>`autofocus_step_max_um`: `float` -- The Z step, in um, autofocus starts at.
 - <a id="Objective.autofocus_step_min_um"></a>`autofocus_step_min_um`: `float` -- The Z step, in um, autofocus refines down to.
-- <a id="Objective.depth_of_field_um"></a>`depth_of_field_um`: `float` -- The objective's depth of field, in um; only the simulated camera reads it, for how fast its focus falls off.
+- <a id="Objective.depth_of_field_um"></a>`depth_of_field_um`: `float` -- The objective's depth of field, in um, as the catalog states it.
 - <a id="Objective.description"></a>`description`: `str` -- The objective's full name, for a person to read (`'1.25x Plan Apochromat Olympus'`).
 - <a id="Objective.focal_length_mm"></a>`focal_length_mm`: `float` -- The objective's focal length, in mm; with the tube lens's, it sets the size of an image's pixel.
 - <a id="Objective.focus_peak_fwhm_dense_um"></a>`focus_peak_fwhm_dense_um`: `float | None = None` -- The objective's measured focus-peak width (full width at half maximum), in um; None until it has been measured.
@@ -10855,7 +10726,7 @@ One objective of the installation's catalog, read once at bring-up.
 - <a id="Objective.jog_z_fine_um"></a>`jog_z_fine_um`: `float` -- The distance, in um, a fine Z jog moves.
 - <a id="Objective.magnification"></a>`magnification`: `float` -- The objective's nominal magnification (`10` for a 10x objective).
 - <a id="Objective.manufacturer"></a>`manufacturer`: `str` -- Who makes the glass; the catalog lists each maker's objectives together (`Lumascope.all_objectives`).
-- <a id="Objective.numerical_aperture"></a>`numerical_aperture`: `float` -- The objective's numerical aperture, written into a saved file's metadata.
+- <a id="Objective.numerical_aperture"></a>`numerical_aperture`: `float` -- The objective's numerical aperture, written into a saved file's metadata; the simulated camera's focus falls off by it.
 - <a id="Objective.short_name"></a>`short_name`: `str` -- The token step and file names carry, derived from the id alone (`'10xOly'` for `'10x Oly'`).
 - <a id="Objective.working_distance_mm"></a>`working_distance_mm`: `float` -- The objective's working distance, in mm, written into a saved file's metadata.
 
@@ -11093,8 +10964,9 @@ One part of the scope at bring-up.
 ## `lumascope.PlateLocation`
 
 A record ([`to_dict()`](#to_dict)).  
-Returned by: [`MotionAPI.move_to_plate_nearest`](#MotionAPI.move_to_plate_nearest), [`MotionAPI.start_move_to_plate_nearest`](#MotionAPI.start_move_to_plate_nearest), [`RuntimeState.frame_point_plate`](#RuntimeState.frame_point_plate), [`RuntimeState.stage_to_plate`](#RuntimeState.stage_to_plate), [`ScopeSession.bookmark`](#ScopeSession.bookmark), [`ScopeSession.plate_position`](#ScopeSession.plate_position), [`ScopeSession.save_bookmark`](#ScopeSession.save_bookmark).  
-Taken by: [`MotionAPI.move_to_plate`](#MotionAPI.move_to_plate), [`MotionAPI.move_to_plate_nearest`](#MotionAPI.move_to_plate_nearest), [`MotionAPI.start_move_to_plate`](#MotionAPI.start_move_to_plate), [`MotionAPI.start_move_to_plate_nearest`](#MotionAPI.start_move_to_plate_nearest), [`ProtocolRunner.run_single_scan`](#ProtocolRunner.run_single_scan), [`ProtocolRunner.start_single_scan`](#ProtocolRunner.start_single_scan), [`ScopeSession.add_step`](#ScopeSession.add_step).
+Returned by: [`MotionAPI.move_to_plate_nearest`](#MotionAPI.move_to_plate_nearest), [`MotionAPI.start_move_to_plate_nearest`](#MotionAPI.start_move_to_plate_nearest), [`RuntimeState.stage_to_plate`](#RuntimeState.stage_to_plate), [`ScopeSession.bookmark`](#ScopeSession.bookmark), [`ScopeSession.plate_position`](#ScopeSession.plate_position), [`ScopeSession.save_bookmark`](#ScopeSession.save_bookmark).  
+Held in: [`FramePointPlate.location`](#FramePointPlate.location).  
+Taken by: [`MotionAPI.move_to_plate`](#MotionAPI.move_to_plate), [`MotionAPI.move_to_plate_nearest`](#MotionAPI.move_to_plate_nearest), [`MotionAPI.start_move_to_plate`](#MotionAPI.start_move_to_plate), [`MotionAPI.start_move_to_plate_nearest`](#MotionAPI.start_move_to_plate_nearest), [`ScopeSession.add_step`](#ScopeSession.add_step).
 
 A place on a plate, focus included: X and Y in mm on the plate, Z in um.
 
@@ -11221,14 +11093,15 @@ A loaded plugin, for health reports.
 ## `lumascope.PositionChanged`
 
 A record ([`to_dict()`](#to_dict)).  
+Handed to a callback of: [`MotionAPI.remove_position_listener`](#MotionAPI.remove_position_listener).  
 Delivered by: [`MotionAPI.add_position_listener`](#MotionAPI.add_position_listener).
 
 A position event: a stage axis, and its state and position as `axis_positions` answers.
 
 **Fields**
 
-- <a id="PositionChanged.at"></a>`at`: `AxisPosition` -- Its state and position after the change.
 - <a id="PositionChanged.axis"></a>`axis`: `StageAxis` -- The stage axis that changed: X, Y or Z.
+- <a id="PositionChanged.axis_position"></a>`axis_position`: `AxisPosition` -- Its state and position after the change.
 
 <a id="PostProcessingRegistry"></a>
 ## `lumascope.PostProcessingRegistry`
@@ -11345,7 +11218,7 @@ Another program's share of the CPU over the startup.
 
 A wire client holds one as a handle: `/api/v1/handles/Protocol/{handle_id}/`.  
 Returned by: [`ScopeSession.create_empty_protocol`](#ScopeSession.create_empty_protocol), [`ScopeSession.load_protocol`](#ScopeSession.load_protocol), [`ScopeSession.new_protocol`](#ScopeSession.new_protocol).  
-Held in: [`RunEnded.protocol`](#RunEnded.protocol), [`RunEvents.run_ended`](#RunEvents.run_ended).  
+Held in: [`RunEnded.protocol`](#RunEnded.protocol).  
 Taken by: [`ProtocolRunner.run_autofocus_all_steps`](#ProtocolRunner.run_autofocus_all_steps), [`ProtocolRunner.run_protocol`](#ProtocolRunner.run_protocol), [`ProtocolRunner.run_single_scan`](#ProtocolRunner.run_single_scan), [`ProtocolRunner.start_autofocus_all_steps`](#ProtocolRunner.start_autofocus_all_steps), [`ProtocolRunner.start_protocol`](#ProtocolRunner.start_protocol), [`ProtocolRunner.start_single_scan`](#ProtocolRunner.start_single_scan), [`ScopeSession.add_step`](#ScopeSession.add_step), [`ScopeSession.apply_focus_to_channel_steps`](#ScopeSession.apply_focus_to_channel_steps), [`ScopeSession.apply_tiling`](#ScopeSession.apply_tiling), [`ScopeSession.apply_zstacking`](#ScopeSession.apply_zstacking), [`ScopeSession.delete_step`](#ScopeSession.delete_step), [`ScopeSession.go_to_step`](#ScopeSession.go_to_step), [`ScopeSession.point_steps_at_turret_slot`](#ScopeSession.point_steps_at_turret_slot), [`ScopeSession.protocol_size_advisory`](#ScopeSession.protocol_size_advisory), [`ScopeSession.rename_step`](#ScopeSession.rename_step), [`ScopeSession.save_protocol`](#ScopeSession.save_protocol), [`ScopeSession.set_protocol_capture_root`](#ScopeSession.set_protocol_capture_root), [`ScopeSession.set_protocol_labware`](#ScopeSession.set_protocol_labware), [`ScopeSession.set_protocol_schedule`](#ScopeSession.set_protocol_schedule), [`ScopeSession.set_step_autofocus`](#ScopeSession.set_step_autofocus), [`ScopeSession.start_go_to_step`](#ScopeSession.start_go_to_step), [`ScopeSession.turret_slot_questions`](#ScopeSession.turret_slot_questions), [`ScopeSession.update_step`](#ScopeSession.update_step).
 
 A protocol: its steps, its plate and its schedule, and the file it is read from and written to.
@@ -11852,7 +11725,6 @@ def run_single_scan(
     parent_dir: FilePath | None = None,
     enable_image_saving: bool = True,
     events: RunEvents | None = None,
-    return_to_position: PlateLocation | None = None,
     timeout_s: float | None = None,
 ) -> RunOutcome
 ```
@@ -11870,7 +11742,6 @@ A run that ends any way returns its outcome, a stopped one included.
 - `parent_dir`: The folder the run's own folder is made in; None for `ProtocolData` under the live folder.
 - `enable_image_saving`: Whether the captured images are saved.
 - `events`: The run's event handlers (`RunEvents`); None for none.
-- `return_to_position`: Where to return once the scan ends, on the protocol's plate; an axis that is None is left where the scan left it. None returns nowhere.
 - `timeout_s`: How long to wait for the run to end, in seconds, from 0 to 30 days; None waits for its end.
 
 **Raises**
@@ -11915,7 +11786,6 @@ def run_zstack(
     sequence_name: str = 'zstack',
     parent_dir: FilePath | None = None,
     events: RunEvents | None = None,
-    return_to_start: bool = True,
     enable_image_saving: bool = True,
     timeout_s: float | None = None,
 ) -> RunOutcome
@@ -11933,7 +11803,6 @@ A run that ends any way returns its outcome, a stopped one included.
 - `sequence_name`: The name of the protocol file the run saves in its folder ('.tsv' added): a name, not a path.
 - `parent_dir`: The folder the run's own folder is made in; None for `Manual/Z-Stacks` under the live folder.
 - `events`: The run's event handlers (`RunEvents`); None for none.
-- `return_to_start`: Whether to put the stage back where the stack was centered when the run ends; a press of STOP (`stop_motion`) leaves it where it stopped.
 - `enable_image_saving`: Whether the slices are written.
 - `timeout_s`: How long to wait for the run to end, in seconds, from 0 to 30 days; None waits for its end.
 
@@ -12231,7 +12100,6 @@ def start_single_scan(
     parent_dir: FilePath | None = None,
     enable_image_saving: bool = True,
     events: RunEvents | None = None,
-    return_to_position: PlateLocation | None = None,
 ) -> Operation[RunOutcome]
 ```
 
@@ -12247,7 +12115,6 @@ Run a single scan through the protocol steps.
 - `parent_dir`: Parent directory for output (defaults to settings['live_folder']/ProtocolData)
 - `enable_image_saving`: Whether to save captured images
 - `events`: The run's event handlers (`RunEvents`); None for none.
-- `return_to_position`: Where to return once the scan ends, on the protocol's plate, since the run moves in its protocol's frame; an axis that is None is left where the scan left it. None returns nowhere.
 
 **Returns**
 
@@ -12255,8 +12122,7 @@ The run's operation. Its result() is the run's outcome -- the status, reason, ti
 
 **Raises**
 
-- `ProtocolRunRefusedError`: The run was refused before any state was committed; no operation is returned and no run is started; `'positions_outside_travel'` among the refusals, a step or `return_to_position` outside the stage's travel. Any run is refused for `'already_running'`, `'autofocus_running'`, `'camera_not_delivering'`, `'camera_not_streaming'`, `'camera_range_unread'`, `'capture_location_unusable'`, `'channel_unknown'`, `'disk_space_insufficient'`, `'empty_protocol'`, `'exclusive_activity_running'`, `'files_writing'`, `'files_writing_stalled'`, `'frame_size_unknown'`, `'lid_open_before_motion'`, `'not_connected'`, `'not_on_this_scope'`, `'objective_not_mounted'`, `'objectives_require_turret'`, `'position_unknown'`, `'positions_outside_travel'`, `'positions_unreachable'`, `'post_processing_running'`, `'recording_active'`, `'sequence_name_invalid'`, `'stage_unpowered_before_motion'`, `'step_position_missing'`, `'turret_objectives_unassigned'`, `'turret_slot_ambiguous'`, `'turret_slot_reassigned'` or `'validation_failed'`.
-- `ArgumentRefusedError`: `'not_a_number'`, an axis of `return_to_position` is NaN; no run is started.
+- `ProtocolRunRefusedError`: The run was refused before any state was committed; no operation is returned and no run is started; `'positions_outside_travel'` among the refusals, a step outside the stage's travel. Any run is refused for `'already_running'`, `'autofocus_running'`, `'camera_not_delivering'`, `'camera_not_streaming'`, `'camera_range_unread'`, `'capture_location_unusable'`, `'channel_unknown'`, `'disk_space_insufficient'`, `'empty_protocol'`, `'exclusive_activity_running'`, `'files_writing'`, `'files_writing_stalled'`, `'frame_size_unknown'`, `'lid_open_before_motion'`, `'not_connected'`, `'not_on_this_scope'`, `'objective_not_mounted'`, `'objectives_require_turret'`, `'position_unknown'`, `'positions_outside_travel'`, `'positions_unreachable'`, `'post_processing_running'`, `'recording_active'`, `'sequence_name_invalid'`, `'stage_unpowered_before_motion'`, `'step_position_missing'`, `'turret_objectives_unassigned'`, `'turret_slot_ambiguous'`, `'turret_slot_reassigned'` or `'validation_failed'`.
 - `HardwareCommandRefusedError`: `'not_connected'`, the motor controller is gone.
 - `RunCheckFailedError`: `'validation_crashed'`, the protocol's validation failed inside LumaViewPro.
 - `CameraReadFailedError`: `'camera_read_failed'`, the camera did not answer its grab state.
@@ -12285,7 +12151,6 @@ def start_zstack(
     sequence_name: str = 'zstack',
     parent_dir: FilePath | None = None,
     events: RunEvents | None = None,
-    return_to_start: bool = True,
     enable_image_saving: bool = True,
 ) -> Operation[RunOutcome]
 ```
@@ -12313,13 +12178,17 @@ and every slice is then placed around the focus it found. A
 protocol's z-stack whose channel autofocuses is focused that way
 (`add_step` with `use_zstacking=True`).
 
+When the run ends the stage is put back where the stack was
+centered, since a stack leaves Z at whichever end it finished on,
+which is not where the operator was looking; a press of STOP
+(`stop_motion`) leaves it where it stopped.
+
 **Args**
 
 - `channel`: Which channel to capture ('BF', 'Ex488', ...).
 - `sequence_name`: The name of the protocol file the run saves in its folder ('.tsv' added): a name, not a path.
 - `parent_dir`: Parent directory for output. Defaults to 'Manual/Z-Stacks' under the live folder, where LumaViewPro's window puts its z-stacks too.
 - `events`: The run's event handlers (`RunEvents`); None for none.
-- `return_to_start`: Whether to put the stage back where the stack was centered when the run ends; a press of STOP (`stop_motion`) leaves it where it stopped. On by default, because a stack leaves Z at whichever end it finished on, which is not where the operator was looking. A bool rather than a position, so a caller cannot hand back coordinates in a frame this run never used.
 - `enable_image_saving`: Whether the slices are written. On by default; off, the stack moves and captures and writes no file, to exercise the stage without filling the disk.
 
 **Returns**
@@ -12433,6 +12302,23 @@ live in one place.
 - <a id="Remedy.confirm_text"></a>`confirm_text`: `str` -- The words that take the remedy, naming what it costs.
 - <a id="Remedy.member"></a>`member`: `RemedyName` -- The remedy that answers the outcome, which the Session applies.
 
+<a id="RemedyAnswer"></a>
+## `lumascope.RemedyAnswer`
+
+A record ([`to_dict()`](#to_dict)).  
+Returned by: [`ScopeSession.apply_remedy`](#ScopeSession.apply_remedy).
+
+What a remedy taken through `ScopeSession.apply_remedy` answered.
+
+One record for every remedy, its own answer in its own field, so a
+remedy added later adds a field and changes no answer a caller reads.
+
+**Fields**
+
+- <a id="RemedyAnswer.images_given_up"></a>`images_given_up`: `int | None = None` -- `recover_file_writer`'s answer: how many of the run's images it gave up on; None for any other remedy.
+- <a id="RemedyAnswer.remedy"></a>`remedy`: `RemedyName` -- The remedy taken.
+- <a id="RemedyAnswer.usb_bindings"></a>`usb_bindings`: `tuple[UsbIdentityBindings, ...] | None = None` -- `repair_camera_driver`'s answer: the camera's USB identity bindings, read after the repair; None for any other remedy.
+
 <a id="RunEnded"></a>
 ## `lumascope.RunEnded`
 
@@ -12467,20 +12353,23 @@ run a `step_started` or `frame_captured` failure is logged, muted by
 the run's scope, and a `run_ended` or `files_written` failure is
 shown. No handler needs to guard itself.
 
-Each handler field declares its event's record (`ScanStarted`, ...), whose
-fields name the handler's arguments in order; a host that carries the
-event elsewhere builds the record from them.
+Each handler is called with one argument, its event's record, so a
+field the record gains later reaches every handler unchanged.
+
+Each handler field declares its event's record (`ScanStarted`, ...),
+the one argument its handler is handed; a host that carries the event
+elsewhere sends that record.
 
 **Fields**
 
-- <a id="RunEvents.files_written"></a>`files_written`: `Callable[[pathlib.Path | None, FilesOutcome], object] | None = None` -- `(run_dir, outcome)` once the run's last image write has landed: `outcome` is `FilesOutcome.WRITTEN`, or `INCOMPLETE` when some of its images are not on disk.
-- <a id="RunEvents.frame_captured"></a>`frame_captured`: `Callable[[np.ndarray, int, int, str], object] | None = None` -- `(image, frames_summed, frame_significant_bits, channel)` for each captured frame whose write was handed to the run's writer, once it was: the frame as the file gets it (a sum when summing), read-only, and the channel it was taken for. Delivered on the run's own thread, which waits for it, so it must not block; a GUI renders and shows it.
+- <a id="RunEvents.files_written"></a>`files_written`: `Callable[[FilesWritten], object] | None = None` -- Handed a `FilesWritten` once the run's last image write has landed.
+- <a id="RunEvents.frame_captured"></a>`frame_captured`: `Callable[[FrameCaptured], object] | None = None` -- Handed a `FrameCaptured` for each captured frame whose write was handed to the run's writer, once it was. Delivered on the run's own thread, which waits for it, so it must not block; a GUI renders and shows it.
 - <a id="RunEvents.on_ui_thread"></a>`on_ui_thread`: `bool = False` -- Whether the handlers above but `frame_captured` run on the UI dispatcher's thread. A GUI sets it for handlers that draw; the default runs each on the sending thread.
-- <a id="RunEvents.run_ended"></a>`run_ended`: `Callable[[RunOutcome, pathlib.Path | None, Protocol], object] | None = None` -- `(outcome, run_dir, protocol)` once the run has let go of the scope and its outcome has settled: for every run at the release, for a composite once its merge settles, which may be before or after its `files_written`. `run_dir` is None for a run that saved nothing.
-- <a id="RunEvents.scan_ended"></a>`scan_ended`: `Callable[[int, int, float | None], object] | None = None` -- `(scan_index, scans_remaining, period_s)` as a scan ends, a stopped one included: how many remain after it.
-- <a id="RunEvents.scan_started"></a>`scan_started`: `Callable[[int, int, float | None], object] | None = None` -- `(scan_index, scans_remaining, period_s)` as a scan begins: the scan's index from 0, how many scans remain with this one, and the run's period in seconds, None for a run of one scan.
-- <a id="RunEvents.step_started"></a>`step_started`: `Callable[[int], object] | None = None` -- `(step_index)` as each step begins, step 0 included, the index read at the step.
-- <a id="RunEvents.video_progress"></a>`video_progress`: `Callable[[VideoProgress], object] | None = None` -- `(progress)`, a `VideoProgress`, as a video step records and writes.
+- <a id="RunEvents.run_ended"></a>`run_ended`: `Callable[[RunEnded], object] | None = None` -- Handed a `RunEnded` once the run has let go of the scope and its outcome has settled: for every run at the release, for a composite once its merge settles, which may be before or after its `files_written`.
+- <a id="RunEvents.scan_ended"></a>`scan_ended`: `Callable[[ScanEnded], object] | None = None` -- Handed a `ScanEnded` as a scan ends, a stopped one included.
+- <a id="RunEvents.scan_started"></a>`scan_started`: `Callable[[ScanStarted], object] | None = None` -- Handed a `ScanStarted` as a scan begins.
+- <a id="RunEvents.step_started"></a>`step_started`: `Callable[[StepStarted], object] | None = None` -- Handed a `StepStarted` as each step begins, step 0 included.
+- <a id="RunEvents.video_progress"></a>`video_progress`: `Callable[[VideoProgress], object] | None = None` -- Handed a `VideoProgress` as a video step records and writes.
 
 <a id="RunFiles"></a>
 ## `lumascope.RunFiles`
@@ -12504,7 +12393,7 @@ The run's batch's own account, read when it completed.
 
 A record ([`to_dict()`](#to_dict)).  
 Returned by: [`ProtocolRunner.run_autofocus`](#ProtocolRunner.run_autofocus), [`ProtocolRunner.run_autofocus_all_steps`](#ProtocolRunner.run_autofocus_all_steps), [`ProtocolRunner.run_composite`](#ProtocolRunner.run_composite), [`ProtocolRunner.run_protocol`](#ProtocolRunner.run_protocol), [`ProtocolRunner.run_single_scan`](#ProtocolRunner.run_single_scan), [`ProtocolRunner.run_zstack`](#ProtocolRunner.run_zstack), [`ProtocolRunner.start_autofocus`](#ProtocolRunner.start_autofocus), [`ProtocolRunner.start_autofocus_all_steps`](#ProtocolRunner.start_autofocus_all_steps), [`ProtocolRunner.start_composite`](#ProtocolRunner.start_composite), [`ProtocolRunner.start_protocol`](#ProtocolRunner.start_protocol), [`ProtocolRunner.start_single_scan`](#ProtocolRunner.start_single_scan), [`ProtocolRunner.start_zstack`](#ProtocolRunner.start_zstack), [`ScopeSession.last_run`](#ScopeSession.last_run).  
-Held in: [`RunEnded.outcome`](#RunEnded.outcome), [`RunEvents.run_ended`](#RunEvents.run_ended).
+Held in: [`RunEnded.outcome`](#RunEnded.outcome).
 
 How a run ended, and what it produced.
 
@@ -12695,12 +12584,12 @@ gain its pixels were made at.
 **Fields**
 
 - <a id="SensorExposure.black_level"></a>`black_level`: `float` -- The black level applied.
-- <a id="SensorExposure.depth_of_field_um"></a>`depth_of_field_um`: `float | None` -- The objective's depth of field the frame was focused through; None when no objective is known.
 - <a id="SensorExposure.exposure_ms"></a>`exposure_ms`: `float` -- The exposure applied.
 - <a id="SensorExposure.frame_id"></a>`frame_id`: `int` -- The camera's frame counter, as the frame's `FrameID` chunk carries it.
 - <a id="SensorExposure.gain_db"></a>`gain_db`: `float` -- The gain applied.
 - <a id="SensorExposure.illumination_ma"></a>`illumination_ma`: `float` -- The LED current lighting the sample, summed over the lit addresses; 0 for an unlit field.
 - <a id="SensorExposure.light"></a>`light`: `float` -- The light on the sample per second of exposure at unity gain: every lit channel's and the light from outside the scope; 0 for an unlit field. In the simulator's own scale: the exposure in s, times the gain as a factor, times this is the frame's brightness, 1.0 the specimen at its own gray levels.
+- <a id="SensorExposure.numerical_aperture"></a>`numerical_aperture`: `float | None` -- The numerical aperture of the objective the frame was focused through; None when no objective is known.
 - <a id="SensorExposure.outside_light_ma"></a>`outside_light_ma`: `float` -- The light from outside the scope on the sample, as the camera's reference LED lit at this current would make it; 0 when there is none (`SimulationAPI.light_outside`).
 - <a id="SensorExposure.pixel_size_um"></a>`pixel_size_um`: `float | None` -- The objective's image scale the frame was drawn at, micrometers of stage per sensor pixel at binning 1; None when no objective or no optics are known, and the frame is drawn at the scene's nominal scale.
 - <a id="SensorExposure.started_ticks"></a>`started_ticks`: `int` -- The camera's clock when the exposure started, as the frame's `Timestamp` chunk carries it.
@@ -12727,7 +12616,7 @@ it served and the host shuts its session down itself.
 | [`close`](#Server.close) | Close the server and, through the host's shutdown, the session; return once it has stopped. |
 | [`reach`](#Server.reach) | How a client reaches it: the address and port it is bound on, and whom it admits. |
 | [`refuse_calls`](#Server.refuse_calls) | Refuse every member asked from now on (`session_closing`); the host's close follows. |
-| [`run`](#Server.run) | Serve on this thread until the close: SIGINT, SIGTERM or `close()`. |
+| [`run`](#Server.run) | Serve on this thread until the close: SIGINT, SIGTERM or `close()`, on the sockets `build_server` bound. |
 
 **Fields**
 
@@ -12791,22 +12680,19 @@ lands in between.
 ### `Server.run`
 
 ```python
-def run(self, sockets: list[socket.socket] | None = None) -> None
+def run(self) -> None
 ```
 
 Marks: in-process.  
 Raises nothing.
 
-Serve on this thread until the close: SIGINT, SIGTERM or `close()`.
-
-**Args**
-
-- `sockets`: The sockets to serve on; None (the default) serves on the ones `build_server` bound.
+Serve on this thread until the close: SIGINT, SIGTERM or `close()`, on the sockets `build_server` bound.
 
 <a id="SettingsChanged"></a>
 ## `lumascope.SettingsChanged`
 
 A record ([`to_dict()`](#to_dict)).  
+Handed to a callback of: [`ScopeSession.remove_settings_listener`](#ScopeSession.remove_settings_listener).  
 Delivered by: [`ScopeSession.add_settings_listener`](#ScopeSession.add_settings_listener).
 
 Settings one write stored, told once the write has finished.
@@ -12836,6 +12722,7 @@ save over the file until the person decides what happens to it.
 
 A record ([`to_dict()`](#to_dict)).  
 Returned by: [`ScopeSession.light_shown_channel`](#ScopeSession.light_shown_channel), [`ScopeSession.show_channel`](#ScopeSession.show_channel), [`ScopeSession.shown_channel`](#ScopeSession.shown_channel).  
+Handed to a callback of: [`ScopeSession.remove_shown_channel_listener`](#ScopeSession.remove_shown_channel_listener).  
 Delivered by: [`ScopeSession.add_shown_channel_listener`](#ScopeSession.add_shown_channel_listener).
 
 The channel the scope shows: the channel whose camera settings are on
@@ -13225,19 +13112,6 @@ mode stays saved.
 - <a id="Substitution.setting"></a>`setting`: `str` -- What was substituted: `'binning'`, `'frame'`, or the settings path of a camera feature the camera lacks (`'camera.high_conversion_gain'`, `'camera.line_noise_reduction'`).
 - <a id="Substitution.used"></a>`used`: `SettingValue` -- The value bring-up ran with in its place: the camera's binning factor, the fitted frame's (width, height), or False.
 
-<a id="SumProgress"></a>
-## `lumascope.SumProgress`
-
-A record ([`to_dict()`](#to_dict)).  
-Handed to a callback of: [`ScopeSession.capture_still`](#ScopeSession.capture_still).
-
-How far a sum has got: handed to `sum_iteration_callback` after each frame it keeps.
-
-**Fields**
-
-- <a id="SumProgress.kept"></a>`kept`: `int` -- The frames kept so far, from 1. A change that lands while the sum is taken (a gain, a light, a move) starts the sum again, and `kept` again from 1, so it never runs past `of`.
-- <a id="SumProgress.of"></a>`of`: `int` -- The frames the sum takes.
-
 <a id="SupportReportSaved"></a>
 ## `lumascope.SupportReportSaved`
 
@@ -13297,13 +13171,14 @@ The tiling grids an installation offers.
 ## `lumascope.TurretChanged`
 
 A record ([`to_dict()`](#to_dict)).  
+Handed to a callback of: [`MotionAPI.remove_turret_listener`](#MotionAPI.remove_turret_listener).  
 Delivered by: [`MotionAPI.add_turret_listener`](#MotionAPI.add_turret_listener).
 
 A turret event: its state and slot as `turret_status` answers.
 
 **Fields**
 
-- <a id="TurretChanged.at"></a>`at`: `TurretStatus` -- The turret's state and slot after the change.
+- <a id="TurretChanged.status"></a>`status`: `TurretStatus` -- The turret's state and slot after the change.
 
 <a id="TurretSlotQuestion"></a>
 ## `lumascope.TurretSlotQuestion`
@@ -13333,8 +13208,7 @@ to one of these steps are refused.
 
 A record ([`to_dict()`](#to_dict)).  
 Returned by: [`MotionAPI.turret_status`](#MotionAPI.turret_status).  
-Held in: [`Status.turret`](#Status.turret), [`TurretChanged.at`](#TurretChanged.at).  
-Handed to a callback of: [`MotionAPI.add_turret_listener`](#MotionAPI.add_turret_listener), [`MotionAPI.remove_turret_listener`](#MotionAPI.remove_turret_listener).
+Held in: [`Status.turret`](#Status.turret), [`TurretChanged.status`](#TurretChanged.status).
 
 The turret's state and the slot in the light path, read together.
 
@@ -13504,7 +13378,7 @@ One device of a USB identity and the driver Windows has bound to it.
 ## `lumascope.UsbIdentityBindings`
 
 A record ([`to_dict()`](#to_dict)).  
-Returned by: [`ScopeSession.apply_remedy`](#ScopeSession.apply_remedy).
+Held in: [`RemedyAnswer.usb_bindings`](#RemedyAnswer.usb_bindings).
 
 A USB identity of a Lumascope Classic and each of its devices' drivers.
 
@@ -13846,7 +13720,7 @@ Which host a call came through.
 ### `lumascope.CameraAutoMode`
 
 Returned by: [`CameraAPI.auto_exposure`](#CameraAPI.auto_exposure), [`CameraAPI.auto_gain`](#CameraAPI.auto_gain).  
-Taken by: [`CameraAPI.apply`](#CameraAPI.apply), [`CameraAPI.set_auto_exposure`](#CameraAPI.set_auto_exposure), [`CameraAPI.set_auto_gain`](#CameraAPI.set_auto_gain).
+Taken by: [`CameraAPI.set_auto_exposure`](#CameraAPI.set_auto_exposure), [`CameraAPI.set_auto_gain`](#CameraAPI.set_auto_gain).
 
 What one of the camera's auto loops is doing, as the camera reports it.
 
@@ -13973,7 +13847,7 @@ What a live-folder listing's entry is.
 <a id="FilesOutcome"></a>
 ### `lumascope.FilesOutcome`
 
-Held in: [`FilesWritten.outcome`](#FilesWritten.outcome), [`RunEvents.files_written`](#RunEvents.files_written), [`RunFiles.outcome`](#RunFiles.outcome).
+Held in: [`FilesWritten.outcome`](#FilesWritten.outcome), [`RunFiles.outcome`](#RunFiles.outcome).
 
 What became of a run's images once its writes are done.
 
@@ -14001,7 +13875,7 @@ A chunk the simulated camera's frames carry, which a fault can withhold.
 
 Returned by: [`ImagingAPI.recorded_changes`](#ImagingAPI.recorded_changes).  
 Held in: [`CaptureFailedError.source`](#CaptureFailedError.source), [`Change.source`](#Change.source), [`ScopeCapabilities.frame_rules`](#ScopeCapabilities.frame_rules).  
-Taken by: [`ImagingAPI.changes_in_force`](#ImagingAPI.changes_in_force), [`ScopeSession.capture_still`](#ScopeSession.capture_still).
+Taken by: [`ImagingAPI.changes_in_force`](#ImagingAPI.changes_in_force).
 
 What changed, for a capture to wait out.
 
@@ -14066,8 +13940,7 @@ How a home fails, as the EL-0940 firmware's simulated hardware takes it.
 <a id="HomeTarget"></a>
 ### `lumascope.HomeTarget`
 
-Taken by: [`MotionAPI.home`](#MotionAPI.home), [`MotionAPI.start_home`](#MotionAPI.start_home).  
-Handed to a callback of: [`ScopeSession.run_application_session`](#ScopeSession.run_application_session), [`ScopeSession.start_application_session`](#ScopeSession.start_application_session).
+Taken by: [`MotionAPI.home`](#MotionAPI.home), [`MotionAPI.start_home`](#MotionAPI.start_home).
 
 What a home takes: Z, the turret, or every axis the board has.
 
@@ -14140,8 +14013,7 @@ all (the FX2's LED peripheral) answers None.
 <a id="LedState"></a>
 ### `lumascope.LedState`
 
-Held in: [`LedReading.state`](#LedReading.state).  
-Handed to a callback of: [`IlluminationAPI.add_led_listener`](#IlluminationAPI.add_led_listener), [`IlluminationAPI.remove_led_listener`](#IlluminationAPI.remove_led_listener).
+Held in: [`LedReading.state`](#LedReading.state).
 
 What an LED address is doing, as far as the API can vouch for it.
 
@@ -14403,7 +14275,7 @@ itself: a REST problem carries it as `cause`.
 <a id="RemedyName"></a>
 ### `lumascope.RemedyName`
 
-Held in: [`Remedy.member`](#Remedy.member).  
+Held in: [`Remedy.member`](#Remedy.member), [`RemedyAnswer.remedy`](#RemedyAnswer.remedy).  
 Taken by: [`ScopeSession.apply_remedy`](#ScopeSession.apply_remedy).
 
 The remedies an outcome can name, each one the Session applies (`ScopeSession.apply_remedy`).
@@ -14524,8 +14396,7 @@ The slide a simulated scope is brought up with.
 
 Returned by: [`MotionAPI.axis_positions`](#MotionAPI.axis_positions), [`MotionAPI.positions_to_keep`](#MotionAPI.positions_to_keep), [`MotionAPI.target_positions`](#MotionAPI.target_positions).  
 Held in: [`MissingPart.axis`](#MissingPart.axis), [`PositionChanged.axis`](#PositionChanged.axis), [`Status.axes`](#Status.axes).  
-Taken by: [`MotionAPI.jog_step_um`](#MotionAPI.jog_step_um), [`MotionAPI.positions_to_keep`](#MotionAPI.positions_to_keep), [`MotionAPI.start_jog`](#MotionAPI.start_jog), [`ScopeSession.save_bookmark`](#ScopeSession.save_bookmark), [`ScopeSession.start_go_to_bookmark`](#ScopeSession.start_go_to_bookmark).  
-Handed to a callback of: [`MotionAPI.add_position_listener`](#MotionAPI.add_position_listener), [`MotionAPI.remove_position_listener`](#MotionAPI.remove_position_listener).
+Taken by: [`MotionAPI.jog_step_um`](#MotionAPI.jog_step_um), [`MotionAPI.positions_to_keep`](#MotionAPI.positions_to_keep), [`MotionAPI.start_jog`](#MotionAPI.start_jog), [`ScopeSession.save_bookmark`](#ScopeSession.save_bookmark), [`ScopeSession.start_go_to_bookmark`](#ScopeSession.start_go_to_bookmark).
 
 A stage axis, X, Y or Z: an axis with a position in um.
 
@@ -14905,7 +14776,7 @@ Reason `axis_moving`: cause state, REST 409.
 ### `lumascope.AxisStateUnknownError`
 
 A refusal; bases `Refusal`, `Exception`.  
-Returned by: [`RuntimeState.frame_point_plate`](#RuntimeState.frame_point_plate).
+Held in: [`FramePointPlate.location`](#FramePointPlate.location).
 
 An axis whose position is not known was asked to move, or to be recorded.
 
@@ -15451,8 +15322,7 @@ Reason `frame_depth_exceeded`: no cause, REST 500.
 ### `lumascope.HardwareCommandRefusedError`
 
 A refusal; bases `Refusal`, `Exception`.  
-Returned by: [`RuntimeState.frame_point_plate`](#RuntimeState.frame_point_plate).  
-Held in: [`OpticsStatus.field_of_view`](#OpticsStatus.field_of_view).
+Held in: [`FramePointPlate.location`](#FramePointPlate.location), [`OpticsStatus.field_of_view`](#OpticsStatus.field_of_view).
 
 A hardware command was refused: something else has the scope, the lane is closed, or nothing is connected to take it.
 
@@ -15866,8 +15736,7 @@ it to None.
 ### `lumascope.ObjectiveUnknownError`
 
 A refusal; bases `Refusal`, `ConfigError`.  
-Returned by: [`RuntimeState.frame_point_plate`](#RuntimeState.frame_point_plate).  
-Held in: [`OpticsStatus.field_of_view`](#OpticsStatus.field_of_view), [`OpticsStatus.objective`](#OpticsStatus.objective).
+Held in: [`FramePointPlate.location`](#FramePointPlate.location), [`OpticsStatus.field_of_view`](#OpticsStatus.field_of_view), [`OpticsStatus.objective`](#OpticsStatus.objective).
 
 No one can say which objective is in the light path.
 
@@ -15917,8 +15786,7 @@ Reason `still_running`: cause state, REST 409.
 ### `lumascope.PixelSizeUnknownError`
 
 A refusal; bases `Refusal`, `Exception`.  
-Returned by: [`RuntimeState.frame_point_plate`](#RuntimeState.frame_point_plate).  
-Held in: [`OpticsStatus.field_of_view`](#OpticsStatus.field_of_view).
+Held in: [`FramePointPlate.location`](#FramePointPlate.location), [`OpticsStatus.field_of_view`](#OpticsStatus.field_of_view).
 
 The objective is known and a camera is connected, but no distance on the sample can be measured.
 
@@ -17028,10 +16896,7 @@ Each member's route. The server's own (jobs, handles, events, the live view, fil
 | `POST` | `/api/v1/load_protocol` | [`ScopeSession.load_protocol`](#ScopeSession.load_protocol) |
 | `POST` | `/api/v1/manual_capture/start_save_still` | [`ManualCaptureController.start_save_still`](#ManualCaptureController.start_save_still) |
 | `GET` | `/api/v1/manual_recording/elapsed_s` | [`ManualRecordingController.elapsed_s`](#ManualRecordingController.elapsed_s) |
-| `GET` | `/api/v1/manual_recording/is_draining` | [`ManualRecordingController.is_draining`](#ManualRecordingController.is_draining) |
 | `GET` | `/api/v1/manual_recording/is_recording` | [`ManualRecordingController.is_recording`](#ManualRecordingController.is_recording) |
-| `GET` | `/api/v1/manual_recording/pending_writes` | [`ManualRecordingController.pending_writes`](#ManualRecordingController.pending_writes) |
-| `GET` | `/api/v1/manual_recording/recording_dir` | [`ManualRecordingController.recording_dir`](#ManualRecordingController.recording_dir) |
 | `POST` | `/api/v1/manual_recording/start` | [`ManualRecordingController.start`](#ManualRecordingController.start) |
 | `POST` | `/api/v1/manual_recording/stop` | [`ManualRecordingController.stop`](#ManualRecordingController.stop) |
 | `GET` | `/api/v1/model_at_next_start` | [`ScopeSession.model_at_next_start`](#ScopeSession.model_at_next_start) |
@@ -17066,7 +16931,6 @@ Each member's route. The server's own (jobs, handles, events, the live view, fil
 | `GET` | `/api/v1/scope/camera/applied_auto_gain_for` | [`CameraAPI.applied_auto_gain_for`](#CameraAPI.applied_auto_gain_for) |
 | `GET` | `/api/v1/scope/camera/applied_exposure_ms_for` | [`CameraAPI.applied_exposure_ms_for`](#CameraAPI.applied_exposure_ms_for) |
 | `GET` | `/api/v1/scope/camera/applied_gain_db_for` | [`CameraAPI.applied_gain_db_for`](#CameraAPI.applied_gain_db_for) |
-| `POST` | `/api/v1/scope/camera/apply` | [`CameraAPI.apply`](#CameraAPI.apply) |
 | `GET` | `/api/v1/scope/camera/auto_exposure` | [`CameraAPI.auto_exposure`](#CameraAPI.auto_exposure) |
 | `PUT` | `/api/v1/scope/camera/auto_exposure` | [`CameraAPI.set_auto_exposure`](#CameraAPI.set_auto_exposure) |
 | `GET` | `/api/v1/scope/camera/auto_gain` | [`CameraAPI.auto_gain`](#CameraAPI.auto_gain) |
@@ -17204,12 +17068,12 @@ Each member's route. The server's own (jobs, handles, events, the live view, fil
 
 How a listener is registered is in [Events and listeners](guide/python.md#events-and-listeners), and how REST carries an event in [The event stream](guide/rest.md#the-event-stream).
 
-Each event, the member or `RunEvents` field that delivers it, its record (whose fields are the callback's arguments, in order), and what carries it to a REST client.
+Each event, the member or `RunEvents` field that delivers it, its record (the one argument its callback is handed; the status listener's is handed none and reads `status`), and what carries it to a REST client.
 
 | Event | Delivered by | Record | Over REST |
 |---|---|---|---|
 | `files_written` | [`RunEvents.files_written`](#RunEvents.files_written) | [`FilesWritten`](#FilesWritten) | event stream |
-| `frame` | [`ImagingAPI.add_frame_listener`](#ImagingAPI.add_frame_listener) | [`FrameDelivered`](#FrameDelivered) | live view ([The live view and files](guide/rest.md#the-live-view-and-files)) |
+| `frame` | [`ImagingAPI.add_frame_listener`](#ImagingAPI.add_frame_listener) | [`Frame`](#Frame) | live view ([The live view and files](guide/rest.md#the-live-view-and-files)) |
 | `frame_captured` | [`RunEvents.frame_captured`](#RunEvents.frame_captured) | [`FrameCaptured`](#FrameCaptured) | not sent; a run's images are its files ([The live view and files](guide/rest.md#the-live-view-and-files)) |
 | `led` | [`IlluminationAPI.add_led_listener`](#IlluminationAPI.add_led_listener) | [`LedReading`](#LedReading) | event stream |
 | `outcome` | [`ScopeSession.add_outcome_listener`](#ScopeSession.add_outcome_listener) | [`Notification`](#Notification) | event stream |
@@ -17345,7 +17209,7 @@ Every setting a new install holds, by its path: its value on a new install, its 
 | <a id="setting.quick_enhance.sharpen_enabled"></a>`quick_enhance.sharpen_enabled` | `true` | bool | true or false | [`update_settings`](#ScopeSession.update_settings) | Quick Enhance sharpens the signal with an unsharp mask, leaving the background as it is. |
 | <a id="setting.video_recording_format"></a>`video_recording_format` | `"mp4"` | string | one of `mp4`, `frames`, `hyperstack` | [`update_settings`](#ScopeSession.update_settings) | How a recording, manual or a run's, is saved: `mp4` one video; `frames` a folder of frame files and their manifest; `hyperstack` the frames and an OME-TIFF hyperstack built from them. |
 | <a id="setting.motion.acceleration_max_pct"></a>`motion.acceleration_max_pct` | `100` | number | a whole number between 1 and 100 | the application hosting the scope only | -- |
-| <a id="setting.motion.restore_after_home"></a>`motion.restore_after_home` | `false` | bool | true or false | [`update_settings`](#ScopeSession.update_settings) | A home puts the turret back on its slot and Z at its target, each when its position was known before the home; X and Y are never put back. Read when a home names no `put_back`. |
+| <a id="setting.motion.restore_after_home"></a>`motion.restore_after_home` | `false` | bool | true or false | [`update_settings`](#ScopeSession.update_settings) | A home puts the turret back on its slot and Z at its target, each when its position was known before the home; X and Y are never put back. Read when a home names no `restore`. |
 | <a id="setting.video.max_fps"></a>`video.max_fps` | `0` | number | between 0 and 200 | [`update_settings`](#ScopeSession.update_settings) | The highest rate a recording, manual or a run's, samples at, in frames per second; 0 keeps every frame the camera delivers. |
 | <a id="setting.video.max_duration_s"></a>`video.max_duration_s` | `300` | number | between 1 and 3600 | [`update_settings`](#ScopeSession.update_settings) | How long a manual recording runs before it stops, in seconds; a run's recording takes its step's own. |
 | <a id="setting.video.timestamp_overlay"></a>`video.timestamp_overlay` | `true` | bool | true or false | [`update_settings`](#ScopeSession.update_settings) | Each frame's time burned into a recording saved as MP4, manual or a run's; frames saved as files carry none. |

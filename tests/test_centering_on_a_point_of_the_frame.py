@@ -205,7 +205,7 @@ def test_centering_on_a_point_of_the_api_s_frame_brings_what_was_there_to_the_ce
 def test_the_plate_position_of_a_point_is_where_centering_on_it_brings_the_stage(turret_session):
     scope = turret_session.scope
 
-    read = scope.runtime_state.frame_point_plate(0.75, 0.3)
+    read = scope.runtime_state.frame_point_plate(0.75, 0.3).location
     scope.motion.start_center_on(0.75, 0.3).result()
     x, y = _xy(scope.motion)
     reached = scope.runtime_state.stage_to_plate(x, y)
@@ -244,15 +244,15 @@ def test_a_point_reads_a_plate_position_after_a_binning_change_before_a_new_fram
     scope = turret_session.scope
     scope.camera.set_binning(2)
 
-    assert isinstance(scope.runtime_state.frame_point_plate(0.99, 0.01), PlateLocation)
+    assert isinstance(scope.runtime_state.frame_point_plate(0.99, 0.01).location, PlateLocation)
 
 
 def test_the_point_at_the_frame_centre_is_where_the_stage_is(turret_session):
     scope = turret_session.scope
     stage = scope.motion.axis_positions
 
-    assert scope.runtime_state.frame_point_plate(0.5, 0.5) == scope.runtime_state.stage_to_plate(
-        stage['X'].position_um, stage['Y'].position_um
+    assert scope.runtime_state.frame_point_plate(0.5, 0.5).location == (
+        scope.runtime_state.stage_to_plate(stage['X'].position_um, stage['Y'].position_um)
     )
 
 
@@ -265,10 +265,27 @@ def test_a_point_on_a_stage_whose_x_and_y_are_not_known_answers_their_refusal(si
     """Unhomed, every axis is UNKNOWN while the position cache still answers
     its seed: the answer names X and Y, never a position converted from a
     stage position nobody established, and is raised to no one."""
-    answer = sim_session.scope.runtime_state.frame_point_plate(0.5, 0.5)
+    answer = sim_session.scope.runtime_state.frame_point_plate(0.5, 0.5).location
 
     assert _refusal(answer) == ('AxisStateUnknownError', 'position_unknown')
     assert set(answer.axes_without_position) == {'X', 'Y'}
+
+
+def test_over_rest_an_unknown_plate_position_is_the_records_refusal(sim_session):
+    """One answer shape on the wire, as ``optics_status``'s: the record, its
+    ``location`` the refusal with its published fields."""
+    from fastapi.testclient import TestClient
+
+    from _lumascope.rest.app import build_app
+
+    with TestClient(build_app(sim_session)) as client:
+        answer = client.get(
+            '/api/v1/scope/runtime_state/frame_point_plate',
+            params={'x_fraction': 0.5, 'y_fraction': 0.5},
+        )
+    assert answer.status_code == 200, answer.text
+    location = answer.json()['location']
+    assert (location['kind'], location['reason']) == ('refusal', 'position_unknown')
 
 
 def test_a_point_with_only_z_unknown_still_has_a_plate_position(turret_session):
@@ -277,7 +294,7 @@ def test_a_point_with_only_z_unknown_still_has_a_plate_position(turret_session):
     # home, so Z alone is put UNKNOWN by the state's own writer.
     scope.motion._set_axis_state('Z', AxisState.UNKNOWN)
 
-    assert isinstance(scope.runtime_state.frame_point_plate(0.5, 0.5), PlateLocation)
+    assert isinstance(scope.runtime_state.frame_point_plate(0.5, 0.5).location, PlateLocation)
 
 
 # parametrize-justified: each model is its own simulated scope.
@@ -287,7 +304,7 @@ def test_a_point_on_a_scope_with_no_xy_stage_answers_the_missing_part(tmp_path, 
         complete_settings(live_folder=str(tmp_path), microscope=microscope), simulate=True
     )
     try:
-        answer = session.scope.runtime_state.frame_point_plate(0.5, 0.5)
+        answer = session.scope.runtime_state.frame_point_plate(0.5, 0.5).location
     finally:
         session.shutdown()
 
@@ -298,7 +315,7 @@ def test_a_point_under_an_unknown_objective_answers_the_objective_s_refusal(turr
     scope = turret_session.scope
     scope.motion.move_turret(2)
 
-    answer = scope.runtime_state.frame_point_plate(0.5, 0.5)
+    answer = scope.runtime_state.frame_point_plate(0.5, 0.5).location
 
     assert _refusal(answer) == ('ObjectiveUnknownError', 'slot_unassigned')
 

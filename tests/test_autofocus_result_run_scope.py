@@ -97,8 +97,8 @@ class TestRunStartScopesTheResultToTheRun:
             runner.prepare(
                 **scr_run_kwargs(
                     events=RunEvents(
-                        run_ended=lambda outcome, *_: seen.append(
-                            (outcome.status, af_runner.best_focus_position())
+                        run_ended=lambda ended: seen.append(
+                            (ended.outcome.status, af_runner.best_focus_position())
                         )
                     )
                 )

@@ -220,8 +220,8 @@ def test_over_the_wire_a_lost_board_is_a_restart_refusal():
 
 _HOMES = {
     'all': lambda motion: motion.home(),
-    'T': lambda motion: motion.home(axis='T'),
-    'Z': lambda motion: motion.home(axis='Z'),
+    'T': lambda motion: motion.home(target='T'),
+    'Z': lambda motion: motion.home(target='Z'),
 }
 
 

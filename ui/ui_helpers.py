@@ -18,6 +18,7 @@ from kivy.uix.accordion import AccordionItem
 from kivy.uix.textinput import TextInput
 from _lumascope.modules import gui_logger, gui_request, live_work, wall_time
 from _lumascope.modules.acquire_mode import AcquireMode
+from _lumascope.modules.run_events import FrameCaptured
 from _lumascope.modules.ui_queue import schedule_ui as _schedule_ui
 from ui.scope_display import HeldFrame
 from ui.setting_controls import SettingControl, Toggle
@@ -317,9 +318,7 @@ def typed_number(
 BRIEF_HOLD_S = 1.0
 
 
-def show_captured_frame(
-    image, frames_summed: int, frame_significant_bits: int, channel: str
-) -> None:
+def show_captured_frame(captured: FrameCaptured) -> None:
     """Every GUI run's ``frame_captured``: hold the frame a run just captured on screen.
 
     On the run's thread, where the engine delivers the event; the display
@@ -328,16 +327,14 @@ def show_captured_frame(
     the frame arrives, not when the run starts.
     """
     _app_ctx.ctx.scope_display.hold_protocol_saved_image(
-        image,
-        frames_summed,
-        frame_significant_bits,
-        held=HeldFrame(BRIEF_HOLD_S, channel, label=None),
+        captured.image,
+        captured.frames_summed,
+        captured.frame_significant_bits,
+        held=HeldFrame(BRIEF_HOLD_S, captured.channel, label=None),
     )
 
 
-def show_captured_still(
-    image, frames_summed: int, frame_significant_bits: int, channel: str
-) -> None:
+def show_captured_still(captured: FrameCaptured) -> None:
     """The Capture button's ``frame_captured``: hold the still just saved on screen.
 
     For the user's ``capture_shown_s`` seconds, then live view comes back by
@@ -348,20 +345,22 @@ def show_captured_still(
     """
     ctx = _app_ctx.ctx
     ctx.scope_display.hold_protocol_saved_image(
-        image,
-        frames_summed,
-        frame_significant_bits,
-        held=HeldFrame(ctx.session.setting('capture_shown_s'), channel, label='the captured still'),
+        captured.image,
+        captured.frames_summed,
+        captured.frame_significant_bits,
+        held=HeldFrame(
+            ctx.session.setting('capture_shown_s'), captured.channel, label='the captured still'
+        ),
     )
 
 
-def restore_display_after_run(*_ended) -> None:
+def restore_display_after_run() -> None:
     """Put the display back on the user's settings once a run has ended.
 
     A run shows each step in the channel panel and in the shader's false
     color without writing the user's settings; this puts every channel's
     widgets back on the settings and the shader back on the shown channel's
-    channel. Takes and ignores ``run_ended``'s values.
+    channel.
     """
     sync_channel_widgets_from_settings()
     ctx = _app_ctx.ctx
@@ -540,7 +539,7 @@ def jog(axis: str, steps: float, coarse: bool):
         return
     ctx = _app_ctx.ctx
     gui_request.submit_reported(
-        lambda: ctx.scope.motion.start_jog(axis, steps, coarse),
+        lambda: ctx.scope.motion.start_jog(axis, steps, coarse=coarse),
         lambda: _handle_ui_update_for_axis(axis='Z' if axis == 'Z' else 'XY'),
         f'JOG_{axis}',
         lane=ctx.motion_executor,

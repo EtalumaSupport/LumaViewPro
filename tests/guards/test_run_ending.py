@@ -700,7 +700,7 @@ class TestTheCallerHoldsTheEndingOfTheRunItStarted:
                 _plain_scan_protocol(session),
                 sequence_name='ending_scan',
                 parent_dir=str(tmp_path),
-                events=RunEvents(run_ended=lambda outcome, *_: reported.update(outcome=outcome)),
+                events=RunEvents(run_ended=lambda ended: reported.update(outcome=ended.outcome)),
             )
             assert pending is not None, (
                 'start_single_scan committed a run and handed back nothing; the '

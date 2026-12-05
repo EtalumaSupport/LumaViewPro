@@ -16,8 +16,7 @@ Python reaches it. Get the source and run its install script, as LumaViewPro's
 (Python 3.12 or 3.13): the script makes `lumascope` importable by the Python
 it installed into, and that Python runs your program. On macOS and Linux the
 script installs into `venv/` in the source folder, so run your program with
-`venv/bin/python`; on Windows it installs into the Python 3.12 or 3.13 it
-finds and names (`Using: ...`), or into `venv\` with `--venv`, run as
+`venv/bin/python`; on Windows into `venv\`, so run it with
 `venv\Scripts\python`. A Python it did not
 install into fails at the import, `ModuleNotFoundError: No module named
 'lumascope'`. A Python whose installed packages are not the ones
@@ -297,7 +296,8 @@ Each change the scope makes is delivered to the listeners registered for it,
 and over REST as an event on the event stream -- but a live frame, which the
 live view carries, and a run's `frame_captured`, whose images are its files. The
 [events table](../api-reference.md#events) lists every event, the member that
-delivers it, its record (the callback's arguments, in order) and how it
+delivers it, its record (the one argument a listener is handed; the run
+state's listener is handed none and reads `status`) and how it
 reaches a REST client. Each `add_*_listener` has its `remove_*_listener`.
 
 ```python
@@ -305,8 +305,8 @@ import threading
 
 settled = threading.Event()
 
-def on_position(axis, at):
-    if axis == 'Z' and at.state == 'idle':
+def on_position(changed):
+    if changed.axis == 'Z' and changed.axis_position.state == 'idle':
         settled.set()
 
 scope.motion.add_position_listener(on_position)
@@ -332,9 +332,11 @@ records and writes. `run_ended` comes once the run has let go of the scope, and
 `files_written` once its images are on disk: chain the next work from
 `files_written`, not from `run_ended`. A composite's `run_ended` comes once its
 merge settles, which may be after its `files_written`. A handler's raise is
-reported under its event's name. A `frame_captured` handler takes four
-arguments, `(image, frames_summed, frame_significant_bits, channel)`, the last
-the channel the frame was taken for. A still (`manual_capture.start_save_still`) takes
+reported under its event's name. Each handler is handed one argument, its
+event's record: `scan_started` a `ScanStarted`, `frame_captured` a
+`FrameCaptured` (`image`, `frames_summed`, `frame_significant_bits` and
+`channel`, the channel the frame was taken for), and so on, as `RunEvents`
+names each. A still (`manual_capture.start_save_still`) takes
 `events` as well and sends `frame_captured` alone, once its file is written.
 
 **Levels and edges.** `session.add_status_listener` is a level: its listener
@@ -378,7 +380,7 @@ session.set_protocol_schedule(protocol, period_s=600.0, duration_s=3600.0)
 runner = session.protocol_runner()
 
 ended = threading.Event()
-events = RunEvents(run_ended=lambda outcome, run_dir, protocol: ended.set())
+events = RunEvents(run_ended=lambda run_ended: ended.set())
 running = runner.start_protocol(protocol, sequence_name='guide_stopped', events=events)
 running.stop()
 assert ended.wait(timeout=60)

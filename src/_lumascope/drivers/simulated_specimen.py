@@ -170,6 +170,30 @@ _NUCLEUS_MIN_UM = 6.0
 # The medium's gentle unevenness, as a real background has: value noise on
 # a lattice this far apart.
 _MEDIUM_UM = 320.0
+# The detail finer than a cell's parts that a focused objective shows,
+# across the whole slide: _GRANULE_WAVES waves of one period, at evenly
+# spread directions and seeded phases, summed to a granular pattern. The
+# granules absorb: a pixel keeps one less _GRANULE_STRENGTH times its
+# granule, 0 to 1, of what it would show, so nothing is brighter than the
+# clear field and a brightfield frame clips no sooner than one without
+# them. Without them the cells are flat fills, sharp only at their
+# outlines, and their focus score barely rises above the score's floor.
+# One period, because under a Gaussian blur a detail of one period loses
+# its score as a bell in the defocus, the shape SN 11031's 40x brightfield
+# sweeps of 2026-11-25 fall in (above the floor, about
+# exp(-(dz / 3.2 um)^2)). The period and the strength are fitted to those
+# sweeps through the capture and the score: 0.031 rms from 0.5 to 7 um.
+# Past 10 um the cells' outlines keep the score about 0.05 above its
+# floor, where the bench's is on it; granules that brighten as well as
+# darken reached the floor, and clipped a quarter of a 10x brightfield
+# frame at the shipped settings.
+_GRANULE_PERIOD_UM = 8.0
+_GRANULE_STRENGTH = 0.9
+_GRANULE_WAVES = 24
+# A granule's depth, 0 to 1, spans the waves' sum from this many of its
+# standard deviations below its mean to as many above; the sum's tails
+# beyond are the clear and the darkest granule.
+_GRANULE_SPAN = 2.0
 
 # The plane is drawn in square tiles of this many pixels at each scale and
 # a frame composed from the tiles it touches, so a jog draws only the
@@ -229,6 +253,15 @@ class Specimen:
 
     def __init__(self, seed: int = _SEED):
         self._seed = seed
+        # The fine detail's waves: x and y frequency per um and phase, one
+        # entry a wave, each direction jittered inside its share of the
+        # half turn.
+        rng = np.random.default_rng([seed, 1])
+        angles = (np.arange(_GRANULE_WAVES) + rng.random(_GRANULE_WAVES)) * math.pi / _GRANULE_WAVES
+        phases = rng.uniform(0.0, 2 * math.pi, _GRANULE_WAVES)
+        self._wave_fx = np.cos(angles) / _GRANULE_PERIOD_UM
+        self._wave_fy = np.sin(angles) / _GRANULE_PERIOD_UM
+        self._wave_phase = phases
         self._lock = threading.Lock()
         self._tiles: collections.OrderedDict[tuple, np.ndarray] = collections.OrderedDict()
         self._squares: collections.OrderedDict[tuple, tuple] = collections.OrderedDict()
@@ -272,7 +305,7 @@ class Specimen:
             several scales, so a focus metric has a sharp peak at focus and
             falls away on either side. Emitted, the parts are brighter than
             the medium; transmitted, each is the medium beneath it dimmed by
-            the share it passes, never above the clear field beside it. Gray
+            the share it passes, never above the clear field at its place. Gray
             values stay inside a mid band, so no frame is fully black or
             blown out and a caller's brightness scaling reads as exposure.
         """
@@ -381,11 +414,15 @@ class Specimen:
             cv2.circle(
                 parts, (int(point[0]), int(point[1])), _ONE, _PUNCTUM, -1, cv2.LINE_8, _SHIFT_BITS
             )
-        emitted = np.where(parts == 0, medium, _EMITTED_GRAY[parts])
-        # Truncated as the medium is, so a part is never above the clear
-        # field beside it by a rounding the medium did not get.
-        transmitted = (medium * _PASSED[parts]).astype(np.uint8)
-        return {Form.EMITTED: in_focus(emitted), Form.TRANSMITTED: in_focus(transmitted)}
+        detail = 1.0 - _GRANULE_STRENGTH * self._granules(rows_um, cols_um, scale)
+        emitted = np.where(parts == 0, medium, _EMITTED_GRAY[parts]) * detail
+        # Truncated as the clear field is, so a part is never above the
+        # clear field at its place by a rounding the field did not get.
+        transmitted = medium * detail * _PASSED[parts]
+        return {
+            Form.EMITTED: in_focus(np.clip(emitted, 0, 255).astype(np.uint8)),
+            Form.TRANSMITTED: in_focus(np.clip(transmitted, 0, 255).astype(np.uint8)),
+        }
 
     def _cells(self, gx: int, gy: int) -> tuple[np.ndarray, np.ndarray]:
         """The cells grid square (``gx``, ``gy``) holds, the same every time it is asked.
@@ -420,15 +457,43 @@ class Specimen:
                 self._squares.popitem(last=False)
         return cached
 
+    def _granules(self, rows_um: np.ndarray, cols_um: np.ndarray, scale: float) -> np.ndarray:
+        """The granules' depth, 0 to 1, at each (row, column) pixel of ``scale`` um, in stage coordinates.
+
+        The waves are averaged over the pixel's square of stage, as a
+        sensor averages them, so a period finer than a pixel fades to the
+        middle depth rather than aliasing into a pixel's own speckle. A
+        wave's average over a square is the wave scaled by a sinc along
+        each side.
+        """
+        weight = np.sinc(self._wave_fx * scale) * np.sinc(self._wave_fy * scale)
+        down = 2 * math.pi * np.outer(rows_um, self._wave_fy) + self._wave_phase
+        across = 2 * math.pi * np.outer(cols_um, self._wave_fx)
+        # Each wave is cos(down + across) = cos(down)cos(across) -
+        # sin(down)sin(across), so the weighted sum over the waves is two
+        # (rows x waves) by (waves x columns) matrix products: one pass for
+        # every wave, where a wave at a time took most of a tile's drawing.
+        out = (
+            (np.cos(down) * weight) @ np.cos(across).T - (np.sin(down) * weight) @ np.sin(across).T
+        ).astype(np.float32)
+        # The sum of unit spread, then its span as the depth.
+        spread = out * math.sqrt(2.0 / _GRANULE_WAVES)
+        return (np.clip(spread, -_GRANULE_SPAN, _GRANULE_SPAN) + _GRANULE_SPAN) / (
+            2 * _GRANULE_SPAN
+        )
+
     def _medium(self, rows_um: np.ndarray, cols_um: np.ndarray) -> np.ndarray:
-        """The medium's unevenness, 0 to 1, at each (row, column): value noise in stage coordinates."""
-        fy, fx = rows_um / _MEDIUM_UM, cols_um / _MEDIUM_UM
-        iy, ix = np.floor(fy).astype(np.int64), np.floor(fx).astype(np.int64)
-        ty, tx = (fy - iy)[:, None], (fx - ix)[None, :]
-        iy, ix = iy[:, None], ix[None, :]
-        top = self._lattice(iy, ix) * (1 - tx) + self._lattice(iy, ix + 1) * tx
-        bottom = self._lattice(iy + 1, ix) * (1 - tx) + self._lattice(iy + 1, ix + 1) * tx
-        return (top * (1 - ty) + bottom * ty).astype(np.float32)
+        """The medium's unevenness, 0 to 1, at each (row, column): value noise in stage coordinates.
+
+        Each pixel is its lattice square's four corner values blended
+        bilinearly. The blend is separable, so the whole canvas is the few
+        lattice points it spans, weighted along the rows and along the
+        columns: two matrix products, each lattice point's value made once
+        rather than at every pixel it reaches.
+        """
+        down, ly = _blend_weights(rows_um / _MEDIUM_UM)
+        across, lx = _blend_weights(cols_um / _MEDIUM_UM)
+        return (down @ self._lattice(ly[:, None], lx[None, :]) @ across.T).astype(np.float32)
 
     def _lattice(self, iy: np.ndarray, ix: np.ndarray) -> np.ndarray:
         """A value 0 to 1 for each lattice point, fixed by the point and the seed."""
@@ -442,6 +507,27 @@ class Specimen:
         h = (h ^ (h >> np.uint64(27))) * np.uint64(0x94D049BB133111EB)
         h = h ^ (h >> np.uint64(31))
         return (h >> np.uint64(11)).astype(np.float64) / float(1 << 53)
+
+
+def _blend_weights(coords: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Each coordinate's linear blend of the two lattice points about it, as a matrix.
+
+    Args:
+        coords: Positions in lattice units, one a pixel.
+
+    Returns:
+        The weights, a row per coordinate and a column per lattice point,
+        the point below it weighted by how near it lies and the point above
+        by the rest; and the lattice points the columns stand for.
+    """
+    below = np.floor(coords).astype(np.int64)
+    toward_above = coords - below
+    first = int(below.min())
+    weights = np.zeros((coords.size, int(below.max()) - first + 2))
+    rows = np.arange(coords.size)
+    weights[rows, below - first] = 1.0 - toward_above
+    weights[rows, below - first + 1] = toward_above
+    return weights, first + np.arange(weights.shape[1])
 
 
 # The Ronchi ruling: bars and gaps of equal width, gap to bar a Michelson

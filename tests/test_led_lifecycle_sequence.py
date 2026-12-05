@@ -161,9 +161,11 @@ class LedSubstream:
         self._events: list[tuple] = []
         self._lock = threading.Lock()
 
-    def __call__(self, address, name, state, illumination_ma):
+    def __call__(self, reading):
         with self._lock:
-            self._events.append((name, state is LedState.LIT, illumination_ma))
+            self._events.append(
+                (reading.channel, reading.state is LedState.LIT, reading.illumination_ma)
+            )
 
     @property
     def events(self) -> list[tuple]:
@@ -355,8 +357,8 @@ def _run_protocol(
     done = threading.Event()
     ended: list = []
 
-    def on_ended(outcome, run_dir, protocol):
-        ended.append(outcome)
+    def on_ended(run_ended):
+        ended.append(run_ended.outcome)
         done.set()
 
     plan = runner.prepare(
@@ -654,8 +656,8 @@ def _lit_as_each_autofocus_scan_step_starts(scope, runner, tmp_path, specs, **kw
 
     lit_at = {}
 
-    def seen(step_index):
-        lit_at[step_index] = {
+    def seen(started):
+        lit_at[started.step_index] = {
             r.channel for r in scope.illumination.led_states if r.state is LedState.LIT
         }
 

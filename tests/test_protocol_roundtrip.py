@@ -277,10 +277,10 @@ def _run_and_wait(executor, protocol, tmp_path, **run_kwargs):
 
     events = run_kwargs.pop('events', RunEvents())
 
-    def on_ended(outcome, run_dir, protocol):
-        result_holder.update(outcome=outcome, run_dir=run_dir, protocol=protocol)
+    def on_ended(ended):
+        result_holder.update(outcome=ended.outcome, run_dir=ended.run_dir, protocol=ended.protocol)
         if events.run_ended is not None:
-            events.run_ended(outcome, run_dir, protocol)
+            events.run_ended(ended)
         done.set()
 
     heartbeat = StepHeartbeat(events.step_started)
@@ -1292,7 +1292,7 @@ class TestExecuteCancellation:
 
         done = threading.Event()
 
-        def on_complete(*_ended):
+        def on_complete(_ended):
             done.set()
 
         events = RunEvents(run_ended=on_complete)
@@ -1628,7 +1628,7 @@ class TestExecutorEdgeCases:
                 autogain_settings=_make_autogain_settings(),
                 parent_dir=tmp_path / 'output',
                 max_scans=1,
-                events=RunEvents(run_ended=lambda *_ended: done.set()),
+                events=RunEvents(run_ended=lambda _ended: done.set()),
             )
         assert not done.is_set(), 'run_ended must not fire for a refused run'
         assert not real_executor.run_in_progress(), (

@@ -32,8 +32,8 @@ def test_an_fx2_pulled_mid_run_is_told_by_the_abort_alone(tmp_path, centre_posts
         for i in range(2)
     ]
 
-    def step_started(step_index):
-        if step_index == 1:
+    def step_started(started):
+        if started.step_index == 1:
             session.scope.simulation.remove_camera()
 
     try:

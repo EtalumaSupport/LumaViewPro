@@ -105,6 +105,7 @@ from _lumascope.modules.ui_queue import UiDispatcher
 from _lumascope.modules.keep_awake import KeepAwake
 from _lumascope.modules.live_work import LiveWork, SessionLifecycle, WorkItem, WorkKind
 from _lumascope.modules.lumascope_api import AxisPosition, TurretStatus
+from _lumascope.modules.lumascope_api.diagnostics import UsbIdentityBindings
 from _lumascope.modules.lumascope_api.imaging import SlowCameraStop
 from _lumascope.modules.lumascope_api._constants import (
     SimulatorTier,
@@ -125,7 +126,6 @@ from _lumascope.modules.finite_number import (
     cap_stored_value,
     refuse_unless_wait_s,
 )
-from _lumascope.modules.frame_validity import FrameValiditySource
 from _lumascope.modules.lumascope_api.camera import CameraAPI
 from _lumascope.modules.lumascope_api.frame_record import CapturedStill, SumProgress
 from _lumascope.modules.lumascope_api.runtime_state import slots_holding
@@ -244,7 +244,6 @@ def _channel_value(block: dict, key: str) -> tuple[bool, object]:
 if TYPE_CHECKING:
     from _lumascope.modules.lumascope_api import Lumascope
     from _lumascope.modules.lumascope_api.bring_up import BringUpRecord, SettingsSetAside
-    from _lumascope.modules.lumascope_api.diagnostics import UsbIdentityBindings
     from _lumascope.modules.lumascope_api.camera import (
         AutoGainLock,
         AutoGainSettings,
@@ -679,6 +678,28 @@ class LiveFolderEntry:
     kind: EntryKind
     size_bytes: int
     modified: datetime.datetime
+
+
+@api_fields('remedy', 'images_given_up', 'usb_bindings')
+@dataclasses.dataclass(frozen=True)
+class RemedyAnswer:
+    """What a remedy taken through ``ScopeSession.apply_remedy`` answered.
+
+    One record for every remedy, its own answer in its own field, so a
+    remedy added later adds a field and changes no answer a caller reads.
+
+    Attributes:
+        remedy: The remedy taken.
+        images_given_up: ``recover_file_writer``'s answer: how many of the
+            run's images it gave up on; None for any other remedy.
+        usb_bindings: ``repair_camera_driver``'s answer: the camera's USB
+            identity bindings, read after the repair; None for any other
+            remedy.
+    """
+
+    remedy: RemedyName
+    images_given_up: int | None = None
+    usb_bindings: tuple[UsbIdentityBindings, ...] | None = None
 
 
 class _ReadOnlySettings(Mapping):
@@ -1316,10 +1337,28 @@ class ScopeSession:
 
         Every call in the session renews it; this renews it without one. The
         REST server renews it for every request that names it, a job poll
-        included. An id that names no live session renews nothing.
+        included.
 
         Args:
             session_id: The ``id`` the session was taken with.
+
+        Raises:
+            ControlSessionRefusedError: ``'control_session_ended'``, no
+                session is held, or the live one has another id: the session
+                has ended, and its holder takes control again to act.
+        """
+        if not self._activity_claim.renew_control(session_id):
+            raise ControlSessionRefusedError('control_session_ended')
+
+    def renew_named_control(self, session_id: str) -> None:
+        """Renew the control session a request names, when it is the live one.
+
+        For a host's request that names a session without acting in it -- a
+        read or a job poll over REST. An id that names no live session
+        renews nothing and is not refused here: a request that acts is
+        refused where it enters the session, and one that only reads is
+        anyone's. The holder's own keep-alive is ``renew_control``, which
+        refuses an ended session.
 
         Raises:
             Nothing.
@@ -2571,7 +2610,7 @@ class ScopeSession:
         return after
 
     @api(admitted_by=(Admission.GUARDED_WRITE,))
-    def apply_remedy(self, remedy: RemedyName) -> 'int | tuple[UsbIdentityBindings, ...]':
+    def apply_remedy(self, remedy: RemedyName) -> RemedyAnswer:
         """Take the action an outcome named as its remedy, and return its answer.
 
         The GUI's offer and a REST caller answer an outcome through this,
@@ -2589,9 +2628,10 @@ class ScopeSession:
                 approval.
 
         Returns:
-            The remedy's own answer: ``recover_file_writer`` answers how many
-            of the run's images it gave up on, ``repair_camera_driver`` the
-            camera's USB identity bindings read after the repair.
+            The remedy's answer, in its own field: ``recover_file_writer``'s
+            ``images_given_up``, how many of the run's images it gave up on;
+            ``repair_camera_driver``'s ``usb_bindings``, the camera's USB
+            identity bindings read after the repair.
 
         Raises:
             HardwareCommandRefusedError: ``'exclusive_activity_running'``, the
@@ -2618,9 +2658,13 @@ class ScopeSession:
                 folder.
             CameraUsbLookupFailedError: The bindings could not be read.
         """
-        remedies: dict[RemedyName, Callable[[], int | tuple[UsbIdentityBindings, ...]]] = {
-            RemedyName.RECOVER_FILE_WRITER: self._recover_file_writer,
-            RemedyName.REPAIR_CAMERA_DRIVER: self._repair_camera_driver,
+        remedies: dict[RemedyName, Callable[[], RemedyAnswer]] = {
+            RemedyName.RECOVER_FILE_WRITER: lambda: RemedyAnswer(
+                remedy, images_given_up=self._recover_file_writer()
+            ),
+            RemedyName.REPAIR_CAMERA_DRIVER: lambda: RemedyAnswer(
+                remedy, usb_bindings=self._repair_camera_driver()
+            ),
         }
         return remedies[remedy]()
 
@@ -3281,28 +3325,25 @@ class ScopeSession:
         *,
         force_to_8bit: bool = True,
         accept_dark: bool = False,
-        exclude_sources: tuple[FrameValiditySource, ...] = (),
         all_ones_check: bool = False,
         timeout_s: float = 0.0,
         frames_summed: int = 1,
         sum_delay_s: float = 0.0,
-        sum_iteration_callback: Callable[[SumProgress], None] | None = None,
         exposed_after_call: bool = False,
     ) -> CapturedStill:
         """Take one image and hand it back with its record; nothing is saved (``manual_capture.start_save_still`` saves one).
 
         In-process: a CapturedStill has no wire form. On the wire it is
         ``POST /api/v1/still``, at the camera's own depth, taking every
-        argument but ``force_to_8bit``, ``exclude_sources`` and
-        ``sum_iteration_callback``: the record as JSON, then the image's
-        bytes; a Python caller is handed the array.
+        argument but ``force_to_8bit``: the record as JSON, then the
+        image's bytes; a Python caller is handed the array.
 
         Args:
             channel: Must name the shown channel (else
                 ``'channel_not_shown'``): the camera takes that channel's
                 stored exposure, gain and auto-gain for the frame, and keeps
                 them. After a raw camera write (``CameraAPI.set_gain_db``,
-                ``set_exposure_ms``, ``apply``) the camera holds no channel's
+                ``set_exposure_ms``, ``set_auto_gain``) the camera holds no channel's
                 settings, and none are written: the raw values stand, and the record's
                 ``held_channel`` is None. None (the default) takes the camera
                 as it is set.
@@ -3313,10 +3354,6 @@ class ScopeSession:
                 once, its record's ``dark`` None. False (the default) retries
                 such a frame until ``timeout_s`` and then keeps it, its
                 record's ``dark`` True.
-            exclude_sources: Hardware changes to ignore for validity, e.g.
-                ``(FrameValiditySource.Z_MOVE,)``. The frame returned can
-                predate an excluded change, so a frame that is measured or
-                recorded never excludes one.
             all_ones_check: Measure the frame's saturation: a blown frame is
                 grabbed again once and, blown again, kept; the record carries
                 the fraction either way. False leaves both None.
@@ -3327,9 +3364,6 @@ class ScopeSession:
                 100, 100 are, the record's ``frames_summed`` says 100, and the
                 capture, once taken, reports one ``'value_clamped'`` notice.
             sum_delay_s: The wait, in seconds, between summed frames.
-            sum_iteration_callback: Called after each summed frame with how
-                far the sum has got (``SumProgress``), on the camera's lane;
-                None calls nothing. A still of one frame calls nothing.
             exposed_after_call: True keeps only a frame exposed after this
                 call, for a caller that changed what the camera sees outside
                 LVP (its own light or shutter) and waited for it to settle.
@@ -3391,12 +3425,10 @@ class ScopeSession:
             channel,
             force_to_8bit=force_to_8bit,
             accept_dark=accept_dark,
-            exclude_sources=exclude_sources,
             all_ones_check=all_ones_check,
             timeout_s=timeout_s,
             frames_summed=frames_summed,
             sum_delay_s=sum_delay_s,
-            sum_iteration_callback=sum_iteration_callback,
             exposed_after_call=exposed_after_call,
         )
         if channel is not None and lit_other_than(
@@ -4706,7 +4738,9 @@ class ScopeSession:
         from _lumascope.modules.notification_center import notifications
 
         notifications.tell_listeners(
-            list(self._shown_channel_listeners), channel, lit, category='Illumination'
+            list(self._shown_channel_listeners),
+            ShownChannel(channel=channel, lit=lit),
+            category='Illumination',
         )
 
     def _step_lit_by_run(self, channel: str) -> None:
@@ -4933,17 +4967,18 @@ class ScopeSession:
         return self.shown_channel
 
     @api(in_process=True, event=SettingsChanged)
-    def add_settings_listener(self, listener: Callable[[tuple[str, ...]], None]) -> None:
-        """Call ``listener(paths)`` after each write that stores settings.
+    def add_settings_listener(self, listener: Callable[[SettingsChanged], None]) -> None:
+        """Call ``listener(changed)`` after each write that stores settings.
 
         Whoever wrote them -- the GUI, a client, a script, the camera
         storing what it applied.
 
         Args:
-            listener: Called as ``listener(paths)``, ``paths`` every
-                dotted path that write stored: a member that writes several
-                settings calls once. Called on the writer's thread, outside
-                the settings lock, so a GUI listener schedules its drawing.
+            listener: Called as ``listener(changed)``, a ``SettingsChanged``
+                whose ``paths`` are every dotted path that write stored: a
+                member that writes several settings calls once. Called on
+                the writer's thread, outside the settings lock, so a GUI
+                listener schedules its drawing.
 
         Raises:
             Nothing.
@@ -4951,7 +4986,7 @@ class ScopeSession:
         self._settings_listeners.append(listener)
 
     @api(in_process=True)
-    def remove_settings_listener(self, listener: Callable[[tuple[str, ...]], None]) -> None:
+    def remove_settings_listener(self, listener: Callable[[SettingsChanged], None]) -> None:
         """Stop telling ``listener``; a listener never added is a no-op.
 
         Args:
@@ -4966,11 +5001,13 @@ class ScopeSession:
     def _tell_settings_changed(self, paths: tuple[str, ...]) -> None:
         from _lumascope.modules.notification_center import notifications
 
-        notifications.tell_listeners(list(self._settings_listeners), paths, category='Settings')
+        notifications.tell_listeners(
+            list(self._settings_listeners), SettingsChanged(paths), category='Settings'
+        )
 
     @api(in_process=True, event=ShownChannel)
-    def add_shown_channel_listener(self, listener: Callable[[str, bool], None]) -> None:
-        """Tell ``listener`` ``(channel, lit)`` each time the shown channel moves, or the session lights or darkens it.
+    def add_shown_channel_listener(self, listener: Callable[[ShownChannel], None]) -> None:
+        """Tell ``listener`` the ``ShownChannel`` each time the shown channel moves, or the session lights or darkens it.
 
         The session's own acts are told: ``show_channel``,
         ``light_shown_channel`` and ``go_to_step``, and a run's step when it
@@ -4979,9 +5016,9 @@ class ScopeSession:
         (``scope.illumination.add_led_listener``).
 
         Args:
-            listener: Called as ``listener(channel, lit)``, the channel now
-                shown and whether its LED is lit, on the thread that changed
-                it, so a GUI listener schedules its drawing.
+            listener: Called as ``listener(shown)``, the ``ShownChannel``
+                now shown and whether its LED is lit, on the thread that
+                changed it, so a GUI listener schedules its drawing.
 
         Raises:
             Nothing.
@@ -4989,7 +5026,7 @@ class ScopeSession:
         self._shown_channel_listeners.append(listener)
 
     @api(in_process=True)
-    def remove_shown_channel_listener(self, listener: Callable[[str, bool], None]) -> None:
+    def remove_shown_channel_listener(self, listener: Callable[[ShownChannel], None]) -> None:
         """Stop telling ``listener``; a listener never added is a no-op.
 
         Args:
@@ -6324,7 +6361,6 @@ class ScopeSession:
         self,
         *,
         output_dir: FilePath,
-        include_bandwidth_test: bool = False,
         on_progress: ProgressCallback | None = None,
     ) -> 'SupportReportSaved':
         """Make the full Tech Support Report: the boards, the motors, the camera and the files.
@@ -6336,8 +6372,6 @@ class ScopeSession:
         written into the ZIP; the report does not stop for it.
 
         Args:
-            include_bandwidth_test: Also time the camera's frame delivery
-                (adds minutes).
             output_dir: The folder the ZIP is written into, made if it is
                 missing. A host that writes where a person looks passes
                 the user's desktop; the session chooses none.
@@ -6363,11 +6397,7 @@ class ScopeSession:
         report = TechSupportReport(session=self)
         with self._count_in_flight(live_work.WorkKind.SUPPORT_REPORT):
             return SupportReportSaved(
-                report.generate(
-                    callback=on_progress,
-                    include_bandwidth_test=include_bandwidth_test,
-                    output_dir=output_dir,
-                ),
+                report.generate(callback=on_progress, output_dir=output_dir),
                 SupportReportKind.SUPPORT_REPORT,
             )
 
@@ -6417,7 +6447,6 @@ class ScopeSession:
         self,
         *,
         output_dir: FilePath,
-        include_bandwidth_test: bool = False,
         on_progress: ProgressCallback | None = None,
     ) -> 'Operation[SupportReportSaved]':
         """Start ``make_support_report`` without waiting for it; returns its ``Operation``.
@@ -6431,7 +6460,6 @@ class ScopeSession:
 
         Args:
             output_dir: As for ``make_support_report``.
-            include_bandwidth_test: As for ``make_support_report``.
             on_progress: As for ``make_support_report``.
 
         Raises:
@@ -6442,7 +6470,6 @@ class ScopeSession:
         return self._start_on_diagnostics_lane(
             self.make_support_report,
             output_dir=output_dir,
-            include_bandwidth_test=include_bandwidth_test,
             on_progress=on_progress,
         )
 
@@ -7694,8 +7721,6 @@ class ScopeSession:
         self,
         *,
         disable_homing: bool = False,
-        home_fn: Callable[[HomeTarget], object] | None = None,
-        turret_fn: Callable[[int], object] | None = None,
     ) -> 'Operation[None]':
         """Start the standard startup motion without waiting for it; returns its ``Operation``.
 
@@ -7747,12 +7772,6 @@ class ScopeSession:
 
         Args:
             disable_homing: If True, issue no startup motion at all.
-            home_fn: Callable taking a ``HomeTarget`` that homes it and
-                raises as ``MotionAPI.home`` does; the startup motion hands it
-                ``HomeTarget.ALL``. Defaults to the motion API's home that
-                puts nothing back.
-            turret_fn: Callable taking a turret slot. Defaults to
-                the motion API.
 
         Raises:
             HardwareCommandRefusedError: ``'home_in_flight'`` or
@@ -7785,18 +7804,10 @@ class ScopeSession:
         if any(status.part == Board.MOTOR for status in self.scope.bring_up_record.missing):
             return skipped('the motor board did not come up at bring-up')
 
-        if home_fn is None:
-            # The plain home: every session starts on slot 1 with Z at the
-            # bottom, whatever the person's put-back setting says; a scope
-            # already homed at connect would otherwise have Z driven back up.
-            home_fn = lambda target: self.scope.motion.home(target, put_back=False)
-        if turret_fn is None:
-            turret_fn = lambda slot: self.scope.motion.move_turret(slot)
-
         @slow_task_budget(STARTUP_MOTION_SLOW_TASK_S)
         def startup_motion() -> None:
             try:
-                self._startup_motion(home_fn, turret_fn)
+                self._startup_motion()
             finally:
                 log_helpers.end_bring_up()
             self._take_the_host_reading()
@@ -7936,8 +7947,6 @@ class ScopeSession:
         self,
         *,
         disable_homing: bool = False,
-        home_fn: Callable[[HomeTarget], object] | None = None,
-        turret_fn: Callable[[int], object] | None = None,
     ) -> None:
         """Run the standard startup motion, and wait for it.
 
@@ -7947,12 +7956,6 @@ class ScopeSession:
 
         Args:
             disable_homing: If True, issue no startup motion at all.
-            home_fn: Callable taking a ``HomeTarget`` that homes it and
-                raises as ``MotionAPI.home`` does; the startup motion hands it
-                ``HomeTarget.ALL``. Defaults to the motion API's home that
-                puts nothing back.
-            turret_fn: Callable taking a turret slot. Defaults to
-                the motion API.
 
         Raises:
             BlockingCallRefusedError: ``'blocking_on_worker'``, called from
@@ -7972,13 +7975,9 @@ class ScopeSession:
         """
         refuse_blocking_on_a_worker('run_application_session')
         refuse_waiting_on_ui_thread('run_application_session')
-        self.start_application_session(
-            disable_homing=disable_homing, home_fn=home_fn, turret_fn=turret_fn
-        ).result()
+        self.start_application_session(disable_homing=disable_homing).result()
 
-    def _startup_motion(
-        self, home_fn: Callable[[HomeTarget], object], turret_fn: Callable[[int], object]
-    ) -> None:
+    def _startup_motion(self) -> None:
         """The startup motion's steps, run under its taking on the diagnostics worker."""
         # Wait for the home's result and honor it. Turret positioning is
         # an absolute move against the reference frame the home was
@@ -7986,7 +7985,10 @@ class ScopeSession:
         # secondary cascade users report -- a second error on top of the
         # home's own, for motion that could never have been correct.
         try:
-            home_fn(HomeTarget.ALL)
+            # The plain home: every session starts on slot 1 with Z at the
+            # bottom, whatever the person's restore setting says; a scope
+            # already homed at connect would otherwise have Z driven back up.
+            self.scope.motion.home(HomeTarget.ALL, restore=False)
         except (HomingFailedError, HardwareCommandRefusedError) as e:
             # A refusal for the hardware's state (no board, the lid open, the
             # stage unpowered) is the scope's to report; any other is a defect.
@@ -8012,7 +8014,7 @@ class ScopeSession:
                 # home leaves the turret on. After a real home this move is a
                 # physical no-op.
                 START_POSITION = 1
-                turret_fn(START_POSITION)
+                self.scope.motion.move_turret(START_POSITION)
 
             # After the home, not instead of it: the simulator homes to the
             # floor exactly as the instrument does, and only then is placed

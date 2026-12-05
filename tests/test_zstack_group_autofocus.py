@@ -278,9 +278,9 @@ def test_a_groups_sweep_runs_in_its_reference_slices_light(focusing_session, tmp
 
     lit = []
 
-    def on_led(address, name, state, illumination_ma):
-        if state is LedState.LIT:
-            lit.append((name, illumination_ma))
+    def on_led(reading):
+        if reading.state is LedState.LIT:
+            lit.append((reading.channel, reading.illumination_ma))
 
     session.scope.illumination.add_led_listener(on_led)
     outcome = (

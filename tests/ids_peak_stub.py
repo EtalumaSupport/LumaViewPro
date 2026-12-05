@@ -21,7 +21,7 @@ here.
 
 from __future__ import annotations
 
-from unittest.mock import MagicMock
+from tests.stand_in import StandIn
 
 
 class Exception(Exception):  # noqa: N818 -- the SDK's own name for its base
@@ -149,5 +149,5 @@ _TYPED = {
     'RegisterNode': RegisterNode,
 }
 
-ids_peak = MagicMock(name='ids_peak.ids_peak', **_TYPED)
-package = MagicMock(name='ids_peak', ids_peak=ids_peak)
+ids_peak = StandIn(name='ids_peak.ids_peak', **_TYPED)
+package = StandIn(name='ids_peak', ids_peak=ids_peak)

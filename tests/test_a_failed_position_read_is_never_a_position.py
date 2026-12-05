@@ -55,7 +55,7 @@ def test_a_z_move_whose_position_cannot_be_read_is_refused_with_nothing_written(
     scope.simulation.drop_replies('motor', count=None, command='ACTUAL_RZ')
 
     with pytest.raises(HardwareCommandRefusedError) as exc:
-        motion.move_z(1000.0, overshoot_enabled=True)
+        motion.move_z(1000.0, approach_from_below=True)
 
     assert exc.value.reason == 'position_unread'
     assert not [c for c in sent if c.startswith('TARGET_W')]

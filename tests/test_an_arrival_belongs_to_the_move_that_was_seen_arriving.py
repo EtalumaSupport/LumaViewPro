@@ -218,7 +218,7 @@ def test_the_overshoot_legs_arrival_is_nobodys(session, monkeypatch):
     m1 = motion.start_move_z(6000.0)
     held.result(_HOLD_WAIT_S)
     m2 = {}
-    t = _start_in_thread(lambda: m2.update(h=motion.start_move_z(3000.0, overshoot_enabled=True)))
+    t = _start_in_thread(lambda: m2.update(h=motion.start_move_z(3000.0, approach_from_below=True)))
     m1_out = _outcome(m1)
     t.join()
     m2_out = _outcome(m2['h'])
@@ -326,7 +326,7 @@ def test_a_leg_whose_board_is_lost_ends_the_move_at_the_lost_board_bound(session
 
     monkeypatch.setattr(driver, 'move_abs_pos', the_board_dies_after_the_legs_write)
     t0 = time.monotonic()
-    handle = motion.start_move_z(3000.0, overshoot_enabled=True)
+    handle = motion.start_move_z(3000.0, approach_from_below=True)
     started_after = time.monotonic() - t0
     out = _outcome(handle)
     failed_after = time.monotonic() - t0
@@ -340,7 +340,7 @@ def test_a_leg_whose_board_is_lost_ends_the_move_at_the_lost_board_bound(session
     session.scope.simulation.replug('motor')
     driver.connect()
     home_sim_scope(session.scope)
-    motion.move_z(3000.0, overshoot_enabled=True)
+    motion.move_z(3000.0, approach_from_below=True)
     assert abs(driver.current_pos('Z') - 3000.0) <= _MICROSTEP_UM
 
 
@@ -368,7 +368,7 @@ def test_a_leg_that_stops_progressing_is_given_up_stalled(session, monkeypatch):
     monkeypatch.setattr(
         motion, '_read_target_status', lambda ax: False if ax == 'Z' else real_status(ax)
     )
-    handle = motion.start_move_z(3000.0, overshoot_enabled=True)
+    handle = motion.start_move_z(3000.0, approach_from_below=True)
     out = _outcome(handle)
 
     assert out == 'stalled'

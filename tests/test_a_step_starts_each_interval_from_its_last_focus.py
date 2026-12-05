@@ -72,12 +72,13 @@ def _run_two_intervals(tmp_path, *, first_pattern='focus_target'):
         camera.set_focal_z(FOCAL_Z_UM)
         session.scope.motion.move_z(SAVED_Z_UM)
 
-        def on_scan_started(scan_index, *_):
-            if scan_index == 1:
+        def on_scan_started(started):
+            if started.scan_index == 1:
                 camera.set_test_pattern(True, 'focus_target')
-            lowest[scan_index] = float('inf')
+            lowest[started.scan_index] = float('inf')
 
-        def on_position(axis, at):
+        def on_position(changed):
+            axis, at = changed.axis, changed.axis_position
             if axis is StageAxis.Z and lowest and at.state is AxisState.IDLE:
                 interval = max(lowest)
                 lowest[interval] = min(lowest[interval], at.position_um)

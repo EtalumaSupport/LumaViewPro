@@ -15,7 +15,8 @@ from _lumascope.modules import live_work
 import _lumascope.modules.protocol_cleanup as protocol_cleanup
 import _lumascope.modules.run_events as run_events
 from _lumascope.modules.notification_center import notifications
-from _lumascope.modules.run_events import RunEvents
+from _lumascope.modules.run_events import FilesWritten, RunEvents
+from _lumascope.modules.run_outcome import FilesOutcome
 from tests.test_a_late_write_records_its_frame import _protocol, _step
 from tests.test_composite_run_e2e import headless_settings, open_composite_session
 
@@ -63,8 +64,8 @@ def test_a_raising_run_ended_send_still_tells_the_files_and_ends_the_drain(tmp_p
             protocol=_protocol([_step('C1', 0, x=20.0, gain=1.0)]),
             parent_dir=str(tmp_path / 'runs'),
             events=RunEvents(
-                run_ended=lambda outcome, run_dir, protocol: None,
-                files_written=lambda run_dir, written: files.append(written),
+                run_ended=lambda _ended: None,
+                files_written=lambda written: files.append(written.outcome),
                 # Through the dispatcher, whose refusal is what is under test.
                 on_ui_thread=True,
             ),
@@ -116,11 +117,13 @@ def test_a_files_written_handler_that_fails_is_reported_as_itself(monkeypatch):
     )
     failure = _SendError('files_written fell over')
 
-    def _raising(run_dir, files):
+    def _raising(_written):
         raise failure
 
     run_events.deliver(
-        RunEvents(files_written=_raising), 'files_written', pathlib.Path('run'), 'written'
+        RunEvents(files_written=_raising),
+        'files_written',
+        FilesWritten(run_dir=pathlib.Path('run'), outcome=FilesOutcome.WRITTEN),
     )
 
     [(ex, kwargs)] = reported

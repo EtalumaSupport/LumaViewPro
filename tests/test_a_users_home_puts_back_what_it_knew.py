@@ -3,7 +3,7 @@
 
 ``MotionAPI.home``: a home leaves Z where the board's home ends it and the
 turret on slot 1, unless it puts back -- as the stored setting
-``motion.restore_after_home`` says, or as the call's ``put_back`` says for
+``motion.restore_after_home`` says, or as the call's ``restore`` says for
 that one home. Putting back
 returns the turret to the slot it was on and Z to its target, each only when
 it was known before the home. The startup motion always homes plainly, so
@@ -81,15 +81,15 @@ def test_as_shipped_a_home_leaves_slot_1_and_z_where_the_home_ends_it(session):
     assert z != _FOCUS_UM, 'Z must stay where the home left it'
 
 
-def test_put_back_decides_one_home_whatever_the_setting(session):
+def test_restore_decides_one_home_whatever_the_setting(session):
     scope = session.scope
     board_slot = _on_slot_and_focused(scope)
 
-    scope.motion.home(put_back=True)
+    scope.motion.home(restore=True)
     assert _where(scope) == (_SLOT, board_slot, _FOCUS_UM), 'True puts back with the setting off'
 
     session.update_settings('motion.restore_after_home', True)
-    scope.motion.home(put_back=False)
+    scope.motion.home(restore=False)
     assert _where(scope)[0] == 1, 'False homes plainly with the setting on'
     assert _where(scope)[2] != _FOCUS_UM
 
@@ -98,7 +98,7 @@ def test_a_z_home_puts_the_focus_back(session):
     scope = session.scope
     _on_slot_and_focused(scope)
 
-    scope.motion.home('Z', put_back=True)
+    scope.motion.home('Z', restore=True)
 
     assert scope.motion.target_positions['Z'] == _FOCUS_UM
 
@@ -107,7 +107,7 @@ def test_a_turret_home_puts_the_turret_back_and_z_with_it(session):
     scope = session.scope
     board_slot = _on_slot_and_focused(scope)
 
-    scope.motion.home('T', put_back=True)
+    scope.motion.home('T', restore=True)
 
     assert _where(scope) == (_SLOT, board_slot, _FOCUS_UM)
 
@@ -128,7 +128,7 @@ def test_a_home_puts_back_no_axis_it_did_not_know(session):
     assert scope.motion.get_axis_state('Z') == AxisState.UNKNOWN, 'precondition: Z lost'
     scope.motion._driver.set_timing_mode('instant')
 
-    scope.motion.home(put_back=True)
+    scope.motion.home(restore=True)
 
     slot, board, z = _where(scope)
     assert (slot, board) == (_SLOT, board_slot)
@@ -137,14 +137,15 @@ def test_a_home_puts_back_no_axis_it_did_not_know(session):
 
 @pytest.mark.slow
 def test_a_stop_during_the_put_back_leaves_every_axis_known(session):
-    """The put-back runs after the home, so its stop is a move's, not a lost home."""
+    """The restore runs after the home, so its stop is a move's, not a lost home."""
     scope = session.scope
     scope.motion.move_z(z_um=_FOCUS_UM)
     scope.motion._driver.set_timing_mode('realistic')
     seen = []
 
-    def stop_once_the_put_back_moves(axis, at):
-        # Z goes HOMING for the home, then MOVING only for the put-back: the
+    def stop_once_the_put_back_moves(changed):
+        axis, at = changed.axis, changed.axis_position
+        # Z goes HOMING for the home, then MOVING only for the restore: the
         # Stop lands while that move is in flight, on the event, not a clock.
         if axis != 'Z':
             return
@@ -155,7 +156,7 @@ def test_a_stop_during_the_put_back_leaves_every_axis_known(session):
     scope.motion.add_position_listener(stop_once_the_put_back_moves)
 
     with pytest.raises(MoveStoppedError):
-        scope.motion.home('Z', put_back=True)
+        scope.motion.home('Z', restore=True)
     assert scope.motion.get_axis_state('Z') == AxisState.IDLE
     assert scope.motion.axes_without_position == {}
 

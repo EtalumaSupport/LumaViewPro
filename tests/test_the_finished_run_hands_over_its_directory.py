@@ -27,9 +27,9 @@ def fired():
 
 def _events(fired, *, files=True):
     return RunEvents(
-        run_ended=lambda outcome, run_dir, protocol: fired.append(('run_ended', run_dir)),
+        run_ended=lambda ended: fired.append(('run_ended', ended.run_dir)),
         files_written=(
-            (lambda run_dir, files: fired.append(('files_written', run_dir))) if files else None
+            (lambda written: fired.append(('files_written', written.run_dir))) if files else None
         ),
     )
 

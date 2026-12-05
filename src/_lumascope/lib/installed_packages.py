@@ -140,37 +140,32 @@ def packages_unlike_the_pins(pins: pathlib.Path | None = None) -> list[PinRow]:
 
 @dataclass(frozen=True)
 class InstallFix:
-    """This host's install script, how it is started, and what it leaves behind.
+    """This host's install script and what it leaves behind.
 
     Attributes:
         script: The install script's absolute path.
-        args: The arguments it is started with.
         run_script: The run script it writes, which starts LumaViewPro after it.
-        installs_into: The Python it installs into, as a path, or None on
-            Windows, where it picks one and names it in ``run_script``.
+        installs_into: The Python it installs into: the source folder's
+            ``venv``, on every platform.
     """
 
     script: str
-    args: tuple[str, ...]
     run_script: str
-    installs_into: str | None
+    installs_into: str
 
 
-def _install_fix(python: RunningPython) -> InstallFix:
-    """This host's install fix for ``python``."""
+def _install_fix() -> InstallFix:
+    """This host's install fix."""
     root = build_root()
     if sys.platform == 'win32':
-        # A venv's Python is told to update its venv, not moved to the system Python.
         return InstallFix(
             str(root / 'scripts' / 'install_windows.bat'),
-            ('--venv',) if python.in_venv else (),
             str(root / 'run.bat'),
-            None,
+            str(root / 'venv' / 'Scripts' / 'python.exe'),
         )
     name = 'install_mac.sh' if sys.platform == 'darwin' else 'install_linux.sh'
     return InstallFix(
         str(root / 'scripts' / name),
-        (),
         str(root / 'run.sh'),
         str(root / 'venv' / 'bin' / 'python'),
     )
@@ -213,7 +208,6 @@ class PackagesNotAsPinnedError(Fault, Exception):
         python: The Python that ran.
         install_script: The install script's absolute path, or None for
             ``pins_unread``, whose fix is the source got again.
-        install_args: The arguments the install script is started with.
         pip_line: The pip command that installs the pins into the Python
             that ran, or None when it cannot install into itself or
             nothing can be judged.
@@ -234,7 +228,6 @@ class PackagesNotAsPinnedError(Fault, Exception):
         reason: str,
         *,
         install_script: str | None,
-        install_args: tuple[str, ...],
         pip_line: str | None,
     ):
         super().__init__(words)
@@ -242,13 +235,12 @@ class PackagesNotAsPinnedError(Fault, Exception):
         self.rows = rows
         self.python = python
         self.install_script = install_script
-        self.install_args = install_args
         self.pip_line = pip_line
 
     @classmethod
     def not_as_pinned(cls, rows: list[PinRow], python: RunningPython) -> PackagesNotAsPinnedError:
         """The refusal for ``rows``, its fix worded from what ``python`` can do."""
-        fix = _install_fix(python)
+        fix = _install_fix()
         count = (
             '1 Python package is not the version it needs'
             if len(rows) == 1
@@ -264,11 +256,10 @@ class PackagesNotAsPinnedError(Fault, Exception):
             )
             for row in rows
         )
-        script_line = ' '.join((fix.script, *fix.args))
         start = (
             f'Run the install script, then start LumaViewPro with '
             f'{pathlib.Path(fix.run_script).name}:\n'
-            f'{_INDENT}{script_line}\n{_INDENT}{fix.run_script}'
+            f'{_INDENT}{fix.script}\n{_INDENT}{fix.run_script}'
         )
         pip_line = None
         if python.can_install:
@@ -279,16 +270,11 @@ class PackagesNotAsPinnedError(Fault, Exception):
             )
         else:
             why = 'it has no pip' if not python.has_pip else 'it is externally managed'
-            into = (
-                f':\n{_INDENT}{fix.installs_into}'
-                if fix.installs_into is not None
-                else f', the one {pathlib.Path(fix.run_script).name} starts LumaViewPro with.'
-            )
             own = (
                 f'This Python cannot install packages into itself ({why}):\n'
                 f'{_INDENT}{python.executable}\n'
                 'To run your own program or the REST server, use the Python the install '
-                f'script installs into{into}'
+                f'script installs into:\n{_INDENT}{fix.installs_into}'
             )
         words = f'LumaViewPro cannot start: {count}.\n\n{listed}\n\n{start}\n\n{own}'
         return cls(
@@ -297,7 +283,6 @@ class PackagesNotAsPinnedError(Fault, Exception):
             words,
             'packages_not_as_pinned',
             install_script=fix.script,
-            install_args=fix.args,
             pip_line=pip_line,
         )
 
@@ -315,6 +300,5 @@ class PackagesNotAsPinnedError(Fault, Exception):
             words,
             'pins_unread',
             install_script=None,
-            install_args=(),
             pip_line=None,
         )

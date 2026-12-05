@@ -210,7 +210,7 @@ def test_the_reads_answer_none_and_nothing_is_believed_lit_after_disconnect(make
     session = make_session('LS850')
     illumination = session.scope.illumination
     heard = []
-    illumination.add_led_listener(lambda address, name, state, ma: heard.append((name, state)))
+    illumination.add_led_listener(lambda reading: heard.append((reading.channel, reading.state)))
     illumination.led_on('BF', 10.0)
 
     session.shutdown()

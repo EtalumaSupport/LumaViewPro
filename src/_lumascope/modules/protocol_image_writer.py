@@ -45,7 +45,7 @@ from _lumascope.modules.protocol import Protocol
 from _lumascope.modules.protocol_execution_record import ProtocolExecutionRecord
 from _lumascope.modules.protocol_recording import ProtocolVideoStep, VideoStepEnd
 from _lumascope.modules.recording_frames import FrameFact, frame_fact
-from _lumascope.modules.run_events import RunEvents, deliver_here
+from _lumascope.modules.run_events import FrameCaptured, RunEvents, deliver_here
 from _lumascope.modules.run_outcome import (
     CaptureTally,
     EndingLatch,
@@ -1802,10 +1802,12 @@ class ProtocolImageWriter:
                     deliver_here(
                         self._events.frame_captured,
                         'frame_captured',
-                        still.image,
-                        frame_record.frames_summed,
-                        frame_record.frame_significant_bits,
-                        step['channel'],
+                        FrameCaptured(
+                            still.image,
+                            frame_record.frames_summed,
+                            frame_record.frame_significant_bits,
+                            step['channel'],
+                        ),
                     )
 
             else:

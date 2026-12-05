@@ -613,6 +613,15 @@ class TestTheSessionsMembers:
         assert refused.value.reason == 'control_session_ended'
         assert ran == []
 
+    def test_renewing_an_ended_session_is_refused(self, sim_session):
+        # The keep-alive tells its holder the session is gone, as a call in it would.
+        session_id = sim_session.take_control('plate reader')
+        sim_session.renew_control(session_id)
+        sim_session.end_control(session_id)
+        with pytest.raises(ControlSessionRefusedError) as refused:
+            sim_session.renew_control(session_id)
+        assert refused.value.reason == 'control_session_ended'
+
     def test_taking_back_control_stops_the_clients_recording_and_clears_the_session(
         self, sim_session
     ):
@@ -1396,7 +1405,7 @@ class TestASessionWhoseHolderGoesSilent:
         sim_session.scope.simulation.hold_axis('Z')
         session_id = sim_session.take_control('plate reader')
         with sim_session.acting_in_control(session_id):
-            move = sim_session.scope.motion.start_move_z(3000.0, overshoot_enabled=False)
+            move = sim_session.scope.motion.start_move_z(3000.0, approach_from_below=False)
         silence.passes(10 * CONTROL_SILENCE_S)
         wanted = 50 if sim_session.settings['jpg_quality'] != 50 else 60
         write = functools.partial(sim_session.update_settings, 'jpg_quality', wanted)
@@ -1421,6 +1430,23 @@ class TestASessionWhoseHolderGoesSilent:
             refused = client.put('/api/v1/labware_id', json={'labware_id': '384 well microplate'})
             assert refused.status_code == 409
             assert refused.json()['reason'] == 'control_session_held'
+
+    def test_over_rest_a_renewal_of_an_ended_session_is_refused_and_a_read_naming_it_is_not(
+        self, sim_session
+    ):
+        from fastapi.testclient import TestClient
+
+        from _lumascope.rest.app import build_app
+
+        with TestClient(build_app(sim_session)) as client:
+            session_id = client.post('/api/v1/take_control', json={'name': 'plate reader'}).json()
+            ended = client.post('/api/v1/end_control', json={'session_id': session_id})
+            assert ended.status_code == 200, ended.text
+            renewed = client.post('/api/v1/renew_control', json={'session_id': session_id})
+            assert renewed.json()['reason'] == 'control_session_ended', renewed.text
+            # Reads are anyone's: the header naming the ended session refuses nothing.
+            polled = client.get('/api/v1/jobs', headers={'Control-Session': session_id})
+            assert polled.status_code == 200, polled.text
 
 
 def test_the_silence_outlasts_three_of_the_longest_job_polls():

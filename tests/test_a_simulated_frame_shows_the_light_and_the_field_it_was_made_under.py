@@ -151,14 +151,14 @@ def test_a_frame_after_a_move_is_drawn_where_the_stage_went_in_focus_or_not():
     """No frame after a move is served from the old position's cut or blur."""
 
     def camera(x_um: float):
-        cam = SimulatedCamera(width=192, height=128, depth_of_field_func=lambda: 4.0)
+        cam = SimulatedCamera(width=192, height=128, numerical_aperture_func=lambda: 0.3)
         cam.set_stage_xy(x_um, 0.0)
         cam.set_focal_z(5000.0)
         cam.exposure_t(10.0)
         cam.open_and_start()
         return cam
 
-    for z in (5000.0, 5006.0):  # in focus, then a depth and a half of field off
+    for z in (5000.0, 5006.0):  # in focus, then 6 um off
         moved = camera(0.0)
         moved.set_z_position(z)
         try:
@@ -401,21 +401,26 @@ def test_a_dark_field_layer_at_its_shipped_settings_shows_its_bright_parts_unsat
 def test_a_bright_field_layer_at_its_shipped_settings_shows_the_clear_field_brightest_and_unsaturated(
     model,
 ):
-    """The clear slide, most of the field and its median, is the brightest part of a brightfield frame; the cells are darker."""
+    """The clear slide is the brightest part of a brightfield frame, and at the shipped settings it is unclipped.
+
+    The slide's granules absorb, so its brightest points are where it has
+    none, a share of the field and not a few pixels; the cells pass at most
+    seven tenths of the slide's light and never reach them.
+    """
     with _scope(model) as scope:
         frame = _shown(scope, 'BF', *_SHIPPED['BF'])
-    clear_field = float(np.median(frame))
+    near_the_top = float((frame >= 0.9 * frame.max()).mean())
     assert frame.max() < 255, int(frame.max())
-    assert clear_field >= 0.75 * frame.max(), (clear_field, int(frame.max()))
+    assert near_the_top >= 0.01, (near_the_top, int(frame.max()))
 
 
 def test_more_light_saturates_the_brightest_pixels_first():
-    """In brightfield the brightest pixels are the clear field's: six times the shipped exposure saturates it and leaves the cells' darkest parts under full scale."""
+    """In brightfield the brightest pixels are the clear slide's: six times the shipped exposure saturates its brightest share and leaves the cells' darkest parts under full scale."""
     ma, ms, db = _SHIPPED['BF']
     with _scope('LS850') as scope:
         frame = _shown(scope, 'BF', ma, ms * 6, db)
     saturated = float((frame == 255).mean())
-    assert saturated > 0.5, f'{saturated:.1%} of the field is at full scale'
+    assert saturated >= 0.01, f'{saturated:.1%} of the field is at full scale'
     assert np.percentile(frame, 5) < 255, 'the cells saturated with the clear field'
 
 

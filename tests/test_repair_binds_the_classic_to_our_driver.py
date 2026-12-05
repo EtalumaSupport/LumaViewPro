@@ -90,7 +90,7 @@ def test_the_remedy_runs_the_installed_step_and_returns_the_bound_device(
     heard = []
     refused_session.add_outcome_listener(heard.append)
 
-    bindings = refused_session.apply_remedy(CameraNotAvailableError.repair().member)
+    bindings = refused_session.apply_remedy(CameraNotAvailableError.repair().member).usb_bindings
 
     assert runs == [(launch_root() / 'lvp_fx2_driver_step.exe', 'install')]
     assert [identity.state for identity in bindings] == [
@@ -108,7 +108,7 @@ def test_our_driver_windows_did_not_start_is_repaired_not_refused_as_already_our
     # a stand-in by design: Windows' administrator prompt, absent off Windows.
     monkeypatch.setattr(fx2_driver_step, 'run_as_administrator', run)
 
-    bindings = refused_session.apply_remedy(CameraNotAvailableError.repair().member)
+    bindings = refused_session.apply_remedy(CameraNotAvailableError.repair().member).usb_bindings
 
     assert len(runs) == 1
     assert [identity.state for identity in bindings] == [

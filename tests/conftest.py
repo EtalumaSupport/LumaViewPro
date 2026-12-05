@@ -32,7 +32,7 @@ import threading
 import time
 from pathlib import Path
 from types import ModuleType
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import psutil
 import pytest
@@ -63,6 +63,7 @@ from tests import ids_peak_stub as _ids_peak_stub
 from tests import pypylon_stub as _pypylon_stub
 from tests import host_power_stub as _host_power_stub
 from tests import usb_stub as _usb_stub
+from tests.stand_in import StandIn
 from tests.bench_results import bench_results_dir
 from tests.scope_fakes import build_scope, construct_scope
 from _lumascope.drivers.sim_wire.backend import runtime_platform
@@ -140,17 +141,17 @@ def install_mock_deps():
     """
     deps = {
         # General heavy deps
-        'platformdirs': MagicMock(),
-        'requests': MagicMock(),
-        'requests.structures': MagicMock(),
-        'kivy': MagicMock(),
-        'kivy.clock': MagicMock(),
+        'platformdirs': StandIn(),
+        'requests': StandIn(),
+        'requests.structures': StandIn(),
+        'kivy': StandIn(),
+        'kivy.clock': StandIn(),
         # EventLoop.status must read as a RUNNING loop: the pre-mainloop
         # popup detector fires on 'idle', and a bare MagicMock attribute
         # would compare unequal to every real value and false-negative --
         # or, gated the other way, mark every headless popup pre-mainloop.
-        'kivy.base': MagicMock(EventLoop=MagicMock(status='started')),
-        'kivy.app': MagicMock(),
+        'kivy.base': StandIn(EventLoop=StandIn(status='started')),
+        'kivy.app': StandIn(),
         # FX2 / libusb -- skipped when --run-fx2-hardware is set. A typed
         # stub: the driver tells a timeout from a removal by these
         # libraries' exception classes.
@@ -170,8 +171,8 @@ def install_mock_deps():
         # tells a node and a failure by; the rest stays a MagicMock.
         'ids_peak': _ids_peak_stub.package,
         'ids_peak.ids_peak': _ids_peak_stub.ids_peak,
-        'ids_peak.ids_peak_ipl_extension': MagicMock(),
-        'ids_peak_ipl': MagicMock(),
+        'ids_peak.ids_peak_ipl_extension': StandIn(),
+        'ids_peak_ipl': StandIn(),
     }
     for name, mock_mod in deps.items():
         if name in _skip_mocks:
@@ -236,7 +237,7 @@ def _install_kivy_uix_stubs():
         'kivy.properties',
         'kivy.uix',
     ):
-        sys.modules.setdefault(name, MagicMock())
+        sys.modules.setdefault(name, StandIn())
 
     # One name per `from kivy.uix.<mod> import <Base>` in ui/ (ui/walk.py
     # included), src/_lumascope/modules/, plugins/, lumaviewpro.py -- keep in sync with that
@@ -813,9 +814,28 @@ def a_roomy_host(save_folder, *, read_gpus):
     )
 
 
+@pytest.fixture(scope='module', autouse=True)
+def _no_log_setting_outlives_its_module():
+    """Each module ends with the log settings as it found them.
+
+    A module-scoped session is built before its first test's own snapshot
+    (below) is taken, so that snapshot holds the session's level and puts
+    it back after every test: the level outlived the module and reached
+    whatever the worker ran next. Set up before the module's own fixtures
+    and torn down after them, and after ``_stop_what_a_module_built``
+    below, this one's snapshot is the module's start.
+    """
+    yield from _log_settings_put_back()
+
+
 @pytest.fixture(autouse=True)
 def _no_log_setting_outlives_its_test():
-    """Each test ends with the log levels and the autofocus score log as it found them.
+    """Each test ends with the log settings as it found them."""
+    yield from _log_settings_put_back()
+
+
+def _log_settings_put_back():
+    """Read the log settings, yield, then put them back as read.
 
     A session puts its settings' level on the 'LVP' logger and turns the
     score log on or off, process-wide; left in place, what a red's captured log holds would depend on what ran before it on

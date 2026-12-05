@@ -478,7 +478,8 @@ starts from the session, `ctx`, as every caller does.
   listener through `scope.motion.add_position_listener`,
   `add_turret_listener` and `scope.illumination.add_led_listener`; a
   settings change through `ctx.add_settings_listener`, called with the
-  paths a write stored, whoever wrote them. Each is called on the thread
+  `SettingsChanged` a write stored, whoever wrote it. Each is handed its
+  event's record, on the thread
   that caused the change, so UI work goes to the UI thread
   ([Threads](guide/python.md#events-and-listeners)).
 - **Logging**: the `LVP` logger, or a name under it (`LVP.<plugin>`).

@@ -36,7 +36,7 @@ def test_restore_does_not_blink_channel_already_at_target(scope):
     snapshot = scope.illumination.led_states
 
     events = []
-    scope.illumination.add_led_listener(lambda a, n, st, m: events.append((a, st)))
+    scope.illumination.add_led_listener(lambda r: events.append((r.address, r.state)))
     scope.illumination.restore_led_state(snapshot)
 
     assert events == [], f'restore blinked a channel already at target: {events}'
@@ -77,7 +77,7 @@ def test_manual_preview_skips_already_lit_channel(scope_io):
     scope_io.illumination.led_on_by_address(3, 200)
 
     events = []
-    scope_io.illumination.add_led_listener(lambda a, n, st, m: events.append((a, st)))
+    scope_io.illumination.add_led_listener(lambda r: events.append((r.address, r.state)))
     _preview(scope_io, 3, 200)
 
     assert events == [], f'already-lit channel was re-commanded (flicker): {events}'

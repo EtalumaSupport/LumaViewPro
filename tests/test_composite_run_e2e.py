@@ -312,7 +312,7 @@ class TestStartComposite:
         outcome = runner.start_composite(
             sequence_name='run_ended',
             parent_dir=str(tmp_path),
-            events=RunEvents(run_ended=lambda outcome, run_dir, protocol: heard.append(outcome)),
+            events=RunEvents(run_ended=lambda ended: heard.append(ended.outcome)),
         )
         settled = outcome.result(timeout=120)
 

@@ -111,7 +111,7 @@ api_fields(
     'y_um',
     'z_um',
     'z_end_um',
-    'depth_of_field_um',
+    'numerical_aperture',
     'pixel_size_um',
 )(SensorExposure)
 

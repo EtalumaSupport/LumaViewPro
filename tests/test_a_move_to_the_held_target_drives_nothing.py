@@ -162,10 +162,10 @@ def test_a_z_move_down_from_an_arrival_takes_its_leg_without_reading_z(scope):
     driver = scope._motion_driver
     backlash = driver.backlash_um()
     assert backlash > 0, 'the board has no backlash, so no move has a leg'
-    motion.move_z(3 * _Z_UM, overshoot_enabled=True)
+    motion.move_z(3 * _Z_UM, approach_from_below=True)
     sent = _wire_but_the_monitor(driver)
 
-    motion.move_z(_Z_UM, overshoot_enabled=True)
+    motion.move_z(_Z_UM, approach_from_below=True)
 
     assert 'ACTUAL_RZ' not in sent
     assert _targets(sent, 'Z') == [
@@ -183,7 +183,7 @@ def test_a_z_move_whose_leg_cannot_fire_reads_no_z_position(scope):
     near_the_bottom = driver.backlash_um() + 50
     sent = _wire_but_the_monitor(driver)
 
-    motion.move_z(near_the_bottom, overshoot_enabled=True)
+    motion.move_z(near_the_bottom, approach_from_below=True)
 
     assert 'ACTUAL_RZ' not in sent
     assert _targets(sent, 'Z') == [f'TARGET_WZ{driver.position_to_steps("Z", near_the_bottom)}']

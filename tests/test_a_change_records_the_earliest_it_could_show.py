@@ -77,7 +77,7 @@ def test_a_moves_change_is_earliest_at_the_last_read_that_saw_it_moving():
         # The monitor tells the position listeners after each poll: one
         # after the halt has read the held axis still moving.
         polled = threading.Event()
-        scope.motion.add_position_listener(lambda axis, _at: axis == 'Z' and polled.set())
+        scope.motion.add_position_listener(lambda changed: changed.axis == 'Z' and polled.set())
         assert polled.wait(5.0), 'the monitor never read the held axis'
         scope.simulation.clear()
         handle.result()
@@ -102,7 +102,7 @@ def test_a_commands_change_is_earliest_at_the_last_read_that_saw_its_moves_movin
         changing = pool.submit(scope.motion.move_turret, 2)
         halted.result(10.0)
         polled = threading.Event()
-        scope.motion.add_turret_listener(lambda _at: polled.set())
+        scope.motion.add_turret_listener(lambda _changed: polled.set())
         assert polled.wait(5.0), 'the monitor never read the held turret'
         scope.simulation.clear()
         changing.result(timeout=30.0)

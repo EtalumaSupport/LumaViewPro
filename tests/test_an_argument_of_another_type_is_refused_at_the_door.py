@@ -95,7 +95,7 @@ def test_a_float_is_not_a_whole_number(session):
 
 def test_none_is_taken_only_where_the_signature_says_so(session):
     refused = _refused(
-        lambda: session.scope.motion.start_home(None), 'MotionAPI.start_home', 'axis'
+        lambda: session.scope.motion.start_home(None), 'MotionAPI.start_home', 'target'
     )
     assert refused.declared == 'HomeTarget'
     _refused(

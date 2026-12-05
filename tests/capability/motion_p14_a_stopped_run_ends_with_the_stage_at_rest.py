@@ -18,9 +18,7 @@ call the GUI's Stop button makes:
    later than the STOP itself.
 2. The API reading the stage stopped: the first time after the Stop that
    `motion.is_any_axis_moving()` (an in-memory read) answers False, and
-   every change of it until the run ends. A scan's return to its start
-   moves the stage again after the halt, so the scan leg can read moving,
-   stopped and moving again.
+   every change of it until the run ends.
 3. The run's end: when the run's handle answers.
 
 The checks: the axis was moving when the Stop was asked, the run ended, no
@@ -32,9 +30,8 @@ it.
 
 On hardware the stage homes at bring-up. The scan leg moves Z to 0, its
 lowest, then runs one BF step SPAN_MM to one side of where the home left the
-stage and one SPAN_MM to the other, at that Z, and returns to the start when
-it ends, as a scan started from the GUI does; the Stop lands on the first
-move. The autofocus leg moves Z to the middle of its travel, as
+stage and one SPAN_MM to the other, at that Z, as a scan started from the
+GUI does; the Stop lands on the first move. The autofocus leg moves Z to the middle of its travel, as
 autofocus_p01 does, and is stopped inside its sweep. The BF LED is lit by
 each run.
 """
@@ -197,10 +194,8 @@ def _scan_leg(session, runner):
         protocol,
         sequence_name='p14_scan',
         parent_dir=str(SCRATCH / 'p14_runs'),
-        return_to_position=start,
     )
     _stop_and_read(session, handle, 'X', 'scan', motion.is_any_axis_moving, SCAN_INTO_THE_MOVE_S)
-    figure('scan: X, Y back at the start (plate mm)', session.plate_position)
 
 
 def _autofocus_leg(session, runner):

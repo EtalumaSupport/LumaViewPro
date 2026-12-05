@@ -39,10 +39,10 @@ def session(tmp_path):
 def test_a_write_of_several_paths_in_one_hold_is_announced_once_after_the_release(session):
     heard = []
 
-    def listener(paths):
+    def listener(changed):
         # Told outside the lock: a listener may read the store.
         heard.append(
-            (paths, session.settings_lock.locked(), session.channel_settings(LED0).acquire)
+            (changed.paths, session.settings_lock.locked(), session.channel_settings(LED0).acquire)
         )
 
     session.add_settings_listener(listener)

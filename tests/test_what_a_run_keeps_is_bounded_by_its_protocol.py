@@ -88,13 +88,13 @@ def test_a_runs_held_captures_do_not_grow_with_its_scans(tmp_path, caplog):
     held = {}
     lane = {}
 
-    def scan_ended(scan_index, _remaining, _period):
+    def scan_ended(ended):
         # A write still on the file lane holds its frame's blocks until it
         # lands, up to WRITE_BACKLOG_BOUND of them by design: what the run
         # keeps is what is left once the scan's writes have landed. The lane
         # runs its tasks in order, so a no-op put behind them ends after them.
         lane['file'].put(IOTask(action=lambda: None), return_future=True).result(timeout=WAIT_S)
-        held[scan_index] = _writer_blocks()
+        held[ended.scan_index] = _writer_blocks()
 
     # pytest's log capture keeps every record it is passed, each message
     # built on the writer's line: a capture's VERBOSE line would be counted
@@ -134,9 +134,9 @@ def test_a_video_run_keeps_at_most_one_scans_video_steps(tmp_path):
     video_steps, scans = 2, 4
     alive = {}
 
-    def scan_ended(scan_index, _remaining, _period):
+    def scan_ended(ended):
         gc.collect()
-        alive[scan_index] = sum(isinstance(o, ProtocolVideoStep) for o in gc.get_objects())
+        alive[ended.scan_index] = sum(isinstance(o, ProtocolVideoStep) for o in gc.get_objects())
 
     with open_composite_session(settings) as (_session, runner):
         outcome = _run(
@@ -179,7 +179,7 @@ class _LastScanHeld(logging.Handler):
 
         monkeypatch.setattr(protocol_recording, 'write_frame', write_frame)
 
-    def scan_started(self, _scan_index, _remaining, _period):
+    def scan_started(self, _started):
         self.scans_started += 1
 
     def emit(self, record):
@@ -237,8 +237,8 @@ def test_a_scan_run_again_counts_each_capture_once(tmp_path, monkeypatch):
     attempts = []
     faulted = threading.Event()
 
-    def scan_started(scan_index, _remaining, _period):
-        attempts.append(scan_index)
+    def scan_started(started):
+        attempts.append(started.scan_index)
 
     with open_composite_session(headless_settings(tmp_path)) as (session, runner):
         protocols = session.scope.protocols

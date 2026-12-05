@@ -15,6 +15,7 @@ from __future__ import annotations
 from fastapi.testclient import TestClient
 
 from _lumascope.modules.lumascope_api import TurretStatus
+from _lumascope.modules.lumascope_api.motion import TurretChanged
 from _lumascope.modules.axes import AxisState
 from _lumascope.rest.app import build_app
 
@@ -34,9 +35,9 @@ def test_a_rest_clients_turn_tells_the_listener_the_slot_it_reached(sim_turreted
         motion.remove_turret_listener(heard.append)
 
     assert job['status'] == 'completed', job
-    assert heard[-1] == TurretStatus(AxisState.IDLE, 2)
-    assert motion.turret_status == heard[-1]
-    assert session.status.turret == heard[-1]
+    assert heard[-1] == TurretChanged(TurretStatus(AxisState.IDLE, 2))
+    assert motion.turret_status == heard[-1].status
+    assert session.status.turret == heard[-1].status
 
 
 def test_the_position_reads_carry_the_stage_axes_alone(sim_turreted_session):

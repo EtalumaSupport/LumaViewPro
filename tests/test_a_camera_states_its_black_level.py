@@ -95,10 +95,10 @@ def test_a_negative_value_is_refused_and_nothing_moves(sim_scope):
 
 def test_the_range_is_the_one_the_setter_holds_a_value_to(sim_scope):
     camera = sim_scope.camera
-    low, high = camera.read_black_level_range()
-    assert (low, high) == sim_scope._camera_driver.read_black_level_range()
-    assert camera.set_black_level(high) == high
-    assert camera.set_black_level(high + 1.0) == high
+    limits = camera.read_black_level_range()
+    assert (limits.min, limits.max) == sim_scope._camera_driver.read_black_level_range()
+    assert camera.set_black_level(limits.max) == limits.max
+    assert camera.set_black_level(limits.max + 1.0) == limits.max
 
 
 def test_a_failed_range_read_raises(sim_scope):

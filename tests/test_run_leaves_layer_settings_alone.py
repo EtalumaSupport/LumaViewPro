@@ -555,7 +555,7 @@ class TestARunsEndRestoresTheLayerShader_ShaderHygiene:
         monkeypatch.setattr(ui_helpers._app_ctx, 'ctx', ctx)
         synced = MagicMock()
         monkeypatch.setattr(ui_helpers, 'sync_channel_widgets_from_settings', synced)
-        ui_helpers.restore_display_after_run(MagicMock(), None, MagicMock())
+        ui_helpers.restore_display_after_run()
         return ctx, synced
 
     def test_the_shown_channels_shader_is_reapplied(self, monkeypatch):
@@ -581,7 +581,7 @@ class TestARunsEndRestoresTheLayerShader_ShaderHygiene:
         """A run_ended handler that raises is reported by the event delivery,
         once, as its own exception -- never as a scope cleanup failure."""
         from _lumascope.modules.notification_center import notifications
-        from _lumascope.modules.run_events import RunEvents, deliver
+        from _lumascope.modules.run_events import RunEnded, RunEvents, deliver
 
         reported = []
         monkeypatch.setattr(
@@ -589,10 +589,14 @@ class TestARunsEndRestoresTheLayerShader_ShaderHygiene:
         )
         boom = RuntimeError('shader boom')
 
-        def _raise(*_ended):
+        def _raise(_ended):
             raise boom
 
-        deliver(RunEvents(run_ended=_raise), 'run_ended', MagicMock(), None, MagicMock())
+        deliver(
+            RunEvents(run_ended=_raise),
+            'run_ended',
+            RunEnded(outcome=MagicMock(), run_dir=None, protocol=MagicMock()),
+        )
         assert reported == [(boom, {'solicited': False, 'category': 'run_ended'})], reported
 
     def test_protocol_settings_restores_the_display_on_run_ended(self):

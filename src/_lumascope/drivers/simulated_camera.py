@@ -9,6 +9,7 @@ supports the full Camera ABC interface.
 
 import collections
 import dataclasses
+import math
 from dataclasses import dataclass
 import threading
 import time
@@ -49,6 +50,7 @@ from _lumascope.drivers.simulated_specimen import (
     UNNAMED_LIGHT,
     Form,
     ImageSlide,
+    NOMINAL_UM_PER_PX,
     Lit,
     RonchiRuling,
     Slide,
@@ -146,8 +148,8 @@ class SensorExposure:
         z_um: Z when the exposure started; None on a scope with no focus axis.
         z_end_um: Z when the exposure ended (the next frame's start); None
             until then, and on a scope with no focus axis.
-        depth_of_field_um: The objective's depth of field the frame was
-            focused through; None when no objective is known.
+        numerical_aperture: The numerical aperture of the objective the
+            frame was focused through; None when no objective is known.
         pixel_size_um: The objective's image scale the frame was drawn at,
             micrometers of stage per sensor pixel at binning 1; None when no
             objective or no optics are known, and the frame is drawn at the
@@ -166,7 +168,7 @@ class SensorExposure:
     y_um: float | None
     z_um: float | None
     z_end_um: float | None
-    depth_of_field_um: float | None
+    numerical_aperture: float | None
     pixel_size_um: float | None
     # Derived as the record is built, never given, so it cannot disagree
     # with the light it sums.
@@ -359,23 +361,35 @@ def _focus_target_drawing(h: int, w: int) -> np.ndarray:
 
 
 def _gaussian_blur(image: np.ndarray, sigma: float) -> np.ndarray:
-    """``image`` blurred by a Gaussian of ``sigma`` pixels.
+    """``image`` blurred by a Gaussian of ``sigma`` pixels, in ``image``'s dtype.
 
     A wide blur is made on a reduced copy and enlarged back: past a few
     pixels of sigma the fine detail it would keep is gone anyway, and a
-    full-size kernel that wide costs tens of milliseconds a frame.
+    full-size kernel that wide costs tens of milliseconds a frame. The
+    copy is reduced and blurred in floating point and rounded once: an
+    8-bit copy rounded at each step moved a far frame's mean by two gray
+    levels, and a frame on the focus score's floor is ranked by its mean.
+    A blur as wide as the frame leaves only its mean.
     """
-    if sigma <= 8.0:
-        return cv2.GaussianBlur(image, (0, 0), sigma)
-    factor = sigma / 8.0
+    if sigma <= 0.0:
+        return image
     h, w = image.shape
-    small = cv2.resize(
-        image,
-        (max(1, round(w / factor)), max(1, round(h / factor))),
-        interpolation=cv2.INTER_AREA,
-    )
-    small = cv2.GaussianBlur(small, (0, 0), 8.0)
-    return cv2.resize(small, (w, h), interpolation=cv2.INTER_LINEAR)
+    if sigma >= max(h, w):
+        return np.full(image.shape, np.rint(image.mean()), dtype=image.dtype)
+    work = image.astype(np.float32)
+    if sigma <= 8.0:
+        blurred = cv2.GaussianBlur(work, (0, 0), sigma)
+    else:
+        factor = sigma / 8.0
+        small = cv2.resize(
+            work,
+            (max(1, round(w / factor)), max(1, round(h / factor))),
+            interpolation=cv2.INTER_AREA,
+        )
+        small = cv2.GaussianBlur(small, (0, 0), 8.0)
+        blurred = cv2.resize(small, (w, h), interpolation=cv2.INTER_LINEAR)
+    top = np.iinfo(image.dtype).max
+    return np.clip(np.rint(blurred), 0, top).astype(image.dtype)
 
 
 @camera_registry.register('sim', priority=100, is_simulator=True)
@@ -448,23 +462,18 @@ class SimulatedCamera(Camera):
     # at, as an operator focusing by eye would.
     _NOMINAL_FOCAL_Z_UM = 5000.0
 
-    # Blur, as a sigma in pixels at binning 1: _BLUR_PX_AT_ONE_DOF one depth
-    # of field off focus, growing as the defocus in depths of field to the
-    # power _BLUR_GROWTH, so steeper for a high-NA lens. Two ends bound it.
-    # Near focus the blur is nearly half a pixel at half a depth of field:
-    # the frame is 8-bit with no sensor noise, so a smaller blur changes no
-    # pixel, and a curve flat across the final pass's points left autofocus
-    # tens of um off. Far off, it grows slowly: blur growing in proportion
-    # had every score past a few depths of field on the score's floor, so a
-    # frame a few mm off outscored one half an autofocus window off, and a
-    # sweep stepping by that window took a far frame for the nearest focus.
-    _BLUR_PX_AT_ONE_DOF = 0.6
-    _BLUR_GROWTH = 0.35
+    # The refractive index between the lens and the sample: oil for a
+    # numerical aperture above 1, which no dry lens reaches, else air. The
+    # catalogue states the aperture, not the medium, and the aperture alone
+    # decides it for every lens in it.
+    _OIL_INDEX = 1.515
+    _AIR_INDEX = 1.0
 
-    # The depth of field a camera built with no scope around it renders
+    # The numerical aperture a camera built with no scope around it renders
     # with: there is no objective to ask, and its focus still has to fall
-    # off on either side of the plane for a standalone test of it.
-    _UNWIRED_DOF_UM = 10.0
+    # off on either side of the plane for a standalone test of it. A 10x's,
+    # drawn at the nominal scale.
+    _UNWIRED_NUMERICAL_APERTURE = 0.3
 
     # The sensor's reverse nodes, by name; None for a node the body lacks.
     # Its native readout order is the drawn frame's columns reversed, its
@@ -534,7 +543,7 @@ class SimulatedCamera(Camera):
         width: int = _SENSOR['width'],
         height: int = _SENSOR['height'],
         scope_inputs: Callable[[], dict[str, tuple[object, int | None]]] | None = None,
-        depth_of_field_func: Callable[[], float | None] | None = None,
+        numerical_aperture_func: Callable[[], float | None] | None = None,
         pixel_size_func: Callable[[], float | None] | None = None,
         focal_spread_um: float = 0.0,
         timing: str = 'fast',
@@ -672,9 +681,9 @@ class SimulatedCamera(Camera):
         # recorded it changing (None when it cannot say), read as each
         # exposure starts; on a scope they replace what the setters told.
         self._scope_inputs = scope_inputs
-        # Optional: auto-query the objective's depth of field (um); None when
+        # Optional: auto-query the objective's numerical aperture; None when
         # no objective is known.
-        self._depth_of_field_func = depth_of_field_func
+        self._numerical_aperture_func = numerical_aperture_func
         # Optional: auto-query the objective's image scale (um of stage per
         # pixel at binning 1); None when no objective or no optics are known.
         self._pixel_size_func = pixel_size_func
@@ -1785,8 +1794,8 @@ class SimulatedCamera(Camera):
         the start, read against the time each changed (``_input_at``). The objective is asked here, as the frame
         starts: the glass in the light path is not a setting the sensor
         applies. An unknown objective is None, which renders in focus;
-        unwired, the camera has a nominal depth of field, as a camera built
-        with no scope around it must.
+        unwired, the camera has a nominal numerical aperture, as a camera
+        built with no scope around it must.
 
         Args:
             started_ns: The host steady time the frame was due to start,
@@ -1796,10 +1805,10 @@ class SimulatedCamera(Camera):
         x_um, y_um = self._input_at('stage_xy', started_ns)
         illumination_ma, light_by_channel = self._input_at('illumination', started_ns)
         outside_light_ma = self._input_at('outside_light_ma', started_ns)
-        if self._depth_of_field_func is None:
-            dof = self._UNWIRED_DOF_UM
+        if self._numerical_aperture_func is None:
+            aperture = self._UNWIRED_NUMERICAL_APERTURE
         else:
-            dof = self._depth_of_field_func()
+            aperture = self._numerical_aperture_func()
         um_per_px = None if self._pixel_size_func is None else self._pixel_size_func()
         self._frames_started += 1
         return SensorExposure(
@@ -1815,20 +1824,33 @@ class SimulatedCamera(Camera):
             y_um=y_um,
             z_um=self._input_at('z_um', started_ns),
             z_end_um=None,
-            depth_of_field_um=dof,
+            numerical_aperture=aperture,
             pixel_size_um=um_per_px,
         )
 
     def _blur_sigma_px(self, exposure: SensorExposure, registers: _DrawingRegisters) -> float:
-        """The defocus blur ``exposure`` was made with, as a sigma in pixels."""
-        if exposure.z_um is None or exposure.depth_of_field_um is None:
+        """The defocus blur ``exposure`` was made with, as a sigma in pixels.
+
+        Geometric defocus: a point ``dz`` off focus images as a disc of
+        radius ``dz`` times the tangent of the lens's half-angle, which its
+        numerical aperture and the medium give. The blur is a Gaussian of
+        half that radius, the disc's own spread along an axis, on top of
+        the in-focus blur the drawing already carries, so the two add in
+        quadrature. It grows without bound: far enough off, the frame is
+        its mean, as a scope's is.
+        """
+        if exposure.z_um is None or exposure.numerical_aperture is None:
             # No focus axis to read (a manual scope is focused by hand), or
             # no objective known: there is no focus to model.
             return 0.0
-        dof = exposure.depth_of_field_um
+        aperture = exposure.numerical_aperture
+        index = self._OIL_INDEX if aperture > 1.0 else self._AIR_INDEX
+        half_angle = math.asin(aperture / index)
         defocus = abs(exposure.z_um - registers.focal_z_um)
+        # Drawn at the nominal scale when no scale is known (``Specimen.view``).
+        um_per_px = NOMINAL_UM_PER_PX if exposure.pixel_size_um is None else exposure.pixel_size_um
         # A binned pixel is larger, so the same blur spans fewer of them.
-        return self._BLUR_PX_AT_ONE_DOF * (defocus / dof) ** self._BLUR_GROWTH / registers.binning
+        return defocus * math.tan(half_angle) / 2.0 / um_per_px / registers.binning
 
     def _defocus(
         self,
@@ -1840,8 +1862,6 @@ class SimulatedCamera(Camera):
     ) -> np.ndarray:
         """``sharp``, cut at ``place``, as the objective imaged it for ``exposure``."""
         sigma = self._blur_sigma_px(exposure, registers)
-        if sigma < 0.3:
-            return sharp
         key = (sharp.shape, registers.binning, round(sigma, 2), place)
         cached = self._defocused.get(source)
         if cached is not None and cached[0] == key:

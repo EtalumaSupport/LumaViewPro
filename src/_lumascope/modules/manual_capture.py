@@ -37,7 +37,7 @@ from _lumascope.modules.recording_frames import frame_fact
 from _lumascope.modules.api_surface import Admission, api, api_fields
 from _lumascope.modules.operation import Operation
 from _lumascope.modules.protocol_image_writer import WRITE_STALL_FATAL_S
-from _lumascope.modules.run_events import RunEvents, deliver_here
+from _lumascope.modules.run_events import FrameCaptured, RunEvents, deliver_here
 
 if TYPE_CHECKING:
     from _lumascope.modules.lumascope_api._lumascope import Lumascope
@@ -507,10 +507,12 @@ class ManualCaptureController:
         deliver_here(
             request.events.frame_captured,
             'frame_captured',
-            array,
-            frame_record.frames_summed,
-            frame_record.frame_significant_bits,
-            channel,
+            FrameCaptured(
+                array,
+                frame_record.frames_summed,
+                frame_record.frame_significant_bits,
+                channel,
+            ),
         )
 
         def saved(path: pathlib.Path, written: Any, bits: int) -> SavedStill:

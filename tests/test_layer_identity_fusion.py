@@ -90,7 +90,7 @@ class TestTwoResolverSplit:
         The listeners are told the same reading."""
         scope.channel_identity = UNRESOLVED  # a unit with no resolvable layers
         heard = []
-        scope.illumination.add_led_listener(lambda *reading: heard.append(LedReading(*reading)))
+        scope.illumination.add_led_listener(heard.append)
         scope.illumination.led_on_by_address(6, 50)
         lit = LedReading(6, None, LedState.LIT, 50.0)
         assert lit in scope.illumination.led_states

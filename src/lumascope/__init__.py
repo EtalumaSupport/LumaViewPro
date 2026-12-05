@@ -207,10 +207,10 @@ from _lumascope.modules.lumascope_api.camera import (
     AutoGainConvergence,
     AutoGainLock,
     AutoGainSettings,
+    BlackLevelLimits,
     CameraAPI,
     CameraAutoMode,
     CameraSettingLimits,
-    CameraSettingsInEffect,
 )
 from _lumascope.modules.lumascope_api.diagnostics import (
     CameraLink,
@@ -232,7 +232,6 @@ from _lumascope.modules.lumascope_api.frame_record import (
     FrameTime,
     LightTiming,
     SettingSource,
-    SumProgress,
     TimestampSource,
 )
 from _lumascope.modules.lumascope_api.illumination import (
@@ -242,7 +241,6 @@ from _lumascope.modules.lumascope_api.illumination import (
 )
 from _lumascope.modules.lumascope_api.imaging import (
     DeliveredRate,
-    FrameDelivered,
     ImagingAPI,
     SlowCameraStop,
 )
@@ -257,6 +255,7 @@ from _lumascope.modules.lumascope_api.protocols import (
     TurretSlotQuestion,
 )
 from _lumascope.modules.lumascope_api.runtime_state import (
+    FramePointPlate,
     OpticsStatus,
     RuntimeState,
 )
@@ -387,6 +386,7 @@ from _lumascope.modules.scope_session import (
     EntryKind,
     LiveFolderEntry,
     ObjectiveQuestion,
+    RemedyAnswer,
     ScopeSession,
     SettingsChanged,
     ShownChannel,
@@ -453,6 +453,7 @@ __all__ = [
     'AxisState',
     'AxisStateUnknownError',
     'Background',
+    'BlackLevelLimits',
     'BlockingCallRefusedError',
     'Board',
     'BoardNoReplyError',
@@ -476,7 +477,6 @@ __all__ = [
     'CameraSettingLimits',
     'CameraSettingRejected',
     'CameraSettingUnsupportedError',
-    'CameraSettingsInEffect',
     'CameraShutter',
     'CameraStreamStartFailedError',
     'CameraUsbLookupFailedError',
@@ -533,8 +533,8 @@ __all__ = [
     'Frame',
     'FrameCaptured',
     'FrameChunk',
-    'FrameDelivered',
     'FrameDepthError',
+    'FramePointPlate',
     'FrameRecord',
     'FrameRule',
     'FrameSize',
@@ -647,6 +647,7 @@ __all__ = [
     'Refusal',
     'RefusalCause',
     'Remedy',
+    'RemedyAnswer',
     'RemedyName',
     'RestServerNotStartedError',
     'RunCheckFailedError',
@@ -703,7 +704,6 @@ __all__ = [
     'StitchAlgorithm',
     'StitchMode',
     'Substitution',
-    'SumProgress',
     'SupportReportKind',
     'SupportReportNotSavedError',
     'SupportReportSaved',

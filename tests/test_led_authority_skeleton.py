@@ -47,9 +47,11 @@ class LedSubstream:
         self._events: list[tuple] = []
         self._lock = threading.Lock()
 
-    def __call__(self, address, name, state, illumination_ma) -> None:
+    def __call__(self, reading) -> None:
         with self._lock:
-            self._events.append((name, state is LedState.LIT, illumination_ma))
+            self._events.append(
+                (reading.channel, reading.state is LedState.LIT, reading.illumination_ma)
+            )
 
     @property
     def events(self) -> list[tuple]:

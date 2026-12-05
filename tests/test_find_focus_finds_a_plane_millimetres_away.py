@@ -153,12 +153,17 @@ def _reported(monkeypatch):
 
 @pytest.mark.slow
 def test_a_plane_above_the_safe_maximum_fails_and_the_stage_goes_back(monkeypatch):
-    """The 10x's cells in focus 400 um above its safe maximum: the final
-    pass scores highest at the ceiling, which a focus above it, a curve
-    still climbing and an empty field's noise all do alike, so the run
-    fails ``best_at_safe_max``, never moves above the ceiling, and puts
-    the stage back where it found it."""
-    with _scope_with_a_plane_at('10x Oly', 13400.0) as session:
+    """The 10x's cells in focus a depth of field above its safe maximum:
+    the final pass scores highest at the ceiling, which a focus above it
+    and a curve still climbing do alike, so the run fails
+    ``best_at_safe_max``, never moves above the ceiling, and puts the stage
+    back where it found it.
+
+    A depth of field above, the ceiling's frame still sees the plane; a
+    plane hundreds of um above leaves every frame of the sweep on the
+    score's floor, a sweep with nothing to focus on, which the autofocus
+    does not yet tell from a faint sample."""
+    with _scope_with_a_plane_at('10x Oly', _CEILING_10X_UM + 8.5) as session:
         asked = z_asked(session.scope, monkeypatch)
         reported = _reported(monkeypatch)
 

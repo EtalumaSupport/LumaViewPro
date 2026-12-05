@@ -20,7 +20,7 @@ import pytest
 from _lumascope.modules.exceptions import ArgumentRefusedError
 from _lumascope.modules.lumascope_api.simulation import SimulatedScope
 from _lumascope.modules.scope_session import ScopeSession
-from tests.scope_fakes import home_sim_scope
+from tests.scope_fakes import home_sim_scope, stand_in_startup_motion
 from tests.settings_fixtures import complete_settings
 from tests.frame_records import frame_record, plate
 from _lumascope.modules.channel_record import release_colors
@@ -146,14 +146,16 @@ class TestDisableHomingIsNoStartupMotion:
     absolute move against a reference the caller asked us not to
     establish."""
 
-    def test_neither_the_home_nor_the_turret_move_is_issued(self, session):
+    def test_neither_the_home_nor_the_turret_move_is_issued(self, session, monkeypatch):
         attempts = []
-
-        session.run_application_session(
-            disable_homing=True,
-            home_fn=lambda axis: attempts.append(('home', axis)),
-            turret_fn=lambda slot: attempts.append(('turret', slot)),
+        stand_in_startup_motion(
+            monkeypatch,
+            session,
+            home=lambda target: attempts.append(('home', target)),
+            turret=lambda slot: attempts.append(('turret', slot)),
         )
+
+        session.run_application_session(disable_homing=True)
 
         assert attempts == [], f'homing disabled must issue no motion, got {attempts}'
 

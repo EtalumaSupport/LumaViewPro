@@ -33,8 +33,8 @@ def scope():
 def _listen(scope):
     heard = []
 
-    def listener(axis, at):
-        heard.append((axis, at))
+    def listener(changed):
+        heard.append((changed.axis, changed.axis_position))
 
     scope.motion.add_position_listener(listener)
     return heard
@@ -81,12 +81,12 @@ def test_a_poll_tells_its_listeners_once_every_moving_axis_is_read(scope):
     motion._driver.set_timing_mode('realistic')
     seen = []
 
-    def listener(axis, _at):
+    def listener(changed):
         if threading.current_thread().name != 'motion-monitor':
             return
         now = motion.axis_positions
         if now['X'].state == now['Y'].state == AxisState.MOVING:
-            seen.append((axis, now['X'].position_um, now['Y'].position_um))
+            seen.append((changed.axis, now['X'].position_um, now['Y'].position_um))
 
     motion.add_position_listener(listener)
     # Both far from where the home leaves the stage, so both travel long.

@@ -208,7 +208,9 @@ An outcome whose answer is your own call, such as a home before a move
 (`'position_unknown'`), has `remedy` None, and its words say what to do. Take a remedy through
 `session.apply_remedy(outcome.remedy.member)`, the one door to every remedy and the
 one place its name becomes an action. The remedy still decides whether it
-applies now.
+applies now. It answers a `RemedyAnswer`, the remedy's own answer in its own
+field: `images_given_up` for `recover_file_writer`, `usb_bindings` for
+`repair_camera_driver`.
 
 ## Bringing a session up
 
@@ -327,7 +329,8 @@ the control session. Its routes are [The control session](rest.md#the-control-se
   `preview_host_downscale`; written by path, they change nothing but
   LumaViewPro's window).
 - **Renewal.** Any call in it renews it. A holder that waits longer between
-  calls renews it with no other call, `session.renew_control(session_id)`.
+  calls renews it with no other call, `session.renew_control(session_id)`,
+  refused `control_session_ended` once the session has ended.
 - **Ending.** `end_control` ends it, and stops a run or recording taken in it.
   It also ends when its holder goes silent: once 180 s pass with no call in it
   and nothing it started still running (a move, a run, a recording), the next
@@ -507,7 +510,7 @@ A listener hears every accepted write, with the paths it changed:
 changed = []
 session.add_settings_listener(changed.append)
 session.update_settings('video.max_fps', 60)
-assert ('video.max_fps',) in changed
+assert ('video.max_fps',) in [c.paths for c in changed]
 session.remove_settings_listener(changed.append)
 ```
 

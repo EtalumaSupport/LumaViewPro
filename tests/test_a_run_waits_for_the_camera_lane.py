@@ -100,7 +100,7 @@ def _first_step_observer(session):
     """Record what the lane and the still looked like at the run's first step."""
     seen = {}
 
-    def _on_step(_step_number):
+    def _on_step(_started):
         if 'lane_busy' not in seen:
             seen['lane_busy'] = session.camera_executor.is_busy()
             seen['still_in_flight'] = session.manual_capture.in_flight

@@ -197,9 +197,10 @@ class CameraAutoMode(enum.StrEnum):
 class AutoGainSettings:
     """What the camera's auto-gain aims for, and the bounds it settles in.
 
-    Building one judges nothing; the member that takes it (``set_auto_gain``,
-    ``apply``) refuses a field outside its range, ``'out_of_range'``, and a
-    minimum gain above the maximum, ``'gain_range_inverted'``.
+    Building one judges nothing; the member that takes it
+    (``set_auto_gain``) refuses a field outside its range,
+    ``'out_of_range'``, and a minimum gain above the maximum,
+    ``'gain_range_inverted'``.
 
     Attributes:
         target_brightness: The brightness the loop drives the frame to, a
@@ -468,7 +469,6 @@ class AppliedWrite:
     exposure: AppliedExposure | None
 
 
-@api_fields('exposure_ms', 'gain_db')
 @dataclasses.dataclass(frozen=True)
 class CameraSettingsInEffect:
     """The gain and the exposure on the camera after a write (``apply``).
@@ -541,6 +541,23 @@ class CameraSettingLimits:
     analog_gain_max_db: float | None
     exposure_min_ms: float | None
     exposure_max_ms: float | None
+
+
+@api_fields('min', 'max')
+@dataclasses.dataclass(frozen=True)
+class BlackLevelLimits:
+    """The black level the attached camera takes now (``CameraAPI.read_black_level_range``).
+
+    The camera's own range for its current pixel format, in the units of
+    ``read_black_level``; it changes with the format.
+
+    Attributes:
+        min: The lowest black level the camera takes.
+        max: The highest black level the camera takes.
+    """
+
+    min: float
+    max: float
 
 
 def _a_number(value: object) -> float | None:
@@ -2160,8 +2177,6 @@ class CameraAPI:
         self,
         mode: CameraAutoMode,
         settings: AutoGainSettings | None = None,
-        *,
-        resume_after_capture: bool = True,
     ) -> None:
         """Put the camera's auto-gain in ``mode``, and wait for it.
 
@@ -2178,10 +2193,8 @@ class CameraAPI:
                 (``'Continuous'`` or ``'Off'`` on the wire). Continuous
                 auto-gain runs the camera's exposure loop with it.
             settings: What the arm aims for and settles in; given with
-                ``CONTINUOUS``, and only with it.
-            resume_after_capture: With ``CONTINUOUS``, whether a capture
-                that locks this arm re-arms it afterwards (live view) or
-                leaves the camera at the locked values (a protocol step).
+                ``CONTINUOUS``, and only with it. A capture that locks the
+                arm re-arms it afterwards, as live view does.
 
         Raises:
             CameraSettingRejected: ``'camera_rejected'``, the camera refused
@@ -2212,7 +2225,6 @@ class CameraAPI:
             self._no_channels_write(self._set_auto_gain_impl),
             'set_auto_gain',
             args=(arm,),
-            kwargs={'resume_after_capture': resume_after_capture},
             timeout_s=self._CAMERA_WRITE_TIMEOUT_S,
             satisfied_when_absent=_REFUSED_WHEN_ABSENT if arm is not None else None,
         )
@@ -3465,7 +3477,7 @@ class CameraAPI:
         return self._read_fresh('black_level')
 
     @api(reads=True, admitted_by=(Admission.LANE_OVERRIDE,))
-    def read_black_level_range(self) -> tuple[float, float] | None:
+    def read_black_level_range(self) -> BlackLevelLimits | None:
         """Read the range ``set_black_level`` accepts, live, in the units of
         ``read_black_level``.
 
@@ -3478,7 +3490,7 @@ class CameraAPI:
         Read live, never held: the range follows the pixel format.
 
         Returns:
-            tuple[float, float] | None: ``(minimum, maximum)``; None when the
+            The camera's lowest and highest black level; None when the
                 camera has no black level setting. A camera holding its black
                 level automatically still answers its range;
                 ``set_black_level`` is then refused by the camera.
@@ -3492,12 +3504,13 @@ class CameraAPI:
         """
         return self._read_on_lane(self._read_black_level_range_impl, 'read_black_level_range')
 
-    def _read_black_level_range_impl(self) -> tuple[float, float] | None:
-        return self._read_unheld(
+    def _read_black_level_range_impl(self) -> BlackLevelLimits | None:
+        limits = self._read_unheld(
             'read_black_level_range',
             'black level range',
             lambda driver: driver.read_black_level_range(),
         )
+        return None if limits is None else BlackLevelLimits(*limits)
 
     @api(reads=True, admitted_by=(Admission.LANE_OVERRIDE,))
     def read_frame_rate_fps(self) -> float | None:
@@ -4966,7 +4979,6 @@ class CameraAPI:
             self._held_channel = _HeldChannel(channel, request, taken)
         return taken
 
-    @api(admitted_by=(Admission.LANE_CALL,))
     def apply(
         self,
         gain_db: float,

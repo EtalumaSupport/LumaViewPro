@@ -27,7 +27,7 @@ from _lumascope.modules.exceptions import (
     MoveStoppedError,
     describe_unknown_positions,
 )
-from _lumascope.modules.run_events import deliver
+from _lumascope.modules.run_events import ScanEnded, ScanStarted, deliver
 from _lumascope.modules.run_outcome import RunEnding, RunStatus, lost_parts_ending
 
 if TYPE_CHECKING:
@@ -248,9 +248,7 @@ class ProtocolRunLoop:
                 deliver(
                     p._events,
                     'scan_started',
-                    p._scan_count,
-                    remaining_scans,
-                    p._protocol_period_s(),
+                    ScanStarted(p._scan_count, remaining_scans, p._protocol_period_s()),
                 )
 
                 # Initialize per-scan state (curr_step, AF pointer).
@@ -331,9 +329,7 @@ class ProtocolRunLoop:
                     'scan_ended',
                     # The scan that ended, by its index: the count has
                     # already been advanced past it.
-                    new_count - 1,
-                    p._remaining_scans(),
-                    p._protocol_period_s(),
+                    ScanEnded(new_count - 1, p._remaining_scans(), p._protocol_period_s()),
                 )
 
                 p._scan_in_progress.clear()

@@ -81,7 +81,7 @@ def _measure(session):
     figure('move to the top, s', _timed_move(m, 'Z', top))
     figure(
         'full-travel downward move with overshoot, s',
-        _timed_move(m, 'Z', lowest_with_leg, overshoot_enabled=True),
+        _timed_move(m, 'Z', lowest_with_leg, approach_from_below=True),
     )
     check(
         'Z arrived at the bottom target', abs(m.read_actual_position('Z') - lowest_with_leg) < 1.0
@@ -96,7 +96,7 @@ def _measure(session):
     _retarget(m, 'X', x.max_um - _MARGIN_UM, x_mid + 2000.0)
     # Up first, so the retarget's first move is a downward one with a leg.
     m.move_z(top)
-    _retarget(m, 'Z', lowest_with_leg, (z.min_um + z.max_um) / 2, overshoot_enabled=True)
+    _retarget(m, 'Z', lowest_with_leg, (z.min_um + z.max_um) / 2, approach_from_below=True)
 
 
 def main():

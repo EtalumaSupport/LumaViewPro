@@ -121,7 +121,7 @@ def test_a_stop_during_the_backlash_leg_ends_the_move_there(session):
     # start_move_z returns, and the stop comes once it stands part of the
     # way down.
     held = session.scope.simulation.hold_axis('Z')
-    handle = motion.start_move_z(1000.0, overshoot_enabled=True)
+    handle = motion.start_move_z(1000.0, approach_from_below=True)
     held.result(_HOLD_WAIT_S)
     motion.stop_motion()
 
@@ -149,7 +149,7 @@ def test_a_relative_move_after_a_stop_during_the_leg_starts_where_the_stop_left_
     motion.move_z(3000.0)
     driver.set_timing_mode('realistic')
     held = session.scope.simulation.hold_axis('Z')
-    stopped = motion.start_move_z(1000.0, overshoot_enabled=True)
+    stopped = motion.start_move_z(1000.0, approach_from_below=True)
     held.result(_HOLD_WAIT_S)
     motion.stop_motion()
     assert _reason(stopped) == 'stopped'
@@ -222,7 +222,8 @@ def test_a_moves_stop_once_another_move_has_its_axis_leaves_that_move_driving(se
     first = motion.start_move_xy(x_um=first_target_um)
     retargeting = threading.Event()
 
-    def stop_the_first_as_the_second_is_told(axis, at):
+    def stop_the_first_as_the_second_is_told(changed):
+        axis, at = changed.axis, changed.axis_position
         if (
             axis == 'X'
             and at.state == AxisState.MOVING
@@ -395,7 +396,8 @@ def test_a_stop_on_firmware_without_stop_leaves_the_stage_short_and_at_rest(fiel
     start = motion.get_current_position('X')
     part_way = threading.Event()
 
-    def seen(axis, position):
+    def seen(changed):
+        axis, position = changed.axis, changed.axis_position
         if (
             axis == 'X'
             and position.position_um is not None

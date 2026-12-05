@@ -835,3 +835,18 @@ def stand_in_null_boards(set_attr=setattr):
             'create_with_fallback',
             lambda name='auto', null_board=null_board, **kw: (null_board(), absent),
         )
+
+
+def stand_in_startup_motion(monkeypatch, session, *, home, turret=None):
+    """The startup motion's home and turret move answered by *home* and *turret*.
+
+    A stand-in by design: a startup motion whose home fails, is refused or
+    never arrives, which the simulated boards do not produce on demand, so
+    what the session does with each answer is the subject. *home* is handed
+    each ``HomeTarget`` the motion homes, *turret* each slot it moves the
+    turret to; None leaves the scope's own move.
+    """
+    motion = session.scope.motion
+    monkeypatch.setattr(motion, 'home', lambda target, restore=None: home(target))
+    if turret is not None:
+        monkeypatch.setattr(motion, 'move_turret', lambda slot: turret(slot))

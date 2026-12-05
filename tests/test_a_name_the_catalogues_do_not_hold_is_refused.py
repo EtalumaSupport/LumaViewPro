@@ -46,7 +46,8 @@ def z_changes():
 def session(tmp_path_factory, z_changes):
     s = _session(tmp_path_factory.mktemp('c6'), 'LS850')
 
-    def record(axis, at):
+    def record(changed):
+        axis, at = changed.axis, changed.axis_position
         if axis == 'Z':
             z_changes.append(
                 (at, threading.current_thread().name, ''.join(traceback.format_stack()))

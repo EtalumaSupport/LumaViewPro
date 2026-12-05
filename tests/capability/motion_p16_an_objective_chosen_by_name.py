@@ -78,8 +78,8 @@ def _stopped_mid_turn(session, objective):
     motion = session.scope.motion
     turning = threading.Event()
 
-    def heard(status):
-        if status.state is AxisState.MOVING:
+    def heard(changed):
+        if changed.status.state is AxisState.MOVING:
             turning.set()
 
     motion.add_turret_listener(heard)

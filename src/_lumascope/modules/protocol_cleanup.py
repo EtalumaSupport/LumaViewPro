@@ -41,7 +41,7 @@ from _lumascope.modules.operation import settling
 from _lumascope.modules.protocol_image_writer import SLOW_WRITE_BLOCKED_WARN_S, WRITE_STALL_FATAL_S
 from _lumascope.modules.protocol_recording import VideoStepEnd
 from _lumascope.modules.protocol_state_machine import ProtocolState
-from _lumascope.modules.run_events import RunEvents, deliver
+from _lumascope.modules.run_events import FilesWritten, RunEnded, RunEvents, deliver
 from _lumascope.modules.run_outcome import STOP_REASONS, FilesOutcome, RunEnding, RunStatus
 from _lumascope.modules.scope_parts import Board
 
@@ -79,9 +79,7 @@ def send_run_ended(
         deliver(
             events,
             'run_ended',
-            outcome,
-            run_dir,
-            protocol,
+            RunEnded(outcome, run_dir, protocol),
             delivery=settling(run.operation, result=outcome),
         )
 
@@ -99,8 +97,7 @@ def send_files_written(
     deliver(
         events,
         'files_written',
-        run_dir,
-        outcome,
+        FilesWritten(run_dir, outcome),
         delivery=run.files_told(),
     )
 

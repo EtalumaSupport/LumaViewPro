@@ -56,7 +56,6 @@ except Exception as _first_import_error:
         _first_import_error.title,
         str(_first_import_error),
         install_script=_first_import_error.install_script,
-        install_args=_first_import_error.install_args,
         pip_line=_first_import_error.pip_line,
     )
 

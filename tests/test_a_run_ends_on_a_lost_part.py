@@ -23,7 +23,6 @@ import contextlib
 import pytest
 
 from _lumascope.lib.lumascope_error import LumascopeError
-from _lumascope.modules.coord_transformations import PlateLocation
 from _lumascope.modules.exceptions import RunCleanupFailedError
 from _lumascope.modules.run_events import RunEvents
 from _lumascope.modules.scope_parts import Board
@@ -44,9 +43,9 @@ def _camera_lost_as_the_first_step_starts(tmp_path):
     with _focusing_session(tmp_path) as (session, runner):
         started = []
 
-        def _step_started(index):
-            started.append(index)
-            if index == 0:
+        def _step_started(step):
+            started.append(step.step_index)
+            if step.step_index == 0:
                 session.scope.simulation.remove_camera()
 
         yield runner, started, RunEvents(step_started=_step_started)
@@ -109,31 +108,24 @@ def _session_on(tmp_path, tier, **settings_over):
         session.shutdown()
 
 
-def _scan_with_return_losing(tmp_path, board, *, tier):
-    """A three-step scan with a return to position, *board* pulled as its first step starts.
-
-    Returns the run's outcome and every cleanup summary reported.
-    """
-    with (
-        _reports_of(RunCleanupFailedError) as cleanup_reported,
-        _session_on(tmp_path, tier) as (session, runner),
-    ):
-
-        def _step_started(index):
-            if index == 0:
-                session.scope.simulation.unplug(board)
-
-        outcome = runner.start_single_scan(
-            _three_steps(),
-            return_to_position=PlateLocation(x_mm=25.0, y_mm=25.0, z_um=5000.0),
-            events=RunEvents(step_started=_step_started),
-        ).result(timeout=WAIT_S)
-    return outcome, cleanup_reported
-
-
 class TestTheCleanupSendsNothingToAPartTheEndingNamesGone:
+    # A z-stack: the run that returns the stage, to where the stack was
+    # centred, once it ends.
     def test_a_lost_motor_board_gets_no_return_move(self, tmp_path):
-        outcome, cleanup_reported = _scan_with_return_losing(tmp_path, Board.MOTOR, tier='fast')
+        with (
+            _reports_of(RunCleanupFailedError) as cleanup_reported,
+            _session_on(
+                tmp_path, 'fast', zstack={'step_size': 2, 'range': 10, 'position': 'center'}
+            ) as (session, runner),
+        ):
+
+            def _step_started(step):
+                if step.step_index == 0:
+                    session.scope.simulation.unplug(Board.MOTOR)
+
+            outcome = runner.start_zstack(
+                'BF', events=RunEvents(step_started=_step_started)
+            ).result(timeout=WAIT_S)
 
         assert outcome.reason == 'hardware_disconnected', outcome
         assert outcome.unconnected_parts == (Board.MOTOR,), outcome
@@ -154,8 +146,8 @@ class TestTheCleanupSendsNothingToAPartTheEndingNamesGone:
         ):
             # Pulled while the first slice's light is on: a board pulled
             # before any light ends the run dark, with nothing to put back.
-            def _step_started(index):
-                if index == 1:
+            def _step_started(step):
+                if step.step_index == 1:
                     session.scope.simulation.unplug(Board.LED)
 
             outcome = runner.start_zstack(

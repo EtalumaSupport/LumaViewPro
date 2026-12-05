@@ -562,10 +562,8 @@ def _add_upload_route(
     )
 
 
-# What a client sends a still with: ``capture_still``'s arguments but three.
-# ``force_to_8bit``, since the route answers the camera's own depth;
-# ``exclude_sources``, since a frame handed out to be measured never excludes
-# a change; ``sum_iteration_callback``, a callback, which has no wire form.
+# What a client sends a still with: ``capture_still``'s arguments but
+# ``force_to_8bit``, since the route answers the camera's own depth.
 _STILL_SENT = (
     'channel',
     'accept_dark',
@@ -1294,7 +1292,7 @@ def _renewing(
     ) -> fastapi.Response:
         control_id = request.headers.get(CONTROL_SESSION_HEADER)
         if control_id is not None:
-            session.renew_control(control_id)
+            session.renew_named_control(control_id)
         return await call_next(request)
 
     return renewed

@@ -166,7 +166,7 @@ def main():
             outcome = runner.start_single_scan(
                 protocol=protocol,
                 parent_dir=str(run_parent),
-                events=RunEvents(files_written=lambda *written: files_written.set()),
+                events=RunEvents(files_written=lambda _written: files_written.set()),
             )
             result = outcome.result(timeout=RUN_TIMEOUT_S)
         finally:

@@ -208,8 +208,8 @@ class EventStream:
 
             return heard_edge
 
-        def heard(*args: object) -> None:
-            self.send(name, self._record(record, args))
+        def heard(event: object) -> None:
+            self.send(name, event)
 
         return heard
 
@@ -225,12 +225,6 @@ class EventStream:
             if len(self._outcomes) > _OUTCOMES_KEPT:
                 self._outcomes.popitem(last=False)
             return True
-
-    def _record(self, record: type, args: tuple[object, ...]) -> object:
-        """The event's record, built from its callback's arguments as the API declares."""
-        if len(args) == 1 and isinstance(args[0], record):
-            return args[0]
-        return record(*args)
 
     def send(self, name: str, record: object, **added: object) -> None:
         """Send *record* as event *name*, with *added* beside its fields.
@@ -343,12 +337,11 @@ class RunTag:
 
     def events(self) -> RunEvents:
         """The ``RunEvents`` that send each event but the frame events."""
-        handlers = {name: self._handler(name, record) for name, record in _run_events().items()}
+        handlers = {name: self._handler(name) for name in _run_events()}
         return RunEvents(**handlers)
 
-    def _handler(self, name: str, record: type) -> Callable[..., None]:
-        def heard(*args: object) -> None:
-            built = self._stream._record(record, args)
+    def _handler(self, name: str) -> Callable[[object], None]:
+        def heard(built: object) -> None:
             with self._lock:
                 if self._held is not None:
                     self._held.append((name, built))

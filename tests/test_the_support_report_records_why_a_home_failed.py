@@ -64,7 +64,7 @@ def test_a_turret_home_whose_z_park_failed_is_recorded_as_the_turrets_result(ses
 
 
 def test_the_homing_test_reads_the_axes_where_the_home_left_them(session):
-    """The report homes plainly whatever the person's put-back setting says:
+    """The report homes plainly whatever the person's restore setting says:
     it records the axes where the home left them, the turret on slot 1."""
     session.scope.motion.move_turret(3)
     session.update_settings('motion.restore_after_home', True)

@@ -480,7 +480,7 @@ def test_no_wire_move_takes_ignore_limits(client):
 
     assert {m: sorted(schemas[f'MotionAPI_{m}']['properties']) for m in moves} == {
         'start_move_xy': ['x_um', 'y_um'],
-        'start_move_z': ['overshoot_enabled', 'z_um'],
+        'start_move_z': ['approach_from_below', 'z_um'],
     }
 
 
@@ -504,7 +504,7 @@ def test_a_number_for_a_bool_is_422_and_reaches_nothing(client, session):
 
     answer = client.post(
         '/api/v1/scope/motion/start_move_z',
-        json={'z_um': before + 50.0, 'overshoot_enabled': 1},
+        json={'z_um': before + 50.0, 'approach_from_below': 1},
     )
 
     assert answer.status_code == 422

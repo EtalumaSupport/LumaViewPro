@@ -275,10 +275,10 @@ def _run_and_wait(executor, protocol, tmp_path, **run_kwargs):
 
     events = run_kwargs.pop('events', RunEvents())
 
-    def on_ended(outcome, run_dir, protocol):
-        result_holder.update(outcome=outcome, run_dir=run_dir, protocol=protocol)
+    def on_ended(ended):
+        result_holder.update(outcome=ended.outcome, run_dir=ended.run_dir, protocol=ended.protocol)
         if events.run_ended is not None:
-            events.run_ended(outcome, run_dir, protocol)
+            events.run_ended(ended)
         done.set()
 
     heartbeat = StepHeartbeat(events.step_started)
@@ -1492,8 +1492,10 @@ class TestCancellationMidRun:
         done = threading.Event()
         result_holder = {}
 
-        def on_complete(outcome, run_dir, protocol):
-            result_holder.update(outcome=outcome, run_dir=run_dir, protocol=protocol)
+        def on_complete(ended):
+            result_holder.update(
+                outcome=ended.outcome, run_dir=ended.run_dir, protocol=ended.protocol
+            )
             done.set()
 
         events = RunEvents(run_ended=on_complete)
@@ -1524,7 +1526,7 @@ class TestCancellationMidRun:
 
         done = threading.Event()
 
-        def on_complete(*_ended):
+        def on_complete(_ended):
             done.set()
 
         events = RunEvents(run_ended=on_complete)
@@ -1597,7 +1599,7 @@ class TestDisconnectedScope:
 
         done = threading.Event()
 
-        def on_complete(*_ended):
+        def on_complete(_ended):
             done.set()
 
         events = RunEvents(run_ended=on_complete)
@@ -1771,8 +1773,10 @@ class TestSavingWithNoneParentDir:
         done = threading.Event()
         result_holder = {}
 
-        def on_complete(outcome, run_dir, protocol):
-            result_holder.update(outcome=outcome, run_dir=run_dir, protocol=protocol)
+        def on_complete(ended):
+            result_holder.update(
+                outcome=ended.outcome, run_dir=ended.run_dir, protocol=ended.protocol
+            )
             done.set()
 
         events = RunEvents(run_ended=on_complete)
@@ -1821,7 +1825,7 @@ class TestMinimalEvents:
 
         done = threading.Event()
 
-        def on_complete(*_ended):
+        def on_complete(_ended):
             done.set()
 
         plan = executor.prepare(
@@ -1899,7 +1903,7 @@ class TestCleanupConcurrency:
             autogain_settings=_make_autogain_settings(),
             parent_dir=tmp_path / 'output',
             max_scans=1,
-            events=RunEvents(run_ended=lambda *_ended: done.set()),
+            events=RunEvents(run_ended=lambda _ended: done.set()),
         )
         run = executor.start(plan)
         # Let protocol start
@@ -2100,7 +2104,7 @@ class TestCameraStateRestoration:
             autogain_settings=_make_autogain_settings(),
             parent_dir=tmp_path / 'output',
             max_scans=1,
-            events=RunEvents(run_ended=lambda *_ended: done.set()),
+            events=RunEvents(run_ended=lambda _ended: done.set()),
         )
         run = executor.start(plan)
         time.sleep(0.2)
@@ -2155,7 +2159,7 @@ class TestCleanupCorrectness:
             autogain_settings=_make_autogain_settings(),
             parent_dir=tmp_path / 'output',
             max_scans=1,
-            events=RunEvents(run_ended=lambda *_ended: done.set()),
+            events=RunEvents(run_ended=lambda _ended: done.set()),
         )
         run = executor.start(plan)
         time.sleep(0.2)
@@ -2204,9 +2208,7 @@ class TestProtocolLedNoFlash:
 
         events = []
         scope.illumination.add_led_listener(
-            lambda address, name, state, illumination_ma: events.append(
-                (name, state is LedState.LIT)
-            )
+            lambda reading: events.append((reading.channel, reading.state is LedState.LIT))
         )
 
         protocol = _make_single_step_protocol(color=LED1, illumination=60.0)
@@ -2233,7 +2235,7 @@ class TestProtocolLedNoFlash:
 
         events = []
         scope.illumination.add_led_listener(
-            lambda address, name, state, m: events.append((name, state is LedState.LIT))
+            lambda reading: events.append((reading.channel, reading.state is LedState.LIT))
         )
 
         protocol = _make_single_step_protocol(color=color, illumination=illumination_ma)
@@ -2323,7 +2325,7 @@ class TestRunReturnValueContract:
             executor,
             protocol,
             tmp_path,
-            events=RunEvents(run_ended=lambda *_ended: done.set()),
+            events=RunEvents(run_ended=lambda _ended: done.set()),
         )
         assert isinstance(plan, RunPlan), 'prepare() must return the validated RunPlan'
         executor.start(plan)
@@ -2359,9 +2361,7 @@ class TestRunReturnValueContract:
             executor,
             protocol,
             tmp_path,
-            events=RunEvents(
-                run_ended=lambda outcome, run_dir, protocol: completions.append(outcome)
-            ),
+            events=RunEvents(run_ended=lambda ended: completions.append(ended.outcome)),
         )
         executor.start(plan)
         notified = [n for n in centre_posts[start:] if n.severity == Severity.ERROR]

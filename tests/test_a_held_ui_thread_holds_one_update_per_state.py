@@ -16,7 +16,11 @@ from types import SimpleNamespace
 import pytest
 
 from _lumascope.modules.ui_queue import UiDispatcher, ui_backlog
-from _lumascope.modules.scope_session import ScopeSession
+from _lumascope.modules.axes import AxisState
+from _lumascope.modules.lumascope_api import AxisPosition, TurretStatus
+from _lumascope.modules.lumascope_api.illumination import LedReading, LedState
+from _lumascope.modules.lumascope_api.motion import PositionChanged, TurretChanged
+from _lumascope.modules.scope_session import ScopeSession, SettingsChanged, ShownChannel
 from tests.settings_fixtures import complete_settings
 from tests.stock_channels import LED0, LED1
 from ui.listener_bridge import UIListenerBridge
@@ -95,14 +99,13 @@ def test_a_burst_of_each_state_leaves_one_update_waiting_per_key(session, held):
     bridge = _bridge(session, drawn)
     first, second = (r.address for r in session.scope.illumination.led_states[:2])
     for i in range(_BURST):
-        bridge._on_position_change('X', SimpleNamespace(position_um=i))
-        bridge._on_position_change('Y', SimpleNamespace(position_um=i))
-        bridge._on_position_change('Z', SimpleNamespace(position_um=i))
-        bridge._on_turret_change(None)
-        bridge._on_led_state_changed(first, None, None, 0)
-        bridge._on_led_state_changed(second, None, None, 0)
-        bridge._on_shown_channel_changed(LED0, False)
-        bridge._on_settings_changed((f'{LED0}.gain_db',))
+        for axis in ('X', 'Y', 'Z'):
+            bridge._on_position_change(PositionChanged(axis, AxisPosition(AxisState.MOVING, i)))
+        bridge._on_turret_change(TurretChanged(TurretStatus(AxisState.MOVING, None)))
+        bridge._on_led_state_changed(LedReading(first, None, LedState.DARK, None))
+        bridge._on_led_state_changed(LedReading(second, None, LedState.DARK, None))
+        bridge._on_shown_channel_changed(ShownChannel(LED0, lit=False))
+        bridge._on_settings_changed(SettingsChanged((f'{LED0}.gain_db',)))
     # XY, Z, the turret, STOP, two LED addresses, the shown channel, the settings.
     assert ui_backlog() == 8
     held.run()
@@ -125,13 +128,13 @@ def test_a_setting_changed_while_its_redraw_takes_the_last_is_redrawn(session, h
     # never drawn.
     drawn = []
     bridge = _bridge(session, drawn)
-    bridge._on_settings_changed((f'{LED0}.gain_db',))
+    bridge._on_settings_changed(SettingsChanged((f'{LED0}.gain_db',)))
 
     def arriving_as_the_redraw_runs():
         held.run()
         yield f'{LED1}.gain_db'
 
-    bridge._on_settings_changed(arriving_as_the_redraw_runs())
+    bridge._on_settings_changed(SettingsChanged(arriving_as_the_redraw_runs()))
     held.run()
     assert drawn == [('settings', LED0), ('settings', LED1)]
 

@@ -22,7 +22,11 @@ from _lumascope.modules.channel_record import entry_axes, load_scope_models
 from _lumascope.modules.notification_center import Severity
 from _lumascope.modules.scope_session import ScopeSession
 from tests.settings_fixtures import complete_settings
-from tests.scope_fakes import build_scope, simulated_camera_on_a_real_scope
+from tests.scope_fakes import (
+    build_scope,
+    simulated_camera_on_a_real_scope,
+    stand_in_startup_motion,
+)
 from tests.motorconfig_fixtures import SHIPPED_MOTOR_DEFAULTS
 
 MODELS = load_scope_models()
@@ -71,7 +75,9 @@ def _session(model: str, tier: str) -> ScopeSession:
 @pytest.mark.parametrize('tier', TIERS)
 # parametrize-justified: each model and tier brings up its own session
 @pytest.mark.parametrize('model', MANUAL)
-def test_a_manual_scope_starts_without_a_home_and_is_admitted(model, tier, centre_posts):
+def test_a_manual_scope_starts_without_a_home_and_is_admitted(
+    model, tier, centre_posts, monkeypatch
+):
     session = _session(model, tier)
     try:
         scope = session.scope
@@ -80,10 +86,13 @@ def test_a_manual_scope_starts_without_a_home_and_is_admitted(model, tier, centr
         assert scope.are_all_connected()
 
         homes = []
-        session.run_application_session(
-            home_fn=lambda axis: homes.append(axis),
-            turret_fn=lambda slot: homes.append(('T', slot)),
+        stand_in_startup_motion(
+            monkeypatch,
+            session,
+            home=homes.append,
+            turret=lambda slot: homes.append(('T', slot)),
         )
+        session.run_application_session()
         assert homes == []
         assert [n.title for n in centre_posts if n.severity == Severity.ERROR] == []
     finally:

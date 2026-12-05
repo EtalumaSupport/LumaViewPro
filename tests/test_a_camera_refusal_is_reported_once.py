@@ -175,7 +175,7 @@ class TestTheApiReportsTheWritesNoCallerHears:
 
     def test_a_refused_live_view_re_arm_is_reported(self, sim_scope, reported):
         camera = sim_scope.camera
-        camera.set_auto_gain(CameraAutoMode.CONTINUOUS, AG_SETTINGS, resume_after_capture=True)
+        camera.set_auto_gain(CameraAutoMode.CONTINUOUS, AG_SETTINGS)
         lock = camera.lock_auto_gain()
         sim_scope.simulation.refuse_camera_write('auto_gain', 'raise')
 

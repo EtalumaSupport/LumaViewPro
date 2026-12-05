@@ -53,12 +53,12 @@ class _Heard:
 
     def as_events(self):
         return RunEvents(
-            run_ended=lambda outcome, run_dir, protocol: self.events.append(('run_ended', run_dir)),
+            run_ended=lambda ended: self.events.append(('run_ended', ended.run_dir)),
             files_written=self._files_written,
         )
 
-    def _files_written(self, run_dir, files):
-        self.events.append(('files_written', run_dir, files))
+    def _files_written(self, written):
+        self.events.append(('files_written', written.run_dir, written.outcome))
         self.files_done.set()
 
 

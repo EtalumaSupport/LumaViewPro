@@ -790,22 +790,29 @@ class ActivityClaim:
                 controller._calls -= 1
                 controller._renewed_ns = host_clock.steady_ns()
 
-    def renew_control(self, session_id: str) -> None:
+    def renew_control(self, session_id: str) -> bool:
         """Renew the live control session when ``session_id`` names it: a request in it was made.
 
         A request that acts in the session renews it through ``calling_in``;
-        this is for one that only names it -- a job poll. An id that names no
-        live session renews nothing and is not refused here: a request that
-        acts is refused where it enters the session, and one that only reads
-        is anyone's.
+        this is for one that only names it -- a job poll -- and for the
+        holder's own keep-alive. Whether an id naming no live session is
+        refused is the caller's: the keep-alive is (``ScopeSession.renew_control``),
+        and a request that only names it is not, since one that acts is
+        refused where it enters the session and one that only reads is
+        anyone's.
+
+        Returns:
+            Whether ``session_id`` named the live session, now renewed.
 
         Raises:
             Nothing.
         """
         with self._lock:
             control = self._control
-            if control is not None and control[1].id == session_id:
-                control[1]._renewed_ns = host_clock.steady_ns()
+            if control is None or control[1].id != session_id:
+                return False
+            control[1]._renewed_ns = host_clock.steady_ns()
+            return True
 
     def end_control(self, session_id: str) -> ControlSession:
         """End the live control session, named by its id: its taker, or the GUI. Announced.

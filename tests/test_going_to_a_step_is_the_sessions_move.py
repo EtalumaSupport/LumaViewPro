@@ -597,7 +597,7 @@ class TestTheLedsWhileTheTurretTurns:
     @staticmethod
     def _shown_events(built: ScopeSession) -> list:
         heard = []
-        built.add_shown_channel_listener(lambda channel, lit: heard.append((channel, lit)))
+        built.add_shown_channel_listener(lambda shown: heard.append((shown.channel, shown.lit)))
         return heard
 
     def test_a_first_visits_preview_replaces_a_light_switched_while_the_turret_turns(

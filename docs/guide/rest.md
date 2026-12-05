@@ -313,7 +313,8 @@ whatever became of its session. `POST /api/v1/end_control` with
 `{"session_id": ...}` ends it, stopping a run or recording taken in it.
 Every request carrying the header renews the session, a read or a job poll
 included. A client that waits longer between requests renews it with
-`POST /api/v1/renew_control` and `{"session_id": ...}`. When a silent one ends is
+`POST /api/v1/renew_control` and `{"session_id": ...}`, refused
+`control_session_ended` once the session has ended. When a silent one ends is
 [The control session](concepts.md#the-control-session).
 Taking back control without the id is the window's alone: it has no route.
 
