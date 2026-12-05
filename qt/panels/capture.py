@@ -33,17 +33,16 @@ shown while it is on), its tooltips, and a 30 dp gap before STOP.
 from __future__ import annotations
 
 import logging
-import pathlib
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import QSize, QUrl
+from PySide6.QtCore import QUrl
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QPushButton, QToolButton
+from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QPushButton
 
-from _lumascope.lib.build_files import build_file
 from _lumascope.modules import gui_logger, gui_request, image_utils
 from _lumascope.modules.run_events import RunEvents
 from _lumascope.modules.ui_queue import schedule_ui_latest
+from qt.icon_button import ICON_SIZE, icon_button
 from qt.panels import Panel, PanelContext, Place
 from qt.panels.held_frames import hold, hold_brief
 
@@ -56,7 +55,6 @@ if TYPE_CHECKING:
 logger = logging.getLogger('LVP.qt.panels.capture')
 
 # Kivy's row: 40 dp buttons, 5 dp apart and padded 5 dp, a 30 dp gap before STOP.
-ICON_SIZE = QSize(40, 40)
 ROW_SPACING = 5
 STOP_GAP = 30
 
@@ -70,27 +68,6 @@ STOP_STYLE = (
     'QPushButton:pressed { background: #990d0d; }'
     'QPushButton:disabled { background: #737373; color: #cccccc; }'
 )
-
-
-def icon_button(name: str, tooltip: str, *, toggle: bool = False, down: str = '') -> QToolButton:
-    """One of Kivy's 40 dp icon buttons: ``data/icons/<name>.png``, its pressed image while pressed.
-
-    The pressed image is ``<name>_down.png`` unless ``down`` names another; a
-    toggle shows it while it is on as well, as Kivy's ``IconToggleButton``.
-    """
-    # Forward slashes, which a style sheet's url() reads on every platform.
-    normal = pathlib.Path(build_file(f'data/icons/{name}.png')).as_posix()
-    pressed = pathlib.Path(build_file(f'data/icons/{down or name + "_down"}.png')).as_posix()
-    button = QToolButton()
-    button.setFixedSize(ICON_SIZE)
-    button.setToolTip(tooltip)
-    button.setCheckable(toggle)
-    pressed_states = 'QToolButton:pressed, QToolButton:checked' if toggle else 'QToolButton:pressed'
-    button.setStyleSheet(
-        f'QToolButton {{ border: none; background: transparent; border-image: url("{normal}"); }}'
-        f'{pressed_states} {{ border-image: url("{pressed}"); }}'
-    )
-    return button
 
 
 class CapturePanel(Panel):

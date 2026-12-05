@@ -71,6 +71,21 @@ def main() -> None:
         def idle() -> bool:
             return not motion.is_any_axis_moving()
 
+        # What the panel hands gui_logger.display: the file holds DISPLAY lines under debug_mode alone.
+        from _lumascope.modules import gui_logger
+
+        displayed: list[tuple[str, str]] = []
+        real_display = gui_logger.display
+
+        def display(name, value, *args, **kwargs):
+            displayed.append((name, str(value)))
+            return real_display(name, value, *args, **kwargs)
+
+        gui_logger.display = display
+
+        def objective_shown() -> str | None:
+            return next((v for n, v in reversed(displayed) if n == 'OBJECTIVE'), None)
+
         objective = ObjectiveAsker(session, None)
         panel = MotionPanel(
             PanelContext(
@@ -98,10 +113,29 @@ def main() -> None:
             'x': panel._x_box.text(),
             'y': panel._y_box.text(),
             'z': panel._z_box.text(),
-            'objective': panel._objective_label.text(),
-            'steps': panel._steps_label.text(),
+            'objective': objective_shown(),
+            'assign': None if panel._assign_button is None else panel._assign_button.text(),
             'turret_buttons': [b.text() for b in panel._turret_buttons.values()],
         }
+        # Objective Control: its labels and buttons, with their tooltips and places.
+        from PySide6.QtWidgets import QAbstractButton, QLabel
+
+        objective_section = sections[0].widget
+        # Each as (kind, words, tooltip, x, y) at its top left, in the section's frame.
+        report['objective_control'] = [
+            (
+                type(w).__name__,
+                w.text(),
+                w.toolTip(),
+                w.mapTo(objective_section, w.rect().topLeft()).x(),
+                w.mapTo(objective_section, w.rect().topLeft()).y(),
+            )
+            for w in [
+                *objective_section.findChildren(QLabel),
+                *objective_section.findChildren(QAbstractButton),
+            ]
+            if w.isVisibleTo(objective_section)
+        ]
 
         if scope.capabilities.has_turret:
             # The slot the start left unassigned is asked as the window starts
@@ -125,7 +159,7 @@ def main() -> None:
                 pump_until(lambda: scope.runtime_state.turret_config().get(2) is not None, 10)
             settle()
             report['after_turret'] = {
-                'objective': panel._objective_label.text(),
+                'objective': objective_shown(),
                 'checked': [slot for slot, b in panel._turret_buttons.items() if b.isChecked()],
                 'texts': [b.text() for b in panel._turret_buttons.values()],
                 'assigned': scope.runtime_state.turret_config(),
@@ -251,7 +285,7 @@ def main() -> None:
 
         # Home Z: Z ends homed and known; the home's settling is read without a report.
         outcomes_before = len(report['outcomes'])
-        button_in(panel._z_group, 'Home').click()
+        button_in(panel._focus_block, 'Home').click()
         pump_until(lambda: at('Z') is not None and at('Z') < 1 and idle(), 60)
         settle(1.0)
         report['home_z'] = {'after': at('Z'), 'outcomes': report['outcomes'][outcomes_before:]}
@@ -263,7 +297,7 @@ def main() -> None:
         button_in(panel._xy_group, 'Home').click()
         greyed = pump_until(lambda: not panel._xy_group.isEnabled(), 10)
         lock_named = session.controls_lock.named
-        z_greyed = not panel._z_group.isEnabled()
+        z_greyed = not panel._focus_block.isEnabled()
         freed = pump_until(lambda: panel._xy_group.isEnabled() and idle(), 90)
         settle(1.0)
         report['home_stage'] = {
@@ -280,7 +314,7 @@ def main() -> None:
         pump_until(lambda: False, 0.1)
         pump_until(idle, 30)
         settle()
-        panel.grab().save(SCREENSHOT)
+        shown.grab().save(SCREENSHOT)
         panel.close_panel()
     print('MOTION_PANEL_REPORT ' + json.dumps(report, default=str))
 

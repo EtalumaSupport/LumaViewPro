@@ -6,19 +6,22 @@ Control (``ui/vertical_control.py``: the objective, the turret and focus)
 and, on a scope with an XY stage, XY Stage Control (``ui/motion_settings.py``),
 which holds the window's one plate map while it is open (``ui/stage.py``):
 
-- Objective: the active objective, or why it is unknown
-  (``runtime_state.optics_status``); on a turret scope a button per slot,
-  pressed for the slot the API reports in the light path and named for the
-  objective assigned to it, which turns the turret there; Reset Turret
-  Objective clears the slot in the light path; on a scope without a turret,
-  Assign Objective asks which objective is installed.
+- Objective Control, in Kivy's order: Adjust Focus over the focus block
+  (Z's jogs, the slider, the Z box and the stored-Z buttons), Autofocus,
+  then Turret Selection, a button per slot (pressed for the slot the API
+  reports in the light path and named for the objective assigned to it,
+  which turns the turret there) and Reset Turret Objective; on a scope
+  without a turret, Assign Objective, named for the active objective once
+  one is known, asks which objective is installed. The active objective is
+  the pressed slot's name or Assign Objective's, as Kivy shows it, and is
+  recorded (``OBJECTIVE``).
 - XY: the plate position where the stage is, in mm, each box committing a
   typed position as a move to that plate position; fine and coarse jogs on
   a pad; Set and Go To bookmarks per axis; Home Stage (every axis); the
   plate map with click-to-move.
 - Z: a slider spanning Z's travel (``MotionAPI.axis_limits('Z')``, display
   only) at Z's target, the box at the Z the API knows; fine and coarse
-  jogs; Home, Set Z, Set All Z, Go To Set Z.
+  jogs; Home, Set Z, Set All Z, Go to Set Z.
 
 Each section is shown only on a scope with that hardware, as
 ``scope.capabilities`` answers. Every reading is the API's, taken again at
@@ -29,7 +32,7 @@ outcome is read when its operation settles, through ``submit``, so the
 executor reports it. Whether a move may happen, how far a jog goes and what
 the stage can reach are the API's; the panel greys its controls while the
 session's controls lock says so, and checks nothing else.
-- Autofocus, under focus (``qt.panels.motion_autofocus``).
+- Autofocus, under the focus block (``qt.panels.motion_autofocus``).
 """
 
 from __future__ import annotations
@@ -37,7 +40,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import QLocale, Qt, QTimer, Signal
+from PySide6.QtCore import QLocale, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QDoubleValidator, QFocusEvent
 from PySide6.QtWidgets import (
     QGridLayout,
@@ -46,6 +49,8 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QPushButton,
+    QSizePolicy,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -55,6 +60,7 @@ from _lumascope.modules.coord_transformations import PlateLocation
 from _lumascope.modules.debounce import debounce
 from _lumascope.modules.ui_queue import schedule_ui_latest
 from qt.armed_slider import ArmedSlider
+from qt.icon_button import icon_button
 from qt.panels import Panel, PanelContext, Section
 from qt.panels.motion_autofocus import AutofocusButton
 
@@ -65,6 +71,15 @@ if TYPE_CHECKING:
 # How long a run of slider and wheel changes is gathered before the one
 # move to where it ended is asked, as the Kivy slider's trigger gathers them.
 _Z_SLIDER_SETTLE_MS = 100
+# Kivy's section labels (Adjust Focus, Turret Selection): 16 sp, in its cyan.
+_LABEL_STYLE = 'color: rgb(51, 181, 229); font-size: 16px;'
+# Kivy's narrow rows (Reset Turret Objective, Assign Objective, the Z box):
+# this share of the column's width, centred.
+_NARROW = 0.6
+# Kivy's focus block: 170 dp tall; the jogs and the slider each 40 dp wide.
+_FOCUS_BLOCK_HEIGHT = 170
+_FOCUS_COLUMN_WIDTH = 40
+_Z_JOG_SIZE = QSize(30, 40)
 
 
 class _PositionBox(QLineEdit):
@@ -116,6 +131,25 @@ def _button(text: str, tooltip: str, pressed: Callable[[], None]) -> QPushButton
     return button
 
 
+def _label(text: str) -> QLabel:
+    label = QLabel(text)
+    label.setStyleSheet(_LABEL_STYLE)
+    label.setFixedHeight(30)
+    return label
+
+
+def _narrow(widget: QWidget) -> QWidget:
+    """``widget`` centred at Kivy's narrow share of the row."""
+    row = QWidget()
+    layout = QHBoxLayout(row)
+    layout.setContentsMargins(0, 0, 0, 0)
+    side = round((1 - _NARROW) * 50)
+    layout.addStretch(side)
+    layout.addWidget(widget, round(_NARROW * 100))
+    layout.addStretch(side)
+    return row
+
+
 class MotionPanel(Panel):
     title = 'Objective Control'
     log_item = 'OBJECTIVE'
@@ -124,17 +158,20 @@ class MotionPanel(Panel):
     def __init__(self, context: PanelContext) -> None:
         super().__init__(context)
         capabilities = self.session.scope.capabilities
-        # Objective Control: the objective and turret, then focus.
+        # Objective Control, in Kivy's order: focus, then the turret or the objective.
         self._objective_section = QWidget()
         layout = QVBoxLayout(self._objective_section)
-        layout.addWidget(self._build_objective(has_turret=capabilities.has_turret))
-        self._z_group = self._build_z() if capabilities.has_focus else None
+        layout.setSpacing(5)
+        self._focus_block: QWidget | None = None
         self._autofocus: AutofocusButton | None = None
-        if self._z_group is not None:
-            layout.addWidget(self._z_group)
+        if capabilities.has_focus:
+            layout.addWidget(_label('Adjust Focus'))
+            self._focus_block = self._build_focus()
+            layout.addWidget(self._focus_block)
             # Under the focus block, outside its lock: a run it started stays stoppable.
             self._autofocus = AutofocusButton(context)
             layout.addWidget(self._autofocus)
+        self._build_objective(layout, has_turret=capabilities.has_turret)
         layout.addStretch(1)
         # XY Stage Control, on a scope with an XY stage, as Kivy inserts it.
         self._map_holder: QWidget | None = None
@@ -173,40 +210,38 @@ class MotionPanel(Panel):
 
     # -- building ---------------------------------------------------------
 
-    def _build_objective(self, *, has_turret: bool) -> QGroupBox:
-        group = QGroupBox('Objective')
-        layout = QVBoxLayout(group)
-        self._objective_label = QLabel()
-        self._objective_label.setWordWrap(True)
-        layout.addWidget(self._objective_label)
-        self._steps_label = QLabel()
-        self._steps_label.setWordWrap(True)
-        layout.addWidget(self._steps_label)
+    def _build_objective(self, layout: QVBoxLayout, *, has_turret: bool) -> None:
+        """Turret Selection, a button per slot and Reset Turret Objective; or, with no turret, Assign Objective."""
         self._turret_buttons: dict[int, QPushButton] = {}
+        # The rows the controls lock greys, as Kivy's turret_btn_box,
+        # turret_objective_btn_box and assign_objective_box.
+        self._objective_rows: list[QWidget] = []
+        self._assign_button: QPushButton | None = None
         if has_turret:
-            row = QHBoxLayout()
+            layout.addWidget(_label('Turret Selection'))
+            slots = QWidget()
+            slots.setFixedHeight(44)
+            row = QHBoxLayout(slots)
+            row.setContentsMargins(0, 0, 0, 0)
+            row.setSpacing(5)
             for slot in self.session.scope.runtime_state.turret_config():
                 button = QPushButton()
                 button.setCheckable(True)
-                button.setToolTip(f'Turn the turret to position {slot}')
+                button.setToolTip(f'Select turret position {slot}')
+                button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
                 button.clicked.connect(lambda _checked=False, s=slot: self._turret_pressed(s))
                 self._turret_buttons[slot] = button
                 row.addWidget(button)
-            layout.addLayout(row)
-            layout.addWidget(
-                _button(
-                    'Reset Turret Objective',
-                    'Clear the objective assigned to the turret position in the light path',
-                    self._reset_turret_objective,
-                )
-            )
-        self._assign_button: QPushButton | None = None
-        if not has_turret:
-            self._assign_button = _button(
-                'Assign Objective', 'Choose the objective installed', self._assign_objective
-            )
-            layout.addWidget(self._assign_button)
-        return group
+            layout.addWidget(slots)
+            reset = QPushButton('Reset Turret Objective')
+            reset.clicked.connect(lambda _checked=False: self._reset_turret_objective())
+            self._objective_rows += [slots, _narrow(reset)]
+            layout.addWidget(self._objective_rows[-1])
+        else:
+            self._assign_button = QPushButton('Assign Objective')
+            self._assign_button.clicked.connect(lambda _checked=False: self._assign_objective())
+            self._objective_rows.append(_narrow(self._assign_button))
+            layout.addWidget(self._objective_rows[-1])
 
     def _build_xy(self) -> QGroupBox:
         group = QGroupBox('XY stage')
@@ -278,12 +313,35 @@ class MotionPanel(Panel):
         layout.addWidget(self._xy_state)
         return group
 
-    def _build_z(self) -> QGroupBox:
-        # Three columns, so focus fits above the XY stage without a scroll:
-        # the slider over Z's travel, the jogs above and below the Z box (up
-        # is up), and the stored-Z buttons.
-        group = QGroupBox('Focus (Z)')
-        row = QHBoxLayout(group)
+    def _build_focus(self) -> QWidget:
+        """Kivy's focus block: the jogs, the slider, then the Z box over the stored-Z buttons."""
+        block = QWidget()
+        block.setFixedHeight(_FOCUS_BLOCK_HEIGHT)
+        row = QHBoxLayout(block)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(5)
+
+        self._z_jog_buttons: dict[tuple[int, bool], QToolButton] = {}
+        jogs = QVBoxLayout()
+        jogs.setSpacing(2)
+        jogs.addStretch(1)
+        for icon, tooltip, direction, coarse in (
+            ('UU', 'Coarse Up', +1, True),
+            ('U', 'Fine Up', +1, False),
+            ('D', 'Fine Down', -1, False),
+            ('DD', 'Coarse Down', -1, True),
+        ):
+            button = icon_button(f'{icon}_normal', tooltip, down=f'{icon}_down', size=_Z_JOG_SIZE)
+            button.clicked.connect(
+                lambda _checked=False, d=direction, c=coarse: self._jog('Z', d, c)
+            )
+            self._z_jog_buttons[(direction, coarse)] = button
+            jogs.addWidget(button, 0, Qt.AlignmentFlag.AlignHCenter)
+        jogs.addStretch(1)
+        jog_column = QWidget()
+        jog_column.setFixedWidth(_FOCUS_COLUMN_WIDTH)
+        jog_column.setLayout(jogs)
+        row.addWidget(jog_column)
 
         # Kivy's Z slider: a cyan track and the objective for a handle.
         self._z_slider = ArmedSlider(
@@ -292,53 +350,45 @@ class MotionPanel(Panel):
             cursor='objective',
             cursor_size=(30, 40),
         )
-        self._z_slider.setMinimumHeight(140)
         # The travel is display: a move past it is the API's refusal,
         # whatever the slider offers.
         travel = self.session.scope.motion.axis_limits('Z')
         self._z_slider.setRange(int(travel.min_um), int(travel.max_um))
         self._z_slider.setPageStep(max(1, int((travel.max_um - travel.min_um) / 20)))
         self._z_slider.set_by_hand.connect(lambda: self._z_slider_moved(self._z_slider.value()))
-        row.addWidget(self._z_slider)
+        slider_column = QVBoxLayout()
+        slider_column.setContentsMargins(0, 15, 0, 15)
+        slider_column.addWidget(self._z_slider, 1, Qt.AlignmentFlag.AlignHCenter)
+        row.addLayout(slider_column)
 
-        self._z_jog_buttons: dict[tuple[int, bool], QPushButton] = {}
-
-        def jog_button(text: str, direction: int, coarse: bool) -> QPushButton:
-            button = _button(text, '', lambda: self._jog('Z', direction, coarse))
-            self._z_jog_buttons[(direction, coarse)] = button
-            return button
-
-        jogs = QVBoxLayout()
-        jogs.addWidget(jog_button('\u21c8 Coarse up', +1, True))
-        jogs.addWidget(jog_button('\u2191 Fine up', +1, False))
-        z_row = QHBoxLayout()
-        z_row.addWidget(QLabel('Z (um)'))
+        stored = QVBoxLayout()
+        stored.setContentsMargins(5, 5, 5, 5)
+        stored.setSpacing(5)
+        stored.addWidget(QLabel('Z-Position (um)'), 0, Qt.AlignmentFlag.AlignHCenter)
         self._z_box = _PositionBox()
         self._z_box.committed.connect(self._z_typed)
         self._z_box.abandoned.connect(lambda text: self._box_abandoned('Z', text))
-        z_row.addWidget(self._z_box)
-        jogs.addLayout(z_row)
-        jogs.addWidget(jog_button('\u2193 Fine down', -1, False))
-        jogs.addWidget(jog_button('\u21ca Coarse down', -1, True))
-        row.addLayout(jogs, 1)
-
-        stored = QVBoxLayout()
-        stored.addWidget(_button('Home', 'Lower focus completely', self._home_z))
-        stored.addWidget(
+        stored.addWidget(_narrow(self._z_box))
+        buttons = QHBoxLayout()
+        buttons.setSpacing(5)
+        buttons.addWidget(_button('Home', 'Lower focus completely', self._home_z))
+        buttons.addWidget(
             _button(
                 'Set Z',
-                'Store this Z; one stored Z is shared by every channel',
+                'Store this Z;\none stored Z is shared\nby every channel',
                 lambda: self._set_bookmark(('Z',)),
             )
         )
-        stored.addWidget(_button('Set All Z', 'Store Z for all channels', self._set_all_bookmarks))
-        stored.addWidget(
-            _button('Go to Set Z', 'Go to the stored Z', lambda: self._go_to_bookmark(('Z',)))
+        buttons.addWidget(
+            _button('Set All Z', 'Store Z-value\nfor all channels', self._set_all_bookmarks)
         )
-        self._z_state = QLabel()
-        stored.addWidget(self._z_state)
+        stored.addLayout(buttons)
+        stored.addWidget(
+            _button('Go to Set Z', 'Go to stored Z-value', lambda: self._go_to_bookmark(('Z',)))
+        )
+        stored.addStretch(1)
         row.addLayout(stored, 1)
-        return group
+        return block
 
     # -- the API's events, posted to the UI thread ---------------------------
 
@@ -360,58 +410,38 @@ class MotionPanel(Panel):
         """Draw every section as the API answers it now."""
         scope = self.session.scope
         free = not self.session.controls_lock.controls_locked
-        for group in (self._xy_group, self._z_group):
-            if group is not None:
-                group.setEnabled(free)
-        for button in self._turret_buttons.values():
-            button.setEnabled(free)
-        if self._assign_button is not None:
-            self._assign_button.setEnabled(free)
+        for widget in (self._xy_group, self._focus_block, *self._objective_rows):
+            if widget is not None:
+                widget.setEnabled(free)
         self._draw_objective()
         positions = scope.motion.axis_positions
         if self._xy_group is not None:
             self._draw_xy(positions)
-        if self._z_group is not None:
+        if self._focus_block is not None:
             self._draw_z(positions)
 
     def _draw_objective(self) -> None:
+        """The slot buttons and Assign Objective as the API answers them, recorded as Kivy records them."""
         scope = self.session.scope
-        objective = scope.runtime_state.optics_status.objective
-        known = isinstance(objective, str)
-        # Not known: the refusal's own words, which say so and why.
-        shown = objective if known else str(objective)
         turret = scope.motion.turret_status
-        if turret is not None:
-            slot = turret.slot
-            for position, assigned in scope.runtime_state.turret_config().items():
-                button = self._turret_buttons[position]
-                button.setChecked(position == slot)
-                button.setText(f'< {position} >' if assigned is None else assigned)
-            where = (
-                f'position {slot}' if slot is not None else f'turret {turret.state.name.lower()}'
+        slot = turret.slot if turret is not None else None
+        config = scope.runtime_state.turret_config()
+        for position, button in self._turret_buttons.items():
+            assigned = config.get(position)
+            button.setChecked(position == slot)
+            button.setText(f'< {position} >' if assigned is None else assigned)
+        # The objective, or the refusal that says why it is unknown.
+        objective = scope.runtime_state.optics_status.objective
+        objective_id = objective if isinstance(objective, str) else None
+        if self._assign_button is not None:
+            self._assign_button.setText(objective_id or 'Assign Objective')
+        shown = objective_id or f'Unknown ({objective.reason})'
+        if self._turret_buttons:
+            slots = ' '.join(
+                f'{position}={button.text()}' for position, button in self._turret_buttons.items()
             )
-            shown = f'{shown} ({where})'
-        self._objective_label.setText(shown)
+            shown += f' slot={slot} turret=[{slots}]'
         gui_logger.display('OBJECTIVE', shown)
-        # The jog steps are the active objective's; with none known a jog is
-        # refused, and the steps are not shown.
-        if not known:
-            self._steps_label.setVisible(True)
-            self._steps_label.setText('Jog steps: no objective')
-            return
-        motion = scope.motion
-        steps = []
-        if scope.capabilities.has_xy_stage:
-            steps.append(
-                f'XY {motion.jog_step_um("X", False):g} / {motion.jog_step_um("X", True):g} um'
-            )
-        if scope.capabilities.has_focus:
-            steps.append(
-                f'Z {motion.jog_step_um("Z", False):g} / {motion.jog_step_um("Z", True):g} um'
-            )
-        # A scope with neither a stage nor a focus motor has no jog to tell of.
-        self._steps_label.setVisible(bool(steps))
-        self._steps_label.setText('Jog steps (fine / coarse): ' + ', '.join(steps))
 
     def _draw_xy(self, positions: dict[str, AxisPosition]) -> None:
         x_um, y_um = positions['X'].position_um, positions['Y'].position_um
@@ -440,7 +470,6 @@ class MotionPanel(Panel):
         z = positions['Z']
         gui_logger.display('Z_POSITION_KNOWN', z.position_um is not None)
         self._z_box.show_reading('--' if z.position_um is None else format(z.position_um, '.2f'))
-        self._z_state.setText(f'Z {z.state.name.lower()}')
         # The slider is where Z is going; it is left alone while a person
         # holds it or a move they asked for is gathering.
         target = self.session.scope.motion.target_positions.get('Z')

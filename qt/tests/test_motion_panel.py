@@ -92,12 +92,45 @@ def _common(report: dict, errors: str) -> None:
     assert '[ERROR]' not in errors and 'Traceback' not in errors
 
 
+def _objective_control(report) -> tuple[list[str], list[tuple[str, str, str]]]:
+    """Objective Control as read from the top: the jog column's tooltips, then the rest by row and place.
+
+    The focus block is three columns side by side, so the jogs are read down
+    their own column and everything else down the section, left to right in
+    a row.
+    """
+    rows = report['objective_control']
+    jogs = sorted((row for row in rows if row[0] == 'QToolButton'), key=lambda row: row[4])
+    rest = sorted(
+        (row for row in rows if row[0] != 'QToolButton'), key=lambda row: (row[4], row[3])
+    )
+    return [row[2] for row in jogs], [tuple(row[:3]) for row in rest]
+
+
 def test_on_a_scope_without_a_turret_every_stage_control_moves_the_stage_and_shows_it():
     report, errors = _drive('LS850')
     assert report['has_turret'] is False
     start = report['shown_at_start']
+    # The active objective is Assign Objective's name, and recorded as Kivy records it.
     assert start['turret_buttons'] == [] and start['objective'] == '20x Oly'
-    assert start['steps'].startswith('Jog steps (fine / coarse): XY ')
+    assert start['assign'] == '20x Oly'
+    jogs, rest = _objective_control(report)
+    assert jogs == ['Coarse Up', 'Fine Up', 'Fine Down', 'Coarse Down']
+    assert rest == [
+        ('QLabel', 'Adjust Focus', ''),
+        ('QLabel', 'Z-Position (um)', ''),
+        ('QPushButton', 'Home', 'Lower focus completely'),
+        ('QPushButton', 'Set Z', 'Store this Z;\none stored Z is shared\nby every channel'),
+        ('QPushButton', 'Set All Z', 'Store Z-value\nfor all channels'),
+        ('QPushButton', 'Go to Set Z', 'Go to stored Z-value'),
+        (
+            'AutofocusButton',
+            'Autofocus',
+            'Autofocus live image, make sure objective is set correctly and the starting focus '
+            'is within a reasonable range of the true focus',
+        ),
+        ('QPushButton', '20x Oly', ''),
+    ]
     _common(report, errors)
 
 
@@ -106,8 +139,21 @@ def test_on_a_turret_scope_a_slot_press_turns_it_and_asks_for_its_objective():
     assert report['has_turret'] is True
     start = report['shown_at_start']
     assert start['turret_buttons'] == ['< 1 >', '< 2 >', '< 3 >', '< 4 >']
-    # Not known: the API's own words, which say so.
-    assert 'unknown' in start['objective'] and start['steps'] == 'Jog steps: no objective'
+    # Not known: recorded with the refusal's reason, as Kivy's record.
+    assert start['objective'].startswith('Unknown (') and start['assign'] is None
+    _jogs, rest = _objective_control(report)
+    assert [row[1] for row in rest if row[0] == 'QLabel'] == [
+        'Adjust Focus',
+        'Z-Position (um)',
+        'Turret Selection',
+    ]
+    assert [row[1:] for row in rest[-5:]] == [
+        ('< 1 >', 'Select turret position 1'),
+        ('< 2 >', 'Select turret position 2'),
+        ('< 3 >', 'Select turret position 3'),
+        ('< 4 >', 'Select turret position 4'),
+        ('Reset Turret Objective', ''),
+    ]
     # The start's unassigned slot is asked as the window starts listening;
     # then slot 2 pressed: the turret turns there, its unassigned slot owes
     # the question, and the answer assigns the proposed objective to slot 2.
@@ -117,5 +163,7 @@ def test_on_a_turret_scope_a_slot_press_turns_it_and_asks_for_its_objective():
     assert after['checked'] == [2]
     assert after['assigned']['2'] == report['question_proposed']
     assert after['texts'][1] == report['question_proposed']
-    assert after['objective'] == f'{report["question_proposed"]} (position 2)'
+    # The start's slot was answered too, so slot 2's name is read from the record's slot list.
+    assert after['objective'].startswith(f'{report["question_proposed"]} slot=2 turret=[')
+    assert f' 2={report["question_proposed"]} ' in after['objective']
     _common(report, errors)

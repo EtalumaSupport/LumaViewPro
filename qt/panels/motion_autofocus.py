@@ -38,8 +38,8 @@ class AutofocusButton(QPushButton):
         super().__init__('Autofocus')
         self.setCheckable(True)
         self.setToolTip(
-            'Autofocus on the shown channel; set the objective first, and start\n'
-            'within a reasonable range of the true focus'
+            'Autofocus live image, make sure objective is set correctly and the starting focus '
+            'is within a reasonable range of the true focus'
         )
         # As wide as its widest words, so the row does not shift as it changes.
         self.setMinimumWidth(self.fontMetrics().horizontalAdvance('Stopping...') + 32)
