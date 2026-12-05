@@ -224,6 +224,45 @@ def main() -> None:
             'slider': panel._z_slider.value(),
         }
 
+        # A click on the slider's handle arms it; one wheel notch away moves Z up 0.1 um, Kivy's step.
+        from PySide6.QtCore import QPoint, QPointF
+        from PySide6.QtGui import QWheelEvent
+        from PySide6.QtWidgets import QStyle
+
+        slider = panel._z_slider
+        handle = 40  # the objective cursor's height
+        along = QStyle.sliderPositionFromValue(
+            slider.minimum(), slider.maximum(), slider.value(), slider.height() - handle, True
+        )
+        QTest.mouseClick(
+            slider,
+            Qt.MouseButton.LeftButton,
+            Qt.KeyboardModifier.NoModifier,
+            QPoint(slider.width() // 2, along + handle // 2),
+        )
+        pump_until(lambda: False, 0.3)
+        pump_until(idle, 20)
+        settle()
+        z_armed = at('Z')
+        centre = QPointF(slider.rect().center())
+        QApplication.sendEvent(
+            slider,
+            QWheelEvent(
+                centre,
+                QPointF(slider.mapToGlobal(slider.rect().center())),
+                QPoint(),
+                QPoint(0, 120),
+                Qt.MouseButton.NoButton,
+                Qt.KeyboardModifier.NoModifier,
+                Qt.ScrollPhase.NoScrollPhase,
+                False,
+            ),
+        )
+        pump_until(lambda: False, 0.3)
+        pump_until(idle, 20)
+        settle()
+        report['wheel_z'] = {'armed': slider.armed, 'before': z_armed, 'after': at('Z')}
+
         # Enter on the box as it shows Z: a commit, Kivy's CommitInput's, to where it is.
         records_before = len(recorded)
         shown_z = panel._z_box.text()
@@ -251,12 +290,14 @@ def main() -> None:
         # A typed Z past the travel: the API refuses, the panel reports it and
         # shows where Z is.
         outcomes_before = len(report['outcomes'])
+        z_before_refusal = at('Z')
         type_into(panel._z_box, '999999')
         pump_until(lambda: len(report['outcomes']) > outcomes_before, 10)
         panel._z_box.clearFocus()
         settle()
         report['refused_z'] = {
             'outcomes': report['outcomes'][outcomes_before:],
+            'before': z_before_refusal,
             'after': at('Z'),
             'box': panel._z_box.text(),
         }

@@ -70,6 +70,8 @@ if TYPE_CHECKING:
 # How long a run of slider and wheel changes is gathered before the one
 # move to where it ended is asked, as the Kivy slider's trigger gathers them.
 _Z_SLIDER_SETTLE_MS = 100
+# Kivy's Z slider steps 0.1 um; Qt's slider counts whole steps, so it counts tenths.
+_Z_SLIDER_STEPS_PER_UM = 10
 # Kivy's section labels (Adjust Focus, Turret Selection): 16 sp, in its cyan.
 _LABEL_STYLE = 'color: rgb(51, 181, 229); font-size: 16px;'
 # Kivy's narrow rows (Reset Turret Objective, Assign Objective, the Z box):
@@ -163,7 +165,7 @@ class MotionPanel(Panel):
 
         # The slider's newest committed value, gathered while a person moves
         # it; the move is asked once it has settled.
-        self._z_slider_value: int | None = None
+        self._z_slider_value: float | None = None
         self._z_slider_settle = QTimer(self)
         self._z_slider_settle.setSingleShot(True)
         self._z_slider_settle.setInterval(_Z_SLIDER_SETTLE_MS)
@@ -355,9 +357,16 @@ class MotionPanel(Panel):
         # The travel is display: a move past it is the API's refusal,
         # whatever the slider offers.
         travel = self.session.scope.motion.axis_limits('Z')
-        self._z_slider.setRange(int(travel.min_um), int(travel.max_um))
-        self._z_slider.setPageStep(max(1, int((travel.max_um - travel.min_um) / 20)))
-        self._z_slider.set_by_hand.connect(lambda: self._z_slider_moved(self._z_slider.value()))
+        self._z_slider.setRange(
+            round(travel.min_um * _Z_SLIDER_STEPS_PER_UM),
+            round(travel.max_um * _Z_SLIDER_STEPS_PER_UM),
+        )
+        self._z_slider.setPageStep(
+            max(1, round((travel.max_um - travel.min_um) * _Z_SLIDER_STEPS_PER_UM / 20))
+        )
+        self._z_slider.set_by_hand.connect(
+            lambda: self._z_slider_moved(self._z_slider.value() / _Z_SLIDER_STEPS_PER_UM)
+        )
         slider_column = QVBoxLayout()
         slider_column.setContentsMargins(0, 15, 0, 15)
         slider_column.addWidget(self._z_slider, 1, Qt.AlignmentFlag.AlignHCenter)
@@ -471,7 +480,7 @@ class MotionPanel(Panel):
             and self._z_slider_value is None
         ):
             blocked = self._z_slider.blockSignals(True)
-            self._z_slider.setValue(round(target))
+            self._z_slider.setValue(round(target * _Z_SLIDER_STEPS_PER_UM))
             self._z_slider.blockSignals(blocked)
 
     # -- requests ----------------------------------------------------------------
@@ -527,10 +536,10 @@ class MotionPanel(Panel):
             return
         self._move_z(um)
 
-    def _z_slider_moved(self, value: int) -> None:
+    def _z_slider_moved(self, um: float) -> None:
         if self._z_slider.isSliderDown():
             return
-        self._z_slider_value = value
+        self._z_slider_value = um
         self._z_slider_settle.start()
 
     def _move_to_slider_z(self) -> None:
@@ -538,8 +547,8 @@ class MotionPanel(Panel):
         self._z_slider_value = None
         if value is None:
             return
+        self._move_z(value)
         gui_logger.slider('Z_POSITION', value)
-        self._move_z(float(value))
 
     def _move_z(self, um: float) -> None:
         motion = self.session.scope.motion

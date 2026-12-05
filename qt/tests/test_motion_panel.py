@@ -65,13 +65,16 @@ def _common(report: dict, errors: str) -> None:
     # A typed Z goes there; the box and the slider show it.
     typed = report['typed_z']
     assert typed['after'] == pytest.approx(1234.5, abs=0.5)
-    assert typed['box'] == '1234.50' and typed['slider'] == 1234
+    # The slider counts Kivy's 0.1 um steps, so it shows the half um.
+    assert typed['box'] == '1234.50' and typed['slider'] == 12345
     # A Z past the travel is the API's refusal, reported once, as asked for;
     # Z stays and the box shows where it is.
     refused = report['refused_z']
     assert [o['title'] for o in refused['outcomes']] == ['Position Out of Range']
     assert refused['outcomes'][0]['solicited'] is True
-    assert refused['after'] == pytest.approx(1234.5, abs=0.5) and refused['box'] == '1234.50'
+    # Nothing moved, and the box shows where Z is.
+    assert refused['after'] == pytest.approx(refused['before'], abs=0.01)
+    assert refused['box'] == format(refused['after'], '.2f')
     # Set Z, away, Go to Set Z: back.
     bookmark = report['bookmark_z']
     assert bookmark['away'] != pytest.approx(bookmark['set'], abs=1)
@@ -227,3 +230,10 @@ def test_a_position_box_commits_and_records_as_kivys():
         ['button', 'SET_X_POSITION', "refused: '-'"],
         ['text_input', 'SET_X_POSITION_APPLIED', unread_x['box_at_once']],
     ]
+
+
+def test_a_wheel_notch_on_the_armed_z_slider_moves_z_kivys_tenth_of_a_um():
+    report, _errors = _drive('LS850')
+    wheel = report['wheel_z']
+    assert wheel['armed']
+    assert wheel['after'] - wheel['before'] == pytest.approx(0.1, abs=0.03)
