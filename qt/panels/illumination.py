@@ -178,20 +178,20 @@ class _RowSpec:
 
 
 def _illumination_span(session: ScopeSession, shown: _Shown) -> tuple[float, float]:
-    maximum = session.channel_slider_maxima(shown.channel).slider_max_illumination_ma
+    maximum = session.channel_slider_maxima(shown.channel).illumination_ma
     return (0.0, float(maximum)) if maximum is not None else _PLACEHOLDER_ILLUMINATION_MA
 
 
 def _gain_span(session: ScopeSession, shown: _Shown) -> tuple[float, float]:
     # From 0, as Kivy's slider; its floor is the API-gaps row's (I34, I37).
-    maximum = session.channel_slider_maxima(shown.channel).slider_max_gain_db
+    maximum = session.channel_slider_maxima(shown.channel).gain_db
     return (0.0, maximum) if maximum is not None else _PLACEHOLDER_GAIN_DB
 
 
 def _exposure_span(session: ScopeSession, shown: _Shown) -> tuple[float, float]:
     limits = session.scope.camera.known_setting_limits
-    maximum = session.channel_slider_maxima(shown.channel).slider_max_exposure_ms
-    low = limits.exposure_min_ms if limits is not None and limits.exposure_min_ms else None
+    maximum = session.channel_slider_maxima(shown.channel).exposure_ms
+    low = limits.min_exposure_ms if limits is not None and limits.min_exposure_ms else None
     if maximum is None or low is None:
         return _PLACEHOLDER_EXPOSURE_MS
     return (low, maximum)
@@ -573,8 +573,8 @@ class IlluminationPanel(Panel):
             f'camera={scope.camera_connected} '
             f'led_board={capabilities.led_addresses is not None} '
             f'autogain={capabilities.camera_supports_auto_gain} '
-            f'gain_max={None if limits is None else limits.gain_max_db} '
-            f'exposure_max={None if limits is None else limits.exposure_max_ms}',
+            f'gain_max={None if limits is None else limits.max_gain_db} '
+            f'exposure_max={None if limits is None else limits.max_exposure_ms}',
         )
 
     def _open_drawer(self, channel: str) -> None:
