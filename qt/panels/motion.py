@@ -65,6 +65,8 @@ from qt.commit_box import CommitBox
 from qt.icon_button import icon_button
 from qt.panels import Panel, PanelContext, Section
 from qt.panels.motion_autofocus import FOCUS_KINDS, FocusButton
+from qt.panels.motion_zstack import ZStack
+from qt.panels.rows import heading, narrow
 
 if TYPE_CHECKING:
     from _lumascope.modules.lumascope_api import AxisPosition, TurretStatus
@@ -75,11 +77,6 @@ if TYPE_CHECKING:
 _Z_SLIDER_SETTLE_MS = 100
 # Kivy's Z slider steps 0.1 um; Qt's slider counts whole steps, so it counts tenths.
 _Z_SLIDER_STEPS_PER_UM = 10
-# Kivy's section labels (Adjust Focus, Turret Selection): 16 sp, in its cyan.
-_LABEL_STYLE = 'color: rgb(51, 181, 229); font-size: 16px;'
-# Kivy's narrow rows (Reset Turret Objective, Assign Objective, the Z box):
-# this share of the column's width, centred.
-_NARROW = 0.6
 # Kivy's focus block: 170 dp tall; the jogs and the slider each 40 dp wide.
 _FOCUS_BLOCK_HEIGHT = 170
 _FOCUS_COLUMN_WIDTH = 40
@@ -112,25 +109,6 @@ def _button(text: str, tooltip: str, pressed: Callable[[], None]) -> QPushButton
     return button
 
 
-def _label(text: str) -> QLabel:
-    label = QLabel(text)
-    label.setStyleSheet(_LABEL_STYLE)
-    label.setFixedHeight(30)
-    return label
-
-
-def _narrow(widget: QWidget) -> QWidget:
-    """``widget`` centred at Kivy's narrow share of the row."""
-    row = QWidget()
-    layout = QHBoxLayout(row)
-    layout.setContentsMargins(0, 0, 0, 0)
-    side = round((1 - _NARROW) * 50)
-    layout.addStretch(side)
-    layout.addWidget(widget, round(_NARROW * 100))
-    layout.addStretch(side)
-    return row
-
-
 class MotionPanel(Panel):
     title = 'Objective Control'
     log_item = 'OBJECTIVE'
@@ -146,7 +124,7 @@ class MotionPanel(Panel):
         self._focus_block: QWidget | None = None
         self._focus_buttons: list[FocusButton] = []
         if capabilities.has_focus:
-            layout.addWidget(_label('Adjust Focus'))
+            layout.addWidget(heading('Adjust Focus'))
             self._focus_block = self._build_focus()
             layout.addWidget(self._focus_block)
             # Under the focus block, outside its lock: a run either started stays stoppable.
@@ -159,6 +137,11 @@ class MotionPanel(Panel):
                 self._focus_buttons.append(button)
             layout.addLayout(focus_row)
         self._build_objective(layout, has_turret=capabilities.has_turret)
+        # Acquire Z Stack at the section's foot, shown with the focus block, as Kivy's.
+        self.zstack: ZStack | None = None
+        if capabilities.has_focus:
+            self.zstack = ZStack(context)
+            layout.addWidget(self.zstack)
         layout.addStretch(1)
         # XY Stage Control, on a scope with an XY stage, as Kivy inserts it.
         self._map_holder: QWidget | None = None
@@ -206,7 +189,7 @@ class MotionPanel(Panel):
         self._objective_rows: list[QWidget] = []
         self._assign_button: QPushButton | None = None
         if has_turret:
-            layout.addWidget(_label('Turret Selection'))
+            layout.addWidget(heading('Turret Selection'))
             slots = QWidget()
             slots.setFixedHeight(44)
             row = QHBoxLayout(slots)
@@ -223,12 +206,12 @@ class MotionPanel(Panel):
             layout.addWidget(slots)
             reset = QPushButton('Reset Turret Objective')
             reset.clicked.connect(lambda _checked=False: self._reset_turret_objective())
-            self._objective_rows += [slots, _narrow(reset)]
+            self._objective_rows += [slots, narrow(reset)]
             layout.addWidget(self._objective_rows[-1])
         else:
             self._assign_button = QPushButton('Assign Objective')
             self._assign_button.clicked.connect(lambda _checked=False: self._assign_objective())
-            self._objective_rows.append(_narrow(self._assign_button))
+            self._objective_rows.append(narrow(self._assign_button))
             layout.addWidget(self._objective_rows[-1])
 
     def _build_xy(self) -> QWidget:
@@ -238,7 +221,7 @@ class MotionPanel(Panel):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(5)
         layout.addWidget(
-            _narrow(
+            narrow(
                 _button('Home Stage', 'Home every axis,\nthen center the stage', self._home_stage)
             )
         )
@@ -388,7 +371,7 @@ class MotionPanel(Panel):
         stored.addWidget(QLabel('Z-Position (um)'), 0, Qt.AlignmentFlag.AlignHCenter)
         self._z_box = _position_box()
         self._z_box.committed.connect(self._z_typed)
-        stored.addWidget(_narrow(self._z_box))
+        stored.addWidget(narrow(self._z_box))
         buttons = QHBoxLayout()
         buttons.setSpacing(5)
         buttons.addWidget(_button('Home', 'Lower focus completely', self._home_z))
@@ -439,6 +422,8 @@ class MotionPanel(Panel):
             self._draw_xy(positions)
         if self._focus_block is not None:
             self._draw_z(positions)
+        if self.zstack is not None:
+            self.zstack.redraw()
 
     def _draw_objective(self) -> None:
         """The slot buttons and Assign Objective as the API answers them, recorded as Kivy records them."""
@@ -691,6 +676,8 @@ class MotionPanel(Panel):
         self._z_slider_settle.stop()
         for button in self._focus_buttons:
             button.release()
+        if self.zstack is not None:
+            self.zstack.close_section()
         motion = self.session.scope.motion
         motion.remove_position_listener(self._position_changed)
         motion.remove_turret_listener(self._turret_changed)

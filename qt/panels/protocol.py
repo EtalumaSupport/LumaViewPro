@@ -56,7 +56,6 @@ from qt.dispatch import leave_field
 from qt.panels import Panel, PanelContext, Section
 from qt.panels.protocol_runs import ProtocolRuns
 from qt.panels.protocol_steps import StepTableModel
-from qt.panels.protocol_zstack import ZStackSection
 
 if TYPE_CHECKING:
     from _lumascope.modules.protocol import Protocol
@@ -269,12 +268,6 @@ class ProtocolPanel(Panel):
         if capabilities.has_focus:
             build_form.addRow('Z-Stacking', _row(self.use_zstack, self.apply_zstack_button))
         outer.addWidget(build_box)
-
-        self.zstack = ZStackSection(self)
-        if capabilities.has_focus:
-            outer.addWidget(self.zstack)
-        else:
-            self.zstack.hide()
 
         outer.addStretch(1)
 
@@ -792,7 +785,6 @@ class ProtocolPanel(Panel):
         for widget in self._editing_widgets:
             widget.setEnabled(not lock.controls_locked)
         self.runs.redraw()
-        self.zstack.redraw()
         self._draw_labware()
         if self._in_flight:
             return
@@ -867,6 +859,5 @@ class ProtocolPanel(Panel):
     def close_panel(self) -> None:
         self._closed = True
         self.runs.close_runs()
-        self.zstack.close_section()
         self.session.remove_status_listener(self._status_edge)
         self.session.remove_settings_listener(self._settings_written)

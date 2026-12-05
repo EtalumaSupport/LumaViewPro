@@ -125,13 +125,10 @@ def _scenario(host, report: dict):
     )
     note('autofocus_done', button=motion._focus_buttons[0].text())
 
-    # ---- Protocol: a z-stack first, for the post-processing panels ----
-    protocol = panels['Protocol']
-    window.select_panel('Protocol')
-    zstack = protocol.zstack
+    # ---- Objective Control's z-stack first, for the post-processing panels ----
+    zstack = motion.zstack
     for box, text in ((zstack.step_size, '10'), (zstack.range, '20')):
-        box.setText(text)
-        box.editingFinished.emit()
+        box.committed.emit(text)
     yield 1.0
     zstack.acquire.click()
     yield 1.0
@@ -162,6 +159,7 @@ def _scenario(host, report: dict):
     shot('object_analysis')
 
     # ---- Protocol: two steps, one scan ----
+    protocol = panels['Protocol']
     window.select_panel('Protocol')
     for _ in range(2):
         protocol.add_button.click()

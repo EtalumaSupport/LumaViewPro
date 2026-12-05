@@ -84,7 +84,7 @@ def main() -> None:
         gui_logger.display = display
         # The person's records, as [kind, name, value].
         recorded: list[list[str]] = []
-        for kind in ('text_input', 'button'):
+        for kind in ('text_input', 'button', 'select'):
             real = getattr(gui_logger, kind)
 
             def record(name, *args, real=real, kind=kind, **kwargs):
@@ -324,6 +324,42 @@ def main() -> None:
         go_z.click()
         pump_until(lambda: at('Z') is not None and abs(at('Z') - z_set) < 0.5 and idle(), 20)
         report['bookmark_z'] = {'set': z_set, 'away': z_away, 'back': at('Z')}
+
+        # Acquire Z Stack, at the section's foot: the stored stack typed and
+        # picked, as Kivy's boxes and picker write and record it.
+        zstack = panel.zstack
+        written: list[tuple[str, ...]] = []
+        session.add_settings_listener(written.append)
+        records_before = len(recorded)
+        type_into(zstack.step_size, '10')
+        type_into(zstack.range, '20')
+        settle()
+        slices = zstack.slices.text()
+        outcomes_before = len(report['outcomes'])
+        type_into(zstack.step_size, '-5')
+        settle()
+        refused_outcomes = report['outcomes'][outcomes_before:]
+        refused_box = zstack.step_size.text()
+        type_into(zstack.range, '-')
+        settle()
+        unread_box = zstack.range.text()
+        top = zstack.reference.findText('Current Position at Top')
+        zstack.reference.setCurrentIndex(top)
+        zstack.reference.activated.emit(top)
+        settle()
+        written_before_repick = len(written)
+        zstack.reference.activated.emit(top)
+        settle()
+        session.remove_settings_listener(written.append)
+        report['zstack'] = {
+            'slices': slices,
+            'refused_outcomes': refused_outcomes,
+            'refused_box': refused_box,
+            'unread_box': unread_box,
+            'position': session.setting('zstack.position'),
+            'repick_wrote': len(written) - written_before_repick,
+            'records': [r for r in recorded[records_before:] if r[1].startswith('ZSTACK')],
+        }
 
         # Find Focus: its sweep starts at the stage floor, wherever Z stands; while it
         # runs Autofocus beside it is held; a second press stops it.

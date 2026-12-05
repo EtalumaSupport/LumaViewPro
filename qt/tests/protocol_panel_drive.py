@@ -176,18 +176,9 @@ def main() -> None:
             for p in INSTALLATION.live_folder.rglob('*.tif*')
         )
 
-        # The z-stack settings, then Apply Z-Stacking: each step becomes a stack of 3.
-        type_into(panel.zstack.step_size, '10')
-        pump_until(settled, 10)
-        type_into(panel.zstack.range, '20')
-        pump_until(lambda: panel.zstack.slices.text() == '3', 10)
-        report['zstack_slices'] = panel.zstack.slices.text()
-        before = len(report['outcomes'])
-        type_into(panel.zstack.step_size, '-5')
-        pump_until(lambda: len(report['outcomes']) > before, 10)
-        pump_until(lambda: False, 0.3)
-        report['zstack_negative_refused'] = report['outcomes'][before:]
-        report['zstack_step_box_after_refusal'] = panel.zstack.step_size.text()
+        # The stored z-stack (Objective Control's), then Apply Z-Stacking: each step becomes a stack of 3.
+        session.update_settings('zstack.step_size', 10.0)
+        session.update_settings('zstack.range', 20.0)
         panel.apply_zstack_button.click()
         pump_until(settled, 20)
         report['steps_after_zstacking'] = panel.protocol.num_steps

@@ -76,18 +76,21 @@ def test_every_starter_pressed_off_a_refused_edit_starts_nothing(session, monkey
     app, session = session
     from qt.panels.capture import CapturePanel
     from qt.panels.motion_autofocus import AUTOFOCUS, FIND_FOCUS, FocusButton
+    from qt.panels.motion_zstack import ZStack
     from qt.panels.protocol import ProtocolPanel
 
     root = QWidget()
     layout = QHBoxLayout(root)
     capture = CapturePanel(panel_context(session))
     protocol = ProtocolPanel(panel_context(session))
-    # Objective Control's two focus buttons, the starters outside these two panels.
+    # Objective Control's two focus buttons and its z-stack, the starters outside these two panels.
     autofocus = FocusButton(panel_context(session), AUTOFOCUS)
     find_focus = FocusButton(panel_context(session), FIND_FOCUS)
+    zstack = ZStack(panel_context(session))
     layout.addWidget(capture)
     layout.addWidget(autofocus)
     layout.addWidget(find_focus)
+    layout.addWidget(zstack)
     layout.addWidget(protocol)
     root.resize(1400, 1600)
     root.show()
@@ -124,7 +127,7 @@ def test_every_starter_pressed_off_a_refused_edit_starts_nothing(session, monkey
         'FIND_FOCUS': find_focus,
         'PROTOCOL_SCAN': protocol.runs._buttons['scan'],
         'PROTOCOL_RUN': protocol.runs._buttons['protocol'],
-        'ZSTACK': protocol.zstack.acquire,
+        'ZSTACK': zstack.acquire,
         'SAVE_PROTOCOL': protocol.save_button,
     }
 
@@ -165,4 +168,5 @@ def test_every_starter_pressed_off_a_refused_edit_starts_nothing(session, monkey
     finally:
         autofocus.release()
         find_focus.release()
+        zstack.close_section()
         root.close()

@@ -174,6 +174,11 @@ def test_on_a_scope_without_a_turret_every_stage_control_moves_the_stage_and_sho
             "Find focus from the stage floor up\nto the objective's safe height,\nthen autofocus there",
         ),
         ('QPushButton', '20x Oly', ''),
+        ('QLabel', 'Acquire Z Stack', 'Acquire and save Z-stack images'),
+        ('QLabel', 'Step size (um)', ''),
+        ('QLabel', 'Range (um)', ''),
+        ('QLabel', '# of Steps', ''),
+        ('QPushButton', 'Acquire', 'Acquire Z-stack'),
     ]
     _common(report, errors)
 
@@ -190,8 +195,14 @@ def test_on_a_turret_scope_a_slot_press_turns_it_and_asks_for_its_objective():
         'Adjust Focus',
         'Z-Position (um)',
         'Turret Selection',
+        'Acquire Z Stack',
+        'Step size (um)',
+        'Range (um)',
+        '# of Steps',
     ]
-    assert [row[1:] for row in rest[-5:]] == [
+    # The turret's rows, then Acquire Z Stack at the section's foot.
+    assert rest[-1] == ('QPushButton', 'Acquire', 'Acquire Z-stack')
+    assert [row[1:] for row in rest[-10:-5]] == [
         ('< 1 >', 'Select turret position 1'),
         ('< 2 >', 'Select turret position 2'),
         ('< 3 >', 'Select turret position 3'),
@@ -275,3 +286,25 @@ def test_the_plate_map_is_kivys_marks_the_steps_and_a_right_click_goes_to_the_ne
     assert (kind, name) == ('button', 'STAGE_CLICK')
     assert value.startswith('right plate=(') and value.endswith('step=1')
     assert steps['pointer'] == 1
+
+
+def test_acquire_z_stack_writes_the_stored_stack_and_records_as_kivys():
+    """At Objective Control's foot: a typed step and range set the stored stack and its slice count; a
+    refused or unread entry puts the box back with its _APPLIED record; a pick is recorded by its words,
+    and a pick of the stored reference writes nothing."""
+    report, _errors = _drive('LS850')
+    zstack = report['zstack']
+    assert zstack['slices'] == '3'
+    assert [o['title'] for o in zstack['refused_outcomes']] == ['Value Out of Range']
+    assert zstack['refused_box'] == '10.0' and zstack['unread_box'] == '20.0'
+    assert zstack['position'] == 'top' and zstack['repick_wrote'] == 0
+    assert zstack['records'] == [
+        ['text_input', 'ZSTACK_STEP_SIZE', '10'],
+        ['text_input', 'ZSTACK_RANGE', '20'],
+        ['text_input', 'ZSTACK_STEP_SIZE', '-5'],
+        ['text_input', 'ZSTACK_STEP_SIZE_APPLIED', '10.0'],
+        ['text_input', 'ZSTACK_RANGE', '-'],
+        ['text_input', 'ZSTACK_RANGE_APPLIED', '20.0'],
+        ['select', 'ZSTACK_REFERENCE_POSITION', 'Current Position at Top'],
+        ['select', 'ZSTACK_REFERENCE_POSITION', 'Current Position at Top'],
+    ]

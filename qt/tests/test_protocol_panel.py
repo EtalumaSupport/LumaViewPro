@@ -93,10 +93,7 @@ def test_the_protocol_panel_edits_saves_runs_and_stops_through_the_session():
             held['channel'] == 'BF' for held in report['held_frames']
         )
 
-        # The z-stack: 20 um at 10 um is 3 slices; a negative step refused and the stored 10 shown.
-        assert report['zstack_slices'] == '3'
-        assert [o['title'] for o in report['zstack_negative_refused']] == ['Value Out of Range']
-        assert report['zstack_step_box_after_refusal'] == '10'
+        # Apply Z-Stacking with the stored 20 um stack at 10 um: each of the two steps is 3 slices.
         assert report['steps_after_zstacking'] == 6
         assert report['unsaved_after_zstacking'].endswith('(unsaved changes)')
 
@@ -115,9 +112,9 @@ def test_the_protocol_panel_edits_saves_runs_and_stops_through_the_session():
         assert report['file_after_new'] == '(new protocol, not saved)'
 
         # Nothing was refused but what the pass asked to be.
-        assert sorted(titles) == sorted(
-            ['No Channel Set to Acquire', 'Protocol Refused', 'Value Out of Range']
-        ), report['outcomes']
+        assert sorted(titles) == sorted(['No Channel Set to Acquire', 'Protocol Refused']), report[
+            'outcomes'
+        ]
         assert installation.errors_log().count('[ERROR]') == 0, installation.errors_log()[-4000:]
     finally:
         installation.remove()
