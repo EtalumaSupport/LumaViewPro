@@ -10,6 +10,14 @@ The owner parses the text: an entry that is no number ('', '-', '.', which
 a validator admits while typing) is the owner's to put back and record,
 as Kivy's ``typed_number`` callers do.
 
+Qt's ``editingFinished`` commits an edited box too: Qt emits it on a
+focus-out whose text the validator accepts, and ``qt.dispatch.leave_field``
+emits it for a box left in a window that is not in front, which gets no
+focus-out. Each path commits through one routine, once. A focus-out
+because the window went behind another, or a popup opened, is no leaving:
+the person is still in the box, and nothing commits, as with Qt's own line
+edit.
+
 While the person is in the box nothing written from code is shown:
 ``show_text`` holds the newest text, and the box shows it as they leave, if
 they left it unedited. Left edited, the commit's redraw writes it.
@@ -31,6 +39,9 @@ class CommitBox(QLineEdit):
         super().__init__(parent)
         # What code wrote while the person was in the box, shown as they leave it unedited.
         self._held: str | None = None
+        # True through a focus-out that is no leaving (another window in front, a popup).
+        self._still_in_the_box = False
+        self.editingFinished.connect(self._commit_if_edited)
 
     def show_text(self, text: str) -> None:
         """Show ``text``, or hold it while the person is in the box."""
@@ -59,12 +70,29 @@ class CommitBox(QLineEdit):
             return
         super().keyPressEvent(event)
 
+    def _commit_if_edited(self) -> None:
+        if self._still_in_the_box or not self.isModified():
+            return
+        self.setModified(False)
+        self._held = None
+        self.committed.emit(self.text())
+
     def focusOutEvent(self, event: QFocusEvent) -> None:
-        super().focusOutEvent(event)
+        # The window went behind another, or a popup opened: the person is
+        # still in the box, as Kivy's focus is the application's own, so the
+        # editingFinished Qt's own focus-out emits commits nothing.
+        self._still_in_the_box = event.reason() in (
+            Qt.FocusReason.ActiveWindowFocusReason,
+            Qt.FocusReason.PopupFocusReason,
+        )
+        try:
+            super().focusOutEvent(event)
+        finally:
+            still, self._still_in_the_box = self._still_in_the_box, False
+        if still:
+            return
         if self.isModified():
-            self.setModified(False)
-            self._held = None
-            self.committed.emit(self.text())
+            self._commit_if_edited()
         elif self._held is not None:
             held, self._held = self._held, None
             self.setText(held)

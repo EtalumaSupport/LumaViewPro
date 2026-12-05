@@ -87,3 +87,29 @@ def test_a_write_while_typing_is_held_until_the_box_is_left_unedited(form):
     other.setFocus()
     app.processEvents()
     assert committed == ['8'] and box.text() == '8'
+
+
+def test_a_box_left_while_its_window_is_not_in_front_commits_once(form):
+    """Another window in front commits nothing; ``qt.dispatch.leave_field`` then commits the box once, as a close from the Dock leaves it."""
+    app, box, _other, committed = form
+    if app.platformName() != 'offscreen':
+        pytest.skip("which window is active is the window system's to grant; offscreen grants it")
+    from qt.dispatch import leave_field
+
+    into(app, box)
+    box.selectAll()
+    QTest.keyClicks(box, '9')
+    elsewhere = QWidget()
+    elsewhere.show()
+    elsewhere.activateWindow()
+    assert QTest.qWaitForWindowActive(elsewhere)
+    try:
+        app.processEvents()
+        # Another window in front is no leaving: nothing is committed yet.
+        assert committed == []
+        assert box.window().focusWidget() is box and not box.hasFocus()
+        leave_field(box)
+        app.processEvents()
+        assert committed == ['9']
+    finally:
+        elsewhere.close()
