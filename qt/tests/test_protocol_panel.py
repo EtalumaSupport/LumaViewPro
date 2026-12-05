@@ -132,10 +132,18 @@ def test_the_protocol_panel_edits_saves_runs_and_stops_through_the_session():
         assert report['pointer_after_prev'] == 0
         # A person's go-to opens the channel panel, as Kivy's (P41).
         assert report['channel_panel_opened_by_prev']
+        # A step number that is no number moves nothing and goes back, as Kivy's typed_number.
+        unread = report['unread_step_number']
+        assert unread['pointer'] == 0 and unread['box'] == '1'
+        assert unread['records'] == [
+            ['text_input', 'STEP_NUMBER', '-'],
+            ['text_input', 'STEP_NUMBER_APPLIED', '1'],
+        ]
         assert report['label_after_rename'] == 'first_well'
 
         # The schedule: the period taken in minutes; a duration that is no number refused and put back.
         assert report['period_s'] == 3.0
+        assert report['duration_typed'] == '48.0'
         assert [o['title'] for o in report['duration_refused']] == ['Protocol Refused']
         assert report['duration_box_after_refusal'] == '48.0'
         assert report['duration_s'] == 7.2

@@ -30,7 +30,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QLocale, QSize, Qt
-from PySide6.QtGui import QIntValidator
+from PySide6.QtGui import QDoubleValidator, QIntValidator
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
@@ -50,6 +50,7 @@ from PySide6.QtWidgets import (
 from _lumascope.modules import common_utils, gui_logger, gui_request
 from _lumascope.modules.protocol import schedule_from_units
 from _lumascope.modules.ui_queue import schedule_ui_latest
+from qt.commit_box import CommitBox
 from qt.dispatch import leave_field
 from qt.icon_button import icon_button
 from qt.panels import Panel, PanelContext, Section
@@ -121,13 +122,18 @@ class ProtocolPanel(Panel):
 
         # ---- time settings ----
         outer.addWidget(heading('Time Settings', 'Set Interval and Duration for time lapse'))
-        self.period = QLineEdit()
-        self.period.editingFinished.connect(
-            lambda: self._schedule_typed('period', self.period, 'PROTOCOL_PERIOD')
+        # Numbers as Python writes them, whatever the system's locale: Kivy's float filter.
+        number = QDoubleValidator(self)
+        number.setLocale(QLocale.c())
+        self.period = CommitBox()
+        self.period.setValidator(number)
+        self.period.committed.connect(
+            lambda text: self._schedule_typed('period', text, 'PROTOCOL_PERIOD')
         )
-        self.duration = QLineEdit()
-        self.duration.editingFinished.connect(
-            lambda: self._schedule_typed('duration', self.duration, 'PROTOCOL_DURATION')
+        self.duration = CommitBox()
+        self.duration.setValidator(number)
+        self.duration.committed.connect(
+            lambda text: self._schedule_typed('duration', text, 'PROTOCOL_DURATION')
         )
         for words, tip, box, unit in (
             ('Interval', 'Interval between acquisitions', self.period, 'minutes'),
@@ -178,10 +184,10 @@ class ProtocolPanel(Panel):
         self.file_name.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.file_name.setEnabled(False)
         outer.addWidget(_row(_label('Protocol', 'Current Protocol loaded'), self.file_name))
-        self.capture_root = QLineEdit()
+        self.capture_root = CommitBox()
         self.capture_root.setPlaceholderText('Filename prefix')
         self.capture_root.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.capture_root.editingFinished.connect(self._capture_root_typed)
+        self.capture_root.committed.connect(self._capture_root_typed)
         outer.addWidget(_row(_label('Root', 'Prefix of saved files'), self.capture_root))
 
         # ---- the steps ----
@@ -200,10 +206,10 @@ class ProtocolPanel(Panel):
         self.steps_view.clicked.connect(self._row_clicked)
         outer.addWidget(self.steps_view)
 
-        self.step_name = QLineEdit()
+        self.step_name = CommitBox()
         self.step_name.setPlaceholderText('Step Name')
         self.step_name.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.step_name.editingFinished.connect(self._step_name_typed)
+        self.step_name.committed.connect(self._step_name_typed)
         outer.addWidget(
             _row(_label('Step Name', 'Label and Image filename for current Step'), self.step_name)
         )
@@ -215,12 +221,12 @@ class ProtocolPanel(Panel):
             'R_normal', 'Move to next Step', down='R_down', size=_STEP_ARROW
         )
         self.next_button.clicked.connect(lambda _checked=False: self._next_pressed())
-        self.step_number = QLineEdit()
+        self.step_number = CommitBox()
         self.step_number.setValidator(QIntValidator(self))
         self.step_number.validator().setLocale(QLocale.c())
         self.step_number.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.step_number.setToolTip('Enter desired Step ID number')
-        self.step_number.editingFinished.connect(self._step_number_typed)
+        self.step_number.committed.connect(self._step_number_typed)
         self.step_total = QLineEdit('0')
         self.step_total.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.step_total.setToolTip('Total number of Steps')
@@ -663,14 +669,12 @@ class ProtocolPanel(Panel):
 
         self._edit('SAVE_PROTOCOL', _write)
 
-    def _capture_root_typed(self) -> None:
-        text = self.capture_root.text()
+    def _capture_root_typed(self, text: str) -> None:
         gui_logger.text_input('CAPTURE_ROOT', text)
         protocol = self.protocol
         self._edit('CAPTURE_ROOT', lambda: self.session.set_protocol_capture_root(protocol, text))
 
-    def _schedule_typed(self, key: str, box: QLineEdit, label: str) -> None:
-        text = box.text()
+    def _schedule_typed(self, key: str, text: str, label: str) -> None:
         gui_logger.text_input(label, text)
         protocol = self.protocol
 
@@ -709,16 +713,20 @@ class ProtocolPanel(Panel):
         gui_logger.button('NEXT_STEP')
         self.go_to_step(min(self.curr_step + 1, self.protocol.num_steps - 1))
 
-    def _step_number_typed(self) -> None:
-        typed = self.step_number.text()
+    def _step_number_typed(self, typed: str) -> None:
         gui_logger.text_input('STEP_NUMBER', typed)
         # The box shows the current step until the move has landed; a number
-        # the protocol has no step for is the Session's refusal.
-        self._draw_pointer()
-        self.go_to_step(int(typed) - 1)
+        # the protocol has no step for is the Session's refusal. An entry that
+        # is no number ('', '-') moves nothing, and the box is put back.
+        self.step_number.put_back(str(self.curr_step + 1))
+        try:
+            number = int(typed)
+        except ValueError:
+            gui_logger.text_input('STEP_NUMBER_APPLIED', self.step_number.text())
+            return
+        self.go_to_step(number - 1)
 
-    def _step_name_typed(self) -> None:
-        text = self.step_name.text()
+    def _step_name_typed(self, text: str) -> None:
         gui_logger.text_input('STEP_NAME', text)
         new_name = common_utils.resolve_step_rename(text)
         if new_name is None or self.curr_step < 0:
@@ -823,15 +831,13 @@ class ProtocolPanel(Panel):
         if self.file_name.text() != name:
             self.file_name.setText(name)
             gui_logger.display('PROTOCOL_FILE', name)
-        if not self.capture_root.hasFocus():
-            self.capture_root.setText(protocol.capture_root)
+        self.capture_root.show_text(protocol.capture_root)
         for box, seconds, unit in (
             (self.period, protocol.period_s, 60),
             (self.duration, protocol.duration_s, 3600),
         ):
-            if not box.hasFocus():
-                # Six decimals, as the file holds them: one second is 0.000278 hours.
-                box.setText(str(round(0 if seconds is None else seconds / unit, 6)))
+            # Six decimals, as the file holds them: one second is 0.000278 hours.
+            box.show_text(str(round(0 if seconds is None else seconds / unit, 6)))
         if self._steps_dirty:
             self._steps_dirty = False
             self.steps_model.show_steps(protocol.step_records)
@@ -855,25 +861,23 @@ class ProtocolPanel(Panel):
         protocol = self.protocol
         num_steps = protocol.num_steps
         self.step_total.setText(str(num_steps))
-        if not self.step_number.hasFocus():
-            self.step_number.setText(str(self.curr_step + 1))
+        self.step_number.show_text(str(self.curr_step + 1))
         if num_steps <= 0 or not 0 <= self.curr_step < num_steps:
-            self.step_name.setText('')
+            self.step_name.show_text('')
             self.step_name.setPlaceholderText('Step Name')
             self.focus_z.setText('')
             self.steps_view.clearSelection()
             return
         step = protocol.step_row(self.curr_step)
-        if not self.step_name.hasFocus():
-            if step['Auto_Named'] or step['Label'] == '':
-                # A step on its auto name shows it as the hint, the field
-                # blank, so typing replaces it; blank means keep.
-                self.step_name.setText('')
-                self.step_name.setPlaceholderText(
-                    common_utils.build_step_name(common_utils.step_components(step))
-                )
-            else:
-                self.step_name.setText(step['Label'])
+        if step['Auto_Named'] or step['Label'] == '':
+            # A step on its auto name shows it as the hint, the field
+            # blank, so typing replaces it; blank means keep.
+            self.step_name.show_text('')
+            self.step_name.setPlaceholderText(
+                common_utils.build_step_name(common_utils.step_components(step))
+            )
+        else:
+            self.step_name.show_text(step['Label'])
         self.focus_z.setText('' if step['Z'] is None else f'{float(step["Z"]):.0f} um')
         selection = self.steps_view.selectionModel()
         if self.curr_step not in {index.row() for index in selection.selectedRows()}:

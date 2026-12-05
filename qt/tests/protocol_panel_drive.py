@@ -57,12 +57,20 @@ def main() -> None:
             time.sleep(0.02)
         return False
 
-    def type_into(box, text: str) -> None:
-        box.setText(text)
-        box.editingFinished.emit()
+    def type_into(box, text: str) -> str:
+        """Click in, replace what the box holds with ``text`` as typed, press Enter; what the box held at Enter."""
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+
+        box.setFocus()
+        box.selectAll()
+        QTest.keyClicks(box, text)
+        held = box.text()
+        QTest.keyClick(box, Qt.Key.Key_Return)
         # The drive's presses are widget-level, which the window's input count
         # never sees; a person's next action is a new input, so the edit ends one.
         advance_input()
+        return held
 
     report: dict = {'outcomes': []}
     with isolated_session(INSTALLATION) as session:
@@ -78,6 +86,17 @@ def main() -> None:
         session.add_outcome_listener(
             lambda n: report['outcomes'].append({'title': n.title, 'message': n.message})
         )
+        # The person's typed records, as [kind, name, value].
+        from _lumascope.modules import gui_logger
+
+        recorded: list[list[str]] = []
+        real_text_input = gui_logger.text_input
+
+        def text_input(name, *args, **kwargs):
+            recorded.append(['text_input', name, *(str(a) for a in args)])
+            return real_text_input(name, *args, **kwargs)
+
+        gui_logger.text_input = text_input
         live_view = RecordingLiveView()
         scheduler = QtScheduler()
         # Each open of the channel panel the protocol asks for.
@@ -156,6 +175,15 @@ def main() -> None:
         report['pointer_after_prev'] = panel.curr_step
         report['channel_panel_opened_by_prev'] = len(channel_panel_opens) > opens_before
         report['step_number_box'] = panel.step_number.text()
+        # A step number that is no number moves nothing; the box goes back, both recorded.
+        records_before = len(recorded)
+        type_into(panel.step_number, '-')
+        pump_until(settled, 10)
+        report['unread_step_number'] = {
+            'pointer': panel.curr_step,
+            'box': panel.step_number.text(),
+            'records': [r for r in recorded[records_before:] if r[1].startswith('STEP_NUMBER')],
+        }
 
         # A rename, then the schedule: a short period and a refused duration.
         type_into(panel.step_name, 'first_well')
@@ -164,8 +192,11 @@ def main() -> None:
         type_into(panel.period, '0.05')
         pump_until(settled, 10)
         report['period_s'] = panel.protocol.period_s
+        # Kivy's float filter: letters are not taken, so the box keeps the stored duration.
+        report['duration_typed'] = type_into(panel.duration, 'soon')
+        pump_until(settled, 10)
         before = len(report['outcomes'])
-        type_into(panel.duration, 'soon')
+        type_into(panel.duration, '-1')
         pump_until(lambda: settled() and len(report['outcomes']) > before, 10)
         report['duration_refused'] = report['outcomes'][before:]
         report['duration_box_after_refusal'] = panel.duration.text()
