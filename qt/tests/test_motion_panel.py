@@ -77,8 +77,32 @@ def _common(report: dict, errors: str) -> None:
     # A click on the map at C4 moves the stage to C4, and the panel names it.
     assert report['map_click_arrived'] is True
     assert report['map_click']['well_label'] == 'C4'
-    assert 'well C4' in report['map_click']['state_line']
     assert report['map_click']['boxes'] == ['41.38', '29.24']
+    # XY Stage Control, as Kivy's: Home Stage, then the X and the Y column side by side.
+    xy = report['xy_control']
+    assert [tuple(row[:3]) for row in xy if row[1] == 'Home Stage'] == [
+        ('QPushButton', 'Home Stage', 'Home every axis,\nthen center the stage')
+    ]
+    left = [row for row in xy if row[1] != 'Home Stage' and row[3] < xy_middle(xy)]
+    right = [row for row in xy if row[1] != 'Home Stage' and row[3] >= xy_middle(xy)]
+    assert _column(left) == [
+        ('QLabel', 'X: (mm)', 'Current X value'),
+        ('QPushButton', 'Set X', 'Save current X position'),
+        ('QPushButton', 'Go to X', 'Return to saved X position'),
+        ('QToolButton', '', 'Coarse Left'),
+        ('QToolButton', '', 'Fine Left'),
+        ('QToolButton', '', 'Fine Right'),
+        ('QToolButton', '', 'Coarse Right'),
+    ]
+    assert _column(right) == [
+        ('QLabel', 'Y: (mm)', ''),
+        ('QPushButton', 'Set Y', 'Save current Y position'),
+        ('QPushButton', 'Go to Y', 'Return to saved Y position'),
+        ('QToolButton', '', 'Coarse upward'),
+        ('QToolButton', '', 'Fine upward'),
+        ('QToolButton', '', 'Fine downward'),
+        ('QToolButton', '', 'Coarse downward'),
+    ]
     assert report['typed_x']['at'] == pytest.approx(30, abs=0.05)
     assert report['typed_x']['box'] == '30.00'
     # The homes end with nothing reported; the whole-scope home greys the
@@ -90,6 +114,16 @@ def _common(report: dict, errors: str) -> None:
     assert stage['freed_after'] and stage['outcomes'] == []
     assert stage['positions_known'] == [True, True, True]
     assert '[ERROR]' not in errors and 'Traceback' not in errors
+
+
+def xy_middle(rows) -> float:
+    """Where XY Stage Control's two columns meet: halfway across what it holds."""
+    return (min(row[3] for row in rows) + max(row[3] for row in rows)) / 2
+
+
+def _column(rows) -> list[tuple[str, str, str]]:
+    """A column read down, a row in it left to right."""
+    return [tuple(row[:3]) for row in sorted(rows, key=lambda row: (row[4], row[3]))]
 
 
 def _objective_control(report) -> tuple[list[str], list[tuple[str, str, str]]]:

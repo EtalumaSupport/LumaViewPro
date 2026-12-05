@@ -15,10 +15,11 @@ which holds the window's one plate map while it is open (``ui/stage.py``):
   one is known, asks which objective is installed. The active objective is
   the pressed slot's name or Assign Objective's, as Kivy shows it, and is
   recorded (``OBJECTIVE``).
-- XY: the plate position where the stage is, in mm, each box committing a
-  typed position as a move to that plate position; fine and coarse jogs on
-  a pad; Set and Go To bookmarks per axis; Home Stage (every axis); the
-  plate map with click-to-move.
+- XY Stage Control, as Kivy's: Home Stage (every axis), then a column per
+  axis: the plate position where the stage is, in mm, the box committing a
+  typed position as a move to that plate position, Set and Go to its
+  bookmark, and its fine and coarse jogs; then the plate map's place, with
+  click-to-move.
 - Z: a slider spanning Z's travel (``MotionAPI.axis_limits('Z')``, display
   only) at Z's target, the box at the Z the API knows; fine and coarse
   jogs; Home, Set Z, Set All Z, Go to Set Z.
@@ -43,8 +44,6 @@ from typing import TYPE_CHECKING
 from PySide6.QtCore import QLocale, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QDoubleValidator, QFocusEvent
 from PySide6.QtWidgets import (
-    QGridLayout,
-    QGroupBox,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -243,75 +242,103 @@ class MotionPanel(Panel):
             self._objective_rows.append(_narrow(self._assign_button))
             layout.addWidget(self._objective_rows[-1])
 
-    def _build_xy(self) -> QGroupBox:
-        group = QGroupBox('XY stage')
-        layout = QVBoxLayout(group)
+    def _build_xy(self) -> QWidget:
+        """Kivy's XY Stage Control: Home Stage, then an X and a Y column, then the plate map's place."""
+        section = QWidget()
+        layout = QVBoxLayout(section)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(5)
+        layout.addWidget(
+            _narrow(
+                _button('Home Stage', 'Home every axis,\nthen center the stage', self._home_stage)
+            )
+        )
 
-        boxes = QGridLayout()
+        self._xy_jog_buttons: dict[tuple[str, int, bool], QToolButton] = {}
+        columns = QWidget()
+        columns.setFixedHeight(_FOCUS_BLOCK_HEIGHT)
+        row = QHBoxLayout(columns)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(5)
         self._x_box = _PositionBox()
         self._y_box = _PositionBox()
-        for row, (axis, box) in enumerate((('X', self._x_box), ('Y', self._y_box))):
-            boxes.addWidget(QLabel(f'{axis} (mm)'), row, 0)
-            boxes.addWidget(box, row, 1)
-            boxes.addWidget(
+        # Each axis's jogs in Kivy's order, its icon and tooltip. Y's arrows
+        # are Qt's (a step up the screen is a step back in Y, as the plate
+        # map is drawn), which Kivy's tooltips agree with and its icons do
+        # not: a triage row (M63) until it is decided.
+        for axis, box, label_tip, jogs in (
+            (
+                'X',
+                self._x_box,
+                'Current X value',
+                (
+                    ('LL', 'Coarse Left', -1, True),
+                    ('L', 'Fine Left', -1, False),
+                    ('R', 'Fine Right', +1, False),
+                    ('RR', 'Coarse Right', +1, True),
+                ),
+            ),
+            (
+                'Y',
+                self._y_box,
+                '',
+                (
+                    ('UU', 'Coarse upward', -1, True),
+                    ('U', 'Fine upward', -1, False),
+                    ('D', 'Fine downward', +1, False),
+                    ('DD', 'Coarse downward', +1, True),
+                ),
+            ),
+        ):
+            column = QVBoxLayout()
+            column.setSpacing(5)
+            label = QLabel(f'{axis}: (mm)')
+            label.setToolTip(label_tip)
+            column.addWidget(label, 0, Qt.AlignmentFlag.AlignHCenter)
+            column.addWidget(box)
+            column.addWidget(
                 _button(
                     f'Set {axis}',
-                    f'Save the current {axis} position',
+                    f'Save current {axis} position',
                     lambda a=axis: self._set_bookmark((a,)),
-                ),
-                row,
-                2,
+                )
             )
-            boxes.addWidget(
+            column.addWidget(
                 _button(
                     f'Go to {axis}',
-                    f'Return to the saved {axis} position',
+                    f'Return to saved {axis} position',
                     lambda a=axis: self._go_to_bookmark((a,)),
-                ),
-                row,
-                3,
+                )
             )
+            pad = QHBoxLayout()
+            pad.setSpacing(5)
+            pad.addStretch(1)
+            for icon, tooltip, direction, coarse in jogs:
+                button = icon_button(
+                    f'{icon}_normal',
+                    tooltip,
+                    down=f'{icon}_down',
+                    size=QSize(30 if coarse else 25, 30),
+                )
+                button.clicked.connect(
+                    lambda _checked=False, a=axis, d=direction, c=coarse: self._jog(a, d, c)
+                )
+                self._xy_jog_buttons[(axis, direction, coarse)] = button
+                pad.addWidget(button)
+            pad.addStretch(1)
+            column.addLayout(pad)
+            row.addLayout(column, 1)
         self._x_box.committed.connect(lambda mm, text: self._plate_typed('X', mm, text))
         self._y_box.committed.connect(lambda mm, text: self._plate_typed('Y', mm, text))
         self._x_box.abandoned.connect(lambda text: self._box_abandoned('X', text))
         self._y_box.abandoned.connect(lambda text: self._box_abandoned('Y', text))
-        layout.addLayout(boxes)
-
-        # The pad, as the plate map is drawn: Y grows down the plate, so a
-        # step up the screen is a step back in Y.
-        pad = QGridLayout()
-        pad.setSpacing(2)
-        self._xy_jog_buttons: dict[tuple[str, int, bool], QPushButton] = {}
-        for text, axis, direction, coarse, row, column in (
-            ('\u21c8', 'Y', -1, True, 0, 2),
-            ('\u2191', 'Y', -1, False, 1, 2),
-            ('\u21c7', 'X', -1, True, 2, 0),
-            ('\u2190', 'X', -1, False, 2, 1),
-            ('\u2192', 'X', +1, False, 2, 3),
-            ('\u21c9', 'X', +1, True, 2, 4),
-            ('\u2193', 'Y', +1, False, 3, 2),
-            ('\u21ca', 'Y', +1, True, 4, 2),
-        ):
-            button = _button(text, '', lambda a=axis, d=direction, c=coarse: self._jog(a, d, c))
-            button.setFixedSize(36, 30)
-            self._xy_jog_buttons[(axis, direction, coarse)] = button
-            pad.addWidget(button, row, column)
-        home = _button('Home', 'Home every axis, then center the stage', self._home_stage)
-        home.setFixedSize(56, 30)
-        pad.addWidget(home, 2, 2, Qt.AlignmentFlag.AlignCenter)
-        pad_row = QHBoxLayout()
-        pad_row.addStretch(1)
-        pad_row.addLayout(pad)
-        pad_row.addStretch(1)
-        layout.addLayout(pad_row)
+        layout.addWidget(columns)
 
         # Where the window puts its plate map while this section is open.
         self._map_holder = QWidget()
         QVBoxLayout(self._map_holder).setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self._map_holder)
-        self._xy_state = QLabel()
-        layout.addWidget(self._xy_state)
-        return group
+        return section
 
     def _build_focus(self) -> QWidget:
         """Kivy's focus block: the jogs, the slider, then the Z box over the stored-Z buttons."""
@@ -449,21 +476,12 @@ class MotionPanel(Panel):
         # say '--' while either is not known.
         if x_um is None or y_um is None:
             x_text = y_text = '--'
-            well = None
         else:
             plate = self.session.scope.runtime_state.stage_to_plate(x_um, y_um)
             x_text, y_text = format(plate.x_mm, '.2f'), format(plate.y_mm, '.2f')
-            well = self.session.scope.labware(self.session.labware_id).get_well_label(
-                plate.x_mm, plate.y_mm
-            )
         self._x_box.show_reading(x_text)
         self._y_box.show_reading(y_text)
         gui_logger.display('STAGE_POSITION_SHOWN', x_text != '--')
-        where = f', well {well}' if x_text != '--' and well else ''
-        self._xy_state.setText(
-            f'X {positions["X"].state.name.lower()}, Y {positions["Y"].state.name.lower()}{where}\n'
-            f'{self.session.labware_id}'
-        )
         self._stage_map.update()
 
     def _draw_z(self, positions: dict[str, AxisPosition]) -> None:

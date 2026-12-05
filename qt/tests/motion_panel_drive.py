@@ -117,25 +117,25 @@ def main() -> None:
             'assign': None if panel._assign_button is None else panel._assign_button.text(),
             'turret_buttons': [b.text() for b in panel._turret_buttons.values()],
         }
-        # Objective Control: its labels and buttons, with their tooltips and places.
+        # Each section's labels and buttons, with their tooltips and places.
         from PySide6.QtWidgets import QAbstractButton, QLabel
 
-        objective_section = sections[0].widget
-        # Each as (kind, words, tooltip, x, y) at its top left, in the section's frame.
-        report['objective_control'] = [
-            (
-                type(w).__name__,
-                w.text(),
-                w.toolTip(),
-                w.mapTo(objective_section, w.rect().topLeft()).x(),
-                w.mapTo(objective_section, w.rect().topLeft()).y(),
-            )
-            for w in [
-                *objective_section.findChildren(QLabel),
-                *objective_section.findChildren(QAbstractButton),
+        def controls(section) -> list:
+            """Each shown as (kind, words, tooltip, x, y) at its top left, in the section's frame."""
+            return [
+                (
+                    type(w).__name__,
+                    w.text(),
+                    w.toolTip(),
+                    w.mapTo(section, w.rect().topLeft()).x(),
+                    w.mapTo(section, w.rect().topLeft()).y(),
+                )
+                for w in [*section.findChildren(QLabel), *section.findChildren(QAbstractButton)]
+                if w.isVisibleTo(section)
             ]
-            if w.isVisibleTo(objective_section)
-        ]
+
+        report['objective_control'] = controls(sections[0].widget)
+        report['xy_control'] = controls(sections[1].widget) if len(sections) > 1 else None
 
         if scope.capabilities.has_turret:
             # The slot the start left unassigned is asked as the window starts
@@ -267,7 +267,6 @@ def main() -> None:
             'asked': [well_x, well_y],
             'at': None if plate is None else [plate.x_mm, plate.y_mm],
             'well_label': labware.get_well_label(well_x, well_y),
-            'state_line': panel._xy_state.text(),
             'boxes': [panel._x_box.text(), panel._y_box.text()],
         }
 
@@ -294,7 +293,7 @@ def main() -> None:
         # the run surface while it does, and the panel greys its stage
         # controls until it ends.
         outcomes_before = len(report['outcomes'])
-        button_in(panel._xy_group, 'Home').click()
+        button_in(panel._xy_group, 'Home Stage').click()
         greyed = pump_until(lambda: not panel._xy_group.isEnabled(), 10)
         lock_named = session.controls_lock.named
         z_greyed = not panel._focus_block.isEnabled()
