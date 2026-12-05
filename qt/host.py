@@ -34,7 +34,7 @@ from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QTimer
 from PySide6.QtGui import QOffscreenSurface, QOpenGLContext
-from PySide6.QtWidgets import QApplication, QMessageBox, QProgressDialog, QPushButton
+from PySide6.QtWidgets import QApplication, QProgressDialog, QPushButton
 
 from _lumascope.modules import gui_logger, gui_request
 from _lumascope.modules.caller import Caller, calling
@@ -42,6 +42,7 @@ from _lumascope.modules.host_resources import DrawingGpu
 from _lumascope.modules.ui_queue import schedule_ui, schedule_ui_latest
 from qt.dispatch import LoopExceptionHandler, UiHoldWatch, advance_input, install_ui_dispatcher
 from qt.main_window import MainWindow, work_item_text
+from qt import questions
 from qt.notifications import OutcomePresenter
 
 if TYPE_CHECKING:
@@ -235,24 +236,8 @@ class QtHost:
         set_aside = session.bring_up_record.settings_set_aside
         if set_aside is None:
             return
-        title = 'Settings file could not be used'
-        box = QMessageBox(self.window)
-        box.setWindowTitle(title)
-        box.setText(title)
-        box.setInformativeText(
-            f'{set_aside.message}\n\nYour file has not been changed, and nothing will be saved '
-            'until you choose. "Use defaults" keeps the old file alongside it for support.'
-        )
-        use_defaults = box.addButton('Use defaults', QMessageBox.ButtonRole.AcceptRole)
-        box.addButton('Quit and repair', QMessageBox.ButtonRole.RejectRole)
-        gui_logger.dialog(title, set_aside.message)
 
-        def answered(button) -> None:
-            confirmed = button is use_defaults
-            gui_logger.popup_response(title, 'Use defaults' if confirmed else 'Quit and repair')
-            if not confirmed:
-                self.request_close()
-                return
+        def use_defaults() -> None:
             gui_request.submit_reported(
                 session.retire_set_aside_settings,
                 lambda: self._after_retire(session),
@@ -260,9 +245,16 @@ class QtHost:
                 lane=session.executor_bundle.worker_pool,
             )
 
-        box.buttonClicked.connect(answered)
-        box.setModal(True)
-        box.show()
+        questions.ask(
+            self.window,
+            'Settings file could not be used',
+            f'{set_aside.message}\n\nYour file has not been changed, and nothing will be saved '
+            'until you choose. "Use defaults" keeps the old file alongside it for support.',
+            'Use defaults',
+            'Quit and repair',
+            on_confirm=use_defaults,
+            on_cancel=self.request_close,
+        )
 
     def _after_retire(self, session: ScopeSession) -> None:
         if session.bring_up_record.settings_set_aside is not None:
@@ -316,7 +308,6 @@ class QtHost:
         session = self.session
         work = session.live_work.work
         if work or unsaved:
-            title = 'Confirm Exit'
             told = []
             if work:
                 told.append(
@@ -326,13 +317,21 @@ class QtHost:
                     'captured, and lets the rest finish before LumaViewPro closes.'
                 )
             told.extend(f'{text} Exiting discards them.' for text in unsaved)
-            words = '\n\n'.join(told) + '\n\nAre you sure you want to exit?'
-            gui_logger.dialog(title, words)
-            answer = QMessageBox.question(self.window, title, words)
-            confirmed = answer == QMessageBox.StandardButton.Yes
-            gui_logger.popup_response(title, 'Confirm Exit' if confirmed else 'Cancel')
-            if not confirmed:
-                return
+            questions.ask(
+                self.window,
+                'Confirm Exit',
+                '\n\n'.join(told) + '\n\nAre you sure you want to exit?',
+                'Confirm Exit',
+                'Cancel',
+                on_confirm=lambda: self._close(session),
+            )
+            return
+        self._close(session)
+
+    def _close(self, session: ScopeSession) -> None:
+        """The close itself, once nothing stops it or the person confirmed it."""
+        if self._closing_begun:
+            return
         self._prepare_the_close()
         self._show_close_dialog('Closing LumaViewPro...')
         self._run_the_close(session)

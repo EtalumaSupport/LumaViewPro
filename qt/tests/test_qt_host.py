@@ -146,6 +146,11 @@ def test_a_close_commits_the_typed_protocol_stops_on_a_refusal_and_names_unsaved
         after = report['after_background']
         assert len(after['asked']) == 1
         assert after['closing'] is True
+        # The answers recorded in Kivy's words, as its confirmation popup records them.
+        assert report['responses'] == [
+            'Confirm Exit=CANCEL:Cancel',
+            'Confirm Exit=CONFIRM:Confirm Exit',
+        ]
         assert report['exit'] == 0
     finally:
         installation.remove()

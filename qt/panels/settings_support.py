@@ -17,6 +17,7 @@ from PySide6.QtWidgets import QMessageBox, QProgressDialog, QWidget
 
 from _lumascope.modules import gui_logger, gui_request, path_utils
 from _lumascope.modules.ui_queue import schedule_ui_latest
+from qt import questions
 
 if typing.TYPE_CHECKING:
     from _lumascope.modules.scope_session import ScopeSession
@@ -52,21 +53,14 @@ class SupportActions(QObject):
             'This will create a diagnostic report to send to Etaluma Tech Support.\n\n'
             f'{moves}This may take a few minutes.'
         )
-        box = QMessageBox(self._owner.window())
-        box.setWindowTitle(_SUPPORT_REPORT_TITLE)
-        box.setText(body)
-        box.setIcon(QMessageBox.Icon.Question)
-        generate = box.addButton('Generate', QMessageBox.ButtonRole.AcceptRole)
-        box.addButton('Cancel', QMessageBox.ButtonRole.RejectRole)
-
-        def answered(button) -> None:
-            confirmed = button is generate
-            gui_logger.popup_response(_SUPPORT_REPORT_TITLE, 'Generate' if confirmed else 'Cancel')
-            if confirmed:
-                self._start_support_report()
-
-        box.buttonClicked.connect(answered)
-        self._show(box, _SUPPORT_REPORT_TITLE, body)
+        questions.ask(
+            self._owner.window(),
+            _SUPPORT_REPORT_TITLE,
+            body,
+            'Generate',
+            'Cancel',
+            on_confirm=self._start_support_report,
+        )
 
     def _start_support_report(self) -> None:
         session = self._session

@@ -9,8 +9,9 @@ to apply it (``ScopeSession.apply_remedy``); a notification with an
 ``operation_key`` replaces the box still open for the same operation, the
 newer by the notifications' own timestamps.
 
-Boxes are not modal: a person keeps using the window while one is up, as
-with the Kivy host's popups.
+A notice's box is not modal: a person keeps using the window while one is
+up. An offer is a question, asked through ``qt.questions`` as every
+question is, modal as Kivy's confirmation popup.
 """
 
 from __future__ import annotations
@@ -24,6 +25,7 @@ from PySide6.QtWidgets import QMessageBox, QWidget
 from _lumascope.modules import gui_logger, gui_request
 from _lumascope.modules.notification_center import Notification, OutcomeKind, Severity
 from _lumascope.modules.ui_queue import schedule_ui
+from qt import questions
 
 if TYPE_CHECKING:
     from _lumascope.modules.scope_session import ScopeSession
@@ -93,36 +95,36 @@ class OutcomePresenter:
         self._by_operation[key] = (self._open_box(n), n.monotonic_s)
 
     def _open_box(self, n: Notification) -> QMessageBox:
-        box = QMessageBox(self._parent)
-        box.setWindowTitle(n.title)
-        box.setText(n.title)
-        box.setInformativeText(n.message)
-        box.setIcon(_icon(n))
-        box.setModal(False)
-        remedy = n.remedy
-        if remedy is None:
-            box.setStandardButtons(QMessageBox.StandardButton.Ok)
-        else:
-            confirm = box.addButton(remedy.confirm_text, QMessageBox.ButtonRole.AcceptRole)
-            box.addButton(remedy.cancel_text, QMessageBox.ButtonRole.RejectRole)
-            box.buttonClicked.connect(
-                lambda button: self._remedy_answered(n, button is confirm, remedy)
-            )
-        box.finished.connect(lambda _result: self._closed(box, n))
-        self._open.add(box)
         logger.info(
             f'[Popup    ] show notification -- {gui_logger.one_line(n.title)}: {gui_logger.one_line(n.message)}'
         )
-        gui_logger.dialog(n.title, n.message)
-        box.show()
+        remedy = n.remedy
+        if remedy is not None:
+            # An offer is a question, asked as every question is: modal, as Kivy's.
+            box = questions.ask(
+                self._parent,
+                n.title,
+                n.message,
+                remedy.confirm_text,
+                remedy.cancel_text,
+                on_confirm=lambda: self._apply_remedy(remedy),
+            )
+            box.setIcon(_icon(n))
+        else:
+            box = QMessageBox(self._parent)
+            box.setWindowTitle(n.title)
+            box.setText(n.title)
+            box.setInformativeText(n.message)
+            box.setIcon(_icon(n))
+            box.setModal(False)
+            box.setStandardButtons(QMessageBox.StandardButton.Ok)
+            gui_logger.dialog(n.title, n.message)
+            box.show()
+        box.finished.connect(lambda _result: self._closed(box, n))
+        self._open.add(box)
         return box
 
-    def _remedy_answered(self, n: Notification, confirmed: bool, remedy) -> None:
-        response = remedy.confirm_text if confirmed else remedy.cancel_text
-        gui_logger.popup_response(n.title, response)
-        if not confirmed:
-            return
-
+    def _apply_remedy(self, remedy) -> None:
         def _apply(done: concurrent.futures.Future[ScopeSession]) -> None:
             if done.exception() is not None:
                 return
@@ -141,4 +143,6 @@ class OutcomePresenter:
         key = n.operation_key
         if key and self._by_operation.get(key, (None, 0))[0] is box:
             del self._by_operation[key]
-        gui_logger.dialog_closed(n.title)
+        if n.remedy is None:
+            # An offer's close is recorded by the question routine.
+            gui_logger.dialog_closed(n.title)

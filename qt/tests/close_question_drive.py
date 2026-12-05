@@ -11,8 +11,8 @@ the start has finished, closes three times as the title bar does
 (``request_close``), each with the Protocol panel's interval typed and still
 focused: a valid interval, answered Cancel; a refused one; and a refused one
 followed by a press on the panel's background, answered Exit, which closes.
-The close's question is a modal box: a stand-in by design answers it and
-records its words, since a modal box waits for a person. It prints, on one
+The close's question is the window's modal box, answered by pressing its
+button, its words recorded. It prints, on one
 line after the mark, what each close did.
 """
 
@@ -35,14 +35,29 @@ def _drive(host, arguments) -> None:
 
     from qt.panels.protocol import ProtocolPanel
 
+    from _lumascope.modules import gui_logger
+
     asked: list[str] = []
-    answers: list[QMessageBox.StandardButton] = []
+    # The answers as the interactions log records them.
+    responses: list[str] = []
+    real_response = gui_logger.popup_response
 
-    def question(parent, title, words, *args, **kwargs):
-        asked.append(words)
-        return answers.pop(0)
+    def popup_response(title, response) -> None:
+        responses.append(f'{title}={response}')
+        real_response(title, response)
 
-    QMessageBox.question = staticmethod(question)
+    gui_logger.popup_response = popup_response
+
+    def answer(words: str) -> None:
+        """Record the question on screen, if any, and press its ``words`` button."""
+        # The box is on screen once the close returns, the window's child. No
+        # events are pumped while it is up: on macOS an application-modal
+        # window's session holds a pump made from inside a callback.
+        shown = [box for box in host.window.findChildren(QMessageBox) if box.isVisible()]
+        if shown:
+            (box,) = shown
+            asked.append(box.informativeText())
+            next(b for b in box.buttons() if b.text() == words).click()
 
     def when_started(session) -> None:
         app = QApplication.instance()
@@ -61,9 +76,8 @@ def _drive(host, arguments) -> None:
 
         # A valid interval, typed and still focused: committed, then the question names the unsaved protocol.
         type_period('4')
-        answers.append(QMessageBox.StandardButton.No)
         host.request_close()
-        app.processEvents()
+        answer('Cancel')
         _report['valid'] = {
             'period_s': panel.protocol.period_s,
             'asked': list(asked),
@@ -74,7 +88,7 @@ def _drive(host, arguments) -> None:
         asked.clear()
         type_period('-1')
         host.request_close()
-        app.processEvents()
+        answer('Cancel')
         _report['refused'] = {'asked': list(asked), 'closing': host._closing_begun}
 
         # A refused interval, a press on the panel's background, then the close: it goes ahead.
@@ -86,9 +100,10 @@ def _drive(host, arguments) -> None:
             window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, background
         )
         app.processEvents()
-        answers.append(QMessageBox.StandardButton.Yes)
         host.request_close()
+        answer('Confirm Exit')
         _report['after_background'] = {'asked': list(asked), 'closing': host._closing_begun}
+        _report['responses'] = responses
 
     host.run_when_started(when_started)
 
