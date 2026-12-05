@@ -87,7 +87,7 @@ def test_the_panel_shows_the_store_and_writes_each_change_through_the_api(sessio
             live_view=live_view,
             scheduler=QtScheduler(),
             objective=ObjectiveAsker(session, None),
-            stage_map=StageMap(session),
+            stage_map=StageMap(session, protocol=lambda: None),
             open_channel_panel=lambda: None,
             protocol_editor=lambda: None,
         )

@@ -10,17 +10,21 @@ and Y are (``axis_positions``) and the ring is the well under where they are
 going (``target_positions``). The crosshair and the ring are drawn only
 while X and Y both know their position.
 
-A left click asks the API to move to the plate point under the cursor, or as
-near it as the stage reaches (``MotionAPI.start_move_to_plate_nearest``): the
-plate is drawn wider than the stage travels, and the reach is the API's to
-decide. The map draws the plate in its own proportions, centred in the
-widget, with the plate's A1 corner (its notch) at the top left, as a person
-looks down at it.
+With ``show_step_locations`` on, each placed step of the open protocol is a
+yellow cross, while the protocol is on the map's plate: its positions are in
+its own plate's frame. The protocol is read from ``protocol`` when painted.
+
+A left click is ``plate_clicked`` and a right click ``plate_right_clicked``,
+each with the plate point under the cursor; Objective Control moves there,
+or to the nearest step. The map is Kivy's: as tall as two thirds of its
+width, the plate stretched to fill it, with the plate's A1 corner (its
+notch) at the top left, as a person looks down at it.
 """
 
 from __future__ import annotations
 
 import dataclasses
+from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
@@ -29,6 +33,7 @@ from PySide6.QtWidgets import QSizePolicy, QWidget
 
 if TYPE_CHECKING:
     from _lumascope.modules.labware import Labware
+    from _lumascope.modules.protocol import Protocol
     from _lumascope.modules.scope_session import ScopeSession
 
 _PLATE_EDGE = QColor(50, 164, 206)
@@ -37,6 +42,12 @@ _REACH_FILL = QColor(51, 51, 51, 128)
 _TARGET_RING = QColor(0, 255, 0)
 _CROSSHAIR = QColor(255, 0, 0)
 _BACKGROUND = QColor(20, 20, 20)
+_STEP_MARKER = QColor(255, 255, 0)
+_STEP_MARKER_HALF_PX = 2.0
+# Kivy's holder: two thirds as tall as it is wide.
+_HEIGHT_PER_WIDTH = 2 / 3
+# Lines are centred on their coordinates: half a pixel in, so the edge is not clipped.
+_EDGE_PX = 0.5
 # The notch at the plate's A1 corner, in pixels, as the Kivy map draws it.
 _NOTCH_PX = 15.0
 _CROSSHAIR_HALF_PX = 10.0
@@ -44,27 +55,36 @@ _CROSSHAIR_HALF_PX = 10.0
 
 @dataclasses.dataclass(frozen=True)
 class _Fit:
-    """Where the plate sits in the widget: its pixel origin and pixels per millimetre."""
+    """Where the plate sits in the widget: its pixel origin and pixels per millimetre across and down."""
 
     left: float
     top: float
-    scale: float
+    scale_x: float
+    scale_y: float
 
     def to_pixel(self, x_mm: float, y_mm: float) -> QPointF:
-        return QPointF(self.left + x_mm * self.scale, self.top + y_mm * self.scale)
+        return QPointF(self.left + x_mm * self.scale_x, self.top + y_mm * self.scale_y)
 
     def to_plate(self, point: QPointF) -> tuple[float, float]:
-        return ((point.x() - self.left) / self.scale, (point.y() - self.top) / self.scale)
+        return ((point.x() - self.left) / self.scale_x, (point.y() - self.top) / self.scale_y)
 
 
 class StageMap(QWidget):
-    """The plate and the stage on it; emits ``plate_clicked(x_mm, y_mm)`` for a left click on the plate."""
+    """The plate and the stage on it; emits ``plate_clicked`` / ``plate_right_clicked(x_mm, y_mm)`` for a click."""
 
     plate_clicked = Signal(float, float)
+    plate_right_clicked = Signal(float, float)
 
-    def __init__(self, session: ScopeSession, parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        session: ScopeSession,
+        *,
+        protocol: Callable[[], Protocol | None],
+        parent: QWidget | None = None,
+    ) -> None:
         super().__init__(parent)
         self._session = session
+        self._protocol = protocol
         # The drawn plate (outline, reach, wells), redrawn only when what it
         # was drawn from changes: the key is every input it was drawn from.
         self._plate_key: tuple | None = None
@@ -74,27 +94,23 @@ class StageMap(QWidget):
         self.setCursor(Qt.CursorShape.CrossCursor)
 
     def sizeHint(self) -> QSize:
-        return QSize(320, 214)
+        return QSize(320, round(320 * _HEIGHT_PER_WIDTH))
 
     def hasHeightForWidth(self) -> bool:
         return True
 
     def heightForWidth(self, width: int) -> int:
-        labware = self._labware()
-        return max(self.minimumHeight(), int(width * labware.height_mm / labware.width_mm))
+        return max(self.minimumHeight(), round(width * _HEIGHT_PER_WIDTH))
 
     def _labware(self) -> Labware:
         session = self._session
         return session.scope.labware(session.labware_id)
 
     def _fit(self, labware: Labware) -> _Fit:
-        margin = 2.0
-        width = self.width() - 2 * margin
-        height = self.height() - 2 * margin
-        scale = min(width / labware.width_mm, height / labware.height_mm)
-        left = margin + (width - labware.width_mm * scale) / 2
-        top = margin + (height - labware.height_mm * scale) / 2
-        return _Fit(left, top, scale)
+        """The plate stretched to fill the widget, as Kivy's."""
+        width = self.width() - 2 * _EDGE_PX
+        height = self.height() - 2 * _EDGE_PX
+        return _Fit(_EDGE_PX, _EDGE_PX, width / labware.width_mm, height / labware.height_mm)
 
     def _reach_mm(self) -> QRectF | None:
         """The rectangle of the plate the stage's X and Y travel covers, in plate mm; None with no XY stage."""
@@ -130,13 +146,16 @@ class StageMap(QWidget):
             corner = fit.to_pixel(reach.left(), reach.top())
             painter.fillRect(
                 QRectF(
-                    corner.x(), corner.y(), reach.width() * fit.scale, reach.height() * fit.scale
+                    corner.x(),
+                    corner.y(),
+                    reach.width() * fit.scale_x,
+                    reach.height() * fit.scale_y,
                 ),
                 _REACH_FILL,
             )
 
         plate = QRectF(
-            fit.left, fit.top, labware.width_mm * fit.scale, labware.height_mm * fit.scale
+            fit.left, fit.top, labware.width_mm * fit.scale_x, labware.height_mm * fit.scale_y
         )
         outline = QPainterPath()
         outline.moveTo(plate.left(), plate.top() + _NOTCH_PX)
@@ -149,8 +168,8 @@ class StageMap(QWidget):
         painter.drawPath(outline)
 
         well_w_mm, well_h_mm = labware.well_size_mm
-        radius_x = well_w_mm / 2 * fit.scale
-        radius_y = well_h_mm / 2 * fit.scale
+        radius_x = well_w_mm / 2 * fit.scale_x
+        radius_y = well_h_mm / 2 * fit.scale_y
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(_WELL_FILL)
         for column in range(labware.columns):
@@ -167,6 +186,7 @@ class StageMap(QWidget):
         fit = self._fit(labware)
         painter = QPainter(self)
         painter.drawPixmap(0, 0, self._plate_picture(labware, fit))
+        self._draw_steps(painter, labware, fit)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
 
         scope = self._session.scope
@@ -191,8 +211,8 @@ class StageMap(QWidget):
             painter.setBrush(Qt.BrushStyle.NoBrush)
             painter.drawEllipse(
                 fit.to_pixel(*labware.well_position(*well)),
-                well_w_mm / 2 * fit.scale,
-                well_h_mm / 2 * fit.scale,
+                well_w_mm / 2 * fit.scale_x,
+                well_h_mm / 2 * fit.scale_y,
             )
         current = to_plate(*at)
         centre = fit.to_pixel(current.x_mm, current.y_mm)
@@ -204,13 +224,31 @@ class StageMap(QWidget):
             centre - QPointF(0, _CROSSHAIR_HALF_PX), centre + QPointF(0, _CROSSHAIR_HALF_PX)
         )
 
+    def _draw_steps(self, painter: QPainter, labware: Labware, fit: _Fit) -> None:
+        """A yellow cross at each placed step, with the setting on and the protocol on this plate."""
+        if not self._session.settings['show_step_locations']:
+            return
+        protocol = self._protocol()
+        if protocol is None or protocol.labware_id != labware.id or protocol.num_steps <= 0:
+            return
+        placed = protocol.steps()[['X', 'Y']].dropna().drop_duplicates()
+        painter.setPen(QPen(_STEP_MARKER, 1.0))
+        half = _STEP_MARKER_HALF_PX
+        for x_mm, y_mm in placed.itertuples(index=False):
+            centre = fit.to_pixel(x_mm, y_mm)
+            painter.drawLine(centre - QPointF(half, 0), centre + QPointF(half, 0))
+            painter.drawLine(centre - QPointF(0, half), centre + QPointF(0, half))
+
     def plate_point_at(self, point: QPointF) -> tuple[float, float]:
         """The plate position under a widget pixel, in mm, whether or not it is on the plate."""
         return self._fit(self._labware()).to_plate(point)
 
     def mousePressEvent(self, event: QMouseEvent) -> None:
-        if event.button() != Qt.MouseButton.LeftButton:
+        clicked = {
+            Qt.MouseButton.LeftButton: self.plate_clicked,
+            Qt.MouseButton.RightButton: self.plate_right_clicked,
+        }.get(event.button())
+        if clicked is None:
             super().mousePressEvent(event)
             return
-        x_mm, y_mm = self.plate_point_at(event.position())
-        self.plate_clicked.emit(x_mm, y_mm)
+        clicked.emit(*self.plate_point_at(event.position()))

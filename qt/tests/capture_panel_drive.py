@@ -127,7 +127,7 @@ def main() -> None:
                     live_view=live_view,
                     scheduler=scheduler,
                     objective=ObjectiveAsker(session, None),
-                    stage_map=StageMap(session),
+                    stage_map=StageMap(session, protocol=lambda: None),
                     open_channel_panel=lambda: None,
                     protocol_editor=lambda: None,
                 )
@@ -147,7 +147,7 @@ def main() -> None:
                     live_view=live_view,
                     scheduler=scheduler,
                     objective=ObjectiveAsker(session, None),
-                    stage_map=StageMap(session),
+                    stage_map=StageMap(session, protocol=lambda: None),
                     open_channel_panel=lambda: None,
                     protocol_editor=lambda: None,
                 )

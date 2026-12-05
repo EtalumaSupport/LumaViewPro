@@ -158,7 +158,7 @@ def _panel(session, asker, panel_class):
             live_view=LiveViewStandIn(),
             scheduler=QtScheduler(),
             objective=asker,
-            stage_map=StageMap(session),
+            stage_map=StageMap(session, protocol=lambda: None),
             open_channel_panel=lambda: None,
             protocol_editor=lambda: None,
         )

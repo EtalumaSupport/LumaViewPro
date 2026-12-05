@@ -256,3 +256,22 @@ def test_find_focus_sweeps_from_the_floor_holds_autofocus_and_stops_on_a_second_
     assert find['stopped'] and find['text_after'] == 'Find Focus'
     assert find['autofocus_enabled_after'] is True
     assert find['records'] == [['button', 'FIND_FOCUS'], ['button', 'FIND_FOCUS']]
+
+
+def test_the_plate_map_is_kivys_marks_the_steps_and_a_right_click_goes_to_the_nearest():
+    """Kivy's map: two thirds as tall as wide; yellow crosses at the protocol's steps with
+    show_step_locations on; a right click goes to the nearest step, or nowhere with none placed."""
+    report, _errors = _drive('LS850')
+    width, height = report['map_size']
+    assert height == pytest.approx(width * 2 / 3, abs=1)
+    steps = report['map_steps']
+    assert len(steps['no_step_records']) == 1
+    assert steps['no_step_records'][0][2].endswith('step=none')
+    assert steps['markers_off'] == [False, False]
+    assert steps['markers_on'] == [True, True]
+    second_x, second_y = steps['steps_at'][1]
+    assert steps['after_right_click'] == pytest.approx([second_x, second_y], abs=0.05)
+    [(kind, name, value)] = steps['records']
+    assert (kind, name) == ('button', 'STAGE_CLICK')
+    assert value.startswith('right plate=(') and value.endswith('step=1')
+    assert steps['pointer'] == 1

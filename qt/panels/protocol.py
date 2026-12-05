@@ -818,6 +818,8 @@ class ProtocolPanel(Panel):
         if self._steps_dirty:
             self._steps_dirty = False
             self.steps_model.show_steps(protocol.step_records)
+            # The plate map marks the steps where they are.
+            self.context.stage_map.update()
             # A run cannot change the panel's protocol, and the estimate
             # would be asked again at every edge of it: it keeps its words.
             if lock.run_named is None:

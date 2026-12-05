@@ -55,6 +55,7 @@ from PySide6.QtWidgets import (
 )
 
 from _lumascope.modules import gui_logger, gui_request
+from _lumascope.modules.config_helpers import find_nearest_step
 from _lumascope.modules.coord_transformations import PlateLocation
 from _lumascope.modules.debounce import debounce
 from _lumascope.modules.ui_queue import schedule_ui_latest
@@ -170,6 +171,7 @@ class MotionPanel(Panel):
             xy_layout.addStretch(1)
         self._stage_map = context.stage_map
         self._stage_map.plate_clicked.connect(self._plate_clicked)
+        self._stage_map.plate_right_clicked.connect(self._plate_right_clicked)
 
         # The slider's newest committed value, gathered while a person moves
         # it; the move is asked once it has settled.
@@ -569,6 +571,19 @@ class MotionPanel(Panel):
             self.redraw,
         )
 
+    def _plate_right_clicked(self, x_mm: float, y_mm: float) -> None:
+        """Go to the open protocol's step nearest the point, as Kivy's map; offered as the left click."""
+        if not gestures.xy_gestures_offered(self.session):
+            return
+        editor = self.context.protocol_editor()
+        step_index = find_nearest_step(x_mm, y_mm, editor.protocol)
+        where = f'right plate=({x_mm:.2f},{y_mm:.2f})'
+        if step_index == -1:
+            gui_logger.button('STAGE_CLICK', f'{where} step=none')
+            return
+        gui_logger.button('STAGE_CLICK', f'{where} step={step_index}')
+        editor.go_to_step(step_index)
+
     def _set_bookmark(self, axes: tuple[str, ...]) -> None:
         label = f'SET_{"_".join(axes)}_BOOKMARK'
         gui_logger.button(label)
@@ -680,5 +695,6 @@ class MotionPanel(Panel):
         motion.remove_position_listener(self._position_changed)
         motion.remove_turret_listener(self._turret_changed)
         self._stage_map.plate_clicked.disconnect(self._plate_clicked)
+        self._stage_map.plate_right_clicked.disconnect(self._plate_right_clicked)
         self.session.remove_status_listener(self._status_edge)
         self.session.remove_settings_listener(self._settings_written)

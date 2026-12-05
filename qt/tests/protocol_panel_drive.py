@@ -88,7 +88,7 @@ def main() -> None:
                 live_view=live_view,
                 scheduler=scheduler,
                 objective=ObjectiveAsker(session, None),
-                stage_map=StageMap(session),
+                stage_map=StageMap(session, protocol=lambda: None),
                 open_channel_panel=lambda: channel_panel_opens.append(True),
                 protocol_editor=lambda: None,
             )

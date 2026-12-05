@@ -96,18 +96,25 @@ def main() -> None:
         def objective_shown() -> str | None:
             return next((v for n, v in reversed(displayed) if n == 'OBJECTIVE'), None)
 
+        from qt.panels.protocol import ProtocolPanel
+
         objective = ObjectiveAsker(session, None)
-        panel = MotionPanel(
-            PanelContext(
-                session=session,
-                live_view=None,
-                scheduler=QtScheduler(),
-                objective=objective,
-                stage_map=StageMap(session),
-                open_channel_panel=lambda: None,
-                protocol_editor=lambda: None,
-            )
+        # The window's protocol panel: the map's step markers and its right click are its protocol's.
+        editors: list[ProtocolPanel] = []
+        context = PanelContext(
+            session=session,
+            live_view=None,
+            scheduler=QtScheduler(),
+            objective=objective,
+            stage_map=StageMap(session, protocol=lambda: editors[0].protocol),
+            open_channel_panel=lambda: None,
+            protocol_editor=lambda: editors[0],
         )
+        editors.append(ProtocolPanel(context))
+        panel = MotionPanel(context)
+        # The map in its holder, as the window puts it while XY Stage Control is open.
+        if panel._map_holder is not None:
+            panel._map_holder.layout().addWidget(context.stage_map)
         # Its sections, as the window's accordion would show them, one under the other.
         shown = QWidget()
         column = QVBoxLayout(shown)
@@ -429,6 +436,77 @@ def main() -> None:
             'positions_known': [at(a) is not None for a in ('X', 'Y', 'Z')],
         }
 
+        # The plate map: Kivy's two thirds as tall as wide, the plate stretched to fill it.
+        stage_map = panel._stage_map
+        editor = editors[0]
+        report['map_size'] = [stage_map.width(), stage_map.height()]
+
+        def go_to_well(column: int, row: int) -> None:
+            panel._stage_map.plate_clicked.emit(*labware.well_position(column, row))
+            pump_until(lambda: False, 0.1)
+            pump_until(idle, 30)
+            settle()
+
+        def right_click_at(x_mm: float, y_mm: float) -> None:
+            from PySide6.QtCore import QPoint
+
+            point = stage_map._fit(labware).to_pixel(x_mm, y_mm)
+            QTest.mouseClick(
+                stage_map,
+                Qt.MouseButton.RightButton,
+                Qt.KeyboardModifier.NoModifier,
+                QPoint(round(point.x()), round(point.y())),
+            )
+            pump_until(lambda: False, 0.3)
+            pump_until(idle, 30)
+            settle()
+
+        def marker_at(x_mm: float, y_mm: float) -> bool:
+            """A step marker's yellow at the plate point, one pixel off its centre along its bar."""
+            point = stage_map._fit(labware).to_pixel(x_mm, y_mm)
+            image = stage_map.grab().toImage()
+            ratio = image.devicePixelRatio()
+            pixel = image.pixelColor(round((point.x() + 1) * ratio), round(point.y() * ratio))
+            return (pixel.red(), pixel.green(), pixel.blue()) == (255, 255, 0)
+
+        # A right click with no step placed goes nowhere.
+        records_before = len(recorded)
+        right_click_at(*labware.well_position(1, 1))
+        no_step = [r for r in recorded[records_before:] if r[1] == 'STAGE_CLICK']
+
+        # Two steps, at wells B2 and F4 (columns 1 and 5), of the shown channel, set to acquire.
+        from _lumascope.modules.caller import Caller, calling
+        from _lumascope.modules.acquire_mode import AcquireMode
+
+        with calling(Caller.GUI):
+            session.set_channel_settings(session.shown_channel.channel, acquire=AcquireMode.IMAGE)
+        steps_at = []
+        for column, row in ((1, 1), (5, 3)):
+            go_to_well(column, row)
+            editor.add_button.click()
+            pump_until(lambda n=len(steps_at): editor.protocol.num_steps == n + 1, 30)
+            settle()
+            steps_at.append(tuple(editor.protocol.step_row(len(steps_at))[['X', 'Y']]))
+        go_to_well(3, 2)
+        markers_off = [marker_at(*at) for at in steps_at]
+        session.update_settings('show_step_locations', True)
+        panel.redraw()
+        settle()
+        markers_on = [marker_at(*at) for at in steps_at]
+
+        # A right click near the second step goes to it.
+        records_before = len(recorded)
+        right_click_at(steps_at[1][0] + 2, steps_at[1][1] + 1)
+        report['map_steps'] = {
+            'no_step_records': no_step,
+            'markers_off': markers_off,
+            'markers_on': markers_on,
+            'steps_at': steps_at,
+            'after_right_click': [at_plate().x_mm, at_plate().y_mm],
+            'records': [r for r in recorded[records_before:] if r[1] == 'STAGE_CLICK'],
+            'pointer': editor.curr_step,
+        }
+
         # Back over a well for the screenshot.
         panel._stage_map.plate_clicked.emit(*labware.well_position(5, 3))
         pump_until(lambda: False, 0.1)
@@ -436,6 +514,7 @@ def main() -> None:
         settle()
         shown.grab().save(SCREENSHOT)
         panel.close_panel()
+        editor.close_panel()
     print('MOTION_PANEL_REPORT ' + json.dumps(report, default=str))
 
 
