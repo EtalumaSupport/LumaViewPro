@@ -28,22 +28,16 @@ from PySide6.QtWidgets import QGridLayout, QLabel, QPushButton, QWidget
 from _lumascope.modules import gui_logger, gui_request, live_work, wall_time
 from _lumascope.modules.run_events import RunEvents
 from _lumascope.modules.timedelta_formatter import strfdelta
-from _lumascope.modules.ui_queue import schedule_ui_latest
+from qt.panels.held_frames import hold_brief
 
 if TYPE_CHECKING:
     import pathlib
-
-    import numpy as np
 
     from _lumascope.modules.operation import Operation
     from _lumascope.modules.protocol import Protocol
     from _lumascope.modules.run_outcome import RunOutcome
     from _lumascope.modules.sequenced_capture_runner import RunProgress
     from qt.panels.protocol import ProtocolPanel
-
-# How long a run's captured frame stays on the live view before live frames
-# are drawn again: the Kivy window's brief hold.
-CAPTURED_FRAME_HOLD_S = 1.0
 
 # How often the buttons are redrawn while one of this panel's runs is live
 # or its files drain: the countdown's and the pending count's tick.
@@ -237,7 +231,7 @@ class ProtocolRuns(QWidget):
 
     def _events(self, trigger: str, protocol: Protocol) -> RunEvents:
         return RunEvents(
-            frame_captured=self.frame_captured,
+            frame_captured=hold_brief(self._panel.context.live_view),
             scan_started=lambda *_scan: self._run_drawn(),
             scan_ended=lambda *_scan: self._run_drawn(),
             step_started=lambda step_index: self._step_started(protocol, step_index),
@@ -245,30 +239,6 @@ class ProtocolRuns(QWidget):
                 trigger, outcome, run_dir
             ),
             on_ui_thread=True,
-        )
-
-    def frame_captured(
-        self, image: np.ndarray, frames_summed: int, frame_bits: int, channel: str
-    ) -> None:
-        # On the run's thread, which waits for it: the frame is posted, newest
-        # only, and held on the live view on the UI thread.
-        schedule_ui_latest(
-            (self, 'captured'),
-            lambda dt: self._hold_captured(image, frames_summed, frame_bits, channel),
-        )
-
-    def _hold_captured(
-        self, image: np.ndarray, frames_summed: int, frame_bits: int, channel: str
-    ) -> None:
-        if self._closed:
-            return
-        if frames_summed > 1:
-            from _lumascope.modules.image_utils import convert_sum_to_8bit
-
-            # A sum is shown against one frame's white, brighter, as its file renders.
-            image, frame_bits = convert_sum_to_8bit(image, frames_summed, frame_bits), 8
-        self._panel.context.live_view.show_held(
-            image, frame_bits, seconds=CAPTURED_FRAME_HOLD_S, channel=channel
         )
 
     def _step_started(self, protocol: Protocol, step_index: int) -> None:

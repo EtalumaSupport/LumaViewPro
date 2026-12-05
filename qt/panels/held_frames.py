@@ -2,14 +2,17 @@
 """Captured frames held on the live view: a run's briefly, a still or composite for the person's time.
 
 Every run's ``frame_captured`` arrives on the run's thread; the hold is
-drawn on the UI thread.
+drawn on the UI thread. A held frame is one state, as Kivy's
+``ScopeDisplay.post_held_frame``: a frame posted while another waits to be
+drawn replaces it, so a run that captures faster than a held-up window
+draws has only its newest frame shown, and never queues every frame.
 """
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from _lumascope.modules.ui_queue import schedule_ui
+from _lumascope.modules.ui_queue import schedule_ui_latest
 
 if TYPE_CHECKING:
     import numpy as np
@@ -29,9 +32,10 @@ def hold(
     seconds: float,
     channel: str | None,
 ) -> None:
-    """Show ``image`` on the live view for ``seconds``; from any thread, drawn on the UI thread."""
-    schedule_ui(
-        lambda dt: live_view.show_held(image, significant_bits, seconds=seconds, channel=channel)
+    """Show ``image`` on the live view for ``seconds``; from any thread, drawn on the UI thread, newest only."""
+    schedule_ui_latest(
+        (live_view, 'held'),
+        lambda dt: live_view.show_held(image, significant_bits, seconds=seconds, channel=channel),
     )
 
 

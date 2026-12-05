@@ -26,6 +26,7 @@ from _lumascope.modules import gui_logger, gui_request
 from _lumascope.modules.run_events import RunEvents
 from _lumascope.modules.ui_queue import schedule_ui_latest
 from _lumascope.modules.zstack_config import ZStackConfig, ZStackReference
+from qt.panels.held_frames import hold_brief
 
 if TYPE_CHECKING:
     from _lumascope.modules.operation import Operation
@@ -126,9 +127,8 @@ class ZStackSection(QGroupBox):
             return
         runner = self.session.protocol_runner()
         channel = self.session.shown_channel.channel
-        runs = self._panel.runs
         events = RunEvents(
-            frame_captured=runs.frame_captured,
+            frame_captured=hold_brief(self._panel.context.live_view),
             step_started=lambda step_index: self.redraw(),
             run_ended=lambda *ended: self.redraw(),
             on_ui_thread=True,
