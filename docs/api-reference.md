@@ -7511,7 +7511,8 @@ The route answers `202` with the operation's job. An outcome below is the route'
 def move_z(
     self,
     z_um: float,
-    overshoot_enabled: bool | None = None,
+    *,
+    approach_from_below: bool = True,
     ignore_limits: bool = False,
 ) -> None
 ```
@@ -7525,7 +7526,7 @@ Move Z to a place, in um, and return once it has arrived.
 **Args**
 
 - `z_um`: Where Z goes, in um.
-- `overshoot_enabled`: None for the API's approach from below; True or False forces the approach on or off, as `start_move_z` says.
+- `approach_from_below`: Whether Z approaches the target from below, as `start_move_z` says; True, the default.
 - `ignore_limits`: True to drive past Z's configured travel, never past the motor's safety limit. In-process only: a wire request that sends it is refused as `invalid_request`.
 
 **Raises**
@@ -7557,7 +7558,8 @@ Move Z to a place, in um, and return once it has arrived.
 def start_move_z(
     self,
     z_um: float,
-    overshoot_enabled: bool | None = None,
+    *,
+    approach_from_below: bool = True,
     ignore_limits: bool = False,
 ) -> Operation[None]
 ```
@@ -7575,7 +7577,7 @@ the target and then up to it, and both run after the return.
 **Args**
 
 - `z_um`: Where Z goes, in um.
-- `overshoot_enabled`: Whether Z approaches the target from below, taking the backlash the same way each time; None, the default, approaches from below.
+- `approach_from_below`: Whether Z approaches the target from below, taking the backlash the same way each time; True, the default.
 - `ignore_limits`: True to drive past Z's configured travel, never past the motor's safety limit. In-process only: a wire request that sends it is refused as `invalid_request`.
 
 **Returns**
@@ -7603,7 +7605,7 @@ The route answers `202` with the operation's job. An outcome below is the route'
 ### `MotionAPI.move_z_by`
 
 ```python
-def move_z_by(self, dz_um: float, overshoot_enabled: bool | None = None) -> None
+def move_z_by(self, dz_um: float, *, approach_from_below: bool = False) -> None
 ```
 
 Marks: in-process; enters: `lane_call`.
@@ -7615,7 +7617,7 @@ Move Z by a distance, in um, and return once it has arrived.
 **Args**
 
 - `dz_um`: How far Z moves, in um.
-- `overshoot_enabled`: Whether Z approaches the target from below, taking the backlash the same way each time; None, the default, does not.
+- `approach_from_below`: Whether Z approaches the target from below, taking the backlash the same way each time; False, the default.
 
 **Raises**
 
@@ -7646,7 +7648,8 @@ Move Z by a distance, in um, and return once it has arrived.
 def start_move_z_by(
     self,
     dz_um: float,
-    overshoot_enabled: bool | None = None,
+    *,
+    approach_from_below: bool = False,
 ) -> Operation[None]
 ```
 
@@ -7660,12 +7663,12 @@ way is added to: that move then ends `MoveStoppedError`
 `'superseded'` at once, though the stage still travels its
 distance, and only the last of moves added one to another ends with
 the motion. A move by a distance takes no approach from below
-unless `overshoot_enabled` asks for one.
+unless `approach_from_below` asks for one.
 
 **Args**
 
 - `dz_um`: How far Z moves, in um.
-- `overshoot_enabled`: Whether Z approaches the target from below, taking the backlash the same way each time; None, the default, does not.
+- `approach_from_below`: Whether Z approaches the target from below, taking the backlash the same way each time; False, the default.
 
 **Returns**
 

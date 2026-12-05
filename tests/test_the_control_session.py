@@ -1405,7 +1405,7 @@ class TestASessionWhoseHolderGoesSilent:
         sim_session.scope.simulation.hold_axis('Z')
         session_id = sim_session.take_control('plate reader')
         with sim_session.acting_in_control(session_id):
-            move = sim_session.scope.motion.start_move_z(3000.0, overshoot_enabled=False)
+            move = sim_session.scope.motion.start_move_z(3000.0, approach_from_below=False)
         silence.passes(10 * CONTROL_SILENCE_S)
         wanted = 50 if sim_session.settings['jpg_quality'] != 50 else 60
         write = functools.partial(sim_session.update_settings, 'jpg_quality', wanted)

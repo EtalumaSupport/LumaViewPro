@@ -3,7 +3,7 @@
 
 A move of Z to a place approaches from below and a move by a distance does
 not; ``MotionAPI.start_move_z`` / ``start_move_z_by`` decide it.
-``overshoot_enabled`` is a bench script's override, and a GUI that passed
+``approach_from_below`` is a bench script's override, and a GUI that passed
 it would be deciding how a move reaches the board.
 """
 
@@ -17,7 +17,8 @@ def test_no_gui_call_chooses_the_approach():
         f'{rel}:{node.lineno}'
         for rel, tree in iter_package_modules(['ui'])
         for node in ast.walk(tree)
-        if isinstance(node, ast.Call) and any(kw.arg == 'overshoot_enabled' for kw in node.keywords)
+        if isinstance(node, ast.Call)
+        and any(kw.arg == 'approach_from_below' for kw in node.keywords)
     ]
 
-    assert offenders == [], f'ui/ passes overshoot_enabled: {offenders}'
+    assert offenders == [], f'ui/ passes approach_from_below: {offenders}'

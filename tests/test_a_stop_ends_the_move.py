@@ -121,7 +121,7 @@ def test_a_stop_during_the_backlash_leg_ends_the_move_there(session):
     # start_move_z returns, and the stop comes once it stands part of the
     # way down.
     held = session.scope.simulation.hold_axis('Z')
-    handle = motion.start_move_z(1000.0, overshoot_enabled=True)
+    handle = motion.start_move_z(1000.0, approach_from_below=True)
     held.result(_HOLD_WAIT_S)
     motion.stop_motion()
 
@@ -149,7 +149,7 @@ def test_a_relative_move_after_a_stop_during_the_leg_starts_where_the_stop_left_
     motion.move_z(3000.0)
     driver.set_timing_mode('realistic')
     held = session.scope.simulation.hold_axis('Z')
-    stopped = motion.start_move_z(1000.0, overshoot_enabled=True)
+    stopped = motion.start_move_z(1000.0, approach_from_below=True)
     held.result(_HOLD_WAIT_S)
     motion.stop_motion()
     assert _reason(stopped) == 'stopped'

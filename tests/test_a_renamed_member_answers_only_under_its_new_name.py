@@ -203,6 +203,20 @@ RENAMED = [
             'path': 'cells.json',
         },
     ),
+    (
+        'POST',
+        'scope/motion/start_move_z',
+        {'z_um': 1000.0, 'overshoot_enabled': True},
+        'scope/motion/start_move_z',
+        {'z_um': 1000.0, 'approach_from_below': True},
+    ),
+    (
+        'POST',
+        'scope/motion/start_move_z_by',
+        {'dz_um': 10.0, 'overshoot_enabled': True},
+        'scope/motion/start_move_z_by',
+        {'dz_um': 10.0, 'approach_from_below': True},
+    ),
     # One row for both keys: a second home asked while the first drives is
     # refused 'home_in_flight', so a second row's new name could not answer.
     (

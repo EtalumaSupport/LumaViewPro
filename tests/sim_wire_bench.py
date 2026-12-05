@@ -74,7 +74,7 @@ def _target(command) -> tuple[str, float]:
 def _moved(motion, axis, target) -> None:
     """The recorded move, waited, through the member that moves ``axis``."""
     if axis == 'Z':
-        motion.move_z(target, overshoot_enabled=False)
+        motion.move_z(target, approach_from_below=False)
     else:
         motion.move_xy(**{f'{axis.lower()}_um': target})
 
@@ -86,7 +86,7 @@ def _started(motion, axis, target) -> None:
     returns the started move, which the record never held.
     """
     if axis == 'Z':
-        motion.start_move_z(target, overshoot_enabled=False)
+        motion.start_move_z(target, approach_from_below=False)
     else:
         motion.start_move_xy(**{f'{axis.lower()}_um': target})
 

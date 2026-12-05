@@ -87,7 +87,7 @@ def test_a_dropped_position_read_refuses_the_z_move_that_needed_it(scope):
     refused before anything is written."""
     scope.simulation.drop_replies('motor', command='ACTUAL_RZ')
     with pytest.raises(HardwareCommandRefusedError) as refused:
-        scope.motion.move_z(1000.0, overshoot_enabled=True)
+        scope.motion.move_z(1000.0, approach_from_below=True)
     assert refused.value.reason == 'position_unread'
 
 
@@ -122,7 +122,7 @@ def test_an_unplugged_motor_board_refuses_a_z_move_then_reads_not_connected(scop
     simulator's."""
     scope.simulation.unplug('motor')
     with pytest.raises(HardwareCommandRefusedError) as refused:
-        scope.motion.move_z(1000.0, overshoot_enabled=True)
+        scope.motion.move_z(1000.0, approach_from_below=True)
     assert refused.value.reason == 'not_connected'
     assert not scope.motor_connected
 

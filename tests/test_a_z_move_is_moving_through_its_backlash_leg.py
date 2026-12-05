@@ -71,7 +71,7 @@ def test_every_reader_sees_the_leg_as_the_move(session):
 
     observer = threading.Thread(target=observe_the_leg)
     observer.start()
-    handle = motion.start_move_z(1000.0, overshoot_enabled=True)
+    handle = motion.start_move_z(1000.0, approach_from_below=True)
     observer.join(15.0)
     handle.result()
 
@@ -101,7 +101,7 @@ def test_a_downward_start_returns_while_the_leg_is_still_travelling(session):
     driver.set_timing_mode('realistic')
     leg_um = 1000.0 - driver.backlash_um()
 
-    handle = motion.start_move_z(1000.0, overshoot_enabled=True)
+    handle = motion.start_move_z(1000.0, approach_from_below=True)
     stage_at_return = driver.current_pos('Z')
     state_at_return = motion.get_axis_state('Z')
     handle.result(timeout=15.0)
@@ -121,7 +121,7 @@ def _in_the_leg(session):
     motion.move_z(3000.0)
     driver.set_timing_mode('realistic')
     held = session.scope.simulation.hold_axis('Z')
-    handle = motion.start_move_z(1000.0, overshoot_enabled=True)
+    handle = motion.start_move_z(1000.0, approach_from_below=True)
     held.result(10.0)
     return handle
 

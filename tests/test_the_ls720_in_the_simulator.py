@@ -318,7 +318,7 @@ def test_a_z_move_down_drives_one_leg_on_a_stage_with_no_backlash(homed):
     homed.motion.move_z(3000)
     board = _board(homed)
     board.commands.clear()
-    homed.motion.move_z(1500, overshoot_enabled=True)
+    homed.motion.move_z(1500, approach_from_below=True)
     starts = [c for c in board.commands if c.command == MVP and c.motor == MOTORS['Z']]
     assert len(starts) == 1
     assert homed.motion.get_current_position('Z') == pytest.approx(1500, abs=1)

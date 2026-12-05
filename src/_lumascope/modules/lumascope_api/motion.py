@@ -2821,7 +2821,7 @@ class MotionAPI:
         self,
         axis: str,
         position: float,
-        overshoot_enabled: bool = True,
+        approach_from_below: bool = True,
         ignore_limits: bool = False,
     ) -> Operation:
         """Start an axis moving to an absolute position; return the started move.
@@ -2833,7 +2833,8 @@ class MotionAPI:
         Args:
             axis (str): Axis name ("X", "Y", "Z", "T").
             position (float): Target position -- um for X/Y/Z; turret slot (1-4) for T.
-            overshoot_enabled: Allow Z overshoot for backlash compensation.
+            approach_from_below: Whether a Z move approaches from below, taking
+                the backlash the same way each time.
             ignore_limits: If True, skip software limit checks.
 
         Raises:
@@ -2859,7 +2860,7 @@ class MotionAPI:
         """
         self._refuse_absolute('move_turret', axis, position, 'position', ignore_limits)
         return self._drive(
-            'move_turret', axis, position, overshoot_enabled, f'move_abs {axis}={position:.1f}um'
+            'move_turret', axis, position, approach_from_below, f'move_abs {axis}={position:.1f}um'
         )
 
     def _refuse_absolute(
@@ -2931,7 +2932,7 @@ class MotionAPI:
         self._pre_drive(member)
 
     def _drive(
-        self, member: str, axis: str, position: float, overshoot_enabled: bool, said: str
+        self, member: str, axis: str, position: float, approach_from_below: bool, said: str
     ) -> Operation:
         """Drive ``axis`` to ``position``, refused already; return the started move.
 
@@ -2968,7 +2969,7 @@ class MotionAPI:
         leg = self._backlash_leg(
             axis,
             position,
-            overshoot_enabled,
+            approach_from_below,
             member,
             arrived.target if arrived is not None else None,
         )
@@ -3120,26 +3121,18 @@ class MotionAPI:
         return Operation.all_of(tuple(started))
 
     def _move_z_impl(
-        self, z_um: float, overshoot_enabled: bool | None, ignore_limits: bool
+        self, z_um: float, approach_from_below: bool, ignore_limits: bool
     ) -> Operation:
-        """Start Z moving to a place; return the started move.
-
-        A move to a place approaches from below (``_backlash_leg``) unless
-        ``overshoot_enabled`` says otherwise.
-        """
+        """Start Z moving to a place, approaching from below as ``approach_from_below`` says (``_backlash_leg``); return the started move."""
         self._refuse_absolute('move_z', 'Z', z_um, 'z_um', ignore_limits)
-        approach = True if overshoot_enabled is None else overshoot_enabled
-        return self._drive('move_z', 'Z', z_um, approach, f'move_abs Z={z_um:.1f}um')
+        return self._drive('move_z', 'Z', z_um, approach_from_below, f'move_abs Z={z_um:.1f}um')
 
-    def _move_z_by_impl(self, dz_um: float, overshoot_enabled: bool | None) -> Operation:
-        """Start Z moving by a distance; return the started move.
-
-        A move by a distance takes no approach from below unless
-        ``overshoot_enabled`` says otherwise.
-        """
+    def _move_z_by_impl(self, dz_um: float, approach_from_below: bool) -> Operation:
+        """Start Z moving by a distance, approaching from below as ``approach_from_below`` says; return the started move."""
         target = self._refuse_relative('move_z_by', 'Z', dz_um, 'dz_um')
-        approach = False if overshoot_enabled is None else overshoot_enabled
-        return self._drive('move_z_by', 'Z', target, approach, f'move_rel Z={dz_um:+.1f}um')
+        return self._drive(
+            'move_z_by', 'Z', target, approach_from_below, f'move_rel Z={dz_um:+.1f}um'
+        )
 
     # --- Public dispatch ---
     # These are what every caller reaches: an SDK script, a REST
@@ -3692,7 +3685,8 @@ class MotionAPI:
     def start_move_z(
         self,
         z_um: float,
-        overshoot_enabled: bool | None = None,
+        *,
+        approach_from_below: bool = True,
         ignore_limits: bool = False,
     ) -> Operation[None]:
         """Start Z moving to a place, in um; return the started move.
@@ -3704,9 +3698,9 @@ class MotionAPI:
 
         Args:
             z_um: Where Z goes, in um.
-            overshoot_enabled: Whether Z approaches the target from below,
-                taking the backlash the same way each time; None, the
-                default, approaches from below.
+            approach_from_below: Whether Z approaches the target from
+                below, taking the backlash the same way each time; True, the
+                default.
             ignore_limits: True to drive past Z's configured travel,
                 never past the motor's safety limit. In-process only: a wire
                 request that sends it is refused as ``invalid_request``.
@@ -3753,7 +3747,7 @@ class MotionAPI:
         return self._dispatch_motion(
             self._move_z_impl,
             'start_move_z',
-            args=(z_um, overshoot_enabled, ignore_limits),
+            args=(z_um, approach_from_below, ignore_limits),
             timeout_s=self._MOTION_WAIT_BASE_S,
         )
 
@@ -3761,7 +3755,8 @@ class MotionAPI:
     def move_z(
         self,
         z_um: float,
-        overshoot_enabled: bool | None = None,
+        *,
+        approach_from_below: bool = True,
         ignore_limits: bool = False,
     ) -> None:
         """Move Z to a place, in um, and return once it has arrived.
@@ -3770,8 +3765,8 @@ class MotionAPI:
 
         Args:
             z_um: Where Z goes, in um.
-            overshoot_enabled: None for the API's approach from below; True or False
-                forces the approach on or off, as ``start_move_z`` says.
+            approach_from_below: Whether Z approaches the target from
+                below, as ``start_move_z`` says; True, the default.
             ignore_limits: True to drive past Z's configured travel,
                 never past the motor's safety limit. In-process only: a wire
                 request that sends it is refused as ``invalid_request``.
@@ -3799,13 +3794,13 @@ class MotionAPI:
         self._dispatch_motion(
             self._move_z_impl,
             'move_z',
-            args=(z_um, overshoot_enabled, ignore_limits),
+            args=(z_um, approach_from_below, ignore_limits),
             timeout_s=self._MOTION_WAIT_BASE_S,
         ).result()
 
     @api(stop='Operation.stop', admitted_by=(Admission.LANE_CALL,))
     def start_move_z_by(
-        self, dz_um: float, overshoot_enabled: bool | None = None
+        self, dz_um: float, *, approach_from_below: bool = False
     ) -> Operation[None]:
         """Start Z moving by a distance, in um; return the started move.
 
@@ -3814,13 +3809,13 @@ class MotionAPI:
         ``'superseded'`` at once, though the stage still travels its
         distance, and only the last of moves added one to another ends with
         the motion. A move by a distance takes no approach from below
-        unless ``overshoot_enabled`` asks for one.
+        unless ``approach_from_below`` asks for one.
 
         Args:
             dz_um: How far Z moves, in um.
-            overshoot_enabled: Whether Z approaches the target from below,
-                taking the backlash the same way each time; None, the
-                default, does not.
+            approach_from_below: Whether Z approaches the target from
+                below, taking the backlash the same way each time; False,
+                the default.
 
         Returns:
             The move's ``Operation``, as ``start_move_z``'s.
@@ -3845,21 +3840,21 @@ class MotionAPI:
         return self._dispatch_motion(
             self._move_z_by_impl,
             'start_move_z_by',
-            args=(dz_um, overshoot_enabled),
+            args=(dz_um, approach_from_below),
             timeout_s=self._MOTION_WAIT_BASE_S,
         )
 
     @api(in_process=True, admitted_by=(Admission.LANE_CALL,))
-    def move_z_by(self, dz_um: float, overshoot_enabled: bool | None = None) -> None:
+    def move_z_by(self, dz_um: float, *, approach_from_below: bool = False) -> None:
         """Move Z by a distance, in um, and return once it has arrived.
 
         ``start_move_z_by`` followed by its operation's ``result()``.
 
         Args:
             dz_um: How far Z moves, in um.
-            overshoot_enabled: Whether Z approaches the target from below,
-                taking the backlash the same way each time; None, the
-                default, does not.
+            approach_from_below: Whether Z approaches the target from
+                below, taking the backlash the same way each time; False,
+                the default.
 
         Raises:
             ArgumentRefusedError: ``'not_a_number'``, as
@@ -3885,7 +3880,7 @@ class MotionAPI:
         self._dispatch_motion(
             self._move_z_by_impl,
             'move_z_by',
-            args=(dz_um, overshoot_enabled),
+            args=(dz_um, approach_from_below),
             timeout_s=self._MOTION_WAIT_BASE_S,
         ).result()
 
@@ -3950,7 +3945,7 @@ class MotionAPI:
         self._pre_drive('start_jog')
         distance = steps * self.jog_step_um(axis, coarse)
         if axis == StageAxis.Z:
-            return self._move_z_by_impl(distance, None)
+            return self._move_z_by_impl(distance, False)
         if axis == StageAxis.X:
             return self._move_xy_by_impl(distance, None)
         return self._move_xy_by_impl(None, distance)
@@ -4625,7 +4620,7 @@ class MotionAPI:
         self,
         axis: str,
         position: float,
-        overshoot_enabled: bool,
+        approach_from_below: bool,
         member: str,
         arrived_at: float | None,
     ) -> float | None:
@@ -4652,7 +4647,7 @@ class MotionAPI:
                 not report Z, so whether to approach from below is not
                 known; nothing was driven.
         """
-        if not (overshoot_enabled and axis == 'Z'):
+        if not (approach_from_below and axis == 'Z'):
             return None
         backlash = self._driver.backlash_um()
         # A board with no backlash, or a target within it of the bottom,

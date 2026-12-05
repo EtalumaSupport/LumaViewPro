@@ -79,7 +79,7 @@ print(scope.motion.axis_limits('Z'))
 
 A Z move to a place approaches from below, so the gears' backlash is taken up
 the same way every time. A move by a distance does not, unless asked
-(`overshoot_enabled`).
+(`approach_from_below=True`).
 
 ### Moving in plate terms
 
