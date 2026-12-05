@@ -40,6 +40,7 @@ from _lumascope.modules import gui_logger
 from _lumascope.modules.coord_transformations import PlateLocation
 
 from qt.control_banner import ControlBanner
+from qt.homing_banner import HomingBanner
 from qt.dispatch import QtScheduler
 from qt.live_view import LiveView
 from qt.logged_sections import LoggedSections
@@ -272,6 +273,7 @@ class MainWindow(QMainWindow):
         self.panels: list[Panel] = []
         self.objective: ObjectiveAsker | None = None
         self.control_banner: ControlBanner | None = None
+        self.homing_banner: HomingBanner | None = None
         self._session: ScopeSession | None = None
         self._ticks: list[object] = []
         self._pixel: tuple[int, int] | None = None
@@ -328,6 +330,8 @@ class MainWindow(QMainWindow):
         self._lay_out(stage_map)
         # Over the image's top centre, drawn over the panels, as Kivy's banner is.
         self.control_banner = ControlBanner(session, self._canvas)
+        # Over the middle of the window while a home holds the scope, as Kivy's.
+        self.homing_banner = HomingBanner(session, self._canvas)
 
         self._ticks.append(self.scheduler.schedule_interval(self._draw_status, STATUS_TICK_S))
         self._ticks.append(
@@ -404,6 +408,8 @@ class MainWindow(QMainWindow):
         self._ticks.clear()
         if self.control_banner is not None:
             self.control_banner.release()
+        if self.homing_banner is not None:
+            self.homing_banner.release()
         if self.objective is not None:
             self.objective.release()
         for panel in self.panels:
