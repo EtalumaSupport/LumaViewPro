@@ -483,14 +483,17 @@ class Specimen:
         )
 
     def _medium(self, rows_um: np.ndarray, cols_um: np.ndarray) -> np.ndarray:
-        """The medium's unevenness, 0 to 1, at each (row, column): value noise in stage coordinates."""
-        fy, fx = rows_um / _MEDIUM_UM, cols_um / _MEDIUM_UM
-        iy, ix = np.floor(fy).astype(np.int64), np.floor(fx).astype(np.int64)
-        ty, tx = (fy - iy)[:, None], (fx - ix)[None, :]
-        iy, ix = iy[:, None], ix[None, :]
-        top = self._lattice(iy, ix) * (1 - tx) + self._lattice(iy, ix + 1) * tx
-        bottom = self._lattice(iy + 1, ix) * (1 - tx) + self._lattice(iy + 1, ix + 1) * tx
-        return (top * (1 - ty) + bottom * ty).astype(np.float32)
+        """The medium's unevenness, 0 to 1, at each (row, column): value noise in stage coordinates.
+
+        Each pixel is its lattice square's four corner values blended
+        bilinearly. The blend is separable, so the whole canvas is the few
+        lattice points it spans, weighted along the rows and along the
+        columns: two matrix products, each lattice point's value made once
+        rather than at every pixel it reaches.
+        """
+        down, ly = _blend_weights(rows_um / _MEDIUM_UM)
+        across, lx = _blend_weights(cols_um / _MEDIUM_UM)
+        return (down @ self._lattice(ly[:, None], lx[None, :]) @ across.T).astype(np.float32)
 
     def _lattice(self, iy: np.ndarray, ix: np.ndarray) -> np.ndarray:
         """A value 0 to 1 for each lattice point, fixed by the point and the seed."""
@@ -504,6 +507,27 @@ class Specimen:
         h = (h ^ (h >> np.uint64(27))) * np.uint64(0x94D049BB133111EB)
         h = h ^ (h >> np.uint64(31))
         return (h >> np.uint64(11)).astype(np.float64) / float(1 << 53)
+
+
+def _blend_weights(coords: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Each coordinate's linear blend of the two lattice points about it, as a matrix.
+
+    Args:
+        coords: Positions in lattice units, one a pixel.
+
+    Returns:
+        The weights, a row per coordinate and a column per lattice point,
+        the point below it weighted by how near it lies and the point above
+        by the rest; and the lattice points the columns stand for.
+    """
+    below = np.floor(coords).astype(np.int64)
+    toward_above = coords - below
+    first = int(below.min())
+    weights = np.zeros((coords.size, int(below.max()) - first + 2))
+    rows = np.arange(coords.size)
+    weights[rows, below - first] = 1.0 - toward_above
+    weights[rows, below - first + 1] = toward_above
+    return weights, first + np.arange(weights.shape[1])
 
 
 # The Ronchi ruling: bars and gaps of equal width, gap to bar a Michelson
