@@ -9,8 +9,9 @@ refuses it and tells. The row only reports what the person did
 
 A row under the person's hand is not redrawn: a slider being dragged keeps
 its position, since the store lags the drag by its lane; a box being typed
-in keeps its text until it is left. Every display write blocks the widgets'
-signals, so showing a value is never mistaken for a person's gesture.
+in keeps its text until it is left (``qt.commit_box.CommitBox``). A display
+write to the slider blocks its signals, so showing a value is never
+mistaken for a person's gesture; the box emits only the person's commit.
 """
 
 from __future__ import annotations
@@ -20,10 +21,11 @@ import enum
 from collections.abc import Iterator
 
 from PySide6.QtCore import QLocale, QObject, Qt, Signal
-from PySide6.QtGui import QDoubleValidator, QFocusEvent, QIntValidator, QKeyEvent
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QWidget
+from PySide6.QtGui import QDoubleValidator, QIntValidator
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QWidget
 
 from qt.armed_slider import ArmedSlider
+from qt.commit_box import CommitBox
 
 
 class Gesture(enum.StrEnum):
@@ -31,35 +33,6 @@ class Gesture(enum.StrEnum):
 
     SLIDER = 'slider'
     TEXT = 'text'
-
-
-class _TypedBox(QLineEdit):
-    """A box whose entry is read on Enter or when it is left.
-
-    ``left_unread`` is emitted when Enter is pressed on, or the box is left
-    holding, an entry its validator does not accept as a number ('', '-',
-    '.'), which commits nothing: the row's owner puts the stored value back
-    (``ValueRow.put_back``), at once, as Kivy's box is put back.
-    """
-
-    left_unread = Signal(str)
-
-    def keyPressEvent(self, event: QKeyEvent) -> None:
-        if (
-            event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter)
-            and self.isModified()
-            and not self.hasAcceptableInput()
-        ):
-            self.setModified(False)
-            self.left_unread.emit(self.text())
-            return
-        super().keyPressEvent(event)
-
-    def focusOutEvent(self, event: QFocusEvent) -> None:
-        super().focusOutEvent(event)
-        if self.isModified() and not self.hasAcceptableInput():
-            self.setModified(False)
-            self.left_unread.emit(self.text())
 
 
 class ValueRow(QWidget):
@@ -70,7 +43,7 @@ class ValueRow(QWidget):
             when ``live``, as Kivy's ``on_value``; else on letting go of it, a
             press on its track included, and on each step of the wheel while it
             is armed) or typed a number and pressed Enter or left the box.
-        typed_unread(text): the person left the box holding no number.
+        typed_unread(text): the person committed the box holding no number.
         released(): the person let go of the slider or stepped it with the wheel.
     """
 
@@ -99,7 +72,7 @@ class ValueRow(QWidget):
         self._label = QLabel(label)
         self._label.setMinimumWidth(72)
         self._slider = ArmedSlider(Qt.Orientation.Horizontal)
-        self._box = _TypedBox()
+        self._box = CommitBox()
         self._box.setFixedWidth(72)
         self._box.setAlignment(Qt.AlignmentFlag.AlignRight)
         # The C locale, so the box reads '0.5' on every host, as the API takes it.
@@ -117,8 +90,7 @@ class ValueRow(QWidget):
 
         self._slider.valueChanged.connect(self._slider_moved)
         self._slider.set_by_hand.connect(self._slider_set)
-        self._box.editingFinished.connect(self._box_finished)
-        self._box.left_unread.connect(self.typed_unread)
+        self._box.committed.connect(self._box_committed)
 
     # -- display -------------------------------------------------------------
 
@@ -137,16 +109,11 @@ class ValueRow(QWidget):
         if not self._slider.isSliderDown() and value is not None:
             with signals_blocked(self._slider):
                 self._slider.setValue(self._position_of(value))
-        if not self._box.hasFocus():
-            with signals_blocked(self._box):
-                self._box.setText('' if value is None else self._text_of(value))
-                self._box.setModified(False)
+        self._box.show_text('' if value is None else self._text_of(value))
 
     def put_back(self, value: float | None) -> None:
         """Show ``value`` in the box now, the person's entry with it, focused or not."""
-        with signals_blocked(self._box):
-            self._box.setText('' if value is None else self._text_of(value))
-            self._box.setModified(False)
+        self._box.put_back('' if value is None else self._text_of(value))
 
     def set_track(self, colour: tuple[float, float, float]) -> None:
         """Draw the slider's value track in ``colour``, as Kivy's in its channel's."""
@@ -186,9 +153,7 @@ class ValueRow(QWidget):
 
     def _slider_moved(self, position: int) -> None:
         value = self._value_at(position)
-        if not self._box.hasFocus():
-            with signals_blocked(self._box):
-                self._box.setText(self._text_of(value))
+        self._box.show_text(self._text_of(value))
         # A live row writes every change the person makes, as Kivy's on_value
         # (display writes block the signal); any other writes on set_by_hand.
         if self._live:
@@ -199,14 +164,15 @@ class ValueRow(QWidget):
             self.committed.emit(self._value_at(self._slider.value()), Gesture.SLIDER)
         self.released.emit()
 
-    def _box_finished(self) -> None:
-        # Enter and leaving the box both finish it; an entry left as it was
-        # shown is no request.
-        if not self._box.isModified():
+    def _box_committed(self, text: str) -> None:
+        # Enter on the box, or leaving it edited; an entry that is no number
+        # is the owner's to put back and record, as Kivy's typed_number.
+        try:
+            value = float(int(text) if self._integer else float(text))
+        except ValueError:
+            self.typed_unread.emit(text)
             return
-        self._box.setModified(False)
-        text = self._box.text()
-        self.committed.emit(float(int(text) if self._integer else float(text)), Gesture.TEXT)
+        self.committed.emit(value, Gesture.TEXT)
 
     @property
     def typed_text(self) -> str:

@@ -11,6 +11,7 @@ objective, which the turret scope only has once a slot is assigned.
 
 from __future__ import annotations
 
+import functools
 import json
 import subprocess
 import sys
@@ -22,6 +23,7 @@ from qt.testing import REPO, make_installation
 _SHOTS = REPO / 'qt' / '_shots'
 
 
+@functools.cache
 def _drive(microscope: str) -> tuple[dict, str]:
     installation = make_installation(microscope=microscope, prefix='lvp_qt_motion_test_')
     try:
@@ -201,3 +203,27 @@ def test_on_a_turret_scope_a_slot_press_turns_it_and_asks_for_its_objective():
     assert after['objective'].startswith(f'{report["question_proposed"]} slot=2 turret=[')
     assert f' 2={report["question_proposed"]} ' in after['objective']
     _common(report, errors)
+
+
+def test_a_position_box_commits_and_records_as_kivys():
+    """Kivy's CommitInput: Enter commits whatever the box holds and leaves it; an entry that is no
+    number moves nothing, puts the box back at once, and records what was typed and what it went back to."""
+    report, _errors = _drive('LS850')
+    unedited = report['enter_unedited_z']
+    assert unedited['focus_left']
+    assert unedited['records'] == [['text_input', 'Z_POSITION', unedited['shown']]]
+    unread = report['unread_z']
+    assert not unread['moved']
+    assert unread['box_at_once'] not in ('-', '')
+    assert unread['records'] == [
+        ['text_input', 'Z_POSITION', '-'],
+        ['text_input', 'Z_POSITION_APPLIED', unread['box_at_once']],
+    ]
+    # A typed X is recorded as the press alone, the plate mm it asked for.
+    assert report['typed_x']['records'] == [['button', 'SET_X_POSITION', 'plate_mm=30.000']]
+    unread_x = report['unread_x']
+    assert unread_x['box_at_once'] not in ('-', '')
+    assert unread_x['records'] == [
+        ['button', 'SET_X_POSITION', "refused: '-'"],
+        ['text_input', 'SET_X_POSITION_APPLIED', unread_x['box_at_once']],
+    ]

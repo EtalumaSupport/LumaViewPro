@@ -41,12 +41,11 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import QLocale, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QDoubleValidator, QFocusEvent
+from PySide6.QtCore import QLocale, QSize, Qt, QTimer
+from PySide6.QtGui import QDoubleValidator
 from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
-    QLineEdit,
     QPushButton,
     QSizePolicy,
     QToolButton,
@@ -59,6 +58,7 @@ from _lumascope.modules.coord_transformations import PlateLocation
 from _lumascope.modules.debounce import debounce
 from _lumascope.modules.ui_queue import schedule_ui_latest
 from qt.armed_slider import ArmedSlider
+from qt.commit_box import CommitBox
 from qt.icon_button import icon_button
 from qt.panels import Panel, PanelContext, Section
 from qt.panels.motion_autofocus import AutofocusButton
@@ -81,46 +81,23 @@ _FOCUS_COLUMN_WIDTH = 40
 _Z_JOG_SIZE = QSize(30, 40)
 
 
-class _PositionBox(QLineEdit):
-    """A number box that commits a typed number, and is put back from the API when left uncommitted.
+def _position_box() -> CommitBox:
+    """A box for a position: right-aligned, typing limited to a plain number, as Kivy's float filter."""
+    box = CommitBox()
+    validator = QDoubleValidator(box)
+    validator.setNotation(QDoubleValidator.Notation.StandardNotation)
+    validator.setLocale(QLocale.c())
+    box.setValidator(validator)
+    box.setAlignment(Qt.AlignmentFlag.AlignRight)
+    return box
 
-    The validator admits only a number written plainly, so ``committed``
-    carries a parsed number: a box left holding something that is not one
-    ('', '-', '.') emits ``abandoned`` with its text, and the panel draws the
-    API's reading in it again. Commit is Return, or leaving the box after
-    an edit; leaving it unedited commits nothing.
-    """
 
-    committed = Signal(float, str)
-    abandoned = Signal(str)
-
-    def __init__(self) -> None:
-        super().__init__()
-        validator = QDoubleValidator(self)
-        validator.setNotation(QDoubleValidator.Notation.StandardNotation)
-        validator.setLocale(QLocale.c())
-        self.setValidator(validator)
-        self.setAlignment(Qt.AlignmentFlag.AlignRight)
-        self.editingFinished.connect(self._finished)
-
-    def _finished(self) -> None:
-        if not self.isModified():
-            return
-        self.setModified(False)
-        self.committed.emit(float(self.text()), self.text())
-
-    def focusOutEvent(self, event: QFocusEvent) -> None:
-        super().focusOutEvent(event)
-        if self.isModified():
-            self.setModified(False)
-            self.abandoned.emit(self.text())
-        else:
-            self.abandoned.emit('')
-
-    def show_reading(self, text: str) -> None:
-        """Show the API's reading, unless a person is typing in the box."""
-        if not self.hasFocus():
-            self.setText(text)
+def _typed_number(text: str) -> float | None:
+    """The number a box committed, or None for an entry that is no number ('', '-', '.')."""
+    try:
+        return float(text)
+    except ValueError:
+        return None
 
 
 def _button(text: str, tooltip: str, pressed: Callable[[], None]) -> QPushButton:
@@ -260,8 +237,8 @@ class MotionPanel(Panel):
         row = QHBoxLayout(columns)
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(5)
-        self._x_box = _PositionBox()
-        self._y_box = _PositionBox()
+        self._x_box = _position_box()
+        self._y_box = _position_box()
         # Each axis's jogs in Kivy's order, its icon and tooltip. Y's arrows
         # are Qt's (a step up the screen is a step back in Y, as the plate
         # map is drawn), which Kivy's tooltips agree with and its icons do
@@ -328,10 +305,8 @@ class MotionPanel(Panel):
             pad.addStretch(1)
             column.addLayout(pad)
             row.addLayout(column, 1)
-        self._x_box.committed.connect(lambda mm, text: self._plate_typed('X', mm, text))
-        self._y_box.committed.connect(lambda mm, text: self._plate_typed('Y', mm, text))
-        self._x_box.abandoned.connect(lambda text: self._box_abandoned('X', text))
-        self._y_box.abandoned.connect(lambda text: self._box_abandoned('Y', text))
+        self._x_box.committed.connect(lambda text: self._plate_typed('X', self._x_box, text))
+        self._y_box.committed.connect(lambda text: self._plate_typed('Y', self._y_box, text))
         layout.addWidget(columns)
 
         # Where the window puts its plate map while this section is open.
@@ -392,9 +367,8 @@ class MotionPanel(Panel):
         stored.setContentsMargins(5, 5, 5, 5)
         stored.setSpacing(5)
         stored.addWidget(QLabel('Z-Position (um)'), 0, Qt.AlignmentFlag.AlignHCenter)
-        self._z_box = _PositionBox()
+        self._z_box = _position_box()
         self._z_box.committed.connect(self._z_typed)
-        self._z_box.abandoned.connect(lambda text: self._box_abandoned('Z', text))
         stored.addWidget(_narrow(self._z_box))
         buttons = QHBoxLayout()
         buttons.setSpacing(5)
@@ -479,15 +453,15 @@ class MotionPanel(Panel):
         else:
             plate = self.session.scope.runtime_state.stage_to_plate(x_um, y_um)
             x_text, y_text = format(plate.x_mm, '.2f'), format(plate.y_mm, '.2f')
-        self._x_box.show_reading(x_text)
-        self._y_box.show_reading(y_text)
+        self._x_box.show_text(x_text)
+        self._y_box.show_text(y_text)
         gui_logger.display('STAGE_POSITION_SHOWN', x_text != '--')
         self._stage_map.update()
 
     def _draw_z(self, positions: dict[str, AxisPosition]) -> None:
         z = positions['Z']
         gui_logger.display('Z_POSITION_KNOWN', z.position_um is not None)
-        self._z_box.show_reading('--' if z.position_um is None else format(z.position_um, '.2f'))
+        self._z_box.show_text('--' if z.position_um is None else format(z.position_um, '.2f'))
         # The slider is where Z is going; it is left alone while a person
         # holds it or a move they asked for is gathering.
         target = self.session.scope.motion.target_positions.get('Z')
@@ -518,8 +492,16 @@ class MotionPanel(Panel):
             lane=self.session.motion_executor,
         )
 
-    def _plate_typed(self, axis: str, mm: float, text: str) -> None:
-        gui_logger.text_input(f'{axis}_POSITION', text)
+    def _plate_typed(self, axis: str, box: CommitBox, text: str) -> None:
+        mm = _typed_number(text)
+        if mm is None:
+            # An entry the box takes but that is no number is still the person
+            # at this control: nothing moves, the box shows the API's reading
+            # again, and both are recorded, as Kivy's.
+            self.redraw()
+            gui_logger.button(f'SET_{axis}_POSITION', f'refused: {text!r}')
+            gui_logger.text_input(f'SET_{axis}_POSITION_APPLIED', box.text())
+            return
         gui_logger.button(f'SET_{axis}_POSITION', f'plate_mm={mm:.3f}')
         # The typed number goes to the API in the frame it was typed in; the
         # API converts it and bounds it, so a refusal names the number typed.
@@ -536,16 +518,14 @@ class MotionPanel(Panel):
             lane=self.session.motion_executor,
         )
 
-    def _z_typed(self, um: float, text: str) -> None:
+    def _z_typed(self, text: str) -> None:
         gui_logger.text_input('Z_POSITION', text)
+        um = _typed_number(text)
+        if um is None:
+            self.redraw()
+            gui_logger.text_input('Z_POSITION_APPLIED', self._z_box.text())
+            return
         self._move_z(um)
-
-    def _box_abandoned(self, axis: str, text: str) -> None:
-        if text:
-            # An entry that is not a number is still the person at this box;
-            # nothing moves, and the box shows the API's reading again.
-            gui_logger.button(f'SET_{axis}_POSITION', f'refused: {text!r}')
-        self.redraw()
 
     def _z_slider_moved(self, value: int) -> None:
         if self._z_slider.isSliderDown():

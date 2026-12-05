@@ -82,6 +82,16 @@ def main() -> None:
             return real_display(name, value, *args, **kwargs)
 
         gui_logger.display = display
+        # The person's records, as [kind, name, value].
+        recorded: list[list[str]] = []
+        for kind in ('text_input', 'button'):
+            real = getattr(gui_logger, kind)
+
+            def record(name, *args, real=real, kind=kind, **kwargs):
+                recorded.append([kind, name, *(str(a) for a in args)])
+                return real(name, *args, **kwargs)
+
+            setattr(gui_logger, kind, record)
 
         def objective_shown() -> str | None:
             return next((v for n, v in reversed(displayed) if n == 'OBJECTIVE'), None)
@@ -191,11 +201,14 @@ def main() -> None:
             'box': panel._z_box.text(),
         }
 
+        from PySide6.QtTest import QTest
+
         def type_into(box, text: str) -> None:
+            """Click in, replace what the box holds with ``text`` as typed, press Enter."""
             box.setFocus()
-            box.setText(text)
-            box.setModified(True)
-            box.editingFinished.emit()
+            box.selectAll()
+            QTest.keyClicks(box, text)
+            QTest.keyClick(box, Qt.Key.Key_Return)
             # The drive's presses are widget-level, which the window's input count
             # never sees; a person's next action is a new input, so the edit ends one.
             advance_input()
@@ -210,6 +223,30 @@ def main() -> None:
             'box': panel._z_box.text(),
             'slider': panel._z_slider.value(),
         }
+
+        # Enter on the box as it shows Z: a commit, Kivy's CommitInput's, to where it is.
+        records_before = len(recorded)
+        shown_z = panel._z_box.text()
+        panel._z_box.setFocus()
+        QTest.keyClick(panel._z_box, Qt.Key.Key_Return)
+        settle()
+        report['enter_unedited_z'] = {
+            'shown': shown_z,
+            'records': recorded[records_before:],
+            'focus_left': not panel._z_box.hasFocus(),
+        }
+
+        # '-' and Enter: no number, so nothing moves; the box shows Z again at once,
+        # and both what was typed and what the box went back to are recorded.
+        records_before = len(recorded)
+        z_held = at('Z')
+        type_into(panel._z_box, '-')
+        report['unread_z'] = {
+            'box_at_once': panel._z_box.text(),
+            'records': recorded[records_before:],
+        }
+        settle()
+        report['unread_z']['moved'] = at('Z') != z_held
 
         # A typed Z past the travel: the API refuses, the panel reports it and
         # shows where Z is.
@@ -270,14 +307,27 @@ def main() -> None:
             'boxes': [panel._x_box.text(), panel._y_box.text()],
         }
 
-        # A typed X: the stage goes to that plate X.
+        # A typed X: the stage goes to that plate X, recorded as Kivy records it.
+        records_before = len(recorded)
         type_into(panel._x_box, '30')
         pump_until(
             lambda: at_plate() is not None and abs(at_plate().x_mm - 30) < 0.05 and idle(), 30
         )
         panel._x_box.clearFocus()
         settle()
-        report['typed_x'] = {'at': at_plate().x_mm, 'box': panel._x_box.text()}
+        report['typed_x'] = {
+            'at': at_plate().x_mm,
+            'box': panel._x_box.text(),
+            'records': recorded[records_before:],
+        }
+
+        # '-' and Enter in X: refused, put back at once, both recorded.
+        records_before = len(recorded)
+        type_into(panel._x_box, '-')
+        report['unread_x'] = {
+            'box_at_once': panel._x_box.text(),
+            'records': recorded[records_before:],
+        }
 
         def button_in(group, text: str):
             return next(b for b in group.findChildren(QPushButton) if b.text() == text)
