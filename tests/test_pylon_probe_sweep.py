@@ -197,7 +197,7 @@ def test_sensor_max_on_a_scope_that_knows_no_largest_frame_exits_cleanly(capsys)
     with pytest.raises(SystemExit) as excinfo:
         _resolve_resolutions(['sensor-max'], None)
     assert excinfo.value.code == 2
-    assert 'frame_max is None' in capsys.readouterr().err
+    assert 'max_frame is None' in capsys.readouterr().err
 
 
 class TestDetectTransport:
@@ -228,7 +228,7 @@ def test_a_cell_sets_the_image_mode_and_frame_as_lvp_does(sim_scope):
     """The image mode reaches the camera as the pixel format LVP captures it
     in, and the frame as LVP frames it; a knob this camera does not offer is
     the cell's record (FAILED, not offered), not an abort."""
-    largest = sim_scope.capabilities.camera_limits.frame_max
+    largest = sim_scope.capabilities.camera_limits.max_frame
     cell = {
         'image_mode': '12bit_scientific',
         'resolution': (largest.width, largest.height),
@@ -255,7 +255,7 @@ def test_a_frame_past_the_largest_is_set_at_it_and_the_cell_records_what_was_del
 ):
     """The scope sets a side past its largest frame at it (and tells it), so
     the cell's record is the frame delivered, not a refusal."""
-    largest = sim_scope.capabilities.camera_limits.frame_max
+    largest = sim_scope.capabilities.camera_limits.max_frame
     cell = {'image_mode': '8bit', 'resolution': (largest.width + 2, largest.height)}
 
     log = _apply_cell(sim_scope, 'unknown', cell)

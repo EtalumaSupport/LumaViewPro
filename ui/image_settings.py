@@ -351,12 +351,12 @@ class ImageSettings(BoxLayout):
         shown = channel_controls[0]
         ctx = _app_ctx.ctx
         limits = ctx.scope.camera.known_setting_limits
-        exposure_max = None if limits is None else limits.exposure_max_ms
+        exposure_max = None if limits is None else limits.max_exposure_ms
         gui_logger.display(
             'CAMERA_CONTROLS',
             f'camera={shown.camera_connected} led_board={shown.led_controller_support} '
             f'autogain={shown.camera_autogain_support} '
-            f'gain_max={None if limits is None else limits.gain_max_db} '
+            f'gain_max={None if limits is None else limits.max_gain_db} '
             f'exposure_max={exposure_max}',
         )
         self.reconcile_channels_to_camera_caps()

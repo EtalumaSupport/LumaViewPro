@@ -1060,9 +1060,9 @@ def camera_max_gain_for_ui(limits: 'CameraSettingLimits | None') -> float | None
     driver's own short-circuit tolerance, so it cannot produce a request the
     camera treats as a change.
     """
-    if limits is None or limits.gain_max_db is None:
+    if limits is None or limits.max_gain_db is None:
         return None
-    return round(limits.gain_max_db, common_utils.max_decimal_precision('gain'))
+    return round(limits.max_gain_db, common_utils.max_decimal_precision('gain'))
 
 
 # The manual ceilings are each channel's catalogue record's

@@ -90,7 +90,7 @@ def test_a_stack_refusal_names_five_steps_in_protocol_order():
 
 
 def test_a_run_clamp_names_five_steps_then_the_rest(scope):
-    maximum = scope.camera.setting_limits.gain_max_db
+    maximum = scope.camera.setting_limits.max_gain_db
     proto = _make_multi_step_protocol(
         [{'name': f'Step {n}', 'gain_db': maximum + 10.0, 'well': f'A{n}'} for n in range(1, 9)]
     ).copy_for_execution()

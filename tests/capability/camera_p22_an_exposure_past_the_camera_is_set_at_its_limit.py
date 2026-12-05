@@ -37,9 +37,9 @@ EXPOSURE_TOLERANCE_MS = 0.05
 
 def body(session):
     scope = session.scope
-    maximum = scope.camera.setting_limits.exposure_max_ms
+    maximum = scope.camera.setting_limits.max_exposure_ms
     figure('camera_model', scope.capabilities.camera_model)
-    figure('exposure_max_ms', maximum)
+    figure('max_exposure_ms', maximum)
     check(
         'the camera publishes an exposure maximum below the typed value',
         maximum is not None and maximum < TYPED_MS,

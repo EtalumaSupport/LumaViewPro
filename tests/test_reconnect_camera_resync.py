@@ -79,7 +79,7 @@ class TestCapResolvers:
     """The single UI-facing gain cap resolver answers the camera's cap, or none."""
 
     def test_gain_returns_live_cap_when_present(self):
-        imaging = SimpleNamespace(gain_max_db=24.0)
+        imaging = SimpleNamespace(max_gain_db=24.0)
         assert camera_max_gain_for_ui(imaging) == 24.0
 
     def test_with_no_camera_there_is_no_gain_maximum(self):

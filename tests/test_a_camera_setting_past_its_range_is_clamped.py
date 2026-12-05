@@ -30,7 +30,7 @@ def _clamp_notices(centre_posts):
 
 def test_a_gain_above_the_maximum_is_set_at_it_and_told(sim_camera, centre_posts):
     camera, cam = sim_camera
-    maximum = camera.setting_limits.gain_max_db
+    maximum = camera.setting_limits.max_gain_db
 
     assert camera.set_gain_db(maximum + 5.0) == pytest.approx(maximum)
 
@@ -45,7 +45,7 @@ def test_a_gain_below_a_declared_floor_is_raised_to_it_and_told(
     sim_camera, centre_posts, monkeypatch
 ):
     camera, cam = sim_camera
-    set_camera_limits(monkeypatch, camera._scope, gain_min_db=2.0)
+    set_camera_limits(monkeypatch, camera._scope, min_gain_db=2.0)
 
     assert camera.set_gain_db(1.0) == pytest.approx(2.0)
 
@@ -57,7 +57,7 @@ def test_a_gain_below_a_declared_floor_is_raised_to_it_and_told(
 
 def test_an_exposure_above_the_maximum_is_set_at_it_and_told(sim_camera, centre_posts):
     camera, cam = sim_camera
-    maximum = camera.setting_limits.exposure_max_ms
+    maximum = camera.setting_limits.max_exposure_ms
 
     assert camera.set_exposure_ms(maximum * 3) == pytest.approx(maximum)
 
@@ -69,7 +69,7 @@ def test_an_exposure_above_the_maximum_is_set_at_it_and_told(sim_camera, centre_
 
 def test_an_exposure_under_the_floor_is_raised_to_it_and_told(sim_camera, centre_posts):
     camera, cam = sim_camera
-    floor = camera.setting_limits.exposure_min_ms
+    floor = camera.setting_limits.min_exposure_ms
     assert floor is not None and floor > 0.001, 'the test needs a camera with a floor'
 
     assert camera.set_exposure_ms(0.001) == pytest.approx(floor)
@@ -85,7 +85,7 @@ def test_an_undeclared_floor_narrows_nothing(sim_camera, centre_posts, monkeypat
     and nothing is told."""
     camera, cam = sim_camera
     monkeypatch.setattr(cam, '_EXPOSURE_FLOOR_MS', dict.fromkeys(cam._EXPOSURE_FLOOR_MS))
-    set_camera_limits(monkeypatch, camera._scope, exposure_min_ms=None)
+    set_camera_limits(monkeypatch, camera._scope, min_exposure_ms=None)
 
     camera.set_exposure_ms(0.001)
 
@@ -95,7 +95,7 @@ def test_an_undeclared_floor_narrows_nothing(sim_camera, centre_posts, monkeypat
 
 def test_a_value_in_range_is_applied_and_nothing_is_told(sim_camera, centre_posts):
     camera, _cam = sim_camera
-    maximum = camera.setting_limits.gain_max_db
+    maximum = camera.setting_limits.max_gain_db
 
     assert camera.set_gain_db(maximum) == pytest.approx(maximum)
 
@@ -109,18 +109,18 @@ def test_the_layer_apply_clamps_both_values_in_one_notice(sim_scope, centre_post
     camera = sim_scope.camera
     limits = camera.setting_limits
 
-    in_effect = camera.apply(limits.gain_max_db + 5.0, limits.exposure_max_ms * 3, channel='BF')
+    in_effect = camera.apply(limits.max_gain_db + 5.0, limits.max_exposure_ms * 3, channel='BF')
 
     assert in_effect == CameraSettingsInEffect(
-        gain_db=pytest.approx(limits.gain_max_db),
-        exposure_ms=pytest.approx(limits.exposure_max_ms),
+        gain_db=pytest.approx(limits.max_gain_db),
+        exposure_ms=pytest.approx(limits.max_exposure_ms),
     )
     assert _clamp_notices(centre_posts) == [
         str(
             ValueClampedNotice(
                 [
-                    ('camera', 'gain_db', limits.gain_max_db + 5.0, limits.gain_max_db),
-                    ('camera', 'exposure_ms', limits.exposure_max_ms * 3, limits.exposure_max_ms),
+                    ('camera', 'gain_db', limits.max_gain_db + 5.0, limits.max_gain_db),
+                    ('camera', 'exposure_ms', limits.max_exposure_ms * 3, limits.max_exposure_ms),
                 ]
             )
         )
@@ -189,7 +189,7 @@ def test_a_clamped_value_the_camera_took_but_could_not_read_back_is_told(
     # the value in effect is not known: the clamp was still sent, and is told.
     camera = sim_scope.camera
     limits = camera.setting_limits
-    maximum = limits.gain_max_db if node == 'gain' else limits.exposure_max_ms
+    maximum = limits.max_gain_db if node == 'gain' else limits.max_exposure_ms
     asked = maximum + past if node == 'gain' else maximum * past
     sim_scope.simulation.refuse_camera_write(node, 'unreported')
     sim_scope.simulation.refuse_camera_read(node, 'failed')

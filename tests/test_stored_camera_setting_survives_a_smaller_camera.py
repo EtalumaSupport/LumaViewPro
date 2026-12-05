@@ -43,7 +43,7 @@ def _func(path: pathlib.Path, name: str) -> ast.FunctionDef:
 @pytest.fixture
 def camera(sim_scope, monkeypatch):
     """The simulated scope's camera API, its camera declaring smaller caps."""
-    set_camera_limits(monkeypatch, sim_scope, gain_max_db=20.0, exposure_max_ms=200.0)
+    set_camera_limits(monkeypatch, sim_scope, max_gain_db=20.0, max_exposure_ms=200.0)
     return sim_scope.camera
 
 
@@ -65,9 +65,9 @@ class TestTheApiDecidesWhatAStoredValueApplies:
     ):
         # The simulated camera declares the dart's 14 us floor; a gain floor
         # above 0 dB is stated, as a body with one would report it.
-        set_camera_limits(monkeypatch, sim_scope, gain_min_db=2.0)
+        set_camera_limits(monkeypatch, sim_scope, min_gain_db=2.0)
         camera = sim_scope.camera
-        floor_ms = sim_scope.camera.setting_limits.exposure_min_ms
+        floor_ms = sim_scope.camera.setting_limits.min_exposure_ms
         assert floor_ms is not None and floor_ms > 0.005, 'the test needs a camera with a floor'
         exposure = camera.applied_exposure_ms_for(0.005)
         assert (exposure.stored_ms, exposure.applied_ms, exposure.capped) == (0.005, floor_ms, True)

@@ -76,7 +76,7 @@ def test_a_value_its_setter_refuses_is_refused_before_anything_is_written(sim_ca
 
 def test_a_gain_past_the_range_is_restored_at_its_end_and_told_unasked(sim_camera, centre_posts):
     camera, cam = sim_camera
-    maximum = camera.setting_limits.gain_max_db
+    maximum = camera.setting_limits.max_gain_db
 
     camera.restore_camera_state({'tag': 'test', 'gain_db': maximum + 500.0})
 
@@ -92,7 +92,7 @@ def test_a_frame_past_the_range_is_restored_at_its_end_and_told_unasked(
     sim_scope, sim_camera, centre_posts
 ):
     camera, cam = sim_camera
-    maximum = sim_scope.capabilities.camera_limits.frame_max
+    maximum = sim_scope.capabilities.camera_limits.max_frame
     factor = cam.get_binning_size()
 
     camera.restore_camera_state({'tag': 'test', 'frame_size': {'width': 99999, 'height': 99999}})

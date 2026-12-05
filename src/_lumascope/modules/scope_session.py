@@ -2766,7 +2766,7 @@ class ScopeSession:
         lit = record is not None and bool(record.led_addresses)
         return config_helpers.channel_slider_maxima(
             channel,
-            exposure_cap_ms=None if limits is None else limits.exposure_max_ms,
+            exposure_cap_ms=None if limits is None else limits.max_exposure_ms,
             illumination_cap_ma=capabilities.led_max_ma if lit else None,
             gain_limits=limits,
         )
@@ -6260,8 +6260,8 @@ class ScopeSession:
             ()
             if limits is None
             else (
-                ('gain_db', limits.gain_min_db, limits.gain_max_db),
-                ('exposure_ms', limits.exposure_min_ms, limits.exposure_max_ms),
+                ('gain_db', limits.min_gain_db, limits.max_gain_db),
+                ('exposure_ms', limits.min_exposure_ms, limits.max_exposure_ms),
             )
         )
         led_max_ma = self.scope.capabilities.led_max_ma

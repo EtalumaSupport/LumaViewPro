@@ -304,9 +304,9 @@ class ExposureAtMaximumNotice(Notice, Exception):  # noqa: N818 -- a notice, not
     title = 'Exposure at the maximum'
     causes: ClassVar[dict[str, RefusalCause | None]] = {'exposure_at_maximum': None}
 
-    def __init__(self, ceiling_ms: float, max_gain_db: float):
+    def __init__(self, max_exposure_ms: float, max_gain_db: float):
         super().__init__(
-            f'Auto-gain reached its {_figures(ceiling_ms)} ms exposure ceiling and its '
+            f'Auto-gain reached its {_figures(max_exposure_ms)} ms exposure ceiling and its '
             f'{_figures(max_gain_db)} dB gain limit, and the scene was still too dark. '
             "Add light, or raise the channel's exposure ceiling or the auto-gain gain limit."
         )

@@ -235,6 +235,18 @@ RENAMED = [
     ),
 ]
 
+# (route, the keys from the answer's top to the record, old key, new key):
+# a renamed field of a record a GET answers.
+RENAMED_KEYS = [
+    ('scope/camera/setting_limits', (), 'gain_min_db', 'min_gain_db'),
+    ('scope/camera/setting_limits', (), 'gain_max_db', 'max_gain_db'),
+    ('scope/camera/setting_limits', (), 'analog_gain_max_db', 'max_analog_gain_db'),
+    ('scope/camera/setting_limits', (), 'exposure_min_ms', 'min_exposure_ms'),
+    ('scope/camera/setting_limits', (), 'exposure_max_ms', 'max_exposure_ms'),
+    ('scope/capabilities', ('camera_limits',), 'frame_min', 'min_frame'),
+    ('scope/capabilities', ('camera_limits',), 'frame_max', 'max_frame'),
+]
+
 
 @pytest.fixture
 def client(tmp_path):
@@ -277,4 +289,15 @@ def test_each_renamed_name_answers_and_its_old_name_is_refused(client):
         answer = _send(client, method, old_route, old)
         if answer.status_code not in (404, 422):
             wrong[f'{method} {old_route} {sorted(old)} (old)'] = (answer.status_code, answer.json())
+    assert not wrong, wrong
+
+
+def test_each_renamed_field_is_answered_under_its_new_key_only(client):
+    wrong = []
+    for route, path, old, new in RENAMED_KEYS:
+        record = _send(client, 'GET', route, {}).json()
+        for key in path:
+            record = record[key]
+        if new not in record or old in record:
+            wrong.append(f'{route} {"/".join(path)}: {old} -> {new}, answered {sorted(record)}')
     assert not wrong, wrong

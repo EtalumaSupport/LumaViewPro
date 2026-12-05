@@ -145,7 +145,7 @@ def _resolve_resolutions(spec: list[str], largest: tuple[int, int] | None):
 
     Tokens:
       - 'sensor-max'   -> ``largest``, the largest frame the scope delivers
-                          (``capabilities.camera_limits.frame_max``)
+                          (``capabilities.camera_limits.max_frame``)
       - integer N      -> (N, N)
       - WxH            -> (W, H)
 
@@ -163,7 +163,7 @@ def _resolve_resolutions(spec: list[str], largest: tuple[int, int] | None):
             if largest is None:
                 print(
                     'ERROR: --resolutions sensor-max, but this scope knows no largest frame '
-                    '(capabilities.camera_limits.frame_max is None). Name the frame as WxH.',
+                    '(capabilities.camera_limits.max_frame is None). Name the frame as WxH.',
                     file=sys.stderr,
                 )
                 sys.exit(2)
@@ -533,8 +533,8 @@ def _sweep(scope, args) -> None:
     transport = _detect_transport(scope)
     limits = scope.capabilities.camera_limits
     largest = None
-    if limits is not None and limits.frame_max is not None:
-        largest = (limits.frame_max.width, limits.frame_max.height)
+    if limits is not None and limits.max_frame is not None:
+        largest = (limits.max_frame.width, limits.max_frame.height)
 
     print(
         f'Camera: model={scope.capabilities.camera_model!r} '

@@ -28,12 +28,12 @@ from tests.test_a_command_for_absent_motion_hardware_is_refused import (
 def test_each_maximum_is_the_parts_cap_narrowed_to_the_layers_ceiling(make_session):
     session = make_session('LS850')
     caps = session.scope.capabilities
-    camera_ms, board_ma = session.scope.camera.setting_limits.exposure_max_ms, caps.led_max_ma
+    camera_ms, board_ma = session.scope.camera.setting_limits.max_exposure_ms, caps.led_max_ma
     # The ceilings (scopes.json) sit under the simulated parts' caps for BF
     # and above them for fluorescence; luminescence has none and no LED.
     assert (camera_ms, board_ma) == (1000.0, 1000)
 
-    gain_db = session.scope.camera.setting_limits.gain_max_db
+    gain_db = session.scope.camera.setting_limits.max_gain_db
     assert gain_db == 48.0
 
     assert session.channel_slider_maxima('BF') == ChannelSliderMaxima(50.0, 50, gain_db)

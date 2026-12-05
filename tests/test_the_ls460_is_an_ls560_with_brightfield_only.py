@@ -37,7 +37,7 @@ def test_a_declared_ls460_is_an_ls560_that_lights_brightfield_alone(tmp_path):
     try:
         assert caps.led_channels == ('BF',)
         assert caps == dataclasses.replace(ls560_caps, led_channels=caps.led_channels)
-        assert (caps.axes, caps.lens_focal_length_mm, caps.camera_limits.frame_max) == (
+        assert (caps.axes, caps.lens_focal_length_mm, caps.camera_limits.max_frame) == (
             (),
             32.3,
             FrameSize(1700, 1700),

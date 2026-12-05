@@ -240,10 +240,10 @@ def nodes(session):
     # The largest frame the scope offers, beside the sensor's own size: a
     # maximum the camera reports while an offset is applied is short by it.
     limits = scope.capabilities.camera_limits
-    frame_max = None if limits is None else limits.frame_max
+    max_frame = None if limits is None else limits.max_frame
     figure(
         'the largest frame the scope offers',
-        None if frame_max is None else [frame_max.width, frame_max.height],
+        None if max_frame is None else [max_frame.width, max_frame.height],
     )
     try:
         at_connect = _reverses(scope, 'at connect')

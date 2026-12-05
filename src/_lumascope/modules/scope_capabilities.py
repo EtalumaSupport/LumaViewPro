@@ -220,7 +220,7 @@ class StageDistance:
     dy_um: float
 
 
-@api_fields('frame_min', 'frame_max')
+@api_fields('min_frame', 'max_frame')
 @dataclass(frozen=True)
 class CameraLimits:
     """The frames the attached camera takes, read once at connect.
@@ -230,10 +230,10 @@ class CameraLimits:
     is None, and that end is not held.
 
     Attributes:
-        frame_min: The smallest frame the camera delivers: its profile's
+        min_frame: The smallest frame the camera delivers: its profile's
             alignment (``set_frame_size`` crops a larger hardware window
             back to it).
-        frame_max: The largest frame the scope delivers, unbinned: the
+        max_frame: The largest frame the scope delivers, unbinned: the
             smallest of the camera profile's sensor size, what the camera
             reports at connect (times its binning then), and the model's
             largest frame (a lens that images less than the sensor), each
@@ -241,8 +241,8 @@ class CameraLimits:
             it by the binning in force.
     """
 
-    frame_min: FrameSize | None
-    frame_max: FrameSize | None
+    min_frame: FrameSize | None
+    max_frame: FrameSize | None
 
 
 def _unbinned(reported: tuple[int, int] | None, binning: object) -> tuple[int, int] | None:
@@ -375,7 +375,7 @@ class ScopeCapabilities:
             dB, as the camera's profile documents it; None when it documents
             none or with no camera. The analog maximum in force, which
             counts a camera with no digital stage, is
-            ``scope.camera.setting_limits.analog_gain_max_db``.
+            ``scope.camera.setting_limits.max_analog_gain_db``.
         camera_gain_has_digital: True when the camera's profile documents
             a digital gain stage above its analog one; False with none, or
             with no camera.
@@ -627,8 +627,8 @@ class ScopeCapabilities:
             )
             if camera.active:
                 camera_limits = CameraLimits(
-                    frame_min=smallest,
-                    frame_max=FrameSize(*camera_max_frame_size) if camera_max_frame_size else None,
+                    min_frame=smallest,
+                    max_frame=FrameSize(*camera_max_frame_size) if camera_max_frame_size else None,
                 )
             camera_is_color = bool(getattr(camera, 'is_color_native', False))
             buffer_bit_depth = int(getattr(camera, 'native_bit_depth', 16))

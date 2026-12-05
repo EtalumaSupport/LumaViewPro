@@ -42,9 +42,9 @@ def test_a_camera_binned_at_connect_records_the_sensors_frame(camera):
 
     at_2x = _capabilities(camera)
 
-    assert at_2x.camera_limits.frame_max == at_1x.camera_limits.frame_max
-    assert at_2x.camera_limits.frame_max == at_1x.camera_limits.frame_max
-    assert at_1x.camera_limits.frame_max == FrameSize(*SimulatedCamera._SENSOR.values())
+    assert at_2x.camera_limits.max_frame == at_1x.camera_limits.max_frame
+    assert at_2x.camera_limits.max_frame == at_1x.camera_limits.max_frame
+    assert at_1x.camera_limits.max_frame == FrameSize(*SimulatedCamera._SENSOR.values())
 
 
 def test_a_failed_binning_read_does_not_shrink_the_frame(camera, monkeypatch):
@@ -59,7 +59,7 @@ def test_a_failed_binning_read_does_not_shrink_the_frame(camera, monkeypatch):
 
     limits = _capabilities(camera).camera_limits
 
-    assert limits.frame_max == at_1x.camera_limits.frame_max
+    assert limits.max_frame == at_1x.camera_limits.max_frame
 
 
 def test_no_camera_connected_has_no_limits(camera):

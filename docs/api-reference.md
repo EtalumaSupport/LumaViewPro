@@ -9266,9 +9266,9 @@ The result of locking an auto-gain arm.
 
 **Fields**
 
-- <a id="AutoGainLock.ceiling_ms"></a>`ceiling_ms`: `float | None = None` -- The exposure ceiling the camera was armed with, in ms, the arm's `max_exposure_ms` within the camera's range; None when the arm had none.
 - <a id="AutoGainLock.exposure_ms"></a>`exposure_ms`: `float | None = None` -- The exposure the auto loop reached, in ms, written back as the manual exposure; None when `state` is None or `FAILED`.
 - <a id="AutoGainLock.gain_db"></a>`gain_db`: `float | None = None` -- The gain the auto loop reached, in dB, written back as the manual gain; None exactly when `exposure_ms` is.
+- <a id="AutoGainLock.max_exposure_ms"></a>`max_exposure_ms`: `float | None = None` -- The exposure ceiling the camera was armed with, in ms: `settings.max_exposure_ms` held to the camera's range, so it differs from the stored value when the camera cannot reach it; None when the arm had none.
 - <a id="AutoGainLock.settings"></a>`settings`: `AutoGainSettings | None = None` -- The auto-gain settings the arm was armed with, used to re-arm it; None when no arm was recorded.
 - <a id="AutoGainLock.state"></a>`state`: `AutoGainConvergence | None` -- Where the arm landed; None when no arm was recorded, so nothing was locked and nothing was written to the camera.
 - <a id="AutoGainLock.stored_exposure_ms"></a>`stored_exposure_ms`: `float | None = None` -- The exposure a caller stores as the channel's manual setting after the lock: `exposure_ms` raised to the arm's `min_exposure_ms`, so a stored setting never makes near-black captures of ordinary scenes; `exposure_ms` keeps what the camera reached. None when `exposure_ms` is.
@@ -9428,8 +9428,8 @@ is None, and that end is not held.
 
 **Fields**
 
-- <a id="CameraLimits.frame_max"></a>`frame_max`: `FrameSize | None` -- The largest frame the scope delivers, unbinned: the smallest of the camera profile's sensor size, what the camera reports at connect (times its binning then), and the model's largest frame (a lens that images less than the sensor), each where it is known; None when none is. `set_frame_size` divides it by the binning in force.
-- <a id="CameraLimits.frame_min"></a>`frame_min`: `FrameSize | None` -- The smallest frame the camera delivers: its profile's alignment (`set_frame_size` crops a larger hardware window back to it).
+- <a id="CameraLimits.max_frame"></a>`max_frame`: `FrameSize | None` -- The largest frame the scope delivers, unbinned: the smallest of the camera profile's sensor size, what the camera reports at connect (times its binning then), and the model's largest frame (a lens that images less than the sensor), each where it is known; None when none is. `set_frame_size` divides it by the binning in force.
+- <a id="CameraLimits.min_frame"></a>`min_frame`: `FrameSize | None` -- The smallest frame the camera delivers: its profile's alignment (`set_frame_size` crops a larger hardware window back to it).
 
 <a id="CameraLink"></a>
 ## `lumascope.CameraLink`
@@ -9463,11 +9463,11 @@ camera does not declare is None, and that end is not checked.
 
 **Fields**
 
-- <a id="CameraSettingLimits.analog_gain_max_db"></a>`analog_gain_max_db`: `float | None` -- The most gain before a digital stage, in dB, past which the camera multiplies digitized values and the noise with the signal: the analog maximum the camera's profile documents, or, for a camera whose profile states no digital stage, its gain maximum (all its gain is analog); None for a camera with a digital stage and no documented split.
-- <a id="CameraSettingLimits.exposure_max_ms"></a>`exposure_max_ms`: `float | None` -- The longest exposure the camera takes, in ms.
-- <a id="CameraSettingLimits.exposure_min_ms"></a>`exposure_min_ms`: `float | None` -- The shortest exposure the camera takes, in ms.
-- <a id="CameraSettingLimits.gain_max_db"></a>`gain_max_db`: `float | None` -- The most gain the camera applies, digital stage included, in dB.
-- <a id="CameraSettingLimits.gain_min_db"></a>`gain_min_db`: `float | None` -- The least gain the camera takes, in dB.
+- <a id="CameraSettingLimits.max_analog_gain_db"></a>`max_analog_gain_db`: `float | None` -- The most gain before a digital stage, in dB, past which the camera multiplies digitized values and the noise with the signal: the analog maximum the camera's profile documents, or, for a camera whose profile states no digital stage, its gain maximum (all its gain is analog); None for a camera with a digital stage and no documented split.
+- <a id="CameraSettingLimits.max_exposure_ms"></a>`max_exposure_ms`: `float | None` -- The longest exposure the camera takes, in ms.
+- <a id="CameraSettingLimits.max_gain_db"></a>`max_gain_db`: `float | None` -- The most gain the camera applies, digital stage included, in dB.
+- <a id="CameraSettingLimits.min_exposure_ms"></a>`min_exposure_ms`: `float | None` -- The shortest exposure the camera takes, in ms.
+- <a id="CameraSettingLimits.min_gain_db"></a>`min_gain_db`: `float | None` -- The least gain the camera takes, in dB.
 
 <a id="CaptureTally"></a>
 ## `lumascope.CaptureTally`
@@ -10199,7 +10199,7 @@ The frames a source's changes wait, and where the count came from.
 
 A record ([`to_dict()`](#to_dict)).  
 Returned by: [`CameraAPI.frame_at_binning`](#CameraAPI.frame_at_binning), [`CameraAPI.frame_size`](#CameraAPI.frame_size), [`CameraAPI.pixel_alignment`](#CameraAPI.pixel_alignment), [`CameraAPI.read_frame_size`](#CameraAPI.read_frame_size), [`CameraAPI.set_binning`](#CameraAPI.set_binning), [`CameraAPI.set_frame_size`](#CameraAPI.set_frame_size).  
-Held in: [`CameraLimits.frame_max`](#CameraLimits.frame_max), [`CameraLimits.frame_min`](#CameraLimits.frame_min), [`ScopeModel.max_frame`](#ScopeModel.max_frame).
+Held in: [`CameraLimits.max_frame`](#CameraLimits.max_frame), [`CameraLimits.min_frame`](#CameraLimits.min_frame), [`ScopeModel.max_frame`](#ScopeModel.max_frame).
 
 A frame's size, in pixels.
 

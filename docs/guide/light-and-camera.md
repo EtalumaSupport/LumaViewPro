@@ -111,7 +111,7 @@ print(scope.capabilities.camera_limits)     # the frame limits, read once at con
 
 ```python
 gain = scope.camera.set_gain_db(999.0)      # past the range: set at its end, and told
-assert gain == scope.camera.setting_limits.gain_max_db
+assert gain == scope.camera.setting_limits.max_gain_db
 ```
 
 ```python raises=ArgumentRefusedError:out_of_range
@@ -183,10 +183,10 @@ range. Every saved file records it.
 
 **Geometry and image mode.** `set_binning(size)` and
 `set_frame_size(width, height)` answer the `FrameSize` the camera delivers.
-A side below `camera_limits.frame_min` (the smallest frame the camera
+A side below `camera_limits.min_frame` (the smallest frame the camera
 delivers, 2 x 2 on every camera) is set at that limit and reported
 (`'value_clamped'`). So is a side above the largest frame at the binning in
-effect (`camera_limits.frame_max`, the unbinned maximum, divided by the
+effect (`camera_limits.max_frame`, the unbinned maximum, divided by the
 binning). The frame is floored to even sides, and a side of 0 or below is
 refused `'out_of_range'`.
 `frame_at_binning(size)` answers the `FrameSize` `set_binning(size)` will ask

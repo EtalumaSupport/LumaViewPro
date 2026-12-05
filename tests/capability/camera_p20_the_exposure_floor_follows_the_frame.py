@@ -51,7 +51,7 @@ def _differs(value, other):
 
 def _step(scope, label, rows):
     cam = scope.camera
-    floor = cam.setting_limits.exposure_min_ms
+    floor = cam.setting_limits.min_exposure_ms
     taken = cam.set_exposure_ms(floor) if floor is not None else None
     row = {
         'binning': cam.read_binning(),
@@ -87,13 +87,13 @@ def _measure(session):
     _step(scope, 'S0_as_brought_up', rows)
 
     cam.set_binning(1)
-    largest = limits.frame_max
+    largest = limits.max_frame
     check('the scope publishes its largest frame', largest is not None)
     if largest is not None:
         cam.set_frame_size(largest.width, largest.height)
         _step(scope, 'S1_binning_1_largest_frame', rows)
 
-    smallest = limits.frame_min
+    smallest = limits.min_frame
     if smallest is None:
         void(
             'S2: the scope publishes its smallest frame',
@@ -126,7 +126,7 @@ def _measure(session):
         {
             'before_ms': held_before,
             'after_ms': cam.read_exposure_ms(),
-            'floor_after_ms': cam.setting_limits.exposure_min_ms,
+            'floor_after_ms': cam.setting_limits.min_exposure_ms,
         },
     )
     _step(scope, f'S4_{other_mode.value}', rows)

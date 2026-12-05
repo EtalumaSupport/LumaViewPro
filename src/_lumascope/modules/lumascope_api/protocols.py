@@ -1415,12 +1415,12 @@ class ProtocolsAPI:
         return protocol.hold_steps_to(
             {
                 'gain_db': (
-                    limits.gain_min_db if limits else None,
-                    limits.gain_max_db if limits else None,
+                    limits.min_gain_db if limits else None,
+                    limits.max_gain_db if limits else None,
                 ),
                 'exposure_ms': (
-                    limits.exposure_min_ms if limits else None,
-                    limits.exposure_max_ms if limits else None,
+                    limits.min_exposure_ms if limits else None,
+                    limits.max_exposure_ms if limits else None,
                 ),
                 'illumination_ma': (None, self._scope.capabilities.led_max_ma),
                 'sum': (None, SUM_COUNT_RANGE[1]),

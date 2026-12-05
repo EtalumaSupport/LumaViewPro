@@ -16,7 +16,7 @@ s, live = _common.make_session()
 im_camera = s.scope.camera
 try:
     caps = s.scope.capabilities
-    native = caps.camera_limits.frame_max
+    native = caps.camera_limits.max_frame
     print('largest frame         :', native)
     print('available binning     :', caps.camera_binning_sizes)
     print('supported pix formats :', caps.camera_pixel_formats)
@@ -39,7 +39,7 @@ try:
     # --- frame size, OUT OF RANGE (the 13414 shape) ----------------------
     from _lumascope.modules.exceptions import CameraSettingUnsupportedError
 
-    largest = s.scope.capabilities.camera_limits.frame_max
+    largest = s.scope.capabilities.camera_limits.max_frame
     out = im_camera.set_frame_size(13414, 13414)
     print('set_frame_size(13414,13414) RETURNED:', out)
     _common.check(
