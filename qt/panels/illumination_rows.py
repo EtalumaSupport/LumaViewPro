@@ -148,6 +148,10 @@ class ValueRow(QWidget):
             self._box.setText('' if value is None else self._text_of(value))
             self._box.setModified(False)
 
+    def set_track(self, colour: tuple[float, float, float]) -> None:
+        """Draw the slider's value track in ``colour``, as Kivy's in its channel's."""
+        self._slider.set_track(colour)
+
     def set_tooltip(self, text: str) -> None:
         for widget in (self._label, self._slider, self._box):
             widget.setToolTip(text)

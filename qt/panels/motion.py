@@ -285,7 +285,13 @@ class MotionPanel(Panel):
         group = QGroupBox('Focus (Z)')
         row = QHBoxLayout(group)
 
-        self._z_slider = ArmedSlider(Qt.Orientation.Vertical)
+        # Kivy's Z slider: a cyan track and the objective for a handle.
+        self._z_slider = ArmedSlider(
+            Qt.Orientation.Vertical,
+            track=(51 / 255, 181 / 255, 229 / 255),
+            cursor='objective',
+            cursor_size=(30, 40),
+        )
         self._z_slider.setMinimumHeight(140)
         # The travel is display: a move past it is the API's refusal,
         # whatever the slider offers.

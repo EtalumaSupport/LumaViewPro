@@ -156,3 +156,33 @@ def test_a_row_writes_once_for_each_wheel_notch(app, live):
         assert written == [(2.5, Gesture.SLIDER), (5.0, Gesture.SLIDER)]
     finally:
         row.close()
+
+
+@pytest.mark.parametrize('orientation', [Qt.Orientation.Horizontal, Qt.Orientation.Vertical])
+def test_the_track_from_the_minimum_to_the_handle_is_drawn_in_its_colour(app, orientation):
+    """Kivy's value track: the minimum's side in the slider's colour, the rest not; vertical's minimum is its foot."""
+    slider = ArmedSlider(orientation, track=(1.0, 0.0, 0.0))
+    slider.setRange(0, 100)
+    slider.setValue(50)
+    slider.resize(300, 60) if orientation == Qt.Orientation.Horizontal else slider.resize(60, 300)
+    slider.show()
+    QTest.qWaitForWindowExposed(slider)
+    try:
+        image = slider.grab().toImage()
+        middle = 30
+        if orientation == Qt.Orientation.Horizontal:
+            value_side, other_side = image.pixelColor(40, middle), image.pixelColor(260, middle)
+        else:
+            value_side, other_side = image.pixelColor(middle, 260), image.pixelColor(middle, 40)
+        assert (value_side.red(), value_side.green(), value_side.blue()) == (255, 0, 0)
+        assert (other_side.red(), other_side.green(), other_side.blue()) != (255, 0, 0)
+        slider.set_track((0.0, 0.0, 1.0))
+        image = slider.grab().toImage()
+        repainted = (
+            image.pixelColor(40, middle)
+            if orientation == Qt.Orientation.Horizontal
+            else image.pixelColor(middle, 260)
+        )
+        assert (repainted.red(), repainted.green(), repainted.blue()) == (0, 0, 255)
+    finally:
+        slider.close()

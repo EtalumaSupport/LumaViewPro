@@ -604,6 +604,8 @@ class IlluminationPanel(Panel):
         chrome = _lightened(shown.colour)
         for heading in self._headings:
             heading.tint(chrome)
+        for _spec, row in self._rows.values():
+            row.set_track(chrome)
         self._light_box.setVisible(_lit_by_an_led(shown))
         if self._led_tint != chrome:
             self._led_tint = chrome
