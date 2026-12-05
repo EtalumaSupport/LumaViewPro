@@ -27,11 +27,11 @@ from PySide6.QtWidgets import (  # noqa: E402
     QApplication,
     QCheckBox,
     QPushButton,
-    QSlider,
     QVBoxLayout,
     QWidget,
 )
 
+from qt.armed_slider import ArmedSlider  # noqa: E402
 from qt.dispatch import install_ui_dispatcher  # noqa: E402
 from qt.tests.in_process import panel_context  # noqa: E402
 
@@ -55,7 +55,7 @@ class _Window:
         self.panel = ProtocolPanel(panel_context(session))
         self.button = QPushButton('Pressed')
         self.check = QCheckBox('Checked')
-        self.slider = QSlider(Qt.Orientation.Horizontal)
+        self.slider = ArmedSlider(Qt.Orientation.Horizontal)
         self.slider.setValue(50)  # its handle at its centre, where the press lands
         for widget in (self.button, self.check, self.slider):
             layout.addWidget(widget)

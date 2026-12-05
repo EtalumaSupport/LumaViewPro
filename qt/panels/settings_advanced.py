@@ -32,7 +32,6 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
-    QSlider,
     QVBoxLayout,
     QWidget,
 )
@@ -46,6 +45,7 @@ from _lumascope.modules.settings_paths import (
     VIDEO_MAX_FPS_LIMIT,
 )
 from _lumascope.modules.ui_queue import schedule_ui_latest
+from qt.armed_slider import ArmedSlider
 from qt.panels.settings_controls import (
     GENERAL_ROWS,
     PROTOCOL_ROWS,
@@ -70,7 +70,7 @@ class _CapSlider(QWidget):
         self.limit = limit
         row = QHBoxLayout(self)
         row.setContentsMargins(0, 0, 0, 0)
-        self.slider = QSlider(Qt.Orientation.Horizontal)
+        self.slider = ArmedSlider(Qt.Orientation.Horizontal)
         self.slider.setRange(1, limit + 1)
         self.value_label = QLabel()
         self.value_label.setMinimumWidth(32)
@@ -139,9 +139,9 @@ class AdvancedSettingsDialog(QDialog):
         accel = QWidget()
         accel_row = QHBoxLayout(accel)
         accel_row.setContentsMargins(0, 0, 0, 0)
-        self._accel_slider = QSlider(Qt.Orientation.Horizontal)
+        self._accel_slider = ArmedSlider(Qt.Orientation.Horizontal)
         self._accel_slider.setRange(ACCELERATION_PCT_MIN, ACCELERATION_PCT_MAX)
-        self._accel_slider.sliderReleased.connect(self._accel_released)
+        self._accel_slider.set_by_hand.connect(self._accel_released)
         self._accel_text = QLineEdit()
         self._accel_text.setValidator(QRegularExpressionValidator(_DIGITS))
         self._accel_text.setMaximumWidth(48)
@@ -184,7 +184,7 @@ class AdvancedSettingsDialog(QDialog):
             self._lnr,
         )
         self._recording_fps = _CapSlider(VIDEO_MAX_FPS_LIMIT)
-        self._recording_fps.slider.sliderReleased.connect(
+        self._recording_fps.slider.set_by_hand.connect(
             lambda: self._cap_released(self._recording_fps, 'video.max_fps', 'RECORDING_MAX_FPS')
         )
         self._labelled(
@@ -206,7 +206,7 @@ class AdvancedSettingsDialog(QDialog):
             self._video_limit,
         )
         self._display_fps = _CapSlider(LIVE_VIEW_FPS_LIMIT)
-        self._display_fps.slider.sliderReleased.connect(
+        self._display_fps.slider.set_by_hand.connect(
             lambda: self._cap_released(self._display_fps, 'live_view_fps', 'DISPLAY_MAX_FPS')
         )
         self._labelled(
@@ -218,14 +218,14 @@ class AdvancedSettingsDialog(QDialog):
         shown = QWidget()
         shown_row = QHBoxLayout(shown)
         shown_row.setContentsMargins(0, 0, 0, 0)
-        self._capture_shown = QSlider(Qt.Orientation.Horizontal)
+        self._capture_shown = ArmedSlider(Qt.Orientation.Horizontal)
         self._capture_shown.setRange(*CAPTURE_SHOWN_S_RANGE)
         self._capture_shown_value = QLabel()
         self._capture_shown_value.setMinimumWidth(32)
         self._capture_shown.valueChanged.connect(
             lambda v: self._capture_shown_value.setText(str(v))
         )
-        self._capture_shown.sliderReleased.connect(self._capture_shown_released)
+        self._capture_shown.set_by_hand.connect(self._capture_shown_released)
         shown_row.addWidget(self._capture_shown, 1)
         shown_row.addWidget(self._capture_shown_value)
         self._labelled(

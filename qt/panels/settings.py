@@ -32,7 +32,6 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QPushButton,
-    QSlider,
     QVBoxLayout,
     QWidget,
 )
@@ -40,6 +39,7 @@ from PySide6.QtWidgets import (
 from _lumascope.modules import binning, common_utils, gui_logger, gui_request, image_mode
 from _lumascope.modules.settings_paths import JPG_QUALITY_RANGE
 from _lumascope.modules.ui_queue import schedule_ui_latest
+from qt.armed_slider import ArmedSlider
 from qt.panels import Panel, PanelContext
 from qt.panels.settings_controls import (
     IMAGE_MODE_LABELS,
@@ -242,12 +242,12 @@ class MicroscopeSettingsPanel(Panel):
         quality = QWidget()
         quality_row = QHBoxLayout(quality)
         quality_row.setContentsMargins(0, 0, 0, 0)
-        self._jpg_quality = QSlider(Qt.Orientation.Horizontal)
+        self._jpg_quality = ArmedSlider(Qt.Orientation.Horizontal)
         # The slider's travel is the store's range, for display; the store
         # judges what is written.
         self._jpg_quality.setRange(*JPG_QUALITY_RANGE)
         self._jpg_quality.valueChanged.connect(lambda v: self._jpg_quality_value.setText(str(v)))
-        self._jpg_quality.sliderReleased.connect(self._jpg_quality_released)
+        self._jpg_quality.set_by_hand.connect(self._jpg_quality_released)
         self._jpg_quality_value = QLabel()
         self._jpg_quality_value.setMinimumWidth(28)
         quality_row.addWidget(self._jpg_quality, 1)

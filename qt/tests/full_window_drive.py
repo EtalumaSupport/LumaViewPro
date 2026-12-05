@@ -148,7 +148,9 @@ def _scenario(host, report: dict):
     counting = panels['Post Processing'].object_analysis
     window.select_panel('Post Processing')
     panels['Post Processing'].tools.choose('Object Analysis')
+    # Set as a person lets go of it: the slider's write signal.
     counting._threshold.setValue(35)
+    counting._threshold.set_by_hand.emit()
     press(counting, 'Last saved')
     press(counting, 'Count folder')
     yield (lambda: bool(counting.work.said()), 120)

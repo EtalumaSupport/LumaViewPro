@@ -32,7 +32,6 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QScrollArea,
-    QSlider,
     QVBoxLayout,
     QWidget,
 )
@@ -40,6 +39,7 @@ from PySide6.QtWidgets import (
 from _lumascope.modules import gui_logger, gui_request
 from _lumascope.modules.cell_count_method import CellCountMethod, FilterBounds
 from _lumascope.modules.ui_queue import schedule_ui_latest
+from qt.armed_slider import ArmedSlider
 from qt.panels import Panel, PanelContext
 from qt.panels.post_processing_work import BuildWork, FolderField, button, dialog_start
 
@@ -100,15 +100,14 @@ class CellCountPanel(Panel):
         )
         self._fluorescent.clicked.connect(self._fluorescent_set)
         method_form.addRow(self._fluorescent)
-        self._threshold = QSlider(Qt.Orientation.Horizontal)
+        self._threshold = ArmedSlider(Qt.Orientation.Horizontal)
         self._threshold.setRange(0, 100)
         self._threshold.setToolTip('The brightness that separates a cell from the field')
-        # Untracked: a drag changes the value once, on release; the words follow the drag.
-        self._threshold.setTracking(False)
-        self._threshold.sliderMoved.connect(
+        # The words follow the drag; the method changes once, as the person lets go.
+        self._threshold.valueChanged.connect(
             lambda value: self._threshold_words.setText(f'{value} %')
         )
-        self._threshold.valueChanged.connect(self._threshold_set)
+        self._threshold.set_by_hand.connect(lambda: self._threshold_set(self._threshold.value()))
         self._threshold_words = QLabel()
         threshold_row = QHBoxLayout()
         threshold_row.addWidget(self._threshold, 1)

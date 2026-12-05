@@ -1,0 +1,158 @@
+# Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
+"""Every slider in the window takes the wheel only once clicked, as Kivy's ``ModSlider``.
+
+Pins ``qt.armed_slider.ArmedSlider``'s contract, and ``ValueRow``'s writes
+through it:
+- unclicked, it lets the wheel through to the panel and stays where it is;
+- a click arms it, and disarms the slider armed before;
+- armed, a wheel notch moves it one step, five with Shift, and is one
+  ``set_by_hand``;
+- the pointer leaving disarms it.
+A row writes once per notch. No session: the offscreen platform carries the
+widgets.
+"""
+
+import pytest
+from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
+from PySide6.QtGui import QWheelEvent
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication, QScrollArea, QVBoxLayout, QWidget
+
+from qt.armed_slider import ArmedSlider
+from qt.panels.illumination_rows import Gesture, ValueRow
+
+
+@pytest.fixture
+def app():
+    return QApplication.instance() or QApplication(['test', '-platform', 'offscreen'])
+
+
+@pytest.fixture
+def panel(app):
+    """Two sliders in a panel taller than its scroll area, as a drawer's body."""
+    area = QScrollArea()
+    body = QWidget()
+    layout = QVBoxLayout(body)
+    first, second = ArmedSlider(), ArmedSlider()
+    for slider in (first, second):
+        slider.setRange(0, 100)
+        slider.setValue(50)
+        layout.addWidget(slider)
+    layout.addSpacing(2000)
+    area.setWidget(body)
+    area.resize(300, 200)
+    area.show()
+    QTest.qWaitForWindowExposed(area)
+    yield area, first, second
+    area.close()
+
+
+def wheel(widget, notches: float, shift: bool = False) -> bool:
+    """One wheel event over ``widget``'s centre; positive rolls away. True when the widget took it.
+
+    A real wheel's event is spontaneous, and Qt hands one a widget ignores to
+    its parent, so the panel scrolls; a test's is not, and Qt hands it on to
+    no one. Whether the slider took it is the slider's half of that contract.
+    """
+    centre = QPointF(widget.rect().center())
+    event = QWheelEvent(
+        centre,
+        QPointF(widget.mapToGlobal(centre.toPoint())),
+        QPoint(),
+        QPoint(0, round(notches * 120)),
+        Qt.MouseButton.NoButton,
+        Qt.KeyboardModifier.ShiftModifier if shift else Qt.KeyboardModifier.NoModifier,
+        Qt.ScrollPhase.NoScrollPhase,
+        False,
+    )
+    QApplication.sendEvent(widget, event)
+    return event.isAccepted()
+
+
+def click(slider) -> None:
+    """A press and let-go on the handle, which stays where it is."""
+    handle = QPoint(
+        round(
+            slider.width()
+            * (slider.value() - slider.minimum())
+            / (slider.maximum() - slider.minimum())
+        ),
+        slider.height() // 2,
+    )
+    QTest.mouseClick(slider, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, handle)
+
+
+def test_an_unclicked_slider_lets_the_wheel_through_to_the_panel(panel):
+    _area, first, _second = panel
+    sets = []
+    first.set_by_hand.connect(lambda: sets.append(first.value()))
+    assert not wheel(first, -1)
+    assert first.value() == 50
+    assert sets == []
+
+
+def test_a_clicked_slider_takes_the_wheel_a_step_a_notch_and_five_with_shift(panel):
+    _area, first, _second = panel
+    sets = []
+    first.set_by_hand.connect(lambda: sets.append(first.value()))
+    click(first)
+    assert first.armed
+    sets.clear()  # the click's own let-go
+    assert wheel(first, 1)
+    wheel(first, -1)
+    wheel(first, -1)
+    wheel(first, 1, shift=True)
+    assert sets == [51, 50, 49, 54]
+
+
+def test_a_trackpads_parts_of_a_notch_make_one_step(panel):
+    _area, first, _second = panel
+    click(first)
+    sets = []
+    first.set_by_hand.connect(lambda: sets.append(first.value()))
+    wheel(first, 0.5)
+    assert sets == []
+    wheel(first, 0.5)
+    assert sets == [51]
+
+
+def test_arming_one_slider_disarms_the_other_and_leaving_disarms(panel):
+    _area, first, second = panel
+    click(first)
+    click(second)
+    assert second.armed and not first.armed
+    assert not wheel(first, -1)
+    assert first.value() == 50
+    QApplication.sendEvent(second, QEvent(QEvent.Type.Leave))
+    assert not second.armed
+    assert not wheel(second, -1)
+    assert second.value() == 50
+
+
+def test_an_armed_slider_draws_kivys_cyan_border(panel):
+    _area, first, second = panel
+    click(first)
+    edge = first.grab().toImage().pixelColor(1, first.height() // 2)
+    plain = second.grab().toImage().pixelColor(1, second.height() // 2)
+    assert (edge.red(), edge.blue()) == pytest.approx((26, 255), abs=40)
+    assert plain != edge
+
+
+@pytest.mark.parametrize('live', [False, True])
+def test_a_row_writes_once_for_each_wheel_notch(app, live):
+    """Live or not, a notch is one write: a live row's change, any other's set_by_hand."""
+    row = ValueRow('Gain', step=0.5, decimals=1, live=live)
+    row.set_range(0, 10)
+    row.show_value(2.0)
+    row.show()
+    QTest.qWaitForWindowExposed(row)
+    try:
+        written = []
+        row.committed.connect(lambda value, gesture: written.append((value, gesture)))
+        click(row._slider)
+        written.clear()
+        wheel(row._slider, 1)
+        wheel(row._slider, 1, shift=True)
+        assert written == [(2.5, Gesture.SLIDER), (5.0, Gesture.SLIDER)]
+    finally:
+        row.close()

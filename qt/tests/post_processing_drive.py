@@ -135,6 +135,7 @@ def main() -> None:
         tools.setCurrentIndex(5)
         counting = panel.object_analysis
         counting._threshold.setValue(35)
+        counting._threshold.set_by_hand.emit()  # as a person lets go of it
         method_file = ROOT / 'method_35.json'
         from _lumascope.modules import gui_request
 
@@ -147,6 +148,7 @@ def main() -> None:
         )
         _wait_for(app, lambda: bool(saved), 30)
         counting._threshold.setValue(10)
+        counting._threshold.set_by_hand.emit()  # as a person lets go of it
         counting.load_method(method_file)
         loaded = _wait_for(app, lambda: counting.method.threshold_pct == 35, 30)
         counting.folder.set_folder(run_dir)

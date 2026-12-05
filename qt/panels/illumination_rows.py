@@ -21,7 +21,9 @@ from collections.abc import Iterator
 
 from PySide6.QtCore import QLocale, QObject, Qt, Signal
 from PySide6.QtGui import QDoubleValidator, QFocusEvent, QIntValidator, QKeyEvent
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QSlider, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QWidget
+
+from qt.armed_slider import ArmedSlider
 
 
 class Gesture(enum.StrEnum):
@@ -64,11 +66,12 @@ class ValueRow(QWidget):
     """A label, a slider and a typed box for one number.
 
     Signals:
-        committed(value, gesture): the person moved the slider (each step
-            when ``live``, else on its release or a press on its track) or typed a
-            number and pressed Enter or left the box.
+        committed(value, gesture): the person set the slider (every change
+            when ``live``, as Kivy's ``on_value``; else on letting go of it, a
+            press on its track included, and on each step of the wheel while it
+            is armed) or typed a number and pressed Enter or left the box.
         typed_unread(text): the person left the box holding no number.
-        released(): the person let go of the slider.
+        released(): the person let go of the slider or stepped it with the wheel.
     """
 
     committed = Signal(float, str)
@@ -95,9 +98,7 @@ class ValueRow(QWidget):
 
         self._label = QLabel(label)
         self._label.setMinimumWidth(72)
-        self._slider = QSlider(Qt.Orientation.Horizontal)
-        # A mouse's alone, as Kivy's slider takes no keys.
-        self._slider.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self._slider = ArmedSlider(Qt.Orientation.Horizontal)
         self._box = _TypedBox()
         self._box.setFixedWidth(72)
         self._box.setAlignment(Qt.AlignmentFlag.AlignRight)
@@ -115,7 +116,7 @@ class ValueRow(QWidget):
         layout.addWidget(self._box)
 
         self._slider.valueChanged.connect(self._slider_moved)
-        self._slider.sliderReleased.connect(self._slider_released)
+        self._slider.set_by_hand.connect(self._slider_set)
         self._box.editingFinished.connect(self._box_finished)
         self._box.left_unread.connect(self.typed_unread)
 
@@ -184,11 +185,12 @@ class ValueRow(QWidget):
         if not self._box.hasFocus():
             with signals_blocked(self._box):
                 self._box.setText(self._text_of(value))
-        # A drag that is not live writes once, on release.
-        if self._live or not self._slider.isSliderDown():
+        # A live row writes every change the person makes, as Kivy's on_value
+        # (display writes block the signal); any other writes on set_by_hand.
+        if self._live:
             self.committed.emit(value, Gesture.SLIDER)
 
-    def _slider_released(self) -> None:
+    def _slider_set(self) -> None:
         if not self._live:
             self.committed.emit(self._value_at(self._slider.value()), Gesture.SLIDER)
         self.released.emit()

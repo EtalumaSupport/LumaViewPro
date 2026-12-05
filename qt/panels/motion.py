@@ -46,7 +46,6 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QPushButton,
-    QSlider,
     QVBoxLayout,
     QWidget,
 )
@@ -55,6 +54,7 @@ from _lumascope.modules import gui_logger, gui_request
 from _lumascope.modules.coord_transformations import PlateLocation
 from _lumascope.modules.debounce import debounce
 from _lumascope.modules.ui_queue import schedule_ui_latest
+from qt.armed_slider import ArmedSlider
 from qt.panels import Panel, PanelContext, Section
 from qt.panels.motion_autofocus import AutofocusButton
 
@@ -285,15 +285,14 @@ class MotionPanel(Panel):
         group = QGroupBox('Focus (Z)')
         row = QHBoxLayout(group)
 
-        self._z_slider = QSlider(Qt.Orientation.Vertical)
+        self._z_slider = ArmedSlider(Qt.Orientation.Vertical)
         self._z_slider.setMinimumHeight(140)
         # The travel is display: a move past it is the API's refusal,
         # whatever the slider offers.
         travel = self.session.scope.motion.axis_limits('Z')
         self._z_slider.setRange(int(travel.min_um), int(travel.max_um))
         self._z_slider.setPageStep(max(1, int((travel.max_um - travel.min_um) / 20)))
-        self._z_slider.valueChanged.connect(self._z_slider_moved)
-        self._z_slider.sliderReleased.connect(lambda: self._z_slider_moved(self._z_slider.value()))
+        self._z_slider.set_by_hand.connect(lambda: self._z_slider_moved(self._z_slider.value()))
         row.addWidget(self._z_slider)
 
         self._z_jog_buttons: dict[tuple[int, bool], QPushButton] = {}
