@@ -457,7 +457,7 @@ What a plugin calls today. Every name here is published
 starts from the session, `ctx`, as every caller does.
 
 - **The session's own**: a setting (`ctx.setting(path)`,
-  `ctx.update_settings(path, value)`), the shown channel
+  `ctx.set_setting(path, value)`), the shown channel
   (`ctx.show_channel`, `ctx.light_shown_channel`), a still
   (`ctx.capture_still`), a saved still and a recording
   (`ctx.manual_capture`, `ctx.manual_recording`), protocols and their runs

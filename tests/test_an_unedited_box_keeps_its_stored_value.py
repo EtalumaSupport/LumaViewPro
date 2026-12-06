@@ -46,9 +46,9 @@ def _blue_layer(monkeypatch, *, exposure_ms, illumination_ma):
         'ctx',
         SimpleNamespace(
             settings=settings,
-            update_settings=writer,
+            set_setting=writer,
             session=SimpleNamespace(
-                update_settings=writer, set_channel_settings=channel_settings_writer(settings)
+                set_setting=writer, set_channel_settings=channel_settings_writer(settings)
             ),
             camera_executor=object(),
             io_executor=object(),

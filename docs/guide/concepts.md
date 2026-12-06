@@ -453,7 +453,7 @@ the attached hardware is set at that limit and reported instead
 ([Intent and what was delivered](#intent-and-what-was-delivered)).
 
 ```python
-session.update_settings('video.max_fps', 30)
+session.set_setting('video.max_fps', 30)
 assert session.setting('video.max_fps') == 30
 print(session.setting('video'))         # a whole block, as a dict
 ```
@@ -486,7 +486,7 @@ assert session.channel_settings('BF') == bf
 ```
 
 ```python raises=SettingRefusedError:out_of_range
-session.update_settings('video.max_fps', 300)    # out_of_range: at most 200
+session.set_setting('video.max_fps', 300)    # out_of_range: at most 200
 ```
 
 A setting that a member owns is written only through that member, since the
@@ -501,7 +501,7 @@ path, and its write is refused `'host_only'`. The reasons a path write is refuse
 [`SettingRefusedError`'s](../api-reference.md#SettingRefusedError).
 
 ```python raises=SettingRefusedError:has_member
-session.update_settings('binning', 2)       # has_member: scope.camera.set_binning
+session.set_setting('binning', 2)       # has_member: scope.camera.set_binning
 ```
 
 A listener hears every accepted write, with the paths it changed:
@@ -509,7 +509,7 @@ A listener hears every accepted write, with the paths it changed:
 ```python
 changed = []
 session.add_settings_listener(changed.append)
-session.update_settings('video.max_fps', 60)
+session.set_setting('video.max_fps', 60)
 assert ('video.max_fps',) in [c.paths for c in changed]
 session.remove_settings_listener(changed.append)
 ```

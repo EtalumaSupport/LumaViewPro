@@ -32,9 +32,7 @@ _SLIDERS = (
 @pytest.fixture
 def session(monkeypatch):
     s = ScopeSession.create(complete_settings(), simulate=True)
-    monkeypatch.setattr(
-        _app_ctx, 'ctx', SimpleNamespace(session=s, update_settings=s.update_settings)
-    )
+    monkeypatch.setattr(_app_ctx, 'ctx', SimpleNamespace(session=s, set_setting=s.set_setting))
     yield s
     s.shutdown()
 
@@ -72,7 +70,7 @@ def test_a_released_position_is_stored_as_that_cap_and_recorded(session, recorde
 def test_the_top_position_is_no_cap_and_no_cap_is_shown_there(session, recorded):
     panel = _Panel()
     for slider_id, path, limit, name in _SLIDERS:
-        session.update_settings(path, 10)
+        session.set_setting(path, 10)
         panel.ids[slider_id].value = limit + 1
         getattr(panel, slider_id)()
         assert session.setting(path) == 0, slider_id
@@ -86,6 +84,6 @@ def test_the_top_position_is_no_cap_and_no_cap_is_shown_there(session, recorded)
 def test_a_stored_cap_is_shown_at_its_position(session):
     panel = _Panel()
     for slider_id, path, limit, _name in _SLIDERS:
-        session.update_settings(path, limit)
+        session.set_setting(path, limit)
         panel._show_fps_limit(slider_id)
         assert panel.ids[slider_id].value == limit, slider_id

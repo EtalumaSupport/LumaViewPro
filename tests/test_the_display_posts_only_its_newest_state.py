@@ -339,7 +339,7 @@ def test_a_still_is_held_the_users_time_from_its_draw(gui_ctx, display, held, mo
     from ui.ui_helpers import show_captured_still
 
     gui_ctx.scope_display = display
-    gui_ctx.session.update_settings('capture_shown_s', 5)
+    gui_ctx.session.set_setting('capture_shown_s', 5)
     show_captured_still(FrameCaptured(_frame(11), 1, 8, 'BF'))
     _render_held(gui_ctx, display, monkeypatch)
     clock = _hold_clock(monkeypatch)
@@ -389,7 +389,7 @@ def test_a_merged_composite_is_held_the_users_time_in_its_own_colours(
     concurrent.futures.Future.set_result(run, pending.wait(timeout_s=0))
 
     gui_ctx.scope_display = display
-    gui_ctx.session.update_settings('capture_shown_s', 4)
+    gui_ctx.session.set_setting('capture_shown_s', 4)
     drawn = []
     # a stand-in by design: the draw is Kivy's texture upload; the subject is
     # what the display hands it.

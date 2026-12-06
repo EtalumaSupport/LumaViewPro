@@ -73,9 +73,7 @@ class ZStack(FloatLayout, SettingControls):
             value = typed_number(box.text, float, put_back)
             if value is not None:
                 run_reported(
-                    lambda key=key, value=value: _app_ctx.ctx.update_settings(
-                        f'zstack.{key}', value
-                    ),
+                    lambda key=key, value=value: _app_ctx.ctx.set_setting(f'zstack.{key}', value),
                     None,
                     name,
                 )

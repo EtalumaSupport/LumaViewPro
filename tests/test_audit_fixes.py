@@ -247,22 +247,22 @@ class TestSettingsSnapshot:
         assert session.settings['display']['brightness'] == 80
         assert 'new_key' not in session.settings
 
-    def test_update_settings_writes_value(self):
+    def test_set_setting_writes_value(self):
         session = self._session({})
-        session.update_settings('video.max_fps', 12)
+        session.set_setting('video.max_fps', 12)
         assert session.settings['video']['max_fps'] == 12
 
-    def test_update_settings_overwrites_existing(self):
+    def test_set_setting_overwrites_existing(self):
         session = self._session({})
-        session.update_settings('video.max_fps', 12)
-        session.update_settings('video.max_fps', 13)
+        session.set_setting('video.max_fps', 12)
+        session.set_setting('video.max_fps', 13)
         assert session.settings['video']['max_fps'] == 13
 
     def test_snapshot_after_update(self):
         session = self._session({})
-        session.update_settings('video.max_fps', 11)
+        session.set_setting('video.max_fps', 11)
         snap = session.settings_snapshot
-        session.update_settings('video.max_fps', 22)
+        session.set_setting('video.max_fps', 22)
 
         assert snap['video']['max_fps'] == 11
         assert session.settings['video']['max_fps'] == 22
@@ -278,7 +278,7 @@ class TestSettingsSnapshot:
 
         assert ctx.settings_lock is session.settings_lock
 
-        ctx.update_settings('video.max_fps', 14)
+        ctx.set_setting('video.max_fps', 14)
         assert session.settings['video']['max_fps'] == 14
         ctx.set_protocol_filepath('/data/plate.tsv')
         assert session.settings['protocol']['filepath'] == '/data/plate.tsv'
@@ -5624,7 +5624,7 @@ class TestManualVideoSpinners:
         # box shows the stored value again rather than silently keeping garbage.
         assert '_commit_video_limit(' in section('update_video_max_duration')
         commit = section('_commit_video_limit')
-        assert 'run_reported(' in commit and 'update_settings(path, value)' in commit
+        assert 'run_reported(' in commit and 'set_setting(path, value)' in commit
         assert 'widget.text =' in commit
 
     def test_on_open_pushes_video_settings_into_widgets(self):

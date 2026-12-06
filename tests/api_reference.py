@@ -1055,7 +1055,7 @@ def _setting_takes(path: str) -> str:
 def _written_by(path: str) -> str:
     member = settings_paths.member_for(path)
     if member is not None:
-        # As update_settings refuses it: a member no wire carries is the host's.
+        # As set_setting refuses it: a member no wire carries is the host's.
         owner = {'ScopeSession': ScopeSession, 'CameraAPI': CameraAPI}[member.owner]
         mark = mark_of(getattr(owner, member.name))
         key = f'{member.owner}.{member.name}'
@@ -1066,7 +1066,7 @@ def _written_by(path: str) -> str:
         return 'the application hosting the scope only'
     if settings_paths.is_installation_only(path):
         return "the installation's settings file only"
-    written = '[`update_settings`](#ScopeSession.update_settings)'
+    written = '[`set_setting`](#ScopeSession.set_setting)'
     return written + ', a preference' if path in settings_paths.PREFERENCES else written
 
 
@@ -1107,7 +1107,7 @@ def _settings_table() -> str:
         'Every setting a new install holds, by its path: its value on a new install, its kind, '
         'what a write of it takes, and how it is written. A setting a member writes means what '
         "its member's entry says; the others' meanings are in the last column. "
-        '[`update_settings`](#ScopeSession.update_settings) writes the rest, a preference by '
+        '[`set_setting`](#ScopeSession.set_setting) writes the rest, a preference by '
         'any client even while another holds the control session; one the installation sets '
         'is refused to every write. A camera or LED limit is not a range here: a value past '
         "the attached hardware's is clamped at the write and told. `<channel>` is any of "

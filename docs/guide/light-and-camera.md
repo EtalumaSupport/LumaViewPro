@@ -155,7 +155,7 @@ refused `CameraSettingUnsupportedError`. A channel stored with `auto_gain`
 (`set_channel_settings(..., auto_gain=True)`) is armed from the settings:
 `protocol.autogain.target_brightness`, `min_gain_db` and `max_gain_db`, with its
 exposure capped by `ag_ae_max_exposure_ms.<transmitted|fluorescence|luminescence>`
-for its kind of light, each written by path with `update_settings`
+for its kind of light, each written by path with `set_setting`
 ([Settings](../api-reference.md#settings)). Its kind of light also sets the
 axis the loop moves first (`AutoGainSettings.profile`): transmitted light
 exposure first (`AutoGainProfile.MINIMIZE_GAIN`); fluorescence and

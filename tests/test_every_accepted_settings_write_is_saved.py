@@ -82,7 +82,7 @@ def saving_session(tmp_path, heard):
 
 def _change_the_frame_rate(session) -> int:
     value = 20 if session.setting('video.max_fps') == 30 else 30
-    session.update_settings('video.max_fps', value)
+    session.set_setting('video.max_fps', value)
     return value
 
 

@@ -299,7 +299,7 @@ class SettingControls:
         """Hand the value to the settings writer; the controls then show what is stored."""
         ctx = _app_ctx.ctx
         gui_request.run_reported(
-            lambda: ctx.update_settings(control.path, value), self.show_controls, label
+            lambda: ctx.set_setting(control.path, value), self.show_controls, label
         )
 
 

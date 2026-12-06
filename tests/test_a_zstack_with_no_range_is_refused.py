@@ -165,7 +165,7 @@ class TestTheHeadlessCallerGetsIt:
 
         home_sim_scope(sim_session.scope)
         for key, value in zstack.items():
-            sim_session.update_settings(f'zstack.{key}', value)
+            sim_session.set_setting(f'zstack.{key}', value)
         live_folder = sim_session.settings['live_folder']
         runner = sim_session.protocol_runner()
 

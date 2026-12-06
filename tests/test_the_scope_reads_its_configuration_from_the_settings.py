@@ -39,7 +39,7 @@ class TestAWriteIsWhatTheScopeActsOn:
         assert session.scope.runtime_state.get_labware() == session.scope.labware(other)
 
     def test_the_stage_offset(self, session):
-        session.update_settings('stage_offset.x', 11000.0)
+        session.set_setting('stage_offset.x', 11000.0)
         assert session.scope.runtime_state.stage_offset.x_um == 11000.0
 
     def test_the_turret_map(self, tmp_path):
@@ -91,7 +91,7 @@ def test_changing_what_a_getter_returned_changes_no_setting(tmp_path):
 def test_a_bound_plate_transform_keeps_its_frame(session):
     to_plate = session.scope.runtime_state.plate_transform()
     before = to_plate(60000, 40000)
-    session.update_settings('stage_offset.x', session.settings['stage_offset']['x'] + 5500)
+    session.set_setting('stage_offset.x', session.settings['stage_offset']['x'] + 5500)
     assert to_plate(60000, 40000) == before
     assert session.scope.runtime_state.stage_to_plate(60000, 40000) != before
 

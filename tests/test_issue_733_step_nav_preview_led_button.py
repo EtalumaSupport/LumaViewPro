@@ -114,7 +114,7 @@ class TestStepNavPreviewRespectsLedEnable:
         """The preview is the Session's one LED command, inside its go-to:
         with 'LED On When Stepping' off it puts every channel dark, and the
         GUI lights nothing after it."""
-        stepnav_env.session.update_settings('protocol_led_on', False)
+        stepnav_env.session.set_setting('protocol_led_on', False)
 
         _run_manual_nav(stepnav_env)
 

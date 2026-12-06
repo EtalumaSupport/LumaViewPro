@@ -10,7 +10,7 @@ keeps each run folder whole. Each set is then stitched in every
 correctness is the instrument's to judge, not this probe's, so a stitch
 outcome is a figure and never a check.
 
-The overlap is written through ``update_settings`` and the other layers set
+The overlap is written through ``set_setting`` and the other layers set
 to acquire nothing through ``set_channel_settings``, both in memory only;
 both are put back before the session closes and the installation's
 ``current.json`` is checked unchanged by the harness.
@@ -66,7 +66,7 @@ def _one_set(session, runner, live, args, overlap, here):
     from _lumascope.modules.exceptions import CaptureError
 
     name = f'{args.specimen}_{args.tiling}_{overlap:g}pct'
-    session.update_settings('tiling_overlap_percent', overlap)
+    session.set_setting('tiling_overlap_percent', overlap)
     # Each set under its own parent: the run folder is found as the first
     # protocol record beneath it.
     parent = live / name
@@ -157,7 +157,7 @@ def main():
             for overlap in args.overlaps:
                 _one_set(session, runner, live, args, overlap, here)
         finally:
-            session.update_settings('tiling_overlap_percent', overlap_before)
+            session.set_setting('tiling_overlap_percent', overlap_before)
             for layer, mode in acquiring_before.items():
                 session.set_channel_settings(layer, acquire=AcquireMode(mode))
         after = session.settings_snapshot

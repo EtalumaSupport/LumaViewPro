@@ -46,9 +46,9 @@ def _four_channel_protocol(session, *, tiling='1x1', use_zstacking=False):
         session.set_channel_settings(layer, acquire='image' if layer in FOUR else None)
         session.set_channel_settings(layer, autofocus=False)
     if use_zstacking:
-        session.update_settings('zstack.range', 10.0)
-        session.update_settings('zstack.step_size', 5.0)
-        session.update_settings('zstack.position', 'center')
+        session.set_setting('zstack.range', 10.0)
+        session.set_setting('zstack.step_size', 5.0)
+        session.set_setting('zstack.position', 'center')
     return session.new_protocol(tiling=tiling, use_zstacking=use_zstacking)
 
 

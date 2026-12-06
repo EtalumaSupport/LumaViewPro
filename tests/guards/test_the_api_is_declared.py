@@ -1293,7 +1293,7 @@ OPEN_STRINGS: dict[str, str] = {
     'ScopeSession.take_control return': _CONTROL,
     'ScopeSession.take_control parameter name': _CONTROL,
     'ScopeSession.turret_objective return': _OBJECTIVE,
-    'ScopeSession.update_settings parameter path': _SETTING,
+    'ScopeSession.set_setting parameter path': _SETTING,
     'ScopeSession.update_step return': _STEP,
     'ScopeSession.update_step parameter channel': _CHANNEL,
     'ScopeSession.update_step parameter label': _STEP,

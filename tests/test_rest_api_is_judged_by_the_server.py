@@ -146,7 +146,7 @@ def test_a_save_writes_back_the_rest_api_the_user_wrote():
         settings_file=settings_file,
     )
     try:
-        session.update_settings('jpg_quality', 90)
+        session.set_setting('jpg_quality', 90)
     finally:
         session.shutdown()
 

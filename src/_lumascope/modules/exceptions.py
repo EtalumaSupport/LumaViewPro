@@ -2165,7 +2165,7 @@ class CatalogNameRefusedError(Refusal, ConfigError):
 class SettingRefusedError(Refusal, ConfigError):
     """A settings write was refused; nothing was written.
 
-    Raised by ``ScopeSession.update_settings`` and ``set_live_folder``, by
+    Raised by ``ScopeSession.set_setting`` and ``set_live_folder``, by
     the members that own a ranged setting (``set_channel_settings``,
     ``set_image_mode``) and for a settings dict handed to a session, at
     ``create``'s door. A caller that maps refusals to

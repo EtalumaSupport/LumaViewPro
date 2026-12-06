@@ -708,7 +708,7 @@ class _ReadOnlySettings(Mapping):
 
     A block or a list it hands out is a view too, so a write at any depth
     raises rather than reaching the store past
-    ``update_settings``, which refuses a value out of range, a path that is
+    ``set_setting``, which refuses a value out of range, a path that is
     no setting and a write while another holds the control session.
     ``copy.deepcopy`` of a view answers plain dicts and lists, for a caller
     that edits its own copy.
@@ -837,7 +837,7 @@ class ScopeSession:
         refuse_unless_composed(_composition, 'A ScopeSession')
         self._settings = settings
         # The lock lives with the store it guards. Readers on other threads
-        # take a snapshot; every write is update_settings' or a member's.
+        # take a snapshot; every write is set_setting's or a member's.
         self._settings_listeners: list = []
         self.settings_lock = SettingsLock(self._tell_settings_changed)
         # The plugins this session hosts, or None until its host asks for
@@ -2035,7 +2035,7 @@ class ScopeSession:
                 scope from (``load_user_settings`` reads the installation's).
                 The session holds its own copy: the dict stays the caller's,
                 unchanged, and a write into it afterwards changes no setting
-                (``update_settings`` does). The copy is completed from the
+                (``set_setting`` does). The copy is completed from the
                 shipped template as a stored file is, and every value in it
                 is held to the ranges a write is.
             source_path: The data folder the factory builds the scope on;
@@ -2186,7 +2186,7 @@ class ScopeSession:
         # so nothing below hedges for a key it lacks, and is held to the
         # writer's ranges as a write is. On a copy: the store is the
         # session's alone, so a write into the caller's dict reaches no
-        # setting past update_settings' checks.
+        # setting past set_setting's checks.
         root = get_source_root(source_path)
         template = settings_init.load_template(
             logger, settings_init.handed_installation_template(source_path)
@@ -5089,7 +5089,7 @@ class ScopeSession:
         """The live settings, read where they are, for the host's own reads.
 
         Read-only at every depth: a write into it raises, and every write
-        is ``update_settings``' or a Session member's. A caller that edits a
+        is ``set_setting``'s or a Session member's. A caller that edits a
         copy takes ``copy.deepcopy`` of it, a plain dict.
         """
         return _ReadOnlySettings(self._settings)
@@ -5129,7 +5129,7 @@ class ScopeSession:
         """A copy of one setting, named by its dotted path: ``'jpg_quality'``, ``'video.max_fps'``.
 
         Never a value part-way through a write; a copy, so changing it
-        changes no setting (``update_settings`` and the Session's members
+        changes no setting (``set_setting`` and the Session's members
         do). The value is the stored one, in the
         store's own shape: ``setting('stage_offset')`` is ``{'x': x_um, 'y': y_um}``
         in um.
@@ -5174,8 +5174,8 @@ class ScopeSession:
                 value = value[segment]
             return copy.deepcopy(value)
 
-    @api(admitted_by=(Admission.LANE_CALL, Admission.GUARDED_WRITE))
-    def update_settings(self, path: str, value: 'SettingValue') -> None:
+    @api(sets='setting', admitted_by=(Admission.LANE_CALL, Admission.GUARDED_WRITE))
+    def set_setting(self, path: str, value: 'SettingValue') -> None:
         """Write one setting, named by its dotted path: ``'video.max_fps'``, ``'zstack.range'``.
 
         The one write to the live settings for any caller, on any thread;
@@ -5274,7 +5274,7 @@ class ScopeSession:
         preference = path in settings_paths.PREFERENCES
         with contextlib.nullcontext() if preference else a_guarded_write(self._activity_claim):
             if self._a_bound_the_shown_camera_takes(path):
-                self._refuse_during_a_home('update_settings')
+                self._refuse_during_a_home('set_setting')
                 if not self._an_activity_holds_the_scope() and self.scope.camera_connected:
                     self.scope.camera.hold_channel_writing(self._shown_channel, {path: value})
             with self.settings_lock:
@@ -5852,7 +5852,7 @@ class ScopeSession:
         """Put each of ``updates`` (dotted path to value) in the live settings, under one ``settings_lock`` hold.
 
         The scope's writer (``Lumascope.bind_settings``): the camera saves
-        the settings it changes through it, past ``update_settings``'
+        the settings it changes through it, past ``set_setting``'s
         refusal of the settings it owns.
         """
         with self.settings_lock:
@@ -5863,7 +5863,7 @@ class ScopeSession:
         """Under ``settings_lock``: put ``value`` at ``path`` in the live settings.
 
         The Session's own members write their settings through this,
-        past ``update_settings``' refusal of the settings they own. The
+        past ``set_setting``'s refusal of the settings they own. The
         value is stored as plain data (``python_values``): a closed set's
         member as its string, a numpy scalar as its number. Every write
         wakes the saver, which saves a window later, outside the lock.

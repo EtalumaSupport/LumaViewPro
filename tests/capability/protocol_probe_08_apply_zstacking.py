@@ -37,8 +37,8 @@ try:
 
     banner("the zero-extent refusal is the protocol's")
     p2 = session.scope.protocols.create_protocol(input_config=cfg)
-    session.update_settings('zstack.range', 0.0)
-    session.update_settings('zstack.step_size', 0.0)
+    session.set_setting('zstack.range', 0.0)
+    session.set_setting('zstack.step_size', 0.0)
     try:
         session.apply_zstacking(p2)
         print('ASSERT refused: FAIL -- a zero-extent stack was not refused')

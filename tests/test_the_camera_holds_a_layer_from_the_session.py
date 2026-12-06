@@ -137,7 +137,7 @@ class TestGoingToAStep:
         self, session
     ):
         protocol, bf_idx, _blue_idx = _two_step_protocol(session)
-        session.update_settings('protocol_led_on', True)
+        session.set_setting('protocol_led_on', True)
         motion = session.scope.motion
         # Away from the step's Z, so a move to it would show.
         motion.move_z(motion.get_current_position('Z') + 50.0)
@@ -161,7 +161,7 @@ class TestGoingToAStep:
     ):
         protocol, bf_idx, _blue_idx = _two_step_protocol(session)
         step_ma = float(protocol.step_row(step_index=bf_idx)['Illumination'])
-        session.update_settings('protocol_led_on', True)
+        session.set_setting('protocol_led_on', True)
         session.show_channel('BF')
         session.light_shown_channel(True)
         # The lit LED away from the step's current, so the step's light shows.
@@ -244,7 +244,7 @@ class TestTheMember:
         assert _camera(session) == before
 
     def test_the_auto_gain_cap_carries_the_installations_override(self, session, monkeypatch):
-        session.update_settings('ag_ae_max_exposure_ms.fluorescence', 123.0)
+        session.set_setting('ag_ae_max_exposure_ms.fluorescence', 123.0)
         applied = MagicMock(return_value=None)
         # a stand-in by design: the simulated camera accepts the auto-exposure
         # ceiling for interface parity and keeps none, so the request is read
@@ -319,8 +319,8 @@ class TestTheHeldLayer:
     def test_an_inverted_auto_gain_range_does_not_stop_a_layer_that_does_not_arm_it(self, session):
         # Two writes each bound allows leave the range inverted; it is the
         # arm's to refuse, and a layer with auto-gain off arms nothing.
-        session.update_settings('protocol.autogain.max_gain_db', 2.0)
-        session.update_settings('protocol.autogain.min_gain_db', 10.0)
+        session.set_setting('protocol.autogain.max_gain_db', 2.0)
+        session.set_setting('protocol.autogain.min_gain_db', 10.0)
 
         session.apply_channel_camera(LED0)
 

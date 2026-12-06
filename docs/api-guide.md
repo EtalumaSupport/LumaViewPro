@@ -146,7 +146,7 @@ for MATLAB; its [README](api_examples/README.md) says how to run them.
 
 | Task | Start from | Example | Read |
 |---|---|---|---|
-| Bring a session up; read and write its settings | `ScopeSession.create` (`simulate=True` for the simulator), `session.run_application_session()`, `session.update_settings` | `first_still` | [concepts.md](guide/concepts.md), [python.md](guide/python.md), [rest.md](guide/rest.md) |
+| Bring a session up; read and write its settings | `ScopeSession.create` (`simulate=True` for the simulator), `session.run_application_session()`, `session.set_setting` | `first_still` | [concepts.md](guide/concepts.md), [python.md](guide/python.md), [rest.md](guide/rest.md) |
 | Move the stage, the focus or the turret, by stage position or on the plate | `home`, `move_z`, `move_xy`, `move_to_well`, `move_turret`, `start_move_z`; `axis_limits` bounds every move | | [motion.md](guide/motion.md) |
 | Light a channel; set the camera | `session.show_channel`, the channel a capture is named for; `led_on`, `leds_off`; `session.set_channel_settings`; `set_exposure_ms`, `set_gain_db` | `channel_settings` | [light-and-camera.md](guide/light-and-camera.md) |
 | Take a still or a recording; download a file | `session.capture_still`, `session.manual_capture.start_save_still`, `session.manual_recording.start`; the record a saved file carries | `first_still` | [light-and-camera.md](guide/light-and-camera.md), [captures-and-files.md](guide/captures-and-files.md) |

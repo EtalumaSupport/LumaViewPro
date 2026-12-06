@@ -40,7 +40,7 @@ def runs(tmp_path_factory):
         runner = session.protocol_runner()
 
         def run(name: str, fmt: OutputFormat, save: bool = True):
-            session.update_settings('image_output_format.sequenced', fmt)
+            session.set_setting('image_output_format.sequenced', fmt)
             config = session.get_sequenced_capture_config(tiling='1x1', use_zstacking=False)
             config['positions'] = _over_a_well(session)
             protocol = session.scope.protocols.create_protocol(input_config=config)
@@ -61,7 +61,7 @@ def runs(tmp_path_factory):
             'unsaved': run('unsaved', OutputFormat.TIFF, save=False),
         }
         session.set_channel_settings(LED0, acquire='video')
-        session.update_settings('video_recording_format', 'frames')
+        session.set_setting('video_recording_format', 'frames')
         for fmt in (OutputFormat.JPG, OutputFormat.TIFF, OutputFormat.OME_TIFF):
             saved[f'{fmt.name.lower()}_frames'] = run(f'frames_{fmt.name}', fmt)
         yield session, saved

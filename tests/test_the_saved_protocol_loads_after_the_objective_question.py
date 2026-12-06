@@ -183,7 +183,7 @@ class TestAnEmptyPathIsNoSavedProtocol:
             SimpleNamespace(
                 settings=settings,
                 worker_pool=object(),
-                update_settings=settings_writer(settings),
+                set_setting=settings_writer(settings),
                 set_protocol_filepath=protocol_filepath_writer(settings),
                 session=SimpleNamespace(
                     create_empty_protocol=lambda: empty,

@@ -73,7 +73,7 @@ if question is not None:                     # until answered, a saved still and
 
 The session holds its own copy of
 the dict you pass: `create` changes nothing in it, and a write into it afterwards
-changes no setting; `session.update_settings(path, value)` does. The copy is
+changes no setting; `session.set_setting(path, value)` does. The copy is
 completed from the template, and each of its values is judged as a write of it
 would be: a value outside its range is refused (`SettingRefusedError`, naming
 the path), never clamped. When the motor board names its model, the scope

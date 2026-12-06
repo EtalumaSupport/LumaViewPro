@@ -311,7 +311,7 @@ class TestAClickAfterARefusedEdit:
 
 
 class TestTheStoredScheduleHasTwoWriters:
-    """The stored default is written by the user's file and by update_settings, nothing else."""
+    """The stored default is written by the user's file and by set_setting, nothing else."""
 
     WRITE = re.compile(r"\[\s*['\"](period_min|duration_h)['\"]\s*\]\s*=(?!=)")
 

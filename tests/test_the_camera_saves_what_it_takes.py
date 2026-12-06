@@ -188,9 +188,9 @@ def test_a_restore_that_changed_nothing_saves_nothing(session, monkeypatch):
     assert saved == []
 
 
-def test_a_saved_camera_setting_written_through_update_settings_names_the_cameras_member(session):
+def test_a_saved_camera_setting_written_through_set_setting_names_the_cameras_member(session):
     with pytest.raises(SettingRefusedError) as refused:
-        session.update_settings('binning.size', '2x2')
+        session.set_setting('binning.size', '2x2')
 
     assert refused.value.reason == 'has_member'
     assert refused.value.member == 'scope.camera.set_binning'

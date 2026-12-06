@@ -1,7 +1,7 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
 """Nothing above the Session writes the live settings dict; it calls the writer.
 
-``ScopeSession.update_settings(path, value)`` is the one write: it refuses a
+``ScopeSession.set_setting(path, value)`` is the one write: it refuses a
 path that is not a setting, a value of the wrong kind or range, and a
 setting that has its own Session member. A write into the dict itself takes
 none of those checks and no lock, and is the door a REST caller does not
@@ -12,7 +12,7 @@ mutating call whose target is the live settings -- reached as ``settings``,
 
 The pin holds the writes still waiting for their Session member. Lower an
 entry in the commit that gives its setting a member; a rise is a new
-direct write and is moved to ``update_settings`` instead.
+direct write and is moved to ``set_setting`` instead.
 """
 
 from __future__ import annotations
@@ -101,7 +101,7 @@ def test_nothing_above_the_session_writes_the_live_settings():
         if counts.get(site, 0) < pinned
     }
     assert not over, (
-        f'direct writes into the live settings; call update_settings(path, value) instead: {over}'
+        f'direct writes into the live settings; call set_setting(path, value) instead: {over}'
     )
     assert not stale, f'lower the pin to the tree (pinned, found): {stale}'
 

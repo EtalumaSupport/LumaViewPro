@@ -59,7 +59,7 @@ def test_nav_drives_no_camera_and_no_led_itself(stepnav_env, preview_on):
     button, sends no LED command of its own (a led_off of its own killed the
     preview) and makes no settings apply of its own."""
     session = stepnav_env.session
-    session.update_settings('protocol_led_on', preview_on)
+    session.set_setting('protocol_led_on', preview_on)
 
     _run_manual_nav(stepnav_env)
 

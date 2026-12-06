@@ -1,5 +1,5 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""``update_settings(path, value)`` is the one write to the live settings.
+"""``set_setting(path, value)`` is the one write to the live settings.
 
 It writes one setting, named by its dotted path, under the lock -- or it
 refuses, naming why, and writes nothing: the path is not a setting, names a
@@ -45,7 +45,7 @@ def session(tmp_path_factory):
 
 
 def test_a_nested_setting_is_written(session):
-    session.update_settings('video.max_fps', 25)
+    session.set_setting('video.max_fps', 25)
     assert session.settings['video']['max_fps'] == 25
     session.set_channel_settings('BF', frames_summed=3)
     assert session.settings['BF']['sum'] == 3
@@ -103,7 +103,7 @@ def test_a_leaf_with_no_shipped_value_takes_the_kind_it_holds_when_set(session):
 def test_a_refused_write_names_why_and_writes_nothing(session, path, value, reason):
     before = session.settings_snapshot
     with pytest.raises(SettingRefusedError) as refused:
-        session.update_settings(path, value)
+        session.set_setting(path, value)
     assert refused.value.reason == reason
     assert refused.value.path == path
     assert session.settings_snapshot == before
@@ -112,7 +112,7 @@ def test_a_refused_write_names_why_and_writes_nothing(session, path, value, reas
 def test_how_long_a_capture_is_shown_is_stored_at_each_end_of_its_range(session):
     stored = []
     for seconds in (1, 10):
-        session.update_settings('capture_shown_s', seconds)
+        session.set_setting('capture_shown_s', seconds)
         stored.append(session.setting('capture_shown_s'))
     assert stored == [1, 10]
 
@@ -204,7 +204,7 @@ def test_a_setting_with_a_member_is_refused_naming_it(session, path, owner, memb
     with pytest.raises(
         SettingRefusedError, match=f'it is changed by {re.escape(words)}'
     ) as refused:
-        session.update_settings(path, None)
+        session.set_setting(path, None)
     assert refused.value.reason == reason
     assert refused.value.member == member
     # The name it gives is a member a caller can call, on the class that owns it.
@@ -231,7 +231,7 @@ def test_a_setting_with_a_member_is_refused_naming_it(session, path, owner, memb
 def test_a_setting_only_the_installation_sets_is_refused(session, path, value):
     before = session.settings_snapshot
     with pytest.raises(SettingRefusedError, match="installation's settings file") as refused:
-        session.update_settings(path, value)
+        session.set_setting(path, value)
     assert refused.value.reason == 'installation_only'
     assert refused.value.path == path
     assert session.settings_snapshot == before
@@ -303,7 +303,7 @@ def test_a_protocol_schedule_no_protocol_can_run_is_refused(session):
     # The protocol's own range, refused in the writer's one vocabulary.
     before = session.settings['protocol']['period_min']
     with pytest.raises(SettingRefusedError) as refused:
-        session.update_settings('protocol.period_min', 0.001)
+        session.set_setting('protocol.period_min', 0.001)
     assert (refused.value.reason, refused.value.path) == ('out_of_range', 'protocol.period_min')
     assert session.settings['protocol']['period_min'] == before
 
@@ -312,9 +312,9 @@ def test_a_refusal_whose_judge_says_no_numbers_says_what_the_setting_takes(sessi
     # Another owner's judge, and a rule with logic of its own: neither row
     # carries numbers, so each says what it takes, and its refusal says it.
     with pytest.raises(SettingRefusedError) as judged:
-        session.update_settings('protocol.period_min', 0.001)
+        session.set_setting('protocol.period_min', 0.001)
     with pytest.raises(SettingRefusedError) as ruled:
-        session.update_settings('logging.default.level', 'LOUD')
+        session.set_setting('logging.default.level', 'LOUD')
     assert judged.value.takes == '0 (one scan) or at least 1/60 (one second)'
     assert ruled.value.takes.startswith('a log level, in any case: ')
     assert 'DEBUG' in ruled.value.takes.split(': ')[1].split(', ')
@@ -324,14 +324,14 @@ def test_a_fraction_where_a_whole_number_is_held_says_the_range_it_must_be_in(se
     # The wrong kind of number, never judged by its value, but told the
     # range a whole number must be in, as a field and in words.
     with pytest.raises(SettingRefusedError) as refused:
-        session.update_settings('jpg_quality', 50.0)
+        session.set_setting('jpg_quality', 50.0)
     low, high = settings_paths.JPG_QUALITY_RANGE
     assert (refused.value.reason, refused.value.limits) == ('wrong_kind', (low, high))
     assert refused.value.takes == f'a whole number between {low} and {high}'
 
 
 def test_a_log_level_is_taken_in_any_case(session):
-    session.update_settings('logging.default.level', 'debug')
+    session.set_setting('logging.default.level', 'debug')
     assert session.setting('logging.default.level') == 'debug'
 
 
@@ -344,7 +344,7 @@ def test_a_minimum_gain_left_above_the_maximum_is_refused_at_the_arm_and_not_sto
         s.set_channel_settings(layer, auto_gain=True)
         earlier = s.setting('protocol.autogain.min_gain_db')
         with pytest.raises(ArgumentRefusedError) as refused:
-            s.update_settings('protocol.autogain.min_gain_db', 30.0)
+            s.set_setting('protocol.autogain.min_gain_db', 30.0)
         assert refused.value.reason == 'gain_range_inverted'
         assert s.setting('protocol.autogain.min_gain_db') == earlier
     finally:
@@ -364,8 +364,8 @@ def test_a_snapshot_never_sees_a_write_half_done(session):
 
     def write():
         while not stop.is_set():
-            session.update_settings('video.max_fps', 10)
-            session.update_settings('video.max_fps', 20)
+            session.set_setting('video.max_fps', 10)
+            session.set_setting('video.max_fps', 20)
 
     writer = threading.Thread(target=write)
     writer.start()

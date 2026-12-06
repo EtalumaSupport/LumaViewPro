@@ -179,7 +179,7 @@ def writers_of_settings_keys(keys) -> set[tuple[str, str]]:
 
     A write is a subscript store into the live settings store
     (``settings_store_root``) whose innermost literal key is in ``keys``, or
-    an ``update_settings(path, ...)`` / ``_store_setting(path, ...)`` call
+    an ``set_setting(path, ...)`` / ``_store_setting(path, ...)`` call
     whose dotted path ends in one -- the path's last segment is the key a
     subscript store would name innermost. A store keyed the same into any
     other dict (a file's record, a snapshot, a recording's claim) is not a
@@ -200,7 +200,7 @@ def writers_of_settings_keys(keys) -> set[tuple[str, str]]:
                 elif (
                     isinstance(node, ast.Call)
                     and isinstance(node.func, ast.Attribute)
-                    and node.func.attr in ('update_settings', '_store_setting')
+                    and node.func.attr in ('set_setting', '_store_setting')
                     and node.args
                     and _settings_path_leaf(node.args[0]) in keys
                 ):

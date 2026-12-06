@@ -188,7 +188,7 @@ class AdvancedSettings(Popup, SettingControls):
         ctx = _app_ctx.ctx
         path, _limit = self._FPS_LIMITS[slider_id]
         run_reported(
-            lambda: ctx.update_settings(path, value),
+            lambda: ctx.set_setting(path, value),
             lambda: self._show_fps_limit(slider_id),
             label,
         )
@@ -205,7 +205,7 @@ class AdvancedSettings(Popup, SettingControls):
         value = int(self.ids['capture_shown_slider'].value)
         gui_logger.slider('CAPTURE_SHOWN_S', value)
         run_reported(
-            lambda: ctx.update_settings('capture_shown_s', value),
+            lambda: ctx.set_setting('capture_shown_s', value),
             self._show_capture_shown,
             'CAPTURE_SHOWN_S',
         )
@@ -246,7 +246,7 @@ class AdvancedSettings(Popup, SettingControls):
 
         value = typed_number(typed, int, show_stored)
         if value is not None:
-            run_reported(lambda: ctx.update_settings(path, value), show_stored, label)
+            run_reported(lambda: ctx.set_setting(path, value), show_stored, label)
         return widget.text != typed
 
     def load_scopes(self):

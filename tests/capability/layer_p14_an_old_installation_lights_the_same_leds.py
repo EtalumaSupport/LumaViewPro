@@ -118,7 +118,7 @@ def main():
     session_cm = hardware_session(needs=(Board.CAMERA,)) if HARDWARE else _ls850_simulator()
     with session_cm as (session, _runner):
         scope = session.scope
-        session.update_settings('protocol_led_on', True)
+        session.set_setting('protocol_led_on', True)
         stored = figure('stored by LED address', _stored(session, scope))
         if SAVE:
             protocol = session.new_protocol()

@@ -9,7 +9,7 @@ frame, whatever ran before it.
    stored settings (the run's end shows it again);
 2. a go-to, then a still: named for the step's layer, at its settings;
 3. a typed value, then a still: the shown layer's exposure written through
-   `update_settings`, and the still taken at the new value;
+   `set_setting`, and the still taken at the new value;
 4. a still asked while a go-to to another layer's step, elsewhere on the
    plate, is under way, at three delays: whichever layer it is named for,
    its exposure, gain and held layer are that layer's.

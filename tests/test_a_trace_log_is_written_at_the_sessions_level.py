@@ -123,7 +123,7 @@ def test_a_written_level_reaches_the_trace_logs(trace_log):
     session = _session(level='INFO')
     try:
         session.run_application_session()
-        session.update_settings('logging.default.level', 'VERBOSE')
+        session.set_setting('logging.default.level', 'VERBOSE')
         traced.log(VERBOSE, 'move -> answered')
         traced.debug('a developer internal')
     finally:

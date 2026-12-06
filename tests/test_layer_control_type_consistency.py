@@ -139,7 +139,7 @@ def settings(handler_globals):
         },
     }
     handler_globals['_app_ctx'].ctx.settings = s
-    handler_globals['_app_ctx'].ctx.update_settings = settings_writer(s)
+    handler_globals['_app_ctx'].ctx.set_setting = settings_writer(s)
     handler_globals['_app_ctx'].ctx.session = SimpleNamespace(
         set_channel_settings=channel_settings_writer(s)
     )

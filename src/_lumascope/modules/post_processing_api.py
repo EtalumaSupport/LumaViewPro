@@ -1348,8 +1348,8 @@ class PostProcessingAPI:
         Each step -- auto-levels, gamma, illumination correction, denoise,
         sharpening -- runs as its switch in the ``quick_enhance`` settings
         says, read when the enhance is asked, so a folder is enhanced one way
-        throughout. A switch is changed through ``update_settings``:
-        ``update_settings('quick_enhance.sharpen_enabled', False)``.
+        throughout. A switch is changed through ``set_setting``:
+        ``set_setting('quick_enhance.sharpen_enabled', False)``.
 
         Args:
             target: The image file, or the folder of images, to enhance.

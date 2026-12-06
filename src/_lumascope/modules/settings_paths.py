@@ -1,7 +1,7 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
 """What a settings write must pass before it reaches the store.
 
-``ScopeSession.update_settings(path, value)`` is the one write to the live
+``ScopeSession.set_setting(path, value)`` is the one write to the live
 settings, for the GUI, a plugin, a script and REST alike. This module is
 its check, kept free of the Session so it can be read and tested alone:
 the path is one leaf of the shipped template, the value is that leaf's

@@ -110,14 +110,14 @@ def focusing_session():
     session.set_channel_settings('BF', acquire='image', illumination_ma=FOCUS_TARGET_BF_MA)
     session.set_channel_settings('BF', focus_z_um=LAYER_FOCUS_UM)
     session.set_channel_settings('BF', autofocus=True)
-    session.update_settings('zstack.step_size', STEP_UM)
+    session.set_setting('zstack.step_size', STEP_UM)
     yield session
     session.shutdown()
 
 
 def _stack(session, *, reference='center', range_um=100.0):
-    session.update_settings('zstack.position', reference)
-    session.update_settings('zstack.range', range_um)
+    session.set_setting('zstack.position', reference)
+    session.set_setting('zstack.range', range_um)
     return session.new_protocol(use_zstacking=True)
 
 

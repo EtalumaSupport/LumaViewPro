@@ -38,9 +38,9 @@ def main():
         scope.motion.move_to_well('B2')
 
         # The stack's extent and step, and where the stage sits in it.
-        session.update_settings('zstack.range', 20.0)
-        session.update_settings('zstack.step_size', 5.0)
-        session.update_settings('zstack.position', 'center')
+        session.set_setting('zstack.range', 20.0)
+        session.set_setting('zstack.step_size', 5.0)
+        session.set_setting('zstack.position', 'center')
         session.set_channel_settings('BF', illumination_ma=5)
 
         runner = session.protocol_runner()

@@ -35,7 +35,7 @@ def panel(monkeypatch):
         SimpleNamespace(
             settings=settings,
             settings_lock=threading.Lock(),
-            update_settings=settings_writer(settings),
+            set_setting=settings_writer(settings),
         ),
     )
     monkeypatch.setattr(zstack_module.gui_logger, 'text_input', lambda *a: None)

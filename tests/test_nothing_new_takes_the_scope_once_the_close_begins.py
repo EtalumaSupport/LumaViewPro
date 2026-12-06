@@ -164,7 +164,7 @@ def test_a_setting_written_once_the_session_has_closed_is_refused(tmp_path):
     session.shutdown()
 
     with pytest.raises(SessionClosingError) as refused:
-        session.update_settings('zstack.step_size', before + 1)
+        session.set_setting('zstack.step_size', before + 1)
 
     assert refused.value.reason == 'session_closing'
     assert session.setting('zstack.step_size') == before
