@@ -5058,9 +5058,10 @@ class ArgumentRefusedError(Refusal, ValueError):
               on the simulated camera, given for a model simulated with
               an FX2.
             - ``'needs_simulated_firmware'`` -- an argument that exists only
-              on the simulated motor firmware (the ``firmware`` and
+              on the simulated field motor firmware (the ``firmware`` and
               ``realistic`` simulator tiers, on a model with an EL-0940
-              motor board), given for a simulated scope whose motor board,
+              motor board, with the ``simulator_firmware`` setting
+              ``field``), given for a simulated scope whose motor board,
               named in ``board``, does not run it.
             - ``'exposure_not_recorded'`` -- a frame the simulated camera
               holds no exposure record for: one it did not deliver, or one
@@ -5199,8 +5200,9 @@ class ArgumentRefusedError(Refusal, ValueError):
             '{argument} needs the simulated camera; this model is simulated with an FX2.',
         ),
         'needs_simulated_firmware': (
-            'Needs the Simulated Motor Firmware',
-            '{argument} runs only on the simulated motor firmware, which {board} does not run.',
+            'Needs the Simulated Field Motor Firmware',
+            '{argument} runs only on the simulated field motor firmware, which {board} does '
+            'not run.',
         ),
         'exposure_not_recorded': (
             'No Exposure Record',

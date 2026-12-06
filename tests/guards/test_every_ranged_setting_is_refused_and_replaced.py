@@ -37,6 +37,7 @@ TEMPLATE = REPO_ROOT / 'data' / 'settings.json'
 _OUT_OF_RANGE = {
     'binning.size': '2x4',
     'simulator_tier': 'warp',
+    'simulator_firmware': '6.0',
     'zstack.position': 'Current Position at Middle',
     'image_mode': '16bit',
     'logging.default.level': 'loud',
@@ -82,6 +83,7 @@ _CLOSED_SETS = frozenset(
     {
         'zstack.position',
         'simulator_tier',
+        'simulator_firmware',
         'logging.default.level',
         'image_output_format.live',
         'image_output_format.sequenced',

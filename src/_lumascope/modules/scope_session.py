@@ -108,6 +108,7 @@ from _lumascope.modules.lumascope_api import AxisPosition, TurretStatus
 from _lumascope.modules.lumascope_api.diagnostics import UsbIdentityBindings
 from _lumascope.modules.lumascope_api.imaging import SlowCameraStop
 from _lumascope.modules.lumascope_api._constants import (
+    SimulatorFirmware,
     SimulatorTier,
     refuse_inverted_gain_range,
     refuse_unless_turret_slot,
@@ -2041,7 +2042,8 @@ class ScopeSession:
                 None (the default) is the installation's own folder.
             simulate: Build a simulated scope (the model from
                 ``settings['microscope']``, the motor board's tier from
-                ``settings['simulator_tier']``).
+                ``settings['simulator_tier']``, the firmware it runs there
+                from ``settings['simulator_firmware']``).
             warn_pre_release: Whether this construction fires the
                 pre-release FutureWarning -- the factory's own call and the
                 scope constructor's. A host that ships with the API passes
@@ -2112,10 +2114,11 @@ class ScopeSession:
                 auto-gain range in ``settings`` with its minimum gain above
                 its maximum (``argument`` names ``protocol.autogain``).
                 ``'needs_simulated_firmware'``, the record's ``unit_config``
-                for a scope whose motor board is not the simulated motor
-                firmware: the ``fast`` simulator tier (chosen, or run where
-                this machine has no MicroPython runtime, which the words
-                then say), or a model with no EL-0940 motor board;
+                for a scope whose motor board is not the simulated field
+                motor firmware: the ``fast`` simulator tier (chosen, or run
+                where this machine has no MicroPython runtime, which the
+                words then say), a model with no EL-0940 motor board, or
+                the ``simulator_firmware`` setting ``5.0``;
                 ``'missing_key'`` or ``'wrong_kind'``, a ``unit_config``
                 without the ``Microscope``, ``Axis Present`` or ``IniFiles``
                 the simulator boots it by, or one marking no axis present;
@@ -2242,6 +2245,11 @@ class ScopeSession:
                 sim_drift=simulated.drift,
                 sim_camera_supports_high_conversion_gain=simulated.camera_supports_high_conversion_gain,
                 sim_unit_config=simulated.unit_config,
+                sim_firmware=(
+                    SimulatorFirmware(settings['simulator_firmware'])
+                    if simulate
+                    else SimulatorFirmware.FIELD
+                ),
                 sim_camera_usb_bindings=simulated.camera_usb_bindings,
                 sim_classic_running_lumaview_firmware=simulated.classic_running_lumaview_firmware,
                 sim_unidentified_usb_devices=simulated.unidentified_usb_devices,
