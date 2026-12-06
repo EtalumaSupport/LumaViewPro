@@ -45,7 +45,9 @@ from _lumascope.drivers.exceptions import (
     BoardPortFailedError,
     BoardReplyUnreadableError,
     BoardReportedError,
+    HardwareError,
 )
+from _lumascope.lib.log_helpers import VERBOSE
 
 _serial_log = logging.getLogger('LVP.serial')
 
@@ -173,12 +175,35 @@ class BoardLink:
         with self._lock:
             request_id = next(self._ids)
             request = build_request(verb, arguments, request_id)
-            deadline = time.monotonic() + timeout_s
+            started = time.monotonic()
+            deadline = started + timeout_s
             try:
-                self._port.write(request)
-                return self._read_reply(request, request_id, deadline, timeout_s)
-            except serial.SerialException as ex:
-                raise BoardPortFailedError(f'{self._label}: {request!r}: {ex}') from ex
+                try:
+                    self._port.write(request)
+                    reply = self._read_reply(request, request_id, deadline, timeout_s)
+                except serial.SerialException as ex:
+                    raise BoardPortFailedError(f'{self._label}: {request!r}: {ex}') from ex
+            except HardwareError as ex:
+                # The trace holds every exchange, the ones that failed too:
+                # what is raised goes up, and may be caught before any log.
+                _serial_log.info(
+                    '%s %r -> %s (%.1fms)',
+                    self._label,
+                    request,
+                    type(ex).__name__,
+                    (time.monotonic() - started) * 1e3,
+                )
+                raise
+            _serial_log.log(
+                VERBOSE,
+                '%s %r -> %r %r (%.1fms)',
+                self._label,
+                request,
+                reply.values,
+                reply.data,
+                (time.monotonic() - started) * 1e3,
+            )
+            return reply
 
     def _read_reply(
         self, request: bytes, request_id: str, deadline: float, timeout_s: float

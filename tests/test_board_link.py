@@ -7,6 +7,7 @@ and 1.29.0 behind an emulated port: what the link reads is what the firmware
 wrote.
 """
 
+import logging
 import re
 import time
 
@@ -22,6 +23,7 @@ from _lumascope.drivers.exceptions import (
 )
 from _lumascope.drivers.sim_wire.backend import El0940BuildSpec
 from _lumascope.drivers.sim_wire.port import EmulatedBoard
+from _lumascope.lib.log_helpers import VERBOSE
 from tests.wire_boards import WatchedPort
 
 # How long a reply may take before a test fails: a bound on a failure, never a
@@ -205,3 +207,25 @@ def test_a_board_that_goes_away_is_a_failed_port(wired):
     board.unplug()
     with pytest.raises(BoardPortFailedError):
         link.ask('HEAP', timeout_s=_PATIENCE_S)
+
+
+@pytest.mark.firmware_tier
+def test_every_exchange_is_in_the_serial_trace_with_what_it_ended_in(wired, caplog):
+    """The trace is the record of what crossed the wire: a request the board
+    answered with its reply, at the trace's verbose level, and one that
+    raised with what it raised, at INFO, since a caller may catch it unlogged."""
+    link, _board, _port, _ = wired
+    with caplog.at_level(VERBOSE, logger='LVP.serial'):
+        link.ask('INFO', timeout_s=_PATIENCE_S)
+        with pytest.raises(BoardReportedError):
+            link.ask('ON', '5', timeout_s=_PATIENCE_S)
+
+    traced = [
+        (record.levelno, record.getMessage())
+        for record in caplog.records
+        if record.name == 'LVP.serial'
+    ]
+    assert [level for level, _ in traced] == [VERBOSE, logging.INFO]
+    answered, refused = (message for _, message in traced)
+    assert re.search(r"b'>INFO#\w\w\\n' -> 'board=led .*' \('HEAP INFO REPL',\) \(\d", answered)
+    assert re.search(r"b'>ON 5#\w\w\\n' -> BoardReportedError \(\d", refused), refused
