@@ -265,8 +265,8 @@ class ChannelIdentity:
         channels: The unit's channel records, in the release's order;
             empty when ``source`` is ``UNRESOLVED``.
         filterset: The name of the unit's filterset: its board block's
-            ``Filterset``, else its model's row's; an empty string where
-            neither names one.
+            ``Filterset``, else its model's row's; None where neither
+            names one.
         model: The scope model the resolver settled on, whichever rung
             answered: the override, else the model the board reports, else
             the operator's selection -- the only identity an FX2 scope has,
@@ -293,7 +293,7 @@ class ChannelIdentity:
     """
 
     channels: tuple[ChannelRecord, ...]
-    filterset: str
+    filterset: str | None
     source: IdentitySource
     model: str | None
     model_named_by_board: bool
@@ -388,7 +388,7 @@ class ChannelIdentity:
 
 UNRESOLVED = ChannelIdentity(
     channels=(),
-    filterset='',
+    filterset=None,
     source=IdentitySource.UNRESOLVED,
     model=None,
     model_named_by_board=False,
@@ -1220,14 +1220,14 @@ def resolve_channel_identity(
         if entry is None:
             return ChannelIdentity(
                 channels=(),
-                filterset='',
+                filterset=None,
                 source=IdentitySource.UNRESOLVED,
                 model=model,
                 model_named_by_board=named_by_board,
             )
         return ChannelIdentity(
             channels=entry.channels,
-            filterset=entry.filterset or '',
+            filterset=entry.filterset,
             source=IdentitySource.SCOPES,
             model=model,
             model_named_by_board=named_by_board,
@@ -1242,9 +1242,9 @@ def resolve_channel_identity(
     board = board_block or {}
     if 'Channels' in board:
         channels = _parse_channel_block(board['Channels'], catalog, report)
-        filterset = board.get('Filterset', '')
-        if not isinstance(filterset, str):
-            filterset = ''
+        filterset = board.get('Filterset')
+        if not (isinstance(filterset, str) and filterset):
+            filterset = None
         return ChannelIdentity(
             channels=channels,
             filterset=filterset,
