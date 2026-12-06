@@ -69,18 +69,13 @@ def session():
         installation.remove()
 
 
-def test_the_panel_shows_the_store_and_writes_each_change_through_the_api(session):
-    app, session = session
-    from _lumascope.modules.notification_center import OutcomeKind
+def _panel(session, live_view):
+    """The settings panel over ``session``, in a main window of its own, as its boxes open over its window."""
     from qt.panels import PanelContext
     from qt.objective_question import ObjectiveAsker
     from qt.panels.motion_stage_map import StageMap
     from qt.panels.settings import MicroscopeSettingsPanel
-    from qt.panels.settings_controls import LIVE_IMAGE_FORMAT
 
-    outcomes = []
-    session.add_outcome_listener(outcomes.append)
-    live_view = _LiveViewStandIn()
     panel = MicroscopeSettingsPanel(
         PanelContext(
             session=session,
@@ -92,10 +87,21 @@ def test_the_panel_shows_the_store_and_writes_each_change_through_the_api(sessio
             protocol_editor=lambda: None,
         )
     )
-    # A main window of its own, as the panel's boxes open over its window.
     window = QMainWindow()
     window.setCentralWidget(panel)
     window.show()
+    return panel, window
+
+
+def test_the_panel_shows_the_store_and_writes_each_change_through_the_api(session):
+    app, session = session
+    from _lumascope.modules.notification_center import OutcomeKind
+    from qt.panels.settings_controls import LIVE_IMAGE_FORMAT
+
+    outcomes = []
+    session.add_outcome_listener(outcomes.append)
+    live_view = _LiveViewStandIn()
+    panel, window = _panel(session, live_view)
     try:
         _pump_until(app, lambda: panel._frame_width.text() != '')
         assert panel._frame_width.text() == str(session.scope.camera.frame_size.width)
@@ -162,3 +168,63 @@ def test_the_panel_shows_the_store_and_writes_each_change_through_the_api(sessio
         panel.close_panel()
         window.close()
         session.remove_outcome_listener(outcomes.append)
+
+
+def test_a_logs_zip_runs_under_the_progress_popup_and_says_where_it_went(
+    session, monkeypatch, tmp_path
+):
+    """Zip Logs Only runs under the window's progress popup, as Kivy's (W79).
+
+    The popup, modal over the window, titled for the zip, shows the zip's
+    own progress words, and goes when it ends; a box then says where the
+    zip went. Cancel takes the popup off the screen at once and the zip
+    runs on: it is still written, and its box still shows.
+    """
+    app, session = session
+    from PySide6.QtWidgets import QMessageBox, QPushButton
+
+    from _lumascope.modules import path_utils
+    from qt.tests.progress_popup_watch import PopupWatch, open_popup
+
+    # a stand-in by design: the person's Desktop, which a test must not write to.
+    monkeypatch.setattr(path_utils, 'desktop_folder', lambda: tmp_path)
+    panel, window = _panel(session, _LiveViewStandIn())
+
+    def press_zip() -> None:
+        next(b for b in panel.findChildren(QPushButton) if b.text() == 'Zip Logs Only').click()
+
+    def boxes() -> list[QMessageBox]:
+        return [
+            w
+            for w in QApplication.topLevelWidgets()
+            if isinstance(w, QMessageBox) and w.isVisible()
+        ]
+
+    try:
+        watch = PopupWatch()
+        press_zip()
+        _pump_until(app, watch.sample, 120)
+        assert watch.title == 'Zipping Logs...' and watch.modal == 'ApplicationModal'
+        # Opened with no words, as Kivy's, then the zip's own.
+        assert watch.words[0] == '' and len(watch.words) > 1
+        _pump_until(app, lambda: bool(boxes()), 30)
+        zips = sorted(tmp_path.glob('*.zip'))
+        assert len(zips) == 1
+        assert zips[0].name in boxes()[0].text()
+        for box in boxes():
+            box.close()
+
+        # Zips are named to the second, so the first goes before the second is made.
+        zips[0].unlink()
+        press_zip()
+        open_popup().findChild(QPushButton).click()
+        assert open_popup() is None
+        _pump_until(app, lambda: bool(boxes()), 120)
+        zips = sorted(tmp_path.glob('*.zip'))
+        assert len(zips) == 1
+        assert zips[0].name in boxes()[0].text()
+        for box in boxes():
+            box.close()
+    finally:
+        panel.close_panel()
+        window.close()

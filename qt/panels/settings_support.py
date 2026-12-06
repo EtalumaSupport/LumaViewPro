@@ -3,8 +3,9 @@
 
 As Kivy's buttons at the foot of its Microscope Settings panel. A support
 report or logs zip runs on the session's diagnostics lane, so a Stop never
-waits behind it, under a progress dialog; its own failure is reported as the
-person's request, and the dialog closes whatever happened.
+waits behind it, under the window's progress popup, as Kivy's; its own
+failure is reported as the person's request, and the popup closes whatever
+happened.
 """
 
 from __future__ import annotations
@@ -13,11 +14,12 @@ import typing
 from collections.abc import Callable
 
 from PySide6.QtCore import QObject, Qt
-from PySide6.QtWidgets import QMessageBox, QProgressDialog, QWidget
+from PySide6.QtWidgets import QMessageBox, QWidget
 
 from _lumascope.modules import gui_logger, gui_request, path_utils
 from _lumascope.modules.ui_queue import schedule_ui_latest
 from qt import questions
+from qt.progress_dialog import ProgressDialog
 
 if typing.TYPE_CHECKING:
     from _lumascope.modules.scope_session import ScopeSession
@@ -32,11 +34,11 @@ class SupportActions(QObject):
         super().__init__(owner)
         self._session = session
         self._owner = owner
-        # Every box and progress dialog on screen, so none is collected while shown.
+        # Every box on screen, so none is collected while shown.
         self._open: set[QWidget] = set()
 
     def close_boxes(self) -> None:
-        """Close every box and progress dialog still on screen; as the panel closes."""
+        """Close every box still on screen; as the panel closes."""
         for widget in list(self._open):
             widget.close()
 
@@ -88,29 +90,26 @@ class SupportActions(QObject):
     def _make_zip(
         self, title: str, label: str, make: Callable, budget_of: Callable | None = None
     ) -> None:
-        """Run one of the session's zips under a progress dialog, then show where it went."""
-        dialog = QProgressDialog(title, '', 0, 100, self._owner.window())
-        dialog.setWindowTitle(title)
-        # A zip has no stop: once started it runs to its end.
-        dialog.setCancelButton(None)
-        dialog.setMinimumDuration(0)
-        dialog.setAutoClose(False)
-        dialog.setAutoReset(False)
-        self._show(dialog, title, title)
+        """Run one of the session's zips under the progress popup, as Kivy's, then show where it went.
+
+        Cancel only takes the popup off the screen; the zip runs on to its
+        end and its box still shows where it went.
+        """
+        popup = ProgressDialog(self._owner, title, '')
         produced: dict[str, object] = {}
 
         def progress(percent: float, message: str) -> None:
             def shown(dt: float) -> None:
-                dialog.setValue(int(percent))
-                dialog.setLabelText(message)
+                popup.progress(percent)
+                popup.say(message)
 
-            schedule_ui_latest((dialog, 'progress'), shown)
+            schedule_ui_latest((popup, 'progress'), shown)
 
         def made() -> None:
             produced['saved'] = make(progress)
 
         def finished() -> None:
-            dialog.close()
+            popup.dismiss()
             saved = produced.get('saved')
             if saved is not None:
                 self._box(saved.title, saved.message)
@@ -132,7 +131,7 @@ class SupportActions(QObject):
         self._show(box, title, body)
 
     def _show(self, widget: QWidget, title: str, body: str) -> None:
-        """Show a box or progress dialog without blocking the loop, recorded as it opens and closes."""
+        """Show a box without blocking the loop, recorded as it opens and closes."""
         widget.setWindowModality(Qt.WindowModality.NonModal)
         gui_logger.dialog(title, body)
         self._open.add(widget)
