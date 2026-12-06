@@ -2107,7 +2107,7 @@ class Protocol:
             (``record_saved``).
 
         Raises:
-            LiveFolderPathRefusedError: ``'not_a_file'``, a folder is at
+            PathRefusedError: ``'not_a_file'``, a folder is at
                 ``file_path``; ``'wrong_extension'``, its name does not end
                 in ``.tsv`` (in any case), which is not added; ``'not_a_folder'``,
                 a file is where its folder would be. Nothing is written.

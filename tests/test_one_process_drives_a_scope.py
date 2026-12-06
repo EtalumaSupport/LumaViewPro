@@ -28,7 +28,7 @@ import _lumascope.modules.lumascope_api._lumascope as lumascope_module
 from _lumascope.modules.exceptions import (
     DisconnectStep,
     InstallationFileError,
-    ScopeDisconnectError,
+    ScopeDisconnectFailedError,
     ScopeInUseError,
 )
 from _lumascope.modules.lvp_lock import take_instance_lock
@@ -171,7 +171,7 @@ def test_a_host_composes_again_after_a_refused_bring_up_whose_teardown_raised(
     # A stand-in by design: no simulated part raises from its teardown.
     def raising_disconnect(scope):
         real_disconnect(scope)
-        raise ScopeDisconnectError(
+        raise ScopeDisconnectFailedError(
             {(Board.CAMERA, DisconnectStep.DISCONNECT): RuntimeError('did not close')}
         )
 
@@ -213,12 +213,12 @@ def test_a_real_scope_gives_the_lock_back_at_a_disconnect_that_raises(no_hardwar
     # A stand-in by design: no simulated part raises from its teardown.
     def raising_disconnect(scope):
         real_disconnect(scope)
-        raise ScopeDisconnectError(
+        raise ScopeDisconnectFailedError(
             {(Board.CAMERA, DisconnectStep.DISCONNECT): RuntimeError('did not close')}
         )
 
     monkeypatch.setattr(lumascope_module.Lumascope, '_disconnect', raising_disconnect)
-    with pytest.raises(ScopeDisconnectError):
+    with pytest.raises(ScopeDisconnectFailedError):
         scope.disconnect()
 
     assert _another_process_can_take(port)

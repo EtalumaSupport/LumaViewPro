@@ -83,14 +83,14 @@ from _lumascope.modules.exceptions import (
     HomingFailedError,
     LaneCallStillRunningError,
     LiveFolderFileNotWrittenError,
-    LiveFolderPathRefusedError,
+    PathRefusedError,
     MissingPart,
     MoveStoppedError,
     ObjectiveUnknownError,
     ProtocolNotLoadedError,
     ProtocolRunRefusedError,
     RemedyName,
-    ScopeDisconnectError,
+    ScopeDisconnectFailedError,
     ScopeModelDeferredNotice,
     SessionClosingError,
     SettingRefusedError,
@@ -2460,7 +2460,7 @@ class ScopeSession:
 
         try:
             teardown()
-        except ScopeDisconnectError as e:
+        except ScopeDisconnectFailedError as e:
             notifications.report_outcome(e, solicited=False, category='Hardware')
 
     @classmethod
@@ -2850,7 +2850,7 @@ class ScopeSession:
             file_path: The protocol file (``.tsv``) to read.
 
         Raises:
-            LiveFolderPathRefusedError: ``'path_not_found'``, nothing is at
+            PathRefusedError: ``'path_not_found'``, nothing is at
                 ``file_path``; ``'not_a_file'``, a folder is.
             ProtocolNotLoadedError: The file is there and cannot be read.
             ProtocolFormatError: The file is not a protocol LumaViewPro can
@@ -3043,7 +3043,7 @@ class ScopeSession:
             The path written; a missing folder is made.
 
         Raises:
-            LiveFolderPathRefusedError: ``'not_a_file'``, a folder is at
+            PathRefusedError: ``'not_a_file'``, a folder is at
                 ``file_path``; ``'wrong_extension'``, its name does not end
                 in ``.tsv``; ``'not_a_folder'``, a file is where its folder
                 would be. Nothing is written.
@@ -3908,7 +3908,7 @@ class ScopeSession:
         Raises:
             ArgumentRefusedError: ``'channel_unknown'``, ``channel`` is not a
                 channel. Nothing was driven.
-            FocusNotSavedError: ``'focus_not_saved'``, no focus was ever
+            NoSavedFocusError: ``'no_saved_focus'``, no focus was ever
                 saved for ``channel``. Nothing was driven.
             HardwareCommandRefusedError: ``'not_connected'``,
                 ``'axis_absent'``, ``'position_unread'`` or
@@ -3921,13 +3921,13 @@ class ScopeSession:
             MoveFaultError: ``'driver_failed'``, the board did not take the
                 command; ``'board_lost'``, the board is no longer connected.
         """
-        from _lumascope.modules.exceptions import FocusNotSavedError
+        from _lumascope.modules.exceptions import NoSavedFocusError
 
         refuse_unknown_channel(channel)
         with self.settings_lock:
             focus = self._settings[channel]['focus']
         if focus is None:
-            raise FocusNotSavedError(channel)
+            raise NoSavedFocusError(channel)
         return self.scope.motion.start_move_z(focus)
 
     def go_to_channel_focus(self, channel: str) -> None:
@@ -3941,7 +3941,7 @@ class ScopeSession:
         Raises:
             ArgumentRefusedError: ``'channel_unknown'``, as
                 ``start_go_to_channel_focus``.
-            FocusNotSavedError: ``'focus_not_saved'``, no focus was ever
+            NoSavedFocusError: ``'no_saved_focus'``, no focus was ever
                 saved for ``channel``. Nothing was driven.
             HardwareCommandRefusedError: ``'not_connected'``,
                 ``'axis_absent'``, ``'position_unread'`` or
@@ -5631,7 +5631,7 @@ class ScopeSession:
                 ``ProtocolData/run1``.
 
         Raises:
-            LiveFolderPathRefusedError: ``'outside_live_folder'``, ``name`` is
+            PathRefusedError: ``'outside_live_folder'``, ``name`` is
                 empty, absolute, carries a drive (``C:x``, ``C:\\x``) or a
                 network share, is no file system's name (a NUL byte), or
                 resolves outside the live folder through
@@ -5641,7 +5641,7 @@ class ScopeSession:
         try:
             root = path_utils.require_capture_location(self.setting('live_folder'))
         except path_utils.CaptureLocationError as e:
-            raise LiveFolderPathRefusedError('capture_location_unusable', name, str(e)) from e
+            raise PathRefusedError('capture_location_unusable', name, str(e)) from e
         root = root.resolve()
         # Read as Windows reads it on every host, so a drive, a share or a
         # rooted name is refused wherever the server runs; its root also
@@ -5654,7 +5654,7 @@ class ScopeSession:
             or as_windows.root
             or not path_utils.resolves_inside(root, root / name)
         ):
-            raise LiveFolderPathRefusedError(
+            raise PathRefusedError(
                 'outside_live_folder',
                 name,
                 f'{name!r} does not name a place inside the live folder {root}. Give a '
@@ -5681,7 +5681,7 @@ class ScopeSession:
             The file written.
 
         Raises:
-            LiveFolderPathRefusedError: ``'outside_live_folder'`` and
+            PathRefusedError: ``'outside_live_folder'`` and
                 ``'capture_location_unusable'``, as ``live_folder_path``
                 raises them; ``'file_exists'``, a file is already at the
                 name; ``'not_a_folder'``, a file is where one of its folders
@@ -5715,7 +5715,7 @@ class ScopeSession:
                 live folder itself.
 
         Raises:
-            LiveFolderPathRefusedError: as ``live_folder_path`` raises it;
+            PathRefusedError: as ``live_folder_path`` raises it;
                 ``'path_not_found'``, ``name`` names nothing; ``'not_a_folder'``,
                 ``name`` is a file.
         """
@@ -5772,7 +5772,7 @@ class ScopeSession:
         A file that is refused or fails to load leaves no path remembered.
 
         Raises:
-            LiveFolderPathRefusedError: ``'path_not_found'``, nothing is at
+            PathRefusedError: ``'path_not_found'``, nothing is at
                 ``file_path``; ``'not_a_file'``, a folder is.
             ProtocolNotLoadedError: As ``load_protocol``.
             ProtocolFormatError: As ``load_protocol``.
@@ -5833,7 +5833,7 @@ class ScopeSession:
             return None
         try:
             return self.open_protocol(file_path)
-        except LiveFolderPathRefusedError as gone:
+        except PathRefusedError as gone:
             logger.info(f'[Session   ] The remembered protocol is gone ({gone}); forgotten.')
             self.set_protocol_filepath('')
             return None
@@ -6385,7 +6385,7 @@ class ScopeSession:
             Where the ZIP is, and the words that say where to send it.
 
         Raises:
-            LiveFolderPathRefusedError: ``'not_a_folder'``, a file is at
+            PathRefusedError: ``'not_a_folder'``, a file is at
                 ``output_dir`` or above it; refused before anything is made.
             SupportReportNotSavedError: no ZIP was saved; chained from the
                 failure, whose words it carries: a failure that is not the
@@ -6427,7 +6427,7 @@ class ScopeSession:
             Where the ZIP is, and the words that say where to send it.
 
         Raises:
-            LiveFolderPathRefusedError: ``'not_a_folder'``, a file is at
+            PathRefusedError: ``'not_a_folder'``, a file is at
                 ``output_dir`` or above it; refused before anything is made.
             SupportReportNotSavedError: no ZIP was saved; chained from the
                 failure, whose words it carries.
@@ -7555,7 +7555,7 @@ class ScopeSession:
         again.
 
         Raises:
-            ScopeDisconnectError: a part of the scope did not shut down
+            ScopeDisconnectFailedError: a part of the scope did not shut down
                 cleanly; every teardown step has still run, and a second
                 call completes.
         """

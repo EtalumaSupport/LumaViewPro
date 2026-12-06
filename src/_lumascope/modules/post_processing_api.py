@@ -4,7 +4,7 @@
 Stitch, z-projection, composite, video, Quick Enhance and cell count: each
 member takes a folder and its build's own settings, reports progress through
 an optional callback, and returns what the build made or raises the typed
-outcome (``LiveFolderPathRefusedError`` when nothing is at the folder,
+outcome (``PathRefusedError`` when nothing is at the folder,
 ``'path_not_found'``, or a file is, ``'not_a_folder'``;
 ``PostProcessingRefusedError`` when the folder is there and cannot yield
 it; ``PostProcessingFailedError`` when the build did not produce
@@ -787,7 +787,7 @@ class PostProcessingAPI:
         Raises:
             ArgumentRefusedError: ``'not_offered'``, *mode* is not a
                 ``StitchMode``, before the build is queued.
-            LiveFolderPathRefusedError: ``'path_not_found'``, nothing is at
+            PathRefusedError: ``'path_not_found'``, nothing is at
                 *folder*; ``'not_a_folder'``, a file is.
             PostProcessingRefusedError: a folder it cannot build from
                 (``ProtocolPostProcessor``): ``'protocol_data_unreadable'``,
@@ -820,7 +820,7 @@ class PostProcessingAPI:
         Raises:
             ArgumentRefusedError: ``'not_offered'``, *method* is not a
                 ``ZProjectMethod``, before the build is queued.
-            LiveFolderPathRefusedError: ``'path_not_found'``, nothing is at
+            PathRefusedError: ``'path_not_found'``, nothing is at
                 *folder*; ``'not_a_folder'``, a file is.
             PostProcessingRefusedError: a folder it cannot build from
                 (``ProtocolPostProcessor``): ``'protocol_data_unreadable'``,
@@ -854,7 +854,7 @@ class PostProcessingAPI:
         TIFF otherwise, whatever the settings say when it is built.
 
         Raises:
-            LiveFolderPathRefusedError: ``'path_not_found'``, nothing is at
+            PathRefusedError: ``'path_not_found'``, nothing is at
                 *folder*; ``'not_a_folder'``, a file is.
             PostProcessingRefusedError: a
                 folder it cannot build from (``ProtocolPostProcessor``):
@@ -894,7 +894,7 @@ class PostProcessingAPI:
                 is a manual one or a protocol's video step saved as frames.
 
         Raises:
-            LiveFolderPathRefusedError: ``'path_not_found'``, nothing is at
+            PathRefusedError: ``'path_not_found'``, nothing is at
                 *folder*; ``'not_a_folder'``, a file is.
             PostProcessingRefusedError: ``'invalid_setting'``,
                 *frame_rate_fps* is not a playback rate, before the build is
@@ -977,7 +977,7 @@ class PostProcessingAPI:
                 for no progress.
 
         Raises:
-            LiveFolderPathRefusedError: ``'path_not_found'``, nothing is at
+            PathRefusedError: ``'path_not_found'``, nothing is at
                 ``folder``; ``'not_a_folder'``, a file is.
             PostProcessingRefusedError: ``'invalid_setting'``, no build is
                 chosen, or a chosen build's setting is one its own member
@@ -1363,7 +1363,7 @@ class PostProcessingAPI:
             words.
 
         Raises:
-            LiveFolderPathRefusedError: ``'path_not_found'``, nothing is at
+            PathRefusedError: ``'path_not_found'``, nothing is at
                 ``target``.
             PostProcessingRefusedError: ``'image_unreadable'``, ``target`` is
                 a file that is not an image Quick Enhance can read;
@@ -1493,7 +1493,7 @@ class PostProcessingAPI:
                 folder is made where it sends it.
 
         Raises:
-            LiveFolderPathRefusedError: ``'not_a_file'``, a folder is at
+            PathRefusedError: ``'not_a_file'``, a folder is at
                 ``path``; ``'wrong_extension'``, its name does not end in
                 ``.json`` (in any case), which is not added; ``'not_a_folder'``,
                 a file is where its folder would be. Nothing is written.
@@ -1671,7 +1671,7 @@ class PostProcessingAPI:
         Raises:
             ArgumentRefusedError: ``'channel_unknown'``, ``channel`` is not
                 one of this release's channels, before the count is queued.
-            LiveFolderPathRefusedError: ``'path_not_found'``, nothing is at
+            PathRefusedError: ``'path_not_found'``, nothing is at
                 ``folder``; ``'not_a_folder'``, a file is.
             PostProcessingRefusedError: ``'method_invalid'``, a
                 ``method`` sent as its fields holds what ``CellCountMethod``
@@ -1784,7 +1784,7 @@ class PostProcessingAPI:
             y: The Y axis's column chosen so far, or None for none yet.
 
         Raises:
-            LiveFolderPathRefusedError: ``'path_not_found'``, nothing is at
+            PathRefusedError: ``'path_not_found'``, nothing is at
                 ``results``; ``'not_a_file'``, a folder is.
             PostProcessingRefusedError: ``'results_unreadable'``, the file
                 cannot be graphed; ``'axis_not_plottable'``, ``x`` or ``y`` is
@@ -1824,7 +1824,7 @@ class PostProcessingAPI:
             title: The graph's title; empty for none.
 
         Raises:
-            LiveFolderPathRefusedError: ``'path_not_found'``, nothing is at
+            PathRefusedError: ``'path_not_found'``, nothing is at
                 *results*; ``'not_a_file'``, a folder is.
             PostProcessingRefusedError: ``'results_unreadable'``, the file
                 cannot be graphed; ``'axis_not_plottable'``, *x* or *y* is
@@ -1869,7 +1869,7 @@ class PostProcessingAPI:
             The PNG written and the outcome in words.
 
         Raises:
-            LiveFolderPathRefusedError: ``'path_not_found'``, nothing is at
+            PathRefusedError: ``'path_not_found'``, nothing is at
                 ``results``; ``'not_a_file'``, a folder is there or at ``path``;
                 ``'wrong_extension'``, ``path`` does not end in ``.png`` (in
                 any case), which is not added; ``'not_a_folder'``, a file is

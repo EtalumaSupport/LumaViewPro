@@ -34,7 +34,7 @@ from _lumascope.modules.exceptions import (
     CellCountScaleDroppedNotice,
     InputFramesUnusableError,
     LeftOutReason,
-    LiveFolderPathRefusedError,
+    PathRefusedError,
     PostProcessingFailedError,
     PostProcessingOperation,
     PostProcessingRefusedError,
@@ -195,7 +195,7 @@ def read_cell_count_image(path: str | os.PathLike) -> CellCountImage:
     or a name this release does not know, which no color can be given for.
 
     Raises:
-        LiveFolderPathRefusedError: ``'path_not_found'``, nothing is at ``path``;
+        PathRefusedError: ``'path_not_found'``, nothing is at ``path``;
             ``'not_a_file'``, a folder is.
         PostProcessingRefusedError: reason ``image_unreadable``; the file is not
             an image, or the system will not read it, and the message names it.
@@ -293,7 +293,7 @@ def save_cell_count_method(method: CellCountMethod, path: str | os.PathLike) -> 
     saved there before as it was.
 
     Raises:
-        LiveFolderPathRefusedError: ``'not_a_file'``, a folder is at
+        PathRefusedError: ``'not_a_file'``, a folder is at
             *path*; ``'wrong_extension'``, its name does not end in
             ``.json`` (in any case), which is not added; ``'not_a_folder'``,
             a file is where its folder would be. Nothing is written.
@@ -620,7 +620,7 @@ class PostProcessing:
                     image_utils.stated_frame_time(facts),
                     None if row is None else row['Timestamp'],
                 )
-            except (PostProcessingRefusedError, LiveFolderPathRefusedError) as e:
+            except (PostProcessingRefusedError, PathRefusedError) as e:
                 # Not an image after all, a folder named like one, or gone
                 # since the folder was listed.
                 logger.warning(f'[LVP Main  ] Not counting {filename}: {e}')

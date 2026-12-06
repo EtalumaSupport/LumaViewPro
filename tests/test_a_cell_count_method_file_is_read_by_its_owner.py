@@ -30,7 +30,7 @@ from _lumascope.modules.cell_count_method import (
     saved_form,
 )
 from _lumascope.modules.exceptions import (
-    LiveFolderPathRefusedError,
+    PathRefusedError,
     PostProcessingFailedError,
     PostProcessingRefusedError,
 )
@@ -86,7 +86,7 @@ def test_a_folder_at_the_path_is_refused_and_left_as_it_was(post, tmp_path):
     folder = tmp_path / 'method.json'
     folder.mkdir()
     (folder / 'kept.txt').write_text('kept')
-    with pytest.raises(LiveFolderPathRefusedError) as refused:
+    with pytest.raises(PathRefusedError) as refused:
         post.save_cell_count_method(CellCountMethod(), folder)
     assert refused.value.reason == 'not_a_file'
     assert [p.name for p in folder.iterdir()] == ['kept.txt']

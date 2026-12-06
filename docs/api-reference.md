@@ -303,7 +303,6 @@ NaN stays a NaN, and a key keeps its type.
 - [`DriverNotLiveError`](#DriverNotLiveError)
 - [`Fault`](#Fault)
 - [`FileWriterNotStuckError`](#FileWriterNotStuckError)
-- [`FocusNotSavedError`](#FocusNotSavedError)
 - [`FrameDepthError`](#FrameDepthError)
 - [`HardwareCommandRefusedError`](#HardwareCommandRefusedError)
 - [`HardwareError`](#HardwareError)
@@ -315,17 +314,18 @@ NaN stays a NaN, and a key keeps its type.
 - [`InstallationFileError`](#InstallationFileError)
 - [`LaneCallStillRunningError`](#LaneCallStillRunningError)
 - [`LiveFolderFileNotWrittenError`](#LiveFolderFileNotWrittenError)
-- [`LiveFolderPathRefusedError`](#LiveFolderPathRefusedError)
 - [`LoggingConfigurationRefusedError`](#LoggingConfigurationRefusedError)
 - [`MotorStopFailedError`](#MotorStopFailedError)
 - [`MoveFaultError`](#MoveFaultError)
 - [`MoveNotCompletedError`](#MoveNotCompletedError)
 - [`MoveStoppedError`](#MoveStoppedError)
 - [`MoveWaitExpiredError`](#MoveWaitExpiredError)
+- [`NoSavedFocusError`](#NoSavedFocusError)
 - [`NoWireFormError`](#NoWireFormError)
 - [`Notice`](#Notice)
 - [`ObjectiveUnknownError`](#ObjectiveUnknownError)
 - [`OperationWaitExpiredError`](#OperationWaitExpiredError)
+- [`PathRefusedError`](#PathRefusedError)
 - [`PixelSizeUnknownError`](#PixelSizeUnknownError)
 - [`PluginRegistrationError`](#PluginRegistrationError)
 - [`PositionOutOfRangeError`](#PositionOutOfRangeError)
@@ -343,7 +343,7 @@ NaN stays a NaN, and a key keeps its type.
 - [`Refusal`](#Refusal)
 - [`RestServerNotStartedError`](#RestServerNotStartedError)
 - [`RunCheckFailedError`](#RunCheckFailedError)
-- [`ScopeDisconnectError`](#ScopeDisconnectError)
+- [`ScopeDisconnectFailedError`](#ScopeDisconnectFailedError)
 - [`ScopeInUseError`](#ScopeInUseError)
 - [`SessionClosingError`](#SessionClosingError)
 - [`SettingRefusedError`](#SettingRefusedError)
@@ -1817,11 +1817,11 @@ refuses it.
 
 **Raises**
 
-- `LiveFolderPathRefusedError`: as `live_folder_path` raises it; `'path_not_found'`, `name` names nothing; `'not_a_folder'`, `name` is a file.
+- `PathRefusedError`: as `live_folder_path` raises it; `'path_not_found'`, `name` names nothing; `'not_a_folder'`, `name` is a file.
 
 **Outcomes by REST status**
 
-- 422: [`LiveFolderPathRefusedError`](#LiveFolderPathRefusedError): [`path_not_found`](#reason-path_not_found), [`not_a_folder`](#reason-not_a_folder)
+- 422: [`PathRefusedError`](#PathRefusedError): [`path_not_found`](#reason-path_not_found), [`not_a_folder`](#reason-not_a_folder)
 
 <a id="ScopeSession.live_folder_path"></a>
 ### `ScopeSession.live_folder_path`
@@ -1846,11 +1846,11 @@ or a stale setting.
 
 **Raises**
 
-- `LiveFolderPathRefusedError`: `'outside_live_folder'`, `name` is empty, absolute, carries a drive (`C:x`, `C:\x`) or a network share, is no file system's name (a NUL byte), or resolves outside the live folder through `..` or a link; `'capture_location_unusable'`, the live folder is missing or is not a folder.
+- `PathRefusedError`: `'outside_live_folder'`, `name` is empty, absolute, carries a drive (`C:x`, `C:\x`) or a network share, is no file system's name (a NUL byte), or resolves outside the live folder through `..` or a link; `'capture_location_unusable'`, the live folder is missing or is not a folder.
 
 **Outcomes**
 
-- [`LiveFolderPathRefusedError`](#LiveFolderPathRefusedError): [`capture_location_unusable`](#reason-capture_location_unusable), [`outside_live_folder`](#reason-outside_live_folder)
+- [`PathRefusedError`](#PathRefusedError): [`capture_location_unusable`](#reason-capture_location_unusable), [`outside_live_folder`](#reason-outside_live_folder)
 
 <a id="ScopeSession.live_work"></a>
 ### `ScopeSession.live_work`
@@ -1936,7 +1936,7 @@ The protocol comes back with no unsaved changes, its file this one
 
 **Raises**
 
-- `LiveFolderPathRefusedError`: `'path_not_found'`, nothing is at `file_path`; `'not_a_file'`, a folder is.
+- `PathRefusedError`: `'path_not_found'`, nothing is at `file_path`; `'not_a_file'`, a folder is.
 - `ProtocolNotLoadedError`: The file is there and cannot be read.
 - `ProtocolFormatError`: The file is not a protocol LumaViewPro can take, or names a plate this installation's labware catalog does not have; refused before any protocol exists.
 - `ProtocolAsksForStimulationError`: `'stimulation_not_performed'`, a `ProtocolFormatError`: the file asks for stimulation, which this release does not perform.
@@ -1947,7 +1947,7 @@ The protocol comes back with no unsaved changes, its file this one
 **Outcomes by REST status**
 
 - 409: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`objective_not_mounted`](#reason-objective_not_mounted), [`turret_objectives_unassigned`](#reason-turret_objectives_unassigned); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
-- 422: [`LiveFolderPathRefusedError`](#LiveFolderPathRefusedError): [`path_not_found`](#reason-path_not_found), [`not_a_file`](#reason-not_a_file); [`ProtocolFormatError`](#ProtocolFormatError): [`protocol_invalid`](#reason-protocol_invalid); [`ProtocolAsksForStimulationError`](#ProtocolAsksForStimulationError): [`stimulation_not_performed`](#reason-stimulation_not_performed); [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`objectives_require_turret`](#reason-objectives_require_turret), [`not_on_this_scope`](#reason-not_on_this_scope), [`channel_unknown`](#reason-channel_unknown), [`values_out_of_range`](#reason-values_out_of_range)
+- 422: [`PathRefusedError`](#PathRefusedError): [`path_not_found`](#reason-path_not_found), [`not_a_file`](#reason-not_a_file); [`ProtocolFormatError`](#ProtocolFormatError): [`protocol_invalid`](#reason-protocol_invalid); [`ProtocolAsksForStimulationError`](#ProtocolAsksForStimulationError): [`stimulation_not_performed`](#reason-stimulation_not_performed); [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`objectives_require_turret`](#reason-objectives_require_turret), [`not_on_this_scope`](#reason-not_on_this_scope), [`channel_unknown`](#reason-channel_unknown), [`values_out_of_range`](#reason-values_out_of_range)
 - 500: [`ProtocolNotLoadedError`](#ProtocolNotLoadedError): [`protocol_not_loaded`](#reason-protocol_not_loaded); [`ConfigurationDefectError`](#ConfigurationDefectError): [`channels_unresolved`](#reason-channels_unresolved)
 - 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
@@ -2019,12 +2019,12 @@ Where the ZIP is, and the words that say where to send it.
 
 **Raises**
 
-- `LiveFolderPathRefusedError`: `'not_a_folder'`, a file is at `output_dir` or above it; refused before anything is made.
+- `PathRefusedError`: `'not_a_folder'`, a file is at `output_dir` or above it; refused before anything is made.
 - `SupportReportNotSavedError`: no ZIP was saved; chained from the failure, whose words it carries.
 
 **Outcomes**
 
-- [`LiveFolderPathRefusedError`](#LiveFolderPathRefusedError): [`not_a_folder`](#reason-not_a_folder)
+- [`PathRefusedError`](#PathRefusedError): [`not_a_folder`](#reason-not_a_folder)
 - [`SupportReportNotSavedError`](#SupportReportNotSavedError): [`support_report_not_saved`](#reason-support_report_not_saved)
 
 <a id="ScopeSession.start_make_logs_zip"></a>
@@ -2097,12 +2097,12 @@ Where the ZIP is, and the words that say where to send it.
 
 **Raises**
 
-- `LiveFolderPathRefusedError`: `'not_a_folder'`, a file is at `output_dir` or above it; refused before anything is made.
+- `PathRefusedError`: `'not_a_folder'`, a file is at `output_dir` or above it; refused before anything is made.
 - `SupportReportNotSavedError`: no ZIP was saved; chained from the failure, whose words it carries: a failure that is not the hardware's answer, such as the data folder's copy.
 
 **Outcomes**
 
-- [`LiveFolderPathRefusedError`](#LiveFolderPathRefusedError): [`not_a_folder`](#reason-not_a_folder)
+- [`PathRefusedError`](#PathRefusedError): [`not_a_folder`](#reason-not_a_folder)
 - [`SupportReportNotSavedError`](#SupportReportNotSavedError): [`support_report_not_saved`](#reason-support_report_not_saved)
 
 <a id="ScopeSession.start_make_support_report"></a>
@@ -2464,12 +2464,12 @@ The file written.
 
 **Raises**
 
-- `LiveFolderPathRefusedError`: `'outside_live_folder'` and `'capture_location_unusable'`, as `live_folder_path` raises them; `'file_exists'`, a file is already at the name; `'not_a_folder'`, a file is where one of its folders would be.
+- `PathRefusedError`: `'outside_live_folder'` and `'capture_location_unusable'`, as `live_folder_path` raises them; `'file_exists'`, a file is already at the name; `'not_a_folder'`, a file is where one of its folders would be.
 - `LiveFolderFileNotWrittenError`: The disk refused the write; nothing is left at the name.
 
 **Outcomes**
 
-- [`LiveFolderPathRefusedError`](#LiveFolderPathRefusedError): [`capture_location_unusable`](#reason-capture_location_unusable), [`outside_live_folder`](#reason-outside_live_folder), [`file_exists`](#reason-file_exists), [`not_a_folder`](#reason-not_a_folder)
+- [`PathRefusedError`](#PathRefusedError): [`capture_location_unusable`](#reason-capture_location_unusable), [`outside_live_folder`](#reason-outside_live_folder), [`file_exists`](#reason-file_exists), [`not_a_folder`](#reason-not_a_folder)
 - [`LiveFolderFileNotWrittenError`](#LiveFolderFileNotWrittenError): [`live_folder_file_not_written`](#reason-live_folder_file_not_written)
 
 <a id="ScopeSession.remove_outcome_listener"></a>
@@ -2728,13 +2728,13 @@ The path written; a missing folder is made.
 
 **Raises**
 
-- `LiveFolderPathRefusedError`: `'not_a_file'`, a folder is at `file_path`; `'wrong_extension'`, its name does not end in `.tsv`; `'not_a_folder'`, a file is where its folder would be. Nothing is written.
+- `PathRefusedError`: `'not_a_file'`, a folder is at `file_path`; `'wrong_extension'`, its name does not end in `.tsv`; `'not_a_folder'`, a file is where its folder would be. Nothing is written.
 - `ProtocolNotSavedError`: The file could not be written; a file already at the path is unchanged.
 
 **Outcomes by REST status**
 
 - 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
-- 422: [`LiveFolderPathRefusedError`](#LiveFolderPathRefusedError): [`not_a_file`](#reason-not_a_file), [`wrong_extension`](#reason-wrong_extension), [`not_a_folder`](#reason-not_a_folder)
+- 422: [`PathRefusedError`](#PathRefusedError): [`not_a_file`](#reason-not_a_file), [`wrong_extension`](#reason-wrong_extension), [`not_a_folder`](#reason-not_a_folder)
 - 500: [`ProtocolNotSavedError`](#ProtocolNotSavedError): [`protocol_not_saved`](#reason-protocol_not_saved)
 - 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
@@ -3437,11 +3437,11 @@ again.
 
 **Raises**
 
-- `ScopeDisconnectError`: a part of the scope did not shut down cleanly; every teardown step has still run, and a second call completes.
+- `ScopeDisconnectFailedError`: a part of the scope did not shut down cleanly; every teardown step has still run, and a second call completes.
 
 **Outcomes**
 
-- [`ScopeDisconnectError`](#ScopeDisconnectError): [`disconnect_failed`](#reason-disconnect_failed)
+- [`ScopeDisconnectFailedError`](#ScopeDisconnectFailedError): [`disconnect_failed`](#reason-disconnect_failed)
 
 <a id="ScopeSession.something_to_stop"></a>
 ### `ScopeSession.something_to_stop`
@@ -3618,7 +3618,7 @@ The started move, as `MotionAPI.start_move_z` returns it.
 **Raises**
 
 - `ArgumentRefusedError`: `'channel_unknown'`, `channel` is not a channel. Nothing was driven.
-- `FocusNotSavedError`: `'focus_not_saved'`, no focus was ever saved for `channel`. Nothing was driven.
+- `NoSavedFocusError`: `'no_saved_focus'`, no focus was ever saved for `channel`. Nothing was driven.
 - `HardwareCommandRefusedError`: `'not_connected'`, `'axis_absent'`, `'position_unread'` or `'monitor_ended'`, as `MotionAPI.start_move_z`. Nothing was driven.
 - `PositionOutOfRangeError`: The focus is outside Z's travel. Nothing was driven.
 - `AxisStateUnknownError`: Z does not know its position. Nothing was driven.
@@ -3628,7 +3628,7 @@ The started move, as `MotionAPI.start_move_z` returns it.
 
 The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
-- 409: [`FocusNotSavedError`](#FocusNotSavedError): [`focus_not_saved`](#reason-focus_not_saved); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`position_unread`](#reason-position_unread), [`exclusive_activity_running`](#reason-exclusive_activity_running); [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 409: [`NoSavedFocusError`](#NoSavedFocusError): [`no_saved_focus`](#reason-no_saved_focus); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`position_unread`](#reason-position_unread), [`exclusive_activity_running`](#reason-exclusive_activity_running); [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`channel_unknown`](#reason-channel_unknown); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent), [`activity_ended`](#reason-activity_ended); [`PositionOutOfRangeError`](#PositionOutOfRangeError): [`position_out_of_range`](#reason-position_out_of_range)
 - 500: [`MoveFaultError`](#MoveFaultError): [`driver_failed`](#reason-driver_failed), [`board_lost`](#reason-board_lost); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
 - 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`monitor_ended`](#reason-monitor_ended), [`scope_disconnected`](#reason-scope_disconnected)
@@ -4011,7 +4011,7 @@ An `Operation` whose result is a `SavedStill` per file written, the unmarked fil
 
 - `HardwareCommandRefusedError`: `'capture_in_flight'`, an earlier still has not finished; the call raises it. The operation raises `'not_connected'`, the camera is absent or was removed during the still; `'camera_not_streaming'`, its feed is stopped; `'other_led_lit'`, an LED other than the shown channel's is lit before the frame or lit it, and nothing is saved; `'exclusive_activity_running'`, a run took the scope while the still was queued behind other camera work, or a recording runs and the camera would have to change channels for the still (nothing is written, and the recording is unchanged); `'scope_disconnected'`, the scope disconnected before the still started.
 - `ObjectiveUnknownError`: no one can say which objective is in the light path, so the still would carry no scale: on a turret scope `'slot_unknown'`, `'slot_unassigned'` or `'not_in_catalog'`, the slot in the light path is not known, has no objective, or has one the catalog lacks; without a turret `'objective_not_confirmed'`, no objective has been confirmed. Nothing is captured; the operation raises it, never the call. Also `'slot_unknown'` when a turret change begins as the frame is taken: the frame is not saved.
-- `LiveFolderPathRefusedError`: `'capture_location_unusable'`, the live folder cannot take the still; the operation raises it, never the call.
+- `PathRefusedError`: `'capture_location_unusable'`, the live folder cannot take the still; the operation raises it, never the call.
 - `CaptureFailedError`: no frame passed, with the capture's own reason (`ScopeSession.capture_still`): `'no_frame'`, `'deadline_expired'`, `'no_fresh_frame'`, `'chunk_rejected'` or `'record_read_failed'`; the operation raises it, never the call.
 - `ImageSaveError`: `'image_save_failed'`, the frame was taken but the disk refused its file (a missing or read-only folder, a full disk, a denied permission); the operation raises it, never the call.
 - `LaneCallStillRunningError`: `'call_overran'`, the still has not finished within the bound a capture and its write are given, or `'lane_closed'`, the scope disconnected while it ran: the still may yet be taken and saved, its file logged when it is, and a second still is refused until then (the `HardwareCommandRefusedError` above); the operation raises it, never the call.
@@ -4021,7 +4021,7 @@ An `Operation` whose result is a `SavedStill` per file written, the unmarked fil
 
 The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
-- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`capture_in_flight`](#reason-capture_in_flight), [`camera_not_streaming`](#reason-camera_not_streaming), [`other_led_lit`](#reason-other_led_lit), [`exclusive_activity_running`](#reason-exclusive_activity_running); [`ObjectiveUnknownError`](#ObjectiveUnknownError): [`slot_unknown`](#reason-slot_unknown), [`slot_unassigned`](#reason-slot_unassigned), [`not_in_catalog`](#reason-not_in_catalog), [`objective_not_confirmed`](#reason-objective_not_confirmed); [`LiveFolderPathRefusedError`](#LiveFolderPathRefusedError): [`capture_location_unusable`](#reason-capture_location_unusable); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`capture_in_flight`](#reason-capture_in_flight), [`camera_not_streaming`](#reason-camera_not_streaming), [`other_led_lit`](#reason-other_led_lit), [`exclusive_activity_running`](#reason-exclusive_activity_running); [`ObjectiveUnknownError`](#ObjectiveUnknownError): [`slot_unknown`](#reason-slot_unknown), [`slot_unassigned`](#reason-slot_unassigned), [`not_in_catalog`](#reason-not_in_catalog), [`objective_not_confirmed`](#reason-objective_not_confirmed); [`PathRefusedError`](#PathRefusedError): [`capture_location_unusable`](#reason-capture_location_unusable); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - 422: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`activity_ended`](#reason-activity_ended)
 - 500: [`CaptureFailedError`](#CaptureFailedError): [`no_frame`](#reason-no_frame), [`deadline_expired`](#reason-deadline_expired), [`no_fresh_frame`](#reason-no_fresh_frame), [`chunk_rejected`](#reason-chunk_rejected), [`record_read_failed`](#reason-record_read_failed); [`ImageSaveError`](#ImageSaveError): [`image_save_failed`](#reason-image_save_failed); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed); [`FrameDepthError`](#FrameDepthError): [`frame_depth_exceeded`](#reason-frame_depth_exceeded)
 - 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
@@ -4209,7 +4209,7 @@ out.
 
 **Raises**
 
-- `LiveFolderPathRefusedError`: `'path_not_found'`, nothing is at `folder`; `'not_a_folder'`, a file is.
+- `PathRefusedError`: `'path_not_found'`, nothing is at `folder`; `'not_a_folder'`, a file is.
 - `PostProcessingRefusedError`: `'invalid_setting'`, no build is chosen, or a chosen build's setting is one its own member refuses, before anything is queued; or the refusal of the build that stopped the call, its `operation` naming it: `'protocol_data_unreadable'`, `'no_images'`, `'unsupported_source_format'`, `'output_outside_folder'`, `'collision'`, `'excluded_inputs'`, `'names_exhausted'` or `'manifest_unreadable'` (a recording's details file that cannot be read). A build with nothing to do is skipped, never raised.
 - `PostProcessingFailedError`: the build that stopped the call did not produce everything; its `operation` names it: `'post_processing_failed'`, it produced nothing; `'post_processing_incomplete'`, it produced part, named in `produced_paths`.
 - `SessionClosingError`: `'session_closing'`, the session's close is running or has finished; nothing was started.
@@ -4218,7 +4218,7 @@ out.
 **Outcomes**
 
 - [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`names_exhausted`](#reason-names_exhausted), [`exclusive_activity_running`](#reason-exclusive_activity_running), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`capture_location_unusable`](#reason-capture_location_unusable), [`invalid_setting`](#reason-invalid_setting), [`protocol_data_unreadable`](#reason-protocol_data_unreadable), [`no_images`](#reason-no_images), [`unsupported_source_format`](#reason-unsupported_source_format), [`output_outside_folder`](#reason-output_outside_folder), [`collision`](#reason-collision), [`excluded_inputs`](#reason-excluded_inputs), [`manifest_unreadable`](#reason-manifest_unreadable)
-- [`LiveFolderPathRefusedError`](#LiveFolderPathRefusedError): [`path_not_found`](#reason-path_not_found), [`not_a_folder`](#reason-not_a_folder)
+- [`PathRefusedError`](#PathRefusedError): [`path_not_found`](#reason-path_not_found), [`not_a_folder`](#reason-not_a_folder)
 - [`PostProcessingFailedError`](#PostProcessingFailedError): [`post_processing_failed`](#reason-post_processing_failed), [`post_processing_incomplete`](#reason-post_processing_incomplete)
 - [`FrameDepthError`](#FrameDepthError): [`frame_depth_exceeded`](#reason-frame_depth_exceeded)
 - [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
@@ -4350,7 +4350,7 @@ The results table, the method file, how many images were counted, each image lef
 **Raises**
 
 - `ArgumentRefusedError`: `'channel_unknown'`, `channel` is not one of this release's channels, before the count is queued.
-- `LiveFolderPathRefusedError`: `'path_not_found'`, nothing is at `folder`; `'not_a_folder'`, a file is.
+- `PathRefusedError`: `'path_not_found'`, nothing is at `folder`; `'not_a_folder'`, a file is.
 - `PostProcessingRefusedError`: `'method_invalid'`, a `method` sent as its fields holds what `CellCountMethod` refuses; `'protocol_data_unreadable'`, the run's record, its protocol or its post-processing record cannot be read, or the protocol is gone; `'names_exhausted'`, every numbered name for the results is taken; `'no_images'`, the folder holds no image file; or its images hold nothing to count (`'no_data'`).
 - `PostProcessingFailedError`: `'post_processing_failed'`, the results could not be written, or the method before them; `'post_processing_incomplete'`, the results were written and the method after them was not, or some images could not be counted: the results hold every image that was, and the error names the rest.
 - `SessionClosingError`: `'session_closing'`, the session's close is running or has finished; nothing was started.
@@ -4360,7 +4360,7 @@ The results table, the method file, how many images were counted, each image lef
 
 - [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`names_exhausted`](#reason-names_exhausted), [`exclusive_activity_running`](#reason-exclusive_activity_running), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`capture_location_unusable`](#reason-capture_location_unusable), [`method_invalid`](#reason-method_invalid), [`protocol_data_unreadable`](#reason-protocol_data_unreadable), [`no_images`](#reason-no_images), [`no_data`](#reason-no_data)
 - [`ArgumentRefusedError`](#ArgumentRefusedError): [`channel_unknown`](#reason-channel_unknown)
-- [`LiveFolderPathRefusedError`](#LiveFolderPathRefusedError): [`path_not_found`](#reason-path_not_found), [`not_a_folder`](#reason-not_a_folder)
+- [`PathRefusedError`](#PathRefusedError): [`path_not_found`](#reason-path_not_found), [`not_a_folder`](#reason-not_a_folder)
 - [`PostProcessingFailedError`](#PostProcessingFailedError): [`post_processing_failed`](#reason-post_processing_failed), [`post_processing_incomplete`](#reason-post_processing_incomplete)
 - [`FrameDepthError`](#FrameDepthError): [`frame_depth_exceeded`](#reason-frame_depth_exceeded)
 - [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
@@ -4460,7 +4460,7 @@ Each derived file, the folder they are in, and the outcome in words.
 
 **Raises**
 
-- `LiveFolderPathRefusedError`: `'path_not_found'`, nothing is at `target`.
+- `PathRefusedError`: `'path_not_found'`, nothing is at `target`.
 - `PostProcessingRefusedError`: `'image_unreadable'`, `target` is a file that is not an image Quick Enhance can read; `'no_images'`, a folder that holds no image file; `'no_data'`, a folder whose images are none it can read.
 - `PostProcessingFailedError`: a file could not be enhanced; a folder's images after it are still tried. The disk had no room for an image, its size and 500 MB more, as a run's write is judged: the enhance stopped there, and no image after it was tried. `'post_processing_failed'`, no image was written; `'post_processing_incomplete'`, some of a folder's were, named in `produced_paths`.
 - `SessionClosingError`: `'session_closing'`, the session's close is running or has finished; nothing was started.
@@ -4468,7 +4468,7 @@ Each derived file, the folder they are in, and the outcome in words.
 **Outcomes**
 
 - [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`capture_location_unusable`](#reason-capture_location_unusable), [`image_unreadable`](#reason-image_unreadable), [`no_images`](#reason-no_images), [`no_data`](#reason-no_data)
-- [`LiveFolderPathRefusedError`](#LiveFolderPathRefusedError): [`path_not_found`](#reason-path_not_found)
+- [`PathRefusedError`](#PathRefusedError): [`path_not_found`](#reason-path_not_found)
 - [`PostProcessingFailedError`](#PostProcessingFailedError): [`post_processing_failed`](#reason-post_processing_failed), [`post_processing_incomplete`](#reason-post_processing_incomplete)
 - [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
@@ -4576,7 +4576,7 @@ The PNG written and the outcome in words.
 
 **Raises**
 
-- `LiveFolderPathRefusedError`: `'path_not_found'`, nothing is at `results`; `'not_a_file'`, a folder is there or at `path`; `'wrong_extension'`, `path` does not end in `.png` (in any case), which is not added; `'not_a_folder'`, a file is where its folder would be. Nothing is written.
+- `PathRefusedError`: `'path_not_found'`, nothing is at `results`; `'not_a_file'`, a folder is there or at `path`; `'wrong_extension'`, `path` does not end in `.png` (in any case), which is not added; `'not_a_folder'`, a file is where its folder would be. Nothing is written.
 - `PostProcessingRefusedError`: `'graph_incomplete'`, no `results` file or no `x` or `y` is given; `'results_unreadable'`, the file cannot be graphed; `'axis_not_plottable'`, `x` or `y` is not a column that axis can take; `'fit_impossible'`, the values cannot give the `trendline`. Nothing is written.
 - `ArgumentRefusedError`: `'not_offered'`, the `trendline` is not one `x` and `y` take, offering those they take. Nothing is written.
 - `PostProcessingFailedError`: `'post_processing_failed'`, the folder or the file could not be written; the message names the file and the system's reason, and a graph saved there before is left as it was.
@@ -4584,7 +4584,7 @@ The PNG written and the outcome in words.
 **Outcomes by REST status**
 
 - 409: [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`capture_location_unusable`](#reason-capture_location_unusable)
-- 422: [`LiveFolderPathRefusedError`](#LiveFolderPathRefusedError): [`path_not_found`](#reason-path_not_found), [`not_a_file`](#reason-not_a_file), [`wrong_extension`](#reason-wrong_extension), [`not_a_folder`](#reason-not_a_folder); [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`graph_incomplete`](#reason-graph_incomplete), [`results_unreadable`](#reason-results_unreadable), [`axis_not_plottable`](#reason-axis_not_plottable), [`fit_impossible`](#reason-fit_impossible); [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_offered`](#reason-not_offered)
+- 422: [`PathRefusedError`](#PathRefusedError): [`path_not_found`](#reason-path_not_found), [`not_a_file`](#reason-not_a_file), [`wrong_extension`](#reason-wrong_extension), [`not_a_folder`](#reason-not_a_folder); [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`graph_incomplete`](#reason-graph_incomplete), [`results_unreadable`](#reason-results_unreadable), [`axis_not_plottable`](#reason-axis_not_plottable), [`fit_impossible`](#reason-fit_impossible); [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_offered`](#reason-not_offered)
 - 500: [`PostProcessingFailedError`](#PostProcessingFailedError): [`post_processing_failed`](#reason-post_processing_failed)
 
 <a id="PostProcessingAPI.graph_options"></a>
@@ -4617,12 +4617,12 @@ filling its choices does not wait behind a build.
 
 **Raises**
 
-- `LiveFolderPathRefusedError`: `'path_not_found'`, nothing is at `results`; `'not_a_file'`, a folder is.
+- `PathRefusedError`: `'path_not_found'`, nothing is at `results`; `'not_a_file'`, a folder is.
 - `PostProcessingRefusedError`: `'results_unreadable'`, the file cannot be graphed; `'axis_not_plottable'`, `x` or `y` is not a column that axis can take.
 
 **Outcomes by REST status**
 
-- 422: [`LiveFolderPathRefusedError`](#LiveFolderPathRefusedError): [`path_not_found`](#reason-path_not_found), [`not_a_file`](#reason-not_a_file); [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`results_unreadable`](#reason-results_unreadable), [`axis_not_plottable`](#reason-axis_not_plottable)
+- 422: [`PathRefusedError`](#PathRefusedError): [`path_not_found`](#reason-path_not_found), [`not_a_file`](#reason-not_a_file); [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`results_unreadable`](#reason-results_unreadable), [`axis_not_plottable`](#reason-axis_not_plottable)
 
 <a id="PostProcessingAPI.load_cell_count_method"></a>
 ### `PostProcessingAPI.load_cell_count_method`
@@ -4725,13 +4725,13 @@ was.
 
 **Raises**
 
-- `LiveFolderPathRefusedError`: `'not_a_file'`, a folder is at `path`; `'wrong_extension'`, its name does not end in `.json` (in any case), which is not added; `'not_a_folder'`, a file is where its folder would be. Nothing is written.
+- `PathRefusedError`: `'not_a_file'`, a folder is at `path`; `'wrong_extension'`, its name does not end in `.json` (in any case), which is not added; `'not_a_folder'`, a file is where its folder would be. Nothing is written.
 - `PostProcessingRefusedError`: `'method_invalid'`, a `method` sent as its fields holds what `CellCountMethod` refuses. Nothing is written.
 - `PostProcessingFailedError`: `'post_processing_failed'`, the disk refused the folder or the write; chained from its `OSError`, and the words give the system's reason. A method saved there before is kept.
 
 **Outcomes by REST status**
 
-- 422: [`LiveFolderPathRefusedError`](#LiveFolderPathRefusedError): [`not_a_file`](#reason-not_a_file), [`wrong_extension`](#reason-wrong_extension), [`not_a_folder`](#reason-not_a_folder); [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`method_invalid`](#reason-method_invalid)
+- 422: [`PathRefusedError`](#PathRefusedError): [`not_a_file`](#reason-not_a_file), [`wrong_extension`](#reason-wrong_extension), [`not_a_folder`](#reason-not_a_folder); [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`method_invalid`](#reason-method_invalid)
 - 500: [`PostProcessingFailedError`](#PostProcessingFailedError): [`post_processing_failed`](#reason-post_processing_failed)
 
 <a id="Lumascope"></a>
@@ -9958,7 +9958,7 @@ camera not streaming, or no recent window measured.
 ## `lumascope.DisconnectFailure`
 
 A record ([`to_dict()`](#to_dict)).  
-Held in: [`ScopeDisconnectError.failures`](#ScopeDisconnectError.failures).
+Held in: [`ScopeDisconnectFailedError.failures`](#ScopeDisconnectFailedError.failures).
 
 One step of a board's teardown that did not complete.
 
@@ -11974,7 +11974,7 @@ Early').
 The focus belongs to the steps it was found at, so a protocol whose
 steps changed during the scan -- a different number of them, or a
 step at a different position, channel or objective -- is left
-unchanged, and the person is told once ('Focus Not Saved'). The
+unchanged, and the person is told once ('Focus Not Written'). The
 outcome's focus_written says which happened.
 
 **Args**
@@ -12666,11 +12666,11 @@ True to the call that closed the session this way. False when this call closed n
 
 **Raises**
 
-- `ScopeDisconnectError`: The host's close is `session.shutdown` and a part of the scope did not shut down cleanly; raised once the server has stopped, and `close_failed` holds it too. A host's own close raises what it raises.
+- `ScopeDisconnectFailedError`: The host's close is `session.shutdown` and a part of the scope did not shut down cleanly; raised once the server has stopped, and `close_failed` holds it too. A host's own close raises what it raises.
 
 **Outcomes**
 
-- [`ScopeDisconnectError`](#ScopeDisconnectError): [`disconnect_failed`](#reason-disconnect_failed)
+- [`ScopeDisconnectFailedError`](#ScopeDisconnectFailedError): [`disconnect_failed`](#reason-disconnect_failed)
 
 <a id="Server.reach"></a>
 ### `Server.reach`
@@ -15303,24 +15303,6 @@ would be data loss for nothing.
 
 Reason `file_writer_not_stuck`: cause state, REST 409.
 
-<a id="FocusNotSavedError"></a>
-### `lumascope.FocusNotSavedError`
-
-A refusal; bases `Refusal`, `ConfigError`.
-
-A channel's saved focus was asked for, and none was ever saved.
-
-A channel with no saved focus is imaged at the stage's current Z when a
-step is built for it, so there is no height to go to; answering with a
-stored placeholder is what sent every such channel to one fixed height.
-
-**Attributes**
-
-- `reason`: `'focus_not_saved'`; `ScopeSession.set_channel_settings` saves one, as its `focus_z_um`.
-- `channel`: The channel asked about.
-
-Reason `focus_not_saved`: cause state, REST 409.
-
 <a id="FrameDepthError"></a>
 ### `lumascope.FrameDepthError`
 
@@ -15595,34 +15577,6 @@ Nothing is left at the name.
 
 Reason `live_folder_file_not_written`: no cause, REST 500.
 
-<a id="LiveFolderPathRefusedError"></a>
-### `lumascope.LiveFolderPathRefusedError`
-
-A refusal; bases `Refusal`, `ValueError`.
-
-A path the caller gave was refused: it cannot be used as the member uses it.
-
-Raised by `ScopeSession.live_folder_path` for a wire caller's name,
-which may reach only the live folder: a name that is a path of its own,
-or that climbs out, reaches the rest of the machine. Raised by the
-`path_utils` checks for any caller's path that is missing or of the
-wrong kind, before the member reads or writes it.
-
-**Attributes**
-
-- `reason`: `'outside_live_folder'` -- the name is empty, absolute, carries a drive or a network share, or leads outside the live folder through `..` or a link. `'capture_location_unusable'` -- the live folder itself is missing or not a folder. `'path_not_found'` -- nothing is at the path. `'not_a_file'` -- a folder is where a file is expected. `'not_a_folder'` -- a file is where a folder is expected. `'wrong_extension'` -- a file to write is named without its kind's extension (a protocol's `.tsv`); the name given is the name written, so nothing adds it. `'file_exists'` -- a file to create is already there; an upload never replaces a file.
-- `name`: The name or path that was given.
-
-| Reason | Cause | REST status |
-|---|---|---|
-| `capture_location_unusable` | state | 409 |
-| `file_exists` | request | 422 |
-| `not_a_file` | request | 422 |
-| `not_a_folder` | request | 422 |
-| `outside_live_folder` | request | 422 |
-| `path_not_found` | request | 422 |
-| `wrong_extension` | request | 422 |
-
 <a id="LoggingConfigurationRefusedError"></a>
 ### `lumascope.LoggingConfigurationRefusedError`
 
@@ -15728,6 +15682,24 @@ reads the axis and reason as an errno.
 
 Reason `still_moving`: cause state, REST 409.
 
+<a id="NoSavedFocusError"></a>
+### `lumascope.NoSavedFocusError`
+
+A refusal; bases `Refusal`, `ConfigError`.
+
+A channel's saved focus was asked for, and none was ever saved.
+
+A channel with no saved focus is imaged at the stage's current Z when a
+step is built for it, so there is no height to go to; answering with a
+stored placeholder is what sent every such channel to one fixed height.
+
+**Attributes**
+
+- `reason`: `'no_saved_focus'`; `ScopeSession.set_channel_settings` saves one, as its `focus_z_um`.
+- `channel`: The channel asked about.
+
+Reason `no_saved_focus`: cause state, REST 409.
+
 <a id="NoWireFormError"></a>
 ### `lumascope.NoWireFormError`
 
@@ -15806,6 +15778,34 @@ reads the words as an errno.
 - `timeout_s`: The wait that ran out, in seconds.
 
 Reason `still_running`: cause state, REST 409.
+
+<a id="PathRefusedError"></a>
+### `lumascope.PathRefusedError`
+
+A refusal; bases `Refusal`, `ValueError`.
+
+A path the caller gave was refused: it cannot be used as the member uses it.
+
+Raised by `ScopeSession.live_folder_path` for a wire caller's name,
+which may reach only the live folder: a name that is a path of its own,
+or that climbs out, reaches the rest of the machine. Raised by the
+`path_utils` checks for any caller's path that is missing or of the
+wrong kind, before the member reads or writes it.
+
+**Attributes**
+
+- `reason`: `'outside_live_folder'` -- the name is empty, absolute, carries a drive or a network share, or leads outside the live folder through `..` or a link. `'capture_location_unusable'` -- the live folder itself is missing or not a folder. `'path_not_found'` -- nothing is at the path. `'not_a_file'` -- a folder is where a file is expected. `'not_a_folder'` -- a file is where a folder is expected. `'wrong_extension'` -- a file to write is named without its kind's extension (a protocol's `.tsv`); the name given is the name written, so nothing adds it. `'file_exists'` -- a file to create is already there; an upload never replaces a file.
+- `name`: The name or path that was given.
+
+| Reason | Cause | REST status |
+|---|---|---|
+| `capture_location_unusable` | state | 409 |
+| `file_exists` | request | 422 |
+| `not_a_file` | request | 422 |
+| `not_a_folder` | request | 422 |
+| `outside_live_folder` | request | 422 |
+| `path_not_found` | request | 422 |
+| `wrong_extension` | request | 422 |
 
 <a id="PixelSizeUnknownError"></a>
 ### `lumascope.PixelSizeUnknownError`
@@ -16288,8 +16288,8 @@ the stage raises reaches the caller as itself, in that part's own words.
 
 Reason `validation_crashed`: no cause, REST 500.
 
-<a id="ScopeDisconnectError"></a>
-### `lumascope.ScopeDisconnectError`
+<a id="ScopeDisconnectFailedError"></a>
+### `lumascope.ScopeDisconnectFailedError`
 
 A fault; bases `Fault`, `Exception`.
 
@@ -16309,7 +16309,7 @@ a refusal.
 
 **Fields**
 
-- <a id="ScopeDisconnectError.failures"></a>`failures`: `tuple[DisconnectFailure, ...]` -- The steps that failed, in teardown order.
+- <a id="ScopeDisconnectFailedError.failures"></a>`failures`: `tuple[DisconnectFailure, ...]` -- The steps that failed, in teardown order.
 
 Reason `disconnect_failed`: no cause, REST 500.
 
@@ -16562,7 +16562,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-capture_config_inconsistent"></a>`capture_config_inconsistent` | fault | -- | REST 500 | Configuration Fault | [`ConfigurationDefectError`](#ConfigurationDefectError) |
 | <a id="reason-capture_in_flight"></a>`capture_in_flight` | refusal | state | REST 409 | Microscope Busy | [`HardwareCommandRefusedError`](#HardwareCommandRefusedError) |
 | <a id="reason-capture_location_failed"></a>`capture_location_failed` | fault | -- | reported, never an answer | Run failed to start | -- |
-| <a id="reason-capture_location_unusable"></a>`capture_location_unusable` | refusal | state | REST 409 | Save Location Unusable | [`LiveFolderPathRefusedError`](#LiveFolderPathRefusedError), [`PostProcessingRefusedError`](#PostProcessingRefusedError), [`ProtocolRunRefusedError`](#ProtocolRunRefusedError), [`RecordingRefusedError`](#RecordingRefusedError), [`SettingRefusedError`](#SettingRefusedError) |
+| <a id="reason-capture_location_unusable"></a>`capture_location_unusable` | refusal | state | REST 409 | Save Location Unusable | [`PathRefusedError`](#PathRefusedError), [`PostProcessingRefusedError`](#PostProcessingRefusedError), [`ProtocolRunRefusedError`](#ProtocolRunRefusedError), [`RecordingRefusedError`](#RecordingRefusedError), [`SettingRefusedError`](#SettingRefusedError) |
 | <a id="reason-captures_failed"></a>`captures_failed` | fault | -- | reported, never an answer | Run Incomplete | -- |
 | <a id="reason-category"></a>`category` | refusal | request | reported, never an answer | Camera Setting Not Readable | -- |
 | <a id="reason-cell_count_scale_dropped"></a>`cell_count_scale_dropped` | notice | -- | reported, never an answer | Cell-count scale | -- |
@@ -16592,7 +16592,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-control_session_ended"></a>`control_session_ended` | refusal | request | REST 422 | Control Session Ended | [`ControlSessionRefusedError`](#ControlSessionRefusedError) |
 | <a id="reason-control_session_held"></a>`control_session_held` | refusal | state | REST 409 | Under Remote Control | [`ControlSessionRefusedError`](#ControlSessionRefusedError) |
 | <a id="reason-deadline_expired"></a>`deadline_expired` | fault | -- | REST 500 | Capture Failed | [`CaptureFailedError`](#CaptureFailedError) |
-| <a id="reason-disconnect_failed"></a>`disconnect_failed` | fault | -- | REST 500 | Disconnect Failed | [`ScopeDisconnectError`](#ScopeDisconnectError) |
+| <a id="reason-disconnect_failed"></a>`disconnect_failed` | fault | -- | REST 500 | Disconnect Failed | [`ScopeDisconnectFailedError`](#ScopeDisconnectFailedError) |
 | <a id="reason-disk_space_critical"></a>`disk_space_critical` | fault | -- | reported, never an answer | Disk Space Critical | -- |
 | <a id="reason-disk_space_insufficient"></a>`disk_space_insufficient` | refusal | state | REST 409 | Not Enough Disk Space | [`PostProcessingRefusedError`](#PostProcessingRefusedError), [`ProtocolRunRefusedError`](#ProtocolRunRefusedError), [`RecordingRefusedError`](#RecordingRefusedError) |
 | <a id="reason-dispatch_refused"></a>`dispatch_refused` | fault | -- | reported, never an answer | Run failed to start | -- |
@@ -16613,7 +16613,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-fault_bound"></a>`fault_bound` | refusal | request | REST 422 | Not a Simulated Fault | [`ArgumentRefusedError`](#ArgumentRefusedError) |
 | <a id="reason-fault_unknown"></a>`fault_unknown` | refusal | request | REST 422 | Not a Simulated Fault | [`ArgumentRefusedError`](#ArgumentRefusedError) |
 | <a id="reason-faulted"></a>`faulted` | fault | -- | REST 500 | Move Did Not Complete | [`MoveFaultError`](#MoveFaultError) |
-| <a id="reason-file_exists"></a>`file_exists` | refusal | request | REST 422 | Path Not Available | [`LiveFolderPathRefusedError`](#LiveFolderPathRefusedError) |
+| <a id="reason-file_exists"></a>`file_exists` | refusal | request | REST 422 | Path Not Available | [`PathRefusedError`](#PathRefusedError) |
 | <a id="reason-file_writer_not_stuck"></a>`file_writer_not_stuck` | refusal | state | REST 409 | File Writer Not Stuck | [`FileWriterNotStuckError`](#FileWriterNotStuckError) |
 | <a id="reason-file_writer_replaced"></a>`file_writer_replaced` | fault | -- | reported, never an answer | File Writer Replaced | -- |
 | <a id="reason-file_writer_stalled"></a>`file_writer_stalled` | fault | -- | reported, never an answer | File Writer Stalled | -- |
@@ -16622,8 +16622,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-fit_impossible"></a>`fit_impossible` | refusal | request | REST 422 | Fit Not Possible | [`PostProcessingRefusedError`](#PostProcessingRefusedError) |
 | <a id="reason-focus_kept"></a>`focus_kept` | notice | -- | reported, never an answer | Autofocus Scan Ended Early | -- |
 | <a id="reason-focus_not_given"></a>`focus_not_given` | refusal | request | REST 422 | No Focus Given | [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
-| <a id="reason-focus_not_saved"></a>`focus_not_saved` | refusal | state | REST 409 | No Focus Saved | [`FocusNotSavedError`](#FocusNotSavedError) |
-| <a id="reason-focus_not_written"></a>`focus_not_written` | refusal | state | reported, never an answer | Focus Not Saved | -- |
+| <a id="reason-focus_not_written"></a>`focus_not_written` | refusal | state | reported, never an answer | Focus Not Written | -- |
 | <a id="reason-foreign_origin"></a>`foreign_origin` | refusal | request | REST 403, the server | Foreign Origin | -- |
 | <a id="reason-frame_depth_exceeded"></a>`frame_depth_exceeded` | fault | -- | REST 500 | Frame Depth Exceeded | [`FrameDepthError`](#FrameDepthError) |
 | <a id="reason-frame_refitted"></a>`frame_refitted` | notice | -- | reported, never an answer | Saved frame refitted | -- |
@@ -16707,11 +16706,12 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-no_images"></a>`no_images` | refusal | request | REST 422 | No Images Found | [`PostProcessingRefusedError`](#PostProcessingRefusedError) |
 | <a id="reason-no_room_above_the_floor"></a>`no_room_above_the_floor` | refusal | state | REST 409 | No Room to Find Focus | [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
 | <a id="reason-no_run_dir"></a>`no_run_dir` | fault | -- | REST 500 | Composite Failed | [`CompositeFailedError`](#CompositeFailedError) |
+| <a id="reason-no_saved_focus"></a>`no_saved_focus` | refusal | state | REST 409 | No Focus Saved | [`NoSavedFocusError`](#NoSavedFocusError) |
 | <a id="reason-no_scale"></a>`no_scale` | refusal | request | REST 422 | Image Has No Scale | [`PostProcessingRefusedError`](#PostProcessingRefusedError) |
 | <a id="reason-no_such_step"></a>`no_such_step` | refusal | request | REST 422 | No Such Step | [`StepNotFoundError`](#StepNotFoundError) |
 | <a id="reason-no_wire_form"></a>`no_wire_form` | fault | -- | REST 500 | No Wire Form | [`NoWireFormError`](#NoWireFormError) |
-| <a id="reason-not_a_file"></a>`not_a_file` | refusal | request | REST 422 | Path Not Available | [`LiveFolderPathRefusedError`](#LiveFolderPathRefusedError) |
-| <a id="reason-not_a_folder"></a>`not_a_folder` | refusal | request | REST 422 | Path Not Available | [`LiveFolderPathRefusedError`](#LiveFolderPathRefusedError) |
+| <a id="reason-not_a_file"></a>`not_a_file` | refusal | request | REST 422 | Path Not Available | [`PathRefusedError`](#PathRefusedError) |
+| <a id="reason-not_a_folder"></a>`not_a_folder` | refusal | request | REST 422 | Path Not Available | [`PathRefusedError`](#PathRefusedError) |
 | <a id="reason-not_a_number"></a>`not_a_number` | refusal | request | REST 422 | Not a Number | [`ArgumentRefusedError`](#ArgumentRefusedError), [`SettingRefusedError`](#SettingRefusedError) |
 | <a id="reason-not_a_setting"></a>`not_a_setting` | refusal | request | REST 422 | Not a Setting | [`ArgumentRefusedError`](#ArgumentRefusedError), [`SettingRefusedError`](#SettingRefusedError) |
 | <a id="reason-not_an_installation"></a>`not_an_installation` | refusal | request | REST 422 | Not an Installation | [`ArgumentRefusedError`](#ArgumentRefusedError) |
@@ -16738,12 +16738,12 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-out_of_range"></a>`out_of_range` | refusal | request | REST 422 | Value Out of Range | [`ArgumentRefusedError`](#ArgumentRefusedError), [`SettingRefusedError`](#SettingRefusedError) |
 | <a id="reason-out_of_travel"></a>`out_of_travel` | refusal | state | reported, never an answer | Autofocus Not Started | -- |
 | <a id="reason-output_outside_folder"></a>`output_outside_folder` | refusal | request | REST 422 | Output Outside Folder | [`PostProcessingRefusedError`](#PostProcessingRefusedError) |
-| <a id="reason-outside_live_folder"></a>`outside_live_folder` | refusal | request | REST 422 | Path Not Available | [`LiveFolderPathRefusedError`](#LiveFolderPathRefusedError) |
+| <a id="reason-outside_live_folder"></a>`outside_live_folder` | refusal | request | REST 422 | Path Not Available | [`PathRefusedError`](#PathRefusedError) |
 | <a id="reason-over_budget"></a>`over_budget` | refusal | state | reported, never an answer | Plugin Removed | -- |
 | <a id="reason-overlap_out_of_range"></a>`overlap_out_of_range` | refusal | request | REST 422 | Tile Overlap Out of Range | [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
 | <a id="reason-overloaded"></a>`overloaded` | refusal | state | REST 503, the server | Overloaded | -- |
 | <a id="reason-packages_not_as_pinned"></a>`packages_not_as_pinned` | fault | -- | refuses `import lumascope` | Python Packages Not as Pinned | -- |
-| <a id="reason-path_not_found"></a>`path_not_found` | refusal | request | REST 422 | Path Not Available | [`LiveFolderPathRefusedError`](#LiveFolderPathRefusedError) |
+| <a id="reason-path_not_found"></a>`path_not_found` | refusal | request | REST 422 | Path Not Available | [`PathRefusedError`](#PathRefusedError) |
 | <a id="reason-pins_unread"></a>`pins_unread` | fault | -- | refuses `import lumascope` | Python Packages Not as Pinned | -- |
 | <a id="reason-plate_frame_axis"></a>`plate_frame_axis` | refusal | request | REST 422 | Not a Plate Axis | [`ArgumentRefusedError`](#ArgumentRefusedError) |
 | <a id="reason-plugin_failed"></a>`plugin_failed` | fault | -- | reported, never an answer | Plugin Error | -- |
@@ -16867,7 +16867,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-writer_shut_down"></a>`writer_shut_down` | refusal | state | reported, never an answer | Not Saved | -- |
 | <a id="reason-writes_abandoned"></a>`writes_abandoned` | refusal | state | reported, never an answer | Not Saved | -- |
 | <a id="reason-wrong_argument_type"></a>`wrong_argument_type` | refusal | request | REST 422 | Wrong Type of Argument | [`ArgumentTypeRefusedError`](#ArgumentTypeRefusedError) |
-| <a id="reason-wrong_extension"></a>`wrong_extension` | refusal | request | REST 422 | Path Not Available | [`LiveFolderPathRefusedError`](#LiveFolderPathRefusedError) |
+| <a id="reason-wrong_extension"></a>`wrong_extension` | refusal | request | REST 422 | Path Not Available | [`PathRefusedError`](#PathRefusedError) |
 | <a id="reason-wrong_host"></a>`wrong_host` | refusal | request | REST 421, the server | Wrong Host | -- |
 | <a id="reason-wrong_kind"></a>`wrong_kind` | refusal | request | REST 422 | Wrong Kind of Value | [`ArgumentRefusedError`](#ArgumentRefusedError), [`SettingRefusedError`](#SettingRefusedError) |
 | <a id="reason-z_left_at_search_position"></a>`z_left_at_search_position` | fault | -- | reported, never an answer | Z Position Not Restored | -- |

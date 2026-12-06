@@ -29,7 +29,7 @@ from fastapi.testclient import TestClient
 
 from _lumascope.modules.exceptions import (
     ArgumentRefusedError,
-    LiveFolderPathRefusedError,
+    PathRefusedError,
     OperationWaitExpiredError,
     Remedy,
 )
@@ -85,7 +85,7 @@ def _problem(answer, status):
 
 
 def test_a_refusal_is_the_python_callers_refusal_and_is_logged_once(client, session, reported):
-    with pytest.raises(LiveFolderPathRefusedError) as python:
+    with pytest.raises(PathRefusedError) as python:
         session.live_folder_path('../outside')
 
     # The request as sent can never succeed: 422.
@@ -102,7 +102,7 @@ def test_a_refusal_is_the_python_callers_refusal_and_is_logged_once(client, sess
         None,
     )
     ((exception, how),) = reported
-    assert isinstance(exception, LiveFolderPathRefusedError)
+    assert isinstance(exception, PathRefusedError)
     request_id = body['instance'].removeprefix('urn:uuid:')
     assert how == {'solicited': True, 'category': f'REST {request_id}', 'log_only': True}
 
@@ -356,7 +356,7 @@ def test_a_refusals_remedy_is_taken_by_sending_its_name_back(client, session, mo
     to ``apply_remedy``, reaches that remedy: on an idle simulated scope
     nothing is stuck, so the file writer's recovery refuses as itself."""
     remedy = Remedy('recover_file_writer', 'Recover', 'Wait')
-    refusal = LiveFolderPathRefusedError('outside_live_folder', 'x', 'Not there.')
+    refusal = PathRefusedError('outside_live_folder', 'x', 'Not there.')
     refusal.remedy = remedy
 
     def refuses():

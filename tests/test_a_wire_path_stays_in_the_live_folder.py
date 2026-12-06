@@ -16,7 +16,7 @@ import shutil
 
 import pytest
 
-from _lumascope.modules.exceptions import LiveFolderPathRefusedError, Refusal
+from _lumascope.modules.exceptions import PathRefusedError, Refusal
 from _lumascope.modules.scope_session import ScopeSession
 from tests.settings_fixtures import complete_settings
 
@@ -71,7 +71,7 @@ def test_a_name_under_the_live_folder_is_answered_absolute(session, live, name, 
     ],
 )
 def test_a_name_that_leaves_the_live_folder_is_refused(session, name):
-    with pytest.raises(LiveFolderPathRefusedError) as refused:
+    with pytest.raises(PathRefusedError) as refused:
         session.live_folder_path(name)
 
     assert refused.value.reason == 'outside_live_folder'
@@ -85,7 +85,7 @@ def test_a_link_out_of_the_live_folder_is_refused(session, live, tmp_path):
     outside.mkdir()
     (live / 'way_out').symlink_to(outside, target_is_directory=True)
 
-    with pytest.raises(LiveFolderPathRefusedError) as refused:
+    with pytest.raises(PathRefusedError) as refused:
         session.live_folder_path('way_out/x')
 
     assert refused.value.reason == 'outside_live_folder'
@@ -100,7 +100,7 @@ def test_a_live_folder_reached_through_a_link_answers_inside_it(tmp_path):
     s = _session(linked)
     try:
         assert s.live_folder_path('ProtocolData/run1') == real.resolve() / 'ProtocolData' / 'run1'
-        with pytest.raises(LiveFolderPathRefusedError):
+        with pytest.raises(PathRefusedError):
             s.live_folder_path('../real_live_sibling')
     finally:
         s.shutdown()
@@ -109,7 +109,7 @@ def test_a_live_folder_reached_through_a_link_answers_inside_it(tmp_path):
 def test_a_missing_live_folder_is_refused_and_not_created(session, live):
     shutil.rmtree(live)
 
-    with pytest.raises(LiveFolderPathRefusedError) as refused:
+    with pytest.raises(PathRefusedError) as refused:
         session.live_folder_path('ProtocolData')
 
     assert refused.value.reason == 'capture_location_unusable'

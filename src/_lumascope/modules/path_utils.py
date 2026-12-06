@@ -18,7 +18,7 @@ from typing import ClassVar
 from _lumascope.lib.build_files import build_root, frozen
 from _lumascope.modules.exceptions import (
     InstallationFileError,
-    LiveFolderPathRefusedError,
+    PathRefusedError,
     ProtocolRunRefusedError,
     RecordingRefusedError,
     Refusal,
@@ -54,7 +54,7 @@ class CaptureLocationError(Refusal, Exception):
         'names_exhausted': RecordingRefusedError.titles['names_exhausted'],
     }
     same_fact_as = (
-        LiveFolderPathRefusedError,
+        PathRefusedError,
         RecordingRefusedError,
     )
 
@@ -110,7 +110,7 @@ def existing_file(path: str | os.PathLike, *, given: str | None = None) -> pathl
             wire caller's name under the live folder); the refusal names it.
 
     Raises:
-        LiveFolderPathRefusedError: ``'path_not_found'``, nothing is at ``path``;
+        PathRefusedError: ``'path_not_found'``, nothing is at ``path``;
             ``'not_a_file'``, a folder is.
     """
     path = pathlib.Path(path)
@@ -118,10 +118,10 @@ def existing_file(path: str | os.PathLike, *, given: str | None = None) -> pathl
     if path.is_file():
         return path
     if path.is_dir():
-        raise LiveFolderPathRefusedError(
+        raise PathRefusedError(
             'not_a_file', name, f'{name} is a folder, not a file. Give the path of a file.'
         )
-    raise LiveFolderPathRefusedError(
+    raise PathRefusedError(
         'path_not_found', name, f'There is nothing at {name}. Give the path of a file that exists.'
     )
 
@@ -134,7 +134,7 @@ def existing_folder(path: str | os.PathLike, *, given: str | None = None) -> pat
             wire caller's name under the live folder); the refusal names it.
 
     Raises:
-        LiveFolderPathRefusedError: ``'path_not_found'``, nothing is at ``path``;
+        PathRefusedError: ``'path_not_found'``, nothing is at ``path``;
             ``'not_a_folder'``, a file is.
     """
     path = pathlib.Path(path)
@@ -142,10 +142,10 @@ def existing_folder(path: str | os.PathLike, *, given: str | None = None) -> pat
     if path.is_dir():
         return path
     if path.exists():
-        raise LiveFolderPathRefusedError(
+        raise PathRefusedError(
             'not_a_folder', name, f'{name} is a file, not a folder. Give the path of a folder.'
         )
-    raise LiveFolderPathRefusedError(
+    raise PathRefusedError(
         'path_not_found',
         name,
         f'There is nothing at {name}. Give the path of a folder that exists.',
@@ -159,14 +159,14 @@ def folder_to_make(path: str | os.PathLike) -> pathlib.Path:
     disk that refuses it is that writer's failure to save.
 
     Raises:
-        LiveFolderPathRefusedError: ``'not_a_folder'``, a file is at
+        PathRefusedError: ``'not_a_folder'``, a file is at
             ``path`` or at a folder above it.
     """
     path = pathlib.Path(path)
     for level in (path, *path.parents):
         if level.exists():
             if not level.is_dir():
-                raise LiveFolderPathRefusedError(
+                raise PathRefusedError(
                     'not_a_folder',
                     str(path),
                     f'{level} is a file, so the folder {path} cannot be made. '
@@ -187,18 +187,18 @@ def file_to_write(path: str | os.PathLike, *, extension: str) -> pathlib.Path:
     Its folder is not made here, as ``folder_to_make`` says.
 
     Raises:
-        LiveFolderPathRefusedError: ``'not_a_file'``, a folder is at
+        PathRefusedError: ``'not_a_file'``, a folder is at
             ``path``; ``'wrong_extension'``, the name does not end in
             ``extension``; ``'not_a_folder'``, a file is where its folder
             would be.
     """
     path = pathlib.Path(path)
     if path.is_dir():
-        raise LiveFolderPathRefusedError(
+        raise PathRefusedError(
             'not_a_file', str(path), f'{path} is a folder, not a file. Give the path of a file.'
         )
     if not path.name.lower().endswith(extension.lower()):
-        raise LiveFolderPathRefusedError(
+        raise PathRefusedError(
             'wrong_extension',
             str(path),
             f'{path.name} does not end in {extension}. Name the file with it, '
@@ -216,7 +216,7 @@ def write_new_file(path: pathlib.Path, data: bytes) -> None:
     that fails partway leaves no file behind.
 
     Raises:
-        LiveFolderPathRefusedError: ``'file_exists'``, a file is at
+        PathRefusedError: ``'file_exists'``, a file is at
             ``path``; ``'not_a_folder'``, a file is where one of its folders
             would be.
         OSError: The folder or the file could not be written.
@@ -226,7 +226,7 @@ def write_new_file(path: pathlib.Path, data: bytes) -> None:
         with open(path, 'xb') as written:
             written.write(data)
     except FileExistsError as e:
-        raise LiveFolderPathRefusedError(
+        raise PathRefusedError(
             'file_exists',
             str(path),
             f'{path.name} is already there; an upload never replaces a file. Give a new name.',

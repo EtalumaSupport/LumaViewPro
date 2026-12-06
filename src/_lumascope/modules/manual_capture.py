@@ -25,7 +25,7 @@ from _lumascope.modules.exceptions import (
     CaptureFailedError,
     CapturePositionNotRecordedNotice,
     HardwareCommandRefusedError,
-    LiveFolderPathRefusedError,
+    PathRefusedError,
 )
 from _lumascope.modules.image_mode import OutputFormat
 from _lumascope.modules.image_save import save_image
@@ -238,7 +238,7 @@ class ManualCaptureController:
                 Nothing is captured; the operation raises it, never the call.
                 Also ``'slot_unknown'`` when a turret change begins as the
                 frame is taken: the frame is not saved.
-            LiveFolderPathRefusedError: ``'capture_location_unusable'``, the
+            PathRefusedError: ``'capture_location_unusable'``, the
                 live folder cannot take the still; the operation raises it,
                 never the call.
             CaptureFailedError: no frame passed, with the capture's own
@@ -403,7 +403,7 @@ class ManualCaptureController:
         try:
             manual_folder = path_utils.require_capture_location(settings['live_folder']) / 'Manual'
         except path_utils.CaptureLocationError as exc:
-            raise LiveFolderPathRefusedError(
+            raise PathRefusedError(
                 'capture_location_unusable', str(settings['live_folder']), str(exc)
             ) from exc
         _make_folder(settings, manual_folder)
@@ -598,12 +598,12 @@ def _make_folder(settings: dict, folder: pathlib.Path) -> None:
     """Create ``folder`` inside the live folder, or refuse the still.
 
     Raises:
-        LiveFolderPathRefusedError: ``'capture_location_unusable'``.
+        PathRefusedError: ``'capture_location_unusable'``.
     """
     try:
         folder.mkdir(parents=True, exist_ok=True)
     except OSError as exc:
-        raise LiveFolderPathRefusedError(
+        raise PathRefusedError(
             'capture_location_unusable',
             str(settings['live_folder']),
             f'{folder.parent} is not an accessible save location. Check that it '

@@ -1820,14 +1820,14 @@ class LumaViewProApp(TooltipMixin, App):
         """The session's close: it stops a live run and recording, finishes the rest, then tears down."""
         logger.info('[LVP Main  ] session.shutdown()')
         from _lumascope.modules.caller import Caller, calling
-        from _lumascope.modules.exceptions import ScopeDisconnectError
+        from _lumascope.modules.exceptions import ScopeDisconnectFailedError
         from _lumascope.modules.notification_center import notifications
 
         try:
             # On the close's own thread, or the Kivy thread from on_stop: the GUI's close.
             with calling(Caller.GUI):
                 session.shutdown()
-        except ScopeDisconnectError as e:
+        except ScopeDisconnectFailedError as e:
             # Every teardown step has run; the window is closing, so the
             # record is the log (notifications are muted).
             notifications.report_outcome(e, solicited=False, category='Hardware')

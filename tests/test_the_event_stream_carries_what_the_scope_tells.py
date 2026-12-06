@@ -37,7 +37,7 @@ import _lumascope.rest.events
 from _lumascope.modules import wire_encoding
 from _lumascope.modules.acquire_mode import AcquireMode
 from _lumascope.modules.api_surface import api_fields
-from _lumascope.modules.exceptions import LiveFolderPathRefusedError, ScopeModelDeferredNotice
+from _lumascope.modules.exceptions import PathRefusedError, ScopeModelDeferredNotice
 from _lumascope.modules.notification_center import notifications
 from _lumascope.modules.protocol import Protocol
 from _lumascope.modules.scope_session import ScopeSession
@@ -419,7 +419,7 @@ def test_a_model_set_for_the_next_start_is_sent_to_the_client_that_set_it(ls620_
 def test_an_outcomes_event_carries_its_cause_and_a_plain_post_none(client):
     """The wire event says what the in-process outcome says: a refusal's cause
     from its type's declaration, and None for a post with no outcome behind it."""
-    refused = LiveFolderPathRefusedError('path_not_found', 'gone.tsv', 'Nothing is at gone.tsv.')
+    refused = PathRefusedError('path_not_found', 'gone.tsv', 'Nothing is at gone.tsv.')
     with _reading(client) as stream:
         stream.until('status')
         notifications.report_outcome(refused, solicited=False, category='Unasked')

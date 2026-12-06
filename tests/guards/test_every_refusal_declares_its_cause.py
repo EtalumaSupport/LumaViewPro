@@ -34,7 +34,7 @@ from _lumascope.modules.exceptions import (
     CameraDriverRepairRefusedError,
     ControlSessionRefusedError,
     HardwareCommandRefusedError,
-    LiveFolderPathRefusedError,
+    PathRefusedError,
     MissingPart,
     PostProcessingRefusedError,
     ProtocolRunRefusedError,
@@ -74,7 +74,7 @@ _FACTORIES = {
     'AlreadyStartedError': lambda reason: AlreadyStartedError(reason, 'm'),
     'CameraDriverRepairRefusedError': CameraDriverRepairRefusedError,
     'ControlSessionRefusedError': ControlSessionRefusedError,
-    'LiveFolderPathRefusedError': lambda reason: LiveFolderPathRefusedError(reason, 'n', 'm'),
+    'PathRefusedError': lambda reason: PathRefusedError(reason, 'n', 'm'),
     'ProtocolRunRefusedError': lambda reason: ProtocolRunRefusedError(reason, 'm'),
     'HardwareCommandRefusedError': lambda reason: HardwareCommandRefusedError(reason, 'member'),
     'BlockingCallRefusedError': lambda reason: BlockingCallRefusedError(reason, 'member'),
@@ -110,12 +110,8 @@ def test_a_mixed_types_cause_follows_its_reason():
         'axis_absent', 'm', missing=MissingPart(Part.AXIS, axis=StageAxis.X)
     )
     assert absent.cause == RefusalCause.REQUEST
-    assert LiveFolderPathRefusedError('capture_location_unusable', 'n', 'm').cause == (
-        RefusalCause.STATE
-    )
-    assert LiveFolderPathRefusedError('outside_live_folder', 'n', 'm').cause == (
-        RefusalCause.REQUEST
-    )
+    assert PathRefusedError('capture_location_unusable', 'n', 'm').cause == (RefusalCause.STATE)
+    assert PathRefusedError('outside_live_folder', 'n', 'm').cause == (RefusalCause.REQUEST)
 
 
 def _missing_part_reasons():
@@ -205,7 +201,7 @@ def _raised(type_name):
     return raised, unread
 
 
-@pytest.mark.parametrize('cls', [LiveFolderPathRefusedError, HardwareCommandRefusedError])
+@pytest.mark.parametrize('cls', [PathRefusedError, HardwareCommandRefusedError])
 def test_the_raise_sites_and_the_table_agree(cls):
     raised, unread = _raised(cls.__name__)
     assert raised, f'found no {cls.__name__} raise sites; the census is broken'

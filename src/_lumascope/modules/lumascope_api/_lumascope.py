@@ -105,7 +105,7 @@ from _lumascope.modules.exceptions import (
     MotorBoardUnavailableError,
     MotorStopFailedError,
     NoHardwareDetectedNotice,
-    ScopeDisconnectError,
+    ScopeDisconnectFailedError,
 )
 from _lumascope.modules.lumascope_api.bring_up import (
     BringUpRecord,
@@ -2614,7 +2614,7 @@ class Lumascope:
         logged as a warning, not raised.
 
         Raises:
-            ScopeDisconnectError: after every step has run, naming each
+            ScopeDisconnectFailedError: after every step has run, naming each
                 step that did not complete on its board (the LEDs' off, the
                 motor STOP, each board's disconnect), chained from the first
                 one's error. Each step is logged here, the first without the
@@ -2839,7 +2839,7 @@ class Lumascope:
                     f'[SCOPE API ] {board.noun} {step} did not complete: {error!r}',
                     exc_info=None if error is cause else error,
                 )
-            raise ScopeDisconnectError(failures) from cause
+            raise ScopeDisconnectFailedError(failures) from cause
 
     def _emergency_shutdown(self):
         """LVP-A-7: best-effort safety shutdown for atexit / abnormal exit.

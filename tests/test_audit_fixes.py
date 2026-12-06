@@ -1348,7 +1348,7 @@ class TestHomeRaises:
 class TestDisconnectRaisesAfterTheTeardown:
     """Lumascope.disconnect runs every teardown step even when one fails,
     resets every slot to its Null variant, and only then raises one
-    ScopeDisconnectError naming each step that failed. It returns nothing:
+    ScopeDisconnectFailedError naming each step that failed. It returns nothing:
     success is returning, and no caller has a bool to forget to read.
     """
 
@@ -1368,7 +1368,7 @@ class TestDisconnectRaisesAfterTheTeardown:
         motion + camera teardown or the state reset."""
         from _lumascope.drivers.null_ledboard import NullLEDBoard
         from _lumascope.drivers.null_motorboard import NullMotionBoard
-        from _lumascope.modules.exceptions import ScopeDisconnectError
+        from _lumascope.modules.exceptions import ScopeDisconnectFailedError
 
         monkeypatch.setattr(
             sim_scope._led_driver,
@@ -1376,7 +1376,7 @@ class TestDisconnectRaisesAfterTheTeardown:
             MagicMock(side_effect=RuntimeError('boom')),
             raising=False,
         )
-        with pytest.raises(ScopeDisconnectError):
+        with pytest.raises(ScopeDisconnectFailedError):
             sim_scope.disconnect()
         assert isinstance(sim_scope._led_driver, NullLEDBoard)
         assert isinstance(sim_scope._motion_driver, NullMotionBoard)

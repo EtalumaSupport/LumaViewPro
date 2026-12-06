@@ -16,7 +16,7 @@ import pytest
 
 from _lumascope.modules import path_utils
 from _lumascope.modules.exceptions import (
-    LiveFolderPathRefusedError,
+    PathRefusedError,
     RecordingRefusedError,
     RefusalCause,
 )
@@ -110,7 +110,7 @@ def test_a_manual_still_into_a_missing_folder_is_refused_before_the_grab(capture
     )
 
     future = capture.start_save_still(bullseye=False, crosshairs=False)
-    with pytest.raises(LiveFolderPathRefusedError) as refused:
+    with pytest.raises(PathRefusedError) as refused:
         future.result(timeout=10)
 
     assert refused.value.reason == 'capture_location_unusable'

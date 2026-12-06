@@ -14,7 +14,7 @@ from __future__ import annotations
 import pytest
 
 from _lumascope.modules.cell_count_method import CellCountMethod
-from _lumascope.modules.exceptions import ArgumentRefusedError, LiveFolderPathRefusedError
+from _lumascope.modules.exceptions import ArgumentRefusedError, PathRefusedError
 from tests.count_runs import (
     copy_run,
     count_scope,  # noqa: F401 -- the module's runs, a fixture
@@ -41,7 +41,7 @@ def test_a_started_count_ends_with_the_answer_the_waiting_count_gives(
 def test_a_folder_that_is_not_there_ends_the_started_count(session, tmp_path):
     started = session.post_processing.start_count_cells(tmp_path / 'gone', method=CellCountMethod())
 
-    with pytest.raises(LiveFolderPathRefusedError) as refused:
+    with pytest.raises(PathRefusedError) as refused:
         started.result(timeout=60)
     assert refused.value.reason == 'path_not_found'
 

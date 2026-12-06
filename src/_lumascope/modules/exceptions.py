@@ -184,7 +184,7 @@ class Refusal(LumascopeError):  # noqa: N818 -- a kind of outcome, not an error
     _needs_cause = True
 
 
-class LiveFolderPathRefusedError(Refusal, ValueError):
+class PathRefusedError(Refusal, ValueError):
     """A path the caller gave was refused: it cannot be used as the member uses it.
 
     Raised by ``ScopeSession.live_folder_path`` for a wire caller's name,
@@ -1184,7 +1184,7 @@ class FocusNotWrittenError(Refusal, ProtocolError):
     """
 
     causes: ClassVar[dict[str, RefusalCause | None]] = {'focus_not_written': RefusalCause.STATE}
-    title = 'Focus Not Saved'
+    title = 'Focus Not Written'
 
     def __init__(self, difference: str):
         super().__init__(
@@ -1957,7 +1957,7 @@ class LedSafetyOffNotTakenError(Fault, BringUpError):
         )
 
 
-class FocusNotSavedError(Refusal, ConfigError):
+class NoSavedFocusError(Refusal, ConfigError):
     """A channel's saved focus was asked for, and none was ever saved.
 
     A channel with no saved focus is imaged at the stage's current Z when a
@@ -1965,12 +1965,12 @@ class FocusNotSavedError(Refusal, ConfigError):
     stored placeholder is what sent every such channel to one fixed height.
 
     Attributes:
-        reason: ``'focus_not_saved'``; ``ScopeSession.set_channel_settings``
+        reason: ``'no_saved_focus'``; ``ScopeSession.set_channel_settings``
             saves one, as its ``focus_z_um``.
         channel: The channel asked about.
     """
 
-    causes: ClassVar[dict[str, RefusalCause | None]] = {'focus_not_saved': RefusalCause.STATE}
+    causes: ClassVar[dict[str, RefusalCause | None]] = {'no_saved_focus': RefusalCause.STATE}
     title = 'No Focus Saved'
 
     def __init__(self, channel: str):
@@ -2239,10 +2239,10 @@ class SettingRefusedError(Refusal, ConfigError):
         ),
         RefusalCause.REQUEST,
     ) | {'capture_location_unusable': RefusalCause.STATE}
-    same_fact_as = (LiveFolderPathRefusedError,)
+    same_fact_as = (PathRefusedError,)
     titles: ClassVar[dict[str, str]] = {
         **dict.fromkeys(causes, 'Setting Not Changed'),
-        'capture_location_unusable': LiveFolderPathRefusedError.titles['capture_location_unusable'],
+        'capture_location_unusable': PathRefusedError.titles['capture_location_unusable'],
         'out_of_range': 'Value Out of Range',
         'not_a_number': 'Not a Number',
         'wrong_kind': 'Wrong Kind of Value',
@@ -2710,7 +2710,7 @@ class ProtocolRunRefusedError(Refusal, ProtocolError):
         'values_out_of_range': RefusalCause.REQUEST,
     }
     same_fact_as = (
-        LiveFolderPathRefusedError,
+        PathRefusedError,
         CatalogNameRefusedError,
         PixelSizeUnknownError,
     )
@@ -2731,7 +2731,7 @@ class ProtocolRunRefusedError(Refusal, ProtocolError):
         'position_unknown': 'Scope Not Homed',
         'lid_open_before_motion': INTERLOCK_TITLES['lid_open'],
         'stage_unpowered_before_motion': INTERLOCK_TITLES['stage_unpowered'],
-        'capture_location_unusable': LiveFolderPathRefusedError.titles['capture_location_unusable'],
+        'capture_location_unusable': PathRefusedError.titles['capture_location_unusable'],
         'frame_size_unread': PixelSizeUnknownError.titles['frame_size_unread'],
         'disk_space_insufficient': 'Not Enough Disk Space',
         'no_acquiring_channel': 'No Channel Set to Acquire',
@@ -3822,7 +3822,7 @@ class FocusKeptNotice(Notice, Exception):  # noqa: N818 -- a notice, not an erro
     failed partway. Each step whose autofocus found a focus keeps it; a step
     not reached, or whose autofocus found nothing, keeps its Z. A scan whose
     write was refused because the protocol's steps changed is told that
-    refusal instead ('Focus Not Saved').
+    refusal instead ('Focus Not Written').
 
     Attributes:
         focused: The steps that keep a focus the scan found, a z-stack's
@@ -5918,7 +5918,7 @@ class DisconnectFailure:
 
 
 @api_fields('failures')
-class ScopeDisconnectError(Fault, Exception):
+class ScopeDisconnectFailedError(Fault, Exception):
     """One or more parts of the microscope did not shut down cleanly.
 
     Raised by the scope's shutdown (``ScopeSession.shutdown``) only after every teardown step has

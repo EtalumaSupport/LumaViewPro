@@ -38,7 +38,7 @@ from _lumascope.modules.cell_count_method import CellCountMethod
 from _lumascope.modules.exceptions import (
     FileWriterStalledError,
     Holder,
-    LiveFolderPathRefusedError,
+    PathRefusedError,
     PostProcessingRefusedError,
     RefusalCause,
 )
@@ -257,7 +257,7 @@ def test_a_graph_is_drawn_whatever_the_results_drive_has_free(session, tmp_path,
 
 
 def test_a_missing_folder_is_refused_as_missing_while_the_scope_is_held(session, tmp_path):
-    with session.diagnostic_claim(), pytest.raises(LiveFolderPathRefusedError) as refused:
+    with session.diagnostic_claim(), pytest.raises(PathRefusedError) as refused:
         session.post_processing.stitch(tmp_path / 'not_there')
 
     assert refused.value.reason == 'path_not_found'

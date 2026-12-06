@@ -512,7 +512,7 @@ class ProtocolRunner:
         The focus belongs to the steps it was found at, so a protocol whose
         steps changed during the scan -- a different number of them, or a
         step at a different position, channel or objective -- is left
-        unchanged, and the person is told once ('Focus Not Saved'). The
+        unchanged, and the person is told once ('Focus Not Written'). The
         outcome's focus_written says which happened.
 
         Args:

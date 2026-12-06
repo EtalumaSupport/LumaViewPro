@@ -1686,7 +1686,7 @@ class TechSupportReport:
         """Make the full report and return the ZIP's path.
 
         Raises:
-            LiveFolderPathRefusedError: ``'not_a_folder'``, a file is at
+            PathRefusedError: ``'not_a_folder'``, a file is at
                 ``output_dir`` or above it; refused before the report starts.
             SupportReportNotSavedError: no ZIP was saved; chained from the
                 failure, whose words it carries. What the hardware says
@@ -2930,7 +2930,7 @@ class TechSupportReport:
         the full report. Returns the ZIP's path.
 
         Raises:
-            LiveFolderPathRefusedError: ``'not_a_folder'``, a file is at
+            PathRefusedError: ``'not_a_folder'``, a file is at
                 ``output_dir`` or above it; refused before the zip starts.
             SupportReportNotSavedError: no ZIP was saved; chained from the
                 failure, whose words it carries.

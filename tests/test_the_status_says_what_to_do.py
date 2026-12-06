@@ -18,7 +18,7 @@ from _lumascope.modules.exceptions import (
     CameraDriverRepairRefusedError,
     ControlSessionRefusedError,
     HardwareCommandRefusedError,
-    LiveFolderPathRefusedError,
+    PathRefusedError,
     ServerRefusedError,
     SessionClosingError,
 )
@@ -31,7 +31,7 @@ _ID = '00000000-0000-0000-0000-000000000000'
 def test_each_reason_answers_the_status_its_cause_says():
     members = {
         'control_session_ended': (ControlSessionRefusedError('control_session_ended'), 422),
-        'file_exists': (LiveFolderPathRefusedError('file_exists', 'a.txt', 'x'), 422),
+        'file_exists': (PathRefusedError('file_exists', 'a.txt', 'x'), 422),
         'driver_already_ours': (CameraDriverRepairRefusedError('driver_already_ours'), 422),
         'scope_disconnected': (HardwareCommandRefusedError('scope_disconnected', 'led_on'), 503),
         'monitor_ended': (HardwareCommandRefusedError('monitor_ended', 'move_z'), 503),

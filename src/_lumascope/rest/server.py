@@ -247,7 +247,7 @@ class Server(uvicorn.Server):
             close was running, which this call waited for.
 
         Raises:
-            ScopeDisconnectError: The host's close is ``session.shutdown``
+            ScopeDisconnectFailedError: The host's close is ``session.shutdown``
                 and a part of the scope did not shut down cleanly; raised
                 once the server has stopped, and ``close_failed`` holds it
                 too. A host's own close raises what it raises.

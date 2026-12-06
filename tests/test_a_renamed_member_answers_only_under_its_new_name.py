@@ -14,6 +14,8 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
+import lumascope
+
 from _lumascope.lib.lumascope_error import defined_classes
 from _lumascope.modules import exceptions
 from _lumascope.modules.scope_session import ScopeSession
@@ -311,6 +313,14 @@ RENAMED_REASONS = [
     ('geometry', 'images_not_one_shape', exceptions.InputFramesUnusableError),
     ('unreadable', 'image_unreadable', exceptions.InputFramesUnusableError),
     ('unreadable', 'image_unreadable', exceptions.PostProcessingRefusedError),
+    ('focus_not_saved', 'no_saved_focus', exceptions.NoSavedFocusError),
+]
+
+# (old class name, new class name): a published outcome named for what it is.
+RENAMED_CLASSES = [
+    ('FocusNotSavedError', 'NoSavedFocusError'),
+    ('ScopeDisconnectError', 'ScopeDisconnectFailedError'),
+    ('LiveFolderPathRefusedError', 'PathRefusedError'),
 ]
 
 
@@ -375,5 +385,16 @@ def test_each_renamed_reason_is_declared_under_its_new_string_only():
         f'{carrier.__name__}: {old} -> {new}'
         for old, new, carrier in RENAMED_REASONS
         if old in declared or new not in vars(carrier)['causes']
+    ]
+    assert not wrong, wrong
+
+
+def test_each_renamed_class_is_published_under_its_new_name_only():
+    # A caller's `except` on the old name fails at import, never matches nothing.
+    defined = {cls.__name__ for cls in defined_classes()}
+    wrong = [
+        f'{old} -> {new}'
+        for old, new in RENAMED_CLASSES
+        if hasattr(lumascope, old) or old in defined or not hasattr(lumascope, new)
     ]
     assert not wrong, wrong
