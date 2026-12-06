@@ -2429,7 +2429,7 @@ class ScopeSession:
 
     @api(in_process=True)
     @staticmethod
-    def user_settings_file(source_path: FilePath) -> str:
+    def user_settings_file(source_path: FilePath) -> pathlib.Path:
         """The file the installation at ``source_path`` keeps its user configuration in.
 
         For a host that saves accepted writes, to pass to ``create``:
@@ -2445,7 +2445,7 @@ class ScopeSession:
         Raises:
             Nothing.
         """
-        return settings_init.current_json_path(source_path)
+        return pathlib.Path(settings_init.current_json_path(source_path))
 
     @staticmethod
     def _report_teardown_failure(teardown: typing.Callable[[], None]) -> None:
@@ -7859,7 +7859,9 @@ class ScopeSession:
         except OSError as refused:
             notifications.report_outcome(refused, solicited=False, category='Host')
             return
-        reading = host_resources.reading_between(opened, settled, live_folder, self._drawing_gpu)
+        reading = host_resources.reading_between(
+            opened, settled, pathlib.Path(live_folder), self._drawing_gpu
+        )
         self._host_reading = reading
         logger.info(host_resources.log_line(reading, settled.read_s))
         notice = host_resources.judge(reading)

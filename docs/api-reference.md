@@ -3940,7 +3940,7 @@ Returns the step's name after the update.
 
 ```python
 @staticmethod
-def user_settings_file(source_path: FilePath) -> str
+def user_settings_file(source_path: FilePath) -> Path
 ```
 
 Marks: in-process.  
@@ -10346,11 +10346,11 @@ home.
 - <a id="HostReading.disk_free_bytes"></a>`disk_free_bytes`: `int | None` -- Its drive's free space at the window's end; None when the folder did not exist or could not be read.
 - <a id="HostReading.drawing_gpu"></a>`drawing_gpu`: `DrawingGpu | None` -- The GPU LumaViewPro's window draws on; None when nothing draws (no window: the REST server, a script).
 - <a id="HostReading.gpus"></a>`gpus`: `tuple[GpuAdapter, ...] | None` -- This PC's GPUs, each typed (`GpuAdapter.hybrid`), in the order Windows offers them to LumaViewPro, its own Graphics setting's choice first; None off Windows, or on a Windows that cannot list them so (before Windows 10 1803).
-- <a id="HostReading.live_folder"></a>`live_folder`: `str` -- The live folder whose drive was read.
+- <a id="HostReading.live_folder"></a>`live_folder`: `pathlib.Path` -- The live folder whose drive was read.
 - <a id="HostReading.programs"></a>`programs`: `tuple[ProgramCpu, ...]` -- The other programs with the largest shares of the CPU over the window, up to three, largest first. LumaViewPro is not one; a process the OS would not let LumaViewPro read is not either.
 - <a id="HostReading.ram_available_bytes"></a>`ram_available_bytes`: `int` -- The memory available at the window's end.
 - <a id="HostReading.unread_processes"></a>`unread_processes`: `int` -- How many processes the OS would not let LumaViewPro read.
-- <a id="HostReading.window_s"></a>`window_s`: `float` -- The window's length.
+- <a id="HostReading.window_s"></a>`window_s`: `float` -- The window's length, in seconds.
 
 <a id="ImageStatistics"></a>
 ## `lumascope.ImageStatistics`
