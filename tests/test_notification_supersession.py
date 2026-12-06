@@ -166,8 +166,8 @@ class TestBothEndsNameTheSameOperation:
             for node in ast.walk(tree)
             if isinstance(node, ast.FunctionDef) and node.name == 'build_hyperstacks_for_run'
         ]
-        # The key is read once, from the one derivation the builder's own
-        # property also returns (``protocol_post_processor.operation_key``).
+        # The key is read once, from the one derivation
+        # (``protocol_post_processor.operation_key``).
         key_names = {
             target.id
             for node in ast.walk(boundary)
@@ -178,7 +178,7 @@ class TestBothEndsNameTheSameOperation:
             for target in node.targets
             if isinstance(target, ast.Name)
         }
-        from_the_property = 0
+        from_the_derivation = 0
         hand_spelled = []
         for node in ast.walk(boundary):
             if not isinstance(node, ast.Call):
@@ -188,7 +188,7 @@ class TestBothEndsNameTheSameOperation:
                     continue
                 value = keyword.value
                 if isinstance(value, ast.Name) and value.id in key_names:
-                    from_the_property += 1
+                    from_the_derivation += 1
                 else:
                     hand_spelled.append(node.lineno)
 
@@ -197,9 +197,9 @@ class TestBothEndsNameTheSameOperation:
             'must take it from the one derivation, or the outcome notice stops '
             'matching the start notice and opens a second popup instead.'
         )
-        assert from_the_property == 3, (
+        assert from_the_derivation == 3, (
             f'expected the start, completion and failure notices to carry the '
-            f'key; found {from_the_property}. The failure path is the one that '
+            f'key; found {from_the_derivation}. The failure path is the one that '
             'gets forgotten, and no sim run reaches it.'
         )
 

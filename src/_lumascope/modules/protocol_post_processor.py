@@ -528,16 +528,6 @@ class ProtocolPostProcessor(abc.ABC):
         """This operation's name as a person reads it."""
         return _OPERATION_LABELS[self._post_function]
 
-    @property
-    def operation_key(self) -> str:
-        """Ties a start notice to the outcome that answers it.
-
-        A caller that announces a long build passes this with both ends, or
-        the outcome opens a second modal instead of replacing the "please
-        wait" one.
-        """
-        return operation_key(self._post_function)
-
     def _incomplete(
         self,
         *,
