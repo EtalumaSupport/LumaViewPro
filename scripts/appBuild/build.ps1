@@ -1,7 +1,8 @@
 # LumaViewPro Build Script
 #
 # SETUP (one time):
-#   1. Install tools: Python 3.12+, Git, WiX 6.x
+#   1. Install tools: Python 3.12 or 3.13, Git, WiX 6.x
+#      The installer is built on 3.13; 3.14 is not yet a build Python.
 #      (dotnet tool install --global wix --version 6.0.0)
 #      The version is required, not advisory: this script refuses anything
 #      but 6.x, because a v7-built bundle installs fine on the build box
@@ -141,7 +142,13 @@ $ErrorActionPreference = "Stop"
 # and -SignClassicDriver cannot carry them: it re-signs the driver's catalog
 # with a new DriverVer every run. A v16 copy still builds this branch
 # correctly, so MIN_BUILD_SCRIPT_VERSION is unchanged.
-$script_version = 17
+#
+# v18: the build's Python is 3.12 or 3.13, whichever candidate offers it;
+# v17 took any 3.12 or newer, so a box whose only Python is 3.14 (all
+# python.org offers now) built the installer on 3.14 and said nothing.
+# A v17 copy on such a box builds this branch on 3.14, so
+# MIN_BUILD_SCRIPT_VERSION is 18.
+$script_version = 18
 
 $repo_url = "https://github.com/EtalumaSupport/LumaViewPro.git"
 $script_dir = Split-Path -Parent $PSCommandPath
@@ -166,7 +173,7 @@ function Get-BuildPython {
             $minor = [int]$info.version[1]
             $patch = [int]$info.version[2]
 
-            if ($major -eq 3 -and $minor -ge 12) {
+            if ($major -eq 3 -and $minor -ge 12 -and $minor -le 13) {
                 return [PSCustomObject]@{
                     Label = $candidate.Label
                     Command = $candidate.Command
@@ -554,7 +561,7 @@ try { $v = & git --version 2>&1; Write-Host "  Git: $v" } catch { Write-Host "ER
 
 $python = Get-BuildPython
 if (-not $python) {
-    Write-Host "ERROR: Python 3.12+ not found. Install Python 3.12 or 3.13 and make sure it is available via py, python, or python3."
+    Write-Host "ERROR: Python 3.12 or 3.13 not found. The installer is built on 3.13; 3.14 is not yet a build Python, and the signing modes need it too. Install Python 3.13 and make sure it is available via py, python, or python3."
     Exit 1
 }
 Write-Host "  Build Python: $($python.Version) [$($python.Executable)]"
