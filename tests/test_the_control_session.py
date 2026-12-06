@@ -1090,7 +1090,7 @@ class TestTheRestDoor:
         with calling(Caller.GUI):
             sim_session.end_control(session_id)
 
-        cancelled = client.delete(f'/api/v1/jobs/{move["id"]}', headers=ended)
+        cancelled = client.post(f'/api/v1/jobs/{move["id"]}/stop', headers=ended)
         moved = client.get(f'/api/v1/jobs/{move["id"]}', headers={'Prefer': 'wait=30'})
         held = sim_session.scope.simulation.hold_axis('Z')
         second = client.post('/api/v1/scope/motion/start_move_z_by', json={'dz_um': 100.0}).json()
@@ -1181,7 +1181,7 @@ class TestTheRestDoor:
     def test_the_holders_finished_job_is_forgotten_by_the_holder_alone_and_any_client_stops_it(
         self, sim_session, client, monkeypatch
     ):
-        """A finished job's forget is a write; a running job's DELETE is its stop, and a stop passes.
+        """A finished job's forget is a write; a running job's stop passes whoever sends it.
 
         Without the guard a client outside the session learns the holder's job
         from the listing and forgets it, and the holder's next poll is 404.
@@ -1208,7 +1208,7 @@ class TestTheRestDoor:
             assert reached.wait(30)
             location = f'/api/v1/jobs/{started.json()["id"]}'
 
-            stopping = client.delete(location)
+            stopping = client.post(f'{location}/stop')
 
             assert stopping.status_code == 202, stopping.text
             assert stopping.json()['progress']['is_stopping'] is True

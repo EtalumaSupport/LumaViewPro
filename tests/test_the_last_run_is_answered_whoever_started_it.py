@@ -154,3 +154,25 @@ def test_a_run_read_after_it_ended_is_its_finished_job(session):
     assert read.status_code == 202, read.text
     assert (ended['data']['id'], ended['data']['status']) == (read.json()['id'], 'completed')
     assert ended['data']['result']['status'] == outcome.status
+
+
+def test_a_forgotten_run_job_is_held_again_when_the_last_run_names_it(session):
+    """The id ``last_run`` answers is always read, a job the client forgot among them.
+
+    A client that forgot the ended run's job, then asks ``last_run`` again,
+    is answered the same job, held again, so its ``Location`` is the run's
+    outcome, not a 404.
+    """
+    run = _start_a_scan(session)
+    outcome = run.result(timeout=30)
+
+    with _serving(session) as client:
+        first = client.post('/api/v1/last_run')
+        forgot = client.delete(first.headers['location'])
+        again = client.post('/api/v1/last_run')
+        read = client.get(again.headers['location'])
+
+    assert forgot.status_code == 204, forgot.text
+    assert again.json()['id'] == first.json()['id']
+    assert read.status_code == 200, read.text
+    assert read.json()['result']['status'] == outcome.status

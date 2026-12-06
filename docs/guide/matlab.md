@@ -69,7 +69,7 @@ job = completed(call('GET', ['/jobs/' job.id], [], 'Prefer', 'wait=60'));
 files = completed(call('GET', ['/jobs/' job.files.id], [], 'Prefer', 'wait=60'));
 ```
 
-`DELETE /api/v1/jobs/<id>` on a running job stops it: it only asks, and the
+`POST /api/v1/jobs/<id>/stop` stops a running job: it only asks, and the
 job ends on its own (`stop_a_run.m`). A wait sets how long the server holds
 the request; `HTTPOptions`' `ResponseTimeout`, unset, lets MATLAB wait as long
 as it does.

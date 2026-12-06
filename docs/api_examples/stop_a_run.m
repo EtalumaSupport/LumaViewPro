@@ -67,10 +67,10 @@ for poll = 1:60
     pause(1);
 end
 
-% DELETE on a running job is its stop: it only asks, and the run ends on its
-% own. The job completes, its result the run aborted, reason stopped; the
-% run's images keep writing after it ends, so its files job is waited on too.
-call('DELETE', ['/jobs/' job.id]);
+% The job's stop only asks, and the run ends on its own. The job completes,
+% its result the run aborted, reason stopped; the run's images keep writing
+% after it ends, so its files job is waited on too.
+call('POST', ['/jobs/' job.id '/stop']);
 job = completed(call('GET', ['/jobs/' job.id], [], 'Prefer', 'wait=60'));
 files = completed(call('GET', ['/jobs/' job.files.id], [], 'Prefer', 'wait=60'));
 

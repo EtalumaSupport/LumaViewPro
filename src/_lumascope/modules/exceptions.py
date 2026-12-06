@@ -1734,9 +1734,11 @@ class ServerRefusedError(Refusal, Exception):
             first: it finishes what is under way, answers nothing new, and
             exits; ``SessionClosingError`` is the same fact at the session. ``'no_frame_yet'`` -- the live view has
             no frame to show, because the camera sent none in time; asking
-            again later may succeed. ``'not_cancelable'`` -- the job is a
+            again later may succeed. ``'not_stoppable'`` -- the job is a
             call held as a job when it outlived its wait, and holds no
-            operation to stop. ``'idempotency_key_reused'`` -- the
+            operation to stop. ``'job_running'`` -- the job asked to be
+            forgotten has not ended; it is stopped by its own route, and
+            forgotten once it has ended. ``'idempotency_key_reused'`` -- the
             ``Idempotency-Key`` was sent before with a different request; a
             key is sent again only to retry the same request.
             ``'client_not_allowed'`` -- the scope serves only the clients its
@@ -1766,7 +1768,8 @@ class ServerRefusedError(Refusal, Exception):
         'overloaded': RefusalCause.STATE,
         'session_closing': RefusalCause.RESTART,
         'no_frame_yet': RefusalCause.STATE,
-        'not_cancelable': RefusalCause.STATE,
+        'not_stoppable': RefusalCause.STATE,
+        'job_running': RefusalCause.STATE,
         'idempotency_key_reused': RefusalCause.REQUEST,
         'client_not_allowed': RefusalCause.REQUEST,
         'wrong_host': RefusalCause.REQUEST,
@@ -1784,7 +1787,8 @@ class ServerRefusedError(Refusal, Exception):
         'overloaded': 'Overloaded',
         'session_closing': 'Closing',
         'no_frame_yet': 'No Frame Yet',
-        'not_cancelable': 'Not Cancelable',
+        'not_stoppable': 'Not Stoppable',
+        'job_running': 'Job Running',
         'idempotency_key_reused': 'Idempotency Key Reused',
         'client_not_allowed': 'Client Not Allowed',
         'wrong_host': 'Wrong Host',
@@ -2512,8 +2516,8 @@ class ProtocolRunRefusedError(Refusal, ProtocolError):
         reason: Machine-readable refusal code for callers that map
             refusals to responses (REST status codes, UI branches).
             ``'already_running'`` -- a run already holds the scope; its
-            ``Operation.stop()`` ends it (over REST, ``DELETE
-            /api/v1/jobs/{id}``), or wait for it.
+            ``Operation.stop()`` ends it (over REST, ``POST
+            /api/v1/jobs/{id}/stop``), or wait for it.
             ``'exclusive_activity_running'`` -- another exclusive activity,
             such as a diagnostic, a home or a run, holds the scope, and the
             work asked for is not made under it.

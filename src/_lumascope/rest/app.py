@@ -63,7 +63,6 @@ from _lumascope.rest import events as event_stream
 from _lumascope.rest.events import EventStream
 from _lumascope.rest.handles import HandleRegistry
 from _lumascope.rest.jobs import RETRY_AFTER_S as JOB_RETRY_AFTER_S
-from _lumascope.rest.jobs import Job as HeldJob
 from _lumascope.rest.jobs import JobRegistry, Progress, Wait
 from _lumascope.rest.problems import Answer
 from _lumascope.rest.routes import (
@@ -154,7 +153,8 @@ hands out, at its own route. The guide's REST chapter says how they are used.
   with its job, read at `Location` (`/api/v1/jobs/<id>`). `Prefer: wait=<s>`
   says how long to wait, 2 s when not said, at most 60;
   `Prefer: respond-async` waits for nothing. A preference taken is echoed in
-  `Preference-Applied`.
+  `Preference-Applied`. `POST /api/v1/jobs/<id>/stop` stops a job and
+  answers it, ended or not; `DELETE` forgets an ended one.
 - **Retries.** A call (`POST` or `PUT`) sent again with the same
   `Idempotency-Key` runs nothing and is answered its first answer; a still
   is taken again.
@@ -1473,7 +1473,7 @@ def _add(
         returned, whatever the client's wait, with the operation's job: it
         returns once the operation is dispatched, within its own bounds, and
         holding it as a job of its own would hand the client a second job
-        whose ``DELETE`` stops nothing.
+        whose stop stops nothing.
 
         *act* is given the owner, the call's progress, and how to name the
         job a running call it hands back is.
@@ -1713,17 +1713,45 @@ def _add_job_routes(
         responses={200: {'model': Job, 'description': 'The job.'}},
     )
 
-    async def delete(request: fastapi.Request, job_id: str) -> fastapi.Response:
-        """Forget a finished job (204), or stop a running one (202, with the job).
+    async def stop(request: fastapi.Request, job_id: str) -> fastapi.Response:
+        """Stop a job: its operation is asked to stop (202, with the job, ended or not).
 
-        A running job's operation is asked to stop, and the job ends as the
-        stop leaves it: a stopped run ``aborted``, while a still, which has
-        no stop, ends as it would have. A stop the scope refuses is the
-        answer, as its member's refusal. A call held as a job when it
-        outlived its wait holds no operation: 409 ``not_cancelable``. The
-        forget is a write, in the control session the request names, and
-        refused while another holds one: 409 ``control_session_held``. The
-        stop is anyone's, made in no session, whatever the request names.
+        The job ends as the stop leaves it: a stopped run ``aborted``, while
+        a still, which has no stop, ends as it would have. A job that has
+        already ended is answered as it is, its result kept. A stop the
+        scope refuses is the answer, as its member's refusal. A call held as
+        a job when it outlived its wait holds no operation: 409
+        ``not_stoppable``. The stop is anyone's, made in no session,
+        whatever the request names.
+        """
+        try:
+            # Off the loop: a stop is sent to the scope.
+            job = await asyncio.to_thread(jobs.stop, job_id)
+        except ServerRefusedError:
+            raise
+        except Exception as e:
+            return problems.answered_by_member(e, request.state.request_id).response()
+        return JSONResponse(await asyncio.to_thread(job.view), status_code=202)
+
+    app.add_api_route(
+        f'{PREFIX}/jobs/{{job_id}}/stop',
+        stop,
+        methods=['POST'],
+        status_code=202,
+        tags=['jobs'],
+        operation_id='jobs.stop',
+        **_words(stop.__doc__),
+        response_model=None,
+        responses={202: {'model': Job, 'description': 'The job, asked to stop.'}},
+    )
+
+    async def delete(request: fastapi.Request, job_id: str) -> fastapi.Response:
+        """Forget an ended job (204).
+
+        A job still running is refused, 409 ``job_running``: its stop is
+        ``POST /api/v1/jobs/<id>/stop``. The forget is a write, in the
+        control session the request names, and refused while another holds
+        one: 409 ``control_session_held``.
         """
         control_id = request.headers.get(CONTROL_SESSION_HEADER)
 
@@ -1731,19 +1759,13 @@ def _add_job_routes(
             with _acting_in(session, control_id):
                 session.as_a_guarded_write(forget)
 
-        def work() -> HeldJob | None:
-            return jobs.delete(job_id, as_a_write=forget_in_session)
-
         try:
-            # Off the loop: a stop is sent to the scope.
-            job = await asyncio.to_thread(work)
+            await asyncio.to_thread(jobs.delete, job_id, as_a_write=forget_in_session)
         except ServerRefusedError:
             raise
         except Exception as e:
             return problems.answered_by_member(e, request.state.request_id).response()
-        if job is None:
-            return fastapi.Response(status_code=204)
-        return JSONResponse(await asyncio.to_thread(job.view), status_code=202)
+        return fastapi.Response(status_code=204)
 
     app.add_api_route(
         f'{PREFIX}/jobs/{{job_id}}',
@@ -1755,7 +1777,6 @@ def _add_job_routes(
         **_words(delete.__doc__),
         openapi_extra={'parameters': [_CONTROL_SESSION]},
         response_model=None,
-        responses={202: {'model': Job, 'description': 'The job, asked to stop.'}},
     )
 
 

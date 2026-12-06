@@ -1511,7 +1511,7 @@ class ScopeSession:
         events go only to its starter.
 
         A POST, not a read: it hands out a running call. A finished job a
-        client deleted answers 404 on its id.
+        client forgot is held again when this names it, so its id is read.
 
         Raises:
             Nothing.
