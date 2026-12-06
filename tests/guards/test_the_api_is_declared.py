@@ -296,7 +296,7 @@ def _public_attributes(cls: type) -> set[str]:
     names: set[str] = set()
     for klass in cls.__mro__:
         if klass.__module__.partition('.')[0] in wire_encoding.PROJECT_PACKAGES:
-            names |= set(vars(klass)) | set(vars(klass).get('__annotations__', {}))
+            names |= set(vars(klass)) | set(inspect.get_annotations(klass))
     return {n for n in names if not n.startswith('_')}
 
 
@@ -614,39 +614,29 @@ def test_every_published_field_exists(universe: dict[str, type]) -> None:
     assert not missing, f'@api_fields names a field the class does not have: {missing}'
 
 
-def _text(annotation: object) -> str | None:
-    """An annotation as source text; None when there is none."""
-    if annotation is inspect.Parameter.empty:
-        return None
-    if isinstance(annotation, str):
-        return annotation
-    return inspect.formatannotation(annotation)
-
-
-def _field_annotation(cls: type, name: str) -> str | None:
-    for klass in cls.__mro__:
-        annotations = vars(klass).get('__annotations__', {})
-        if name in annotations:
-            return _text(annotations[name])
-    return None
-
-
 def _edges(owner: type | types.ModuleType, member: str) -> list[tuple[str, str | None]]:
     """(edge, annotation text) for a marked member or function: its return and parameters, or the field."""
     value = vars(owner).get(member)
     function = value.fget if isinstance(value, property) else getattr(value, '__func__', value)
     if value is None or not callable(function) or inspect.isclass(function):
-        return [('field', _field_annotation(owner, member))]
+        return [('field', wire_encoding.field_text(owner, member))]
     function = inspect.unwrap(function)
     annotations = function.__annotations__
-    edges = [('return', _text(annotations.get('return', inspect.Parameter.empty)))]
+    edges = [
+        (
+            'return',
+            wire_encoding.annotation_text(annotations.get('return', inspect.Parameter.empty)),
+        )
+    ]
     for parameter in inspect.signature(function).parameters.values():
         if parameter.name in ('self', 'cls'):
             continue
         edges.append(
             (
                 f'parameter {parameter.name}',
-                _text(annotations.get(parameter.name, inspect.Parameter.empty)),
+                wire_encoding.annotation_text(
+                    annotations.get(parameter.name, inspect.Parameter.empty)
+                ),
             )
         )
     return edges
@@ -1420,7 +1410,7 @@ def _holds_an_address(universe: dict[str, type]) -> set[str]:
     holders = {
         cname
         for cname, cls in universe.items()
-        if 'address' in fields_of(cls) and _field_annotation(cls, 'address') == 'int'
+        if 'address' in fields_of(cls) and wire_encoding.field_text(cls, 'address') == 'int'
     }
     grown = True
     while grown:
@@ -1429,7 +1419,7 @@ def _holds_an_address(universe: dict[str, type]) -> set[str]:
             if cname in holders:
                 continue
             for field in fields_of(cls):
-                text = _field_annotation(cls, field)
+                text = wire_encoding.field_text(cls, field)
                 if text is not None and _named(text)[1] & holders:
                     holders.add(cname)
                     grown = True

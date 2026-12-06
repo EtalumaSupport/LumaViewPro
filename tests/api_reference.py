@@ -227,11 +227,9 @@ def member_function(value: object) -> typing.Callable | None:
 
 
 def _field_annotation(cls: type, name: str) -> str | None:
-    for klass in cls.__mro__:
-        annotations = vars(klass).get('__annotations__', {})
-        if name in annotations:
-            return annotation_text(annotations[name])
-    return None
+    """A field's declared type, read as the wire reads it and written by this module's ``annotation_text``."""
+    annotation = wire_encoding.field_annotation(cls, name)
+    return None if annotation is inspect.Parameter.empty else annotation_text(annotation)
 
 
 def _parameter(parameter: inspect.Parameter) -> str:

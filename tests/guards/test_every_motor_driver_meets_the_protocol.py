@@ -48,7 +48,7 @@ def _all_protocols():
 
 def _members(protocol) -> set[str]:
     """The names a protocol states: its methods and its annotated attributes."""
-    stated = set(vars(protocol)) | set(vars(protocol).get('__annotations__', {}))
+    stated = set(vars(protocol)) | set(inspect.get_annotations(protocol))
     return {name for name in stated if not name.startswith('_')}
 
 
@@ -71,7 +71,7 @@ def _names_a_driver_has(cls) -> set[str]:
     """Its class's names, and the attributes its own code and its bases' assign on ``self``."""
     names = set(dir(cls))
     for base in cls.__mro__[:-1]:
-        names |= set(vars(base).get('__annotations__', {}))
+        names |= set(inspect.get_annotations(base))
         for node in ast.walk(ast.parse(textwrap.dedent(inspect.getsource(base)))):
             targets = (
                 node.targets
