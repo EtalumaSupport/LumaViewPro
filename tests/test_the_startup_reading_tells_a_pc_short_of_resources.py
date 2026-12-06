@@ -48,7 +48,7 @@ from tests.scope_fakes import stand_in_startup_motion
 from tests.settings_fixtures import complete_settings
 
 GB = 2**30
-TITLE = 'This PC may slow LumaViewPro'
+TITLE = 'This PC May Slow LumaViewPro'
 # The laptop's two GPUs as its dxdiag types them: the Intel integrated, the NVIDIA discrete.
 INTEL = GpuAdapter('Intel(R) HD Graphics 530', 0x8086, GpuHybridType.INTEGRATED)
 NVIDIA = GpuAdapter('NVIDIA GeForce GTX 970M', 0x10DE, GpuHybridType.DISCRETE)

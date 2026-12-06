@@ -277,7 +277,7 @@ def test_a_lock_is_at_a_limit_only_when_exposure_and_gain_both_are():
     """The camera's loop moves exposure and gain, so an exposure at its
     ceiling with gain short of its limit is a converged lock, and the
     limit states are the pair at one end of both (#876: four of five
-    "Exposure at the maximum" notices fired at 200 ms and 10.5 dB of 20)."""
+    "Exposure at the Maximum" notices fired at 200 ms and 10.5 dB of 20)."""
     wrong = []
     for settings, exposure_ms, gain_db, state in _LOCK_STATES:
         _imaging, camera, cam = _build(ae_lands_on_ms=exposure_ms, gain_lands_on_db=gain_db)

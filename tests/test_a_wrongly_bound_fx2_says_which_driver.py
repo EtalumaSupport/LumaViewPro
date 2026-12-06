@@ -100,7 +100,7 @@ def test_bring_up_names_the_driver_not_an_absent_camera(monkeypatch):
 
 def test_our_driver_windows_did_not_start_is_refused_naming_its_problem_code():
     # Seen on the build PC 2026-11-11: our package bound, code 31, and the
-    # scope told "No hardware detected".
+    # scope told "No Hardware Detected".
     transport = _simulated(FX2_BOOTLOADER, 'WinUSB', 31)
 
     with pytest.raises(

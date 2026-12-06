@@ -125,7 +125,7 @@ def test_bring_up_reports_the_steps_not_taken_once(monkeypatch, tmp_path, centre
     try:
         notices = [n for n in centre_posts if n.reason == 'camera_config_not_applied']
         assert len(notices) == 1, centre_posts
-        assert notices[0].title == 'Camera configuration incomplete'
+        assert notices[0].title == 'Camera Configuration Incomplete'
         assert 'gain 0 dB' in notices[0].message
     finally:
         s.shutdown()

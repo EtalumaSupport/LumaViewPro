@@ -1051,8 +1051,8 @@ class TestRule14_A10_ProtocolCleanupErrorCollection:
         )
         run_cleanup(**kwargs)
         assert len(captured) == 1, f'exactly one summary warning expected; got {captured}'
-        assert captured[0][1] == 'Protocol cleanup issues', (
-            f"notification title must be 'Protocol cleanup issues'; got {captured[0]}"
+        assert captured[0][1] == 'Run Cleanup Failed', (
+            f"notification title must be 'Run Cleanup Failed'; got {captured[0]}"
         )
         assert 'Check LED state, camera settings, and stage position.' in captured[0][2], (
             'notification body must prompt the user to verify hardware state'
@@ -7426,8 +7426,8 @@ class TestRunPreValidationFiresNotificationOnException:
             'a reported validation crash must post an error, not only a log line, '
             'so the user sees the failure popup.'
         )
-        assert captured[0][1] == 'Cannot validate protocol', (
-            f"notification title must be 'Cannot validate protocol'; got {captured[0]}"
+        assert captured[0][1] == 'Cannot Validate Protocol', (
+            f"notification title must be 'Cannot Validate Protocol'; got {captured[0]}"
         )
         assert not runner._scope.are_all_connected.called, (
             'run must return at the validation failure, not fall through '

@@ -301,7 +301,7 @@ class ExposureAtMaximumNotice(Notice, Exception):  # noqa: N818 -- a notice, not
     limit.
     """
 
-    title = 'Exposure at the maximum'
+    title = 'Exposure at the Maximum'
     causes: ClassVar[dict[str, RefusalCause | None]] = {'exposure_at_maximum': None}
 
     def __init__(self, max_exposure_ms: float, max_gain_db: float):
@@ -318,7 +318,7 @@ class ExposureAtMinimumNotice(Notice, Exception):  # noqa: N818 -- a notice, not
     The setting keeps the floor, since it cannot hold the raw value.
     """
 
-    title = 'Exposure at the minimum'
+    title = 'Exposure at the Minimum'
     causes: ClassVar[dict[str, RefusalCause | None]] = {'exposure_at_minimum': None}
 
     def __init__(self, exposure_ms: float, floor_ms: float):
@@ -380,7 +380,7 @@ class DuplicateCaptureFilenamesNotice(Notice, Exception):  # noqa: N818 -- a not
     refused at start until each step's file name is unique.
     """
 
-    title = 'Duplicate filenames in protocol'
+    title = 'Duplicate Filenames in Protocol'
     causes: ClassVar[dict[str, RefusalCause | None]] = {'duplicate_capture_filenames': None}
 
     def __init__(self, *, colliding_steps: int, shared_names: int):
@@ -400,7 +400,7 @@ class ProtocolStepsInvalidNotice(Notice, Exception):  # noqa: N818 -- a notice, 
     are the validator's own lines, one per field.
     """
 
-    title = 'Protocol has steps that cannot run'
+    title = 'Protocol Has Steps That Cannot Run'
     causes: ClassVar[dict[str, RefusalCause | None]] = {'protocol_steps_invalid': None}
 
     def __init__(self, *, errors: list[str]):
@@ -523,7 +523,7 @@ class NoHardwareDetectedNotice(Notice, Exception):  # noqa: N818 -- a notice, no
             installation.
     """
 
-    title = 'No hardware detected'
+    title = 'No Hardware Detected'
 
     _CONNECT: ClassVar[dict[str, str]] = {
         'no_hardware': (
@@ -575,7 +575,7 @@ class LowSystemResourcesNotice(Notice, Exception):  # noqa: N818 -- a notice, no
             drawing on its integrated one (``GpuAdapter``); None otherwise.
     """
 
-    title = 'This PC may slow LumaViewPro'
+    title = 'This PC May Slow LumaViewPro'
     causes: ClassVar[dict[str, RefusalCause | None]] = {'low_system_resources': None}
 
     def __init__(
@@ -766,7 +766,7 @@ class CellCountScaleDroppedNotice(Notice, Exception):  # noqa: N818 -- a notice,
     image at its own scale. A person who meant 1.0 types it again.
     """
 
-    title = 'Cell-count scale'
+    title = 'Cell-Count Scale Dropped'
     causes: ClassVar[dict[str, RefusalCause | None]] = {'cell_count_scale_dropped': None}
 
     def __init__(self, path):
@@ -785,7 +785,7 @@ class ScopeModelDeferredNotice(Notice, Exception):  # noqa: N818 -- a notice, no
     when it is next brought up and changes nothing yet.
     """
 
-    title = 'Scope model saved'
+    title = 'Scope Model Applies at Next Start'
     causes: ClassVar[dict[str, RefusalCause | None]] = {'scope_model_deferred': None}
 
     def __init__(self, model: str):
@@ -803,7 +803,7 @@ class BinningSubstitutedNotice(Notice, Exception):  # noqa: N818 -- a notice, no
     camera delivered.
     """
 
-    title = 'Saved binning not supported'
+    title = 'Saved Binning Not Supported'
     causes: ClassVar[dict[str, RefusalCause | None]] = {'binning_substituted': None}
 
     def __init__(self, saved: int, used: int):
@@ -824,7 +824,7 @@ class CameraConfigNotAppliedNotice(Notice, Exception):  # noqa: N818 -- a notice
         not_applied: The configuration steps the camera did not take, by name.
     """
 
-    title = 'Camera configuration incomplete'
+    title = 'Camera Configuration Incomplete'
     causes: ClassVar[dict[str, RefusalCause | None]] = {'camera_config_not_applied': None}
 
     def __init__(self, not_applied: tuple[str, ...]):
@@ -844,7 +844,7 @@ class FrameRefittedNotice(Notice, Exception):  # noqa: N818 -- a notice, not an 
     substituted binning is, so the next bring-up has nothing to refit.
     """
 
-    title = 'Saved frame refitted'
+    title = 'Saved Frame Refitted'
     causes: ClassVar[dict[str, RefusalCause | None]] = {'frame_refitted': None}
 
     def __init__(self, saved: tuple[int, int], used: tuple[int, int], binning_size: int):
@@ -866,7 +866,7 @@ class CameraFeatureAbsentNotice(Notice, Exception):  # noqa: N818 -- a notice, n
         feature: The feature, in words (``'high conversion gain'``).
     """
 
-    title = 'Saved camera feature not available'
+    title = 'Saved Camera Feature Not Available'
     causes: ClassVar[dict[str, RefusalCause | None]] = {'camera_feature_absent': None}
 
     def __init__(self, feature: str):
@@ -884,7 +884,7 @@ class ChannelBlockSupersededNotice(Notice, Exception):  # noqa: N818 -- a notice
     are its ``Channels`` block, beside its ``Filterset``.
     """
 
-    title = 'Board channel block not read'
+    title = 'Board Channel Block Not Read'
     causes: ClassVar[dict[str, RefusalCause | None]] = {'channel_block_superseded': None}
 
     def __init__(self, model: str | None):
@@ -902,7 +902,7 @@ class ChannelBlockUnusableNotice(Notice, Exception):  # noqa: N818 -- a notice, 
     itself is not read in part: no row can be trusted over another.
     """
 
-    title = 'Board channel block unusable'
+    title = 'Board Channel Block Unusable'
     causes: ClassVar[dict[str, RefusalCause | None]] = {'channel_block_unusable': None}
 
     def __init__(self, why: str):
@@ -922,7 +922,7 @@ class ChannelRowsSkippedNotice(Notice, Exception):  # noqa: N818 -- a notice, no
         skipped: Each skipped row's key and why it was not read.
     """
 
-    title = 'Board channels not read'
+    title = 'Board Channels Not Read'
     causes: ClassVar[dict[str, RefusalCause | None]] = {'channel_rows_skipped': None}
 
     def __init__(self, skipped: dict[str, str]):
@@ -948,7 +948,7 @@ class StoredSettingReplacedNotice(Notice, Exception):  # noqa: N818 -- a notice,
             value now in its place.
     """
 
-    title = 'Saved settings replaced'
+    title = 'Saved Settings Replaced'
     causes: ClassVar[dict[str, RefusalCause | None]] = {'stored_setting_replaced': None}
 
     def __init__(self, replacements: list[tuple[str, object, object]]):
@@ -975,7 +975,7 @@ class ChannelSettingCappedNotice(Notice, Exception):  # noqa: N818 -- a notice, 
             the camera's or the LED board's.
     """
 
-    title = "Saved channel settings outside this scope's range"
+    title = "Saved Channel Settings Outside This Scope's Range"
     causes: ClassVar[dict[str, RefusalCause | None]] = {'channel_setting_capped': None}
 
     def __init__(self, capped: list[tuple[str, str, float, float]]):
@@ -1011,7 +1011,7 @@ class ValueClampedNotice(Notice, Exception):  # noqa: N818 -- a notice, not an e
     that name, and ``clamped`` keeps the setting.
     """
 
-    title = 'Set at the hardware limit'
+    title = 'Set at the Hardware Limit'
     causes: ClassVar[dict[str, RefusalCause | None]] = {'value_clamped': None}
 
     def __init__(
@@ -1055,7 +1055,7 @@ class SettingsNotSavedNotice(Notice, Exception):  # noqa: N818 -- a notice, not 
         file: The file the writes would have been saved to.
     """
 
-    title = 'Settings not saved'
+    title = 'Settings Not Saved'
 
     _SENTENCES: ClassVar[dict[str, str]] = {
         'settings_provisional': (
@@ -1094,7 +1094,7 @@ class KeepAwakeNotHeldNotice(Notice, Exception):  # noqa: N818 -- a notice, not 
         detail: The operating system's own words.
     """
 
-    title = 'Computer may sleep'
+    title = 'Computer May Sleep'
     causes: ClassVar[dict[str, RefusalCause | None]] = {
         'keep_awake_unsupported': None,
         'keep_awake_refused': None,
@@ -1322,7 +1322,7 @@ class ScopeInUseError(Refusal, Exception):
     """
 
     causes: ClassVar[dict[str, RefusalCause | None]] = {'scope_in_use': RefusalCause.STATE}
-    title = 'Microscope In Use'
+    title = 'Microscope in Use'
 
     def __init__(self):
         super().__init__(
@@ -1426,7 +1426,7 @@ class CameraNotAvailableError(Fault, BringUpError):
 
     _WORDS: ClassVar[dict[str, tuple[str, str]]] = {
         'port_in_use': (
-            'Port In Use',
+            'Port in Use',
             'Camera port is in use by another program. Close the other program and restart LumaViewPro.',
         ),
         'not_detected': (
@@ -2745,7 +2745,7 @@ class ProtocolRunRefusedError(Refusal, ProtocolError):
         'no_room_above_the_floor': 'No Room to Find Focus',
         'sequence_name_invalid': 'Run Name Not Valid',
         'empty_protocol': 'No Steps',
-        'validation_failed': 'Validation failed',
+        'validation_failed': 'Validation Failed',
         'composite_needs_two_channels': 'Not Enough Channels',
         'tiling_unknown': 'Tiling Not Available',
         'tiling_scale_unknown': 'Tiling Not Available',
@@ -2760,7 +2760,7 @@ class ProtocolRunRefusedError(Refusal, ProtocolError):
         'step_position_missing': 'Step Has No Position',
         'not_on_this_scope': 'Not on This Microscope',
         'channel_unknown': 'Not a Channel',
-        'objectives_require_turret': 'One Objective At A Time',
+        'objectives_require_turret': 'One Objective at a Time',
         'objective_not_given': 'No Objective Given',
         'focus_not_given': 'No Focus Given',
         'overlap_out_of_range': 'Tile Overlap Out of Range',
@@ -2828,7 +2828,7 @@ class RunCheckFailedError(Fault, ProtocolError):
     """
 
     titles: ClassVar[dict[str, str]] = {
-        'validation_crashed': 'Cannot validate protocol',
+        'validation_crashed': 'Cannot Validate Protocol',
     }
     causes: ClassVar[dict[str, RefusalCause | None]] = dict.fromkeys(titles)
 
@@ -2922,7 +2922,7 @@ class RecordingRefusedError(Refusal, CaptureError):
         'disk_space_insufficient': ProtocolRunRefusedError.titles['disk_space_insufficient'],
         'falsifying_change_in_flight': 'Microscope Changing',
         'other_led_lit': 'Another Light Is On',
-        'camera_holds_another_channel': 'Camera On Another Channel',
+        'camera_holds_another_channel': 'Camera on Another Channel',
         'changes_not_in_force': 'Microscope Not Settled',
     }
     causes: ClassVar[dict[str, RefusalCause | None]] = dict.fromkeys(titles, RefusalCause.STATE)
@@ -3534,7 +3534,7 @@ class RecordingDetailsNotSavedError(Fault, CaptureError):
     its file, naming the first.
     """
 
-    title = 'Recording details not saved'
+    title = 'Recording Details Not Saved'
     causes: ClassVar[dict[str, RefusalCause | None]] = {'recording_details_not_saved': None}
 
     def __init__(self, failed: OSError, *, in_run: 'Sequence[str] | None'):
@@ -3740,7 +3740,7 @@ class RunCleanupFailedError(Fault, CaptureError):
         steps: Each failed step's name, in the order they failed.
     """
 
-    title = 'Protocol cleanup issues'
+    title = 'Run Cleanup Failed'
     causes: ClassVar[dict[str, RefusalCause | None]] = {'cleanup_failed': None}
 
     def __init__(self, failures: list[tuple[str, str]]):
@@ -4045,7 +4045,7 @@ class AutoGainNotSettledError(Fault, CaptureError):
     exposure check.
     """
 
-    title = 'Auto-gain did not settle'
+    title = 'Auto-Gain Did Not Settle'
     causes: ClassVar[dict[str, RefusalCause | None]] = {'auto_gain_not_settled': None}
 
     def __init__(self):
@@ -6103,7 +6103,7 @@ class AutofocusLedsHeldError(Refusal, AutofocusAborted):
         holder: The purpose of the lease that holds the LEDs.
     """
 
-    title = 'LEDs In Use'
+    title = 'LEDs in Use'
     causes: ClassVar[dict[str, RefusalCause | None]] = {'leds_held': RefusalCause.STATE}
 
     def __init__(self, holder: str):

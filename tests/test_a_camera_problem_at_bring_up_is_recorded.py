@@ -311,7 +311,7 @@ def test_a_camera_not_on_the_bus_is_recorded_not_detected_and_told_once(microsco
 @pytest.mark.parametrize(
     ('microscope', 'motor_up', 'told'),
     [
-        ('LS620', False, [('Hardware', 'No hardware detected')]),
+        ('LS620', False, [('Hardware', 'No Hardware Detected')]),
         (
             'LS720',
             True,

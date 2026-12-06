@@ -142,7 +142,7 @@ class RunEndReason(enum.StrEnum):
 
     COMPLETED = (
         'completed',
-        'Protocol Complete',
+        'Run Complete',
         EndingKind.COMPLETION,
         'the run reached its end with every capture it was asked for',
     )
@@ -160,7 +160,7 @@ class RunEndReason(enum.StrEnum):
     )
     SHUTDOWN = (
         'shutdown',
-        'Protocol Stopped',
+        'Run Stopped',
         EndingKind.STOP,
         'the session closed while the run was live',
     )
@@ -172,25 +172,25 @@ class RunEndReason(enum.StrEnum):
     )
     START_FAILED = (
         'start_failed',
-        'Run failed to start',
+        'Run Failed to Start',
         EndingKind.FAILURE,
         "the run's setup raised a fault of no other reason after the run was committed",
     )
     DISPATCH_REFUSED = (
         'dispatch_refused',
-        'Run failed to start',
+        'Run Failed to Start',
         EndingKind.FAILURE,
         'the run loop was refused when it was dispatched, so it never ran',
     )
     CAPTURE_LOCATION_FAILED = (
         'capture_location_failed',
-        'Run failed to start',
+        'Run Failed to Start',
         EndingKind.FAILURE,
         "the run's folder could not be made at the capture location",
     )
     RUN_DIR_INIT_FAILED = (
         'run_dir_init_failed',
-        'Run failed to start',
+        'Run Failed to Start',
         EndingKind.FAILURE,
         "the run's folder was made and could not be initialized",
     )
@@ -208,13 +208,13 @@ class RunEndReason(enum.StrEnum):
     )
     RUN_LOOP_CRASHED = (
         'run_loop_crashed',
-        'Protocol Crashed',
+        'Run Crashed',
         EndingKind.FAILURE,
         'the run loop raised, or stopped without saying how the run ended',
     )
     HARDWARE_DISCONNECTED = (
         'hardware_disconnected',
-        'Protocol Failed',
+        'Run Failed',
         EndingKind.FAILURE,
         'a part the run needs other than the camera, or several, was found disconnected',
     )
@@ -226,19 +226,19 @@ class RunEndReason(enum.StrEnum):
     )
     CONSECUTIVE_SCAN_FAILURES = (
         'consecutive_scan_failures',
-        'Protocol Failed',
+        'Run Failed',
         EndingKind.FAILURE,
         'the scan failed too many times in a row with the hardware still present',
     )
     INTERLOCK = (
         'interlock',
-        'Protocol Failed -- Stage Interlock',
+        'Run Failed -- Stage Interlock',
         EndingKind.FAILURE,
         "the stage's interlock refused a move during a scan",
     )
     POSITION_LOST = (
         'position_lost',
-        'Protocol Failed -- Position Lost',
+        'Run Failed -- Position Lost',
         EndingKind.FAILURE,
         'an axis lost its position during a scan, and nothing in a run homes it again',
     )

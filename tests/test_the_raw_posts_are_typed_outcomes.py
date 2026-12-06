@@ -125,7 +125,7 @@ def test_a_failed_run_is_shown_through_an_unattended_runs_mute_and_a_failed_star
 
     assert [(n.title, n.shown) for n in centre_posts] == [
         ('Disk Space Critical', True),
-        ('Run failed to start', False),
+        ('Run Failed to Start', False),
     ]
 
 
@@ -174,9 +174,9 @@ class TestTheAutoGainLimitsAreShown:
         camera._notify_auto_gain_outcome(self._lock(AutoGainConvergence.FAILED))
 
         assert [(n.kind, n.title, n.shown) for n in heard] == [
-            (OutcomeKind.NOTICE, 'Exposure at the maximum', True),
-            (OutcomeKind.NOTICE, 'Exposure at the minimum', True),
-            (OutcomeKind.FAULT, 'Auto-gain did not settle', True),
+            (OutcomeKind.NOTICE, 'Exposure at the Maximum', True),
+            (OutcomeKind.NOTICE, 'Exposure at the Minimum', True),
+            (OutcomeKind.FAULT, 'Auto-Gain Did Not Settle', True),
         ]
 
     def test_a_protocol_steps_lock_tells_no_one(self, session):

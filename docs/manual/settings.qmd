@@ -8,7 +8,7 @@ If you type a value outside a setting's range, a "Value Out of Range"
 message gives the allowed range, and the setting keeps its previous value.
 A value past what the Lumascope's hardware can do, such as a frame larger
 than the camera allows or an LED current above the board's maximum, is set
-at that limit instead, and a "Set at the hardware limit" message tells you
+at that limit instead, and a "Set at the Hardware Limit" message tells you
 the value it was set to.
 
 ## The Microscope Settings drawer {#sec-microscope-settings}

@@ -312,7 +312,7 @@ class CameraSetupFailedError(Fault, HardwareError):
     """
 
     causes: ClassVar[dict[str, RefusalCause | None]] = {'camera_setup_failed': None}
-    title = 'Camera Set-up Failed'
+    title = 'Camera Setup Failed'
 
     words_for_person = False
     person_words = (

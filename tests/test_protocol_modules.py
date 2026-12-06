@@ -639,7 +639,7 @@ class TestRunCleanupWhenTheLaneCloses:
 
     @staticmethod
     def _cleanup_reports(centre_posts):
-        return [n for n in centre_posts if n.title == 'Protocol cleanup issues']
+        return [n for n in centre_posts if n.title == 'Run Cleanup Failed']
 
     def test_an_led_restore_left_unrun_is_a_cleanup_failure(self, centre_posts):
         from _lumascope.modules.lumascope_api._lumascope import scope_lane_closed

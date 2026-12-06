@@ -55,7 +55,7 @@ def session(tmp_path, heard):
 
 
 def _told(heard):
-    return [n for n in heard if n.title == 'Computer may sleep']
+    return [n for n in heard if n.title == 'Computer May Sleep']
 
 
 def test_a_session_holds_the_computer_awake_with_nothing_running(session):

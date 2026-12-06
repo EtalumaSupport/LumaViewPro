@@ -3,7 +3,7 @@
 
 Before, the engine posted two popups through a sink it was handed: "Recording
 Failed" when its writer died, at critical, from the writer thread, and
-"Recording details not saved" when the manifest write failed. The manual
+"Recording Details Not Saved" when the manifest write failed. The manual
 recording reported neither to anyone else, and a protocol run shown the first
 also recorded a different, never-shown ending ("Video Writer Failed"), and
 showed its popup before the run was stopped and the light was dark.
@@ -147,7 +147,7 @@ def test_the_lost_details_file_says_why():
         PermissionError(errno.EACCES, os.strerror(errno.EACCES)), in_run=None
     )
 
-    assert fault.title == 'Recording details not saved'
+    assert fault.title == 'Recording Details Not Saved'
     assert str(fault) == (
         'The video frames are safe on disk, but the recording details file '
         'could not be written (Permission denied). Videos built from this '

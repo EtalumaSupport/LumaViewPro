@@ -14,7 +14,7 @@ A computer short of memory, short of free space on the drive LumaViewPro
 saves to, or busy with other programs makes LumaViewPro slow and can make
 the camera seem to drop out. So does a laptop with two graphics chips
 that draws LumaViewPro on the slower one. Each time LumaViewPro starts, it
-checks for these, and a "This PC may slow LumaViewPro" message names what
+checks for these, and a "This PC May Slow LumaViewPro" message names what
 it found. Close the other programs it names, free some space, or set the
 graphics chip (@sec-two-gpus) before you start a long run.
 
@@ -92,7 +92,7 @@ upper back wall.
 
 When LumaViewPro starts, it looks for the microscope's camera, its LED board
 and, on a Lumascope with motors, its motor controller. If none of them is
-found, you'll see "No hardware detected" once, with an offer to continue in
+found, you'll see "No Hardware Detected" once, with an offer to continue in
 software-only mode: you can design protocols and look through the controls,
 but nothing is captured. If just one part is missing, the message names it,
 for example "Camera not found. Check USB cable and power." While no camera is connected, the image
