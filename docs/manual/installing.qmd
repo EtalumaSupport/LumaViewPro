@@ -41,7 +41,8 @@ Lumascope model.
 The installer puts LumaViewPro in `Program Files\LumaViewPro` and creates
 two shortcuts named LumaViewPro, with the orange Etaluma icon: one on the
 desktop and one in the Start menu. Start LumaViewPro from either, or pin it
-to the taskbar.
+to the taskbar. It also puts a LumaViewPro Manual shortcut on the desktop,
+which opens this manual.
 
 LumaViewPro keeps your settings, protocols and logs in a folder in
 Documents named for the version, for example `Documents\LumaViewPro 4.0.0`.
