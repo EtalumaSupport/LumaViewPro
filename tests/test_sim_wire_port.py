@@ -150,6 +150,56 @@ def test_a_ctrl_c_that_lands_before_the_read_fires_when_the_read_begins(dialect)
         proc.stdout.close()
 
 
+# A firmware that turns Ctrl-C off for a span it must finish, then on again;
+# it waits for a line in each state, so the test decides when each ends.
+_CTRL_C_OFF_THEN_ON = textwrap.dedent(
+    """
+    import micropython, sys
+    micropython.kbd_intr(-1)
+    print('off')
+    sys.stdin.readline()
+    print('still running')
+    micropython.kbd_intr(3)
+    print('on')
+    try:
+        sys.stdin.readline()
+    except KeyboardInterrupt:
+        print('interrupted')
+    """
+)
+
+
+def test_an_interrupt_sent_while_the_firmware_has_ctrl_c_off_does_not_end_the_board():
+    # On a board, Ctrl-C turned off makes 0x03 an ordinary byte. The port
+    # delivers every 0x03 as SIGINT, and the unix runtime answered "off" by
+    # restoring the signal's default, so the interrupt ended the process: a
+    # simulated board that vanished where a real one carries on. The new
+    # firmware turns Ctrl-C off across the clean-up that ends a home.
+    proc = subprocess.Popen(
+        [str(sim_backend.runtime_path('5.0')), '-c', _CTRL_C_OFF_THEN_ON],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+    )
+    try:
+        assert proc.stdout.readline() == b'off\n'
+        proc.send_signal(signal.SIGINT)
+        proc.stdin.write(b'\n')
+        proc.stdin.flush()
+        assert proc.stdout.readline() == b'still running\n'
+        # Turned back on, it interrupts the firmware as it did before.
+        assert proc.stdout.readline() == b'on\n'
+        proc.send_signal(signal.SIGINT)
+        assert proc.stdout.readline() == b'interrupted\n'
+        assert proc.wait(timeout=5) == 0
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+        proc.wait()
+        proc.stdin.close()
+        proc.stdout.close()
+
+
 # Each way a firmware can wait on its input, as it would write it.
 _INPUT_WAITS = {
     'a line read': 'sys.stdin.readline()',

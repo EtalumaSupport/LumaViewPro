@@ -1,20 +1,16 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
 
-"""Structural typing protocols for motor and LED drivers.
+"""The contracts the motor and LED drivers are held to.
 
-These Protocol classes define the public interface that all motor and LED
-driver implementations must satisfy.  They are used for static type checking
-only -- there is zero runtime overhead.
+``MotorBoardProtocol`` is what the layers above the drivers call and read on
+a motor driver, whichever board it drives: every member is one a caller
+uses, and a member that goes with a capability is on that capability's own
+protocol (``TakesTextCommands``, ``DrivesAFan``, ``ReportsDriverStatus``).
+``tests/guards/test_every_motor_driver_meets_the_protocol.py`` holds every
+motor driver to it and every read above the drivers to its members, so a
+member the API calls and some driver lacks fails the suite.
 
-Usage:
-    from _lumascope.drivers.protocols import MotorBoardProtocol, LEDBoardProtocol
-
-    def do_something(motor: MotorBoardProtocol) -> None:
-        motor.move_abs_pos('Z', 5000)
-
-All implementations (MotorBoard, SimulatedMotorBoard, NullMotionBoard,
-LEDBoard, SimulatedLEDBoard, NullLEDBoard) satisfy these protocols by
-duck typing -- no inheritance required.
+The drivers satisfy these by duck typing; none inherits from them.
 """
 
 from __future__ import annotations
@@ -25,29 +21,44 @@ from typing import Protocol, runtime_checkable
 
 @runtime_checkable
 class MotorBoardProtocol(Protocol):
-    """Protocol defining the motor driver interface.
+    """What every motor driver answers, a board or the stand-in for none."""
 
-    All motor driver implementations (MotorBoard, SimulatedMotorBoard,
-    NullMotionBoard) must satisfy this interface.
-    """
-
-    # --- Connection ---
-    def connect(self) -> None: ...
+    # --- The board ---
     def disconnect(self) -> None: ...
     # Whether the port is open, read from the driver's own reference with no
     # exchange: the status bar asks it during a home, which holds the lock.
     def is_connected(self) -> bool: ...
 
-    # --- Movement ---
-    def move(self, axis: str, steps: int) -> None: ...
-    def move_abs_pos(self, axis: str, pos: float) -> None: ...
+    # What the firmware said of itself at connect. ``firmware_responding``
+    # is whether it answered at all; a board that answered with no version
+    # string has ``firmware_version`` None.
+    firmware_version: str | None
+    firmware_date: str | None
+    firmware_responding: bool
+
+    # The unit's configuration as the board holds it; None for no board.
+    motorconfig: object | None
+
+    def get_microscope_model(self) -> str | None: ...
+    def get_serial_number(self) -> str | None: ...
+
+    # --- Axes ---
+    # The axes the board drives, and of those the ones already homed.
+    def detect_present_axes(self) -> list: ...
+    def detect_homed_axes(self) -> list: ...
+    def axis_limits(self, axis: str) -> Mapping[str, float] | None: ...
+    def floor_focus_z_um(self) -> float: ...
     def backlash_um(self) -> float: ...
+
+    # --- Movement ---
+    def move_abs_pos(self, axis: str, pos: float) -> None: ...
+    def set_precision_mode(self, axis: str, enabled: bool) -> None: ...
+    def set_acceleration_limits(self, val_pct: int) -> None: ...
 
     # --- Position queries ---
     # Each raises HardwareError when the board does not report it.
     def target_pos(self, axis: str) -> float: ...
     def current_pos(self, axis: str) -> float: ...
-    def target_pos_steps(self, axis: str) -> int: ...
     def current_pos_steps(self, axis: str) -> int: ...
     # The position ``current_pos`` answers, from the microsteps
     # ``current_pos_steps`` answers: no exchange.
@@ -57,7 +68,6 @@ class MotorBoardProtocol(Protocol):
 
     # --- Status ---
     def target_status(self, axis: str) -> bool: ...
-    def reference_status(self, axis: str) -> str | int: ...
     def limit_switch_status(self, axis: str) -> tuple[int, int]: ...
 
     # --- Homing ---
@@ -66,11 +76,11 @@ class MotorBoardProtocol(Protocol):
     def zhome(self) -> None: ...
     def home(self) -> None: ...
     def thome(self) -> None: ...
-    def has_turret(self) -> bool: ...
-    def has_homed(self) -> bool: ...
-    def has_thomed(self) -> bool: ...
+    # Whether a STOP sent while the board homes ends the home. A board
+    # that cannot take one mid-home has its Stop refused for the home.
+    def supports_stopping_a_home(self) -> bool: ...
 
-    # --- Motion control ---
+    # --- Stop ---
     # Emergency stop. Returns True if firmware accepted STOP, False if
     # firmware doesn't implement it (cached on first attempt so
     # subsequent calls skip the wire). Drivers without motors always
@@ -84,43 +94,53 @@ class MotorBoardProtocol(Protocol):
     # motion command an open interlock refuses raises MotionInterlockError.
     def interlocks(self) -> frozenset[str]: ...
 
-    # --- Capability probes ---
+    # --- What goes with a capability ---
+    # Whether the board takes text commands; one that does is a
+    # ``TakesTextCommands``.
+    takes_text_commands: bool
+
     # Probe-and-cache whether the connected firmware implements a
     # command family, so callers gate on the probe answer instead of
     # firmware version strings or per-call ERROR handling.
-    def supports_motor_stop(self) -> bool: ...
-    # Whether a STOP sent while the board homes ends the home. A board
-    # that cannot take one mid-home has its Stop refused for the home.
-    def supports_stopping_a_home(self) -> bool: ...
+    #
+    # Whether the board's firmware takes a fan write, asked on the board; a
+    # driver that drives a fan at all is a ``DrivesAFan``.
     def supports_fan(self) -> bool: ...
-    def supports_diagnostics(self) -> bool: ...
 
-    # --- Info ---
-    def fullinfo(self) -> dict: ...
-    def get_microscope_model(self) -> str | None: ...
-    def get_serial_number(self) -> str | None: ...
-    def get_axes_config(self) -> Mapping: ...
-    def axis_limits(self, axis: str) -> Mapping[str, float] | None: ...
-    def floor_focus_z_um(self) -> float: ...
-    def get_current_firmware(self) -> str | None: ...
 
-    # --- Acceleration ---
-    def acceleration_limit(self, axis: str, parameter: str) -> int: ...
-    def acceleration_limits(self) -> dict: ...
-    def set_acceleration_limit_pct(self, axis: str, parameter: str, val_pct: int) -> None: ...
-    def set_acceleration_limits(self, val_pct: int) -> None: ...
+@runtime_checkable
+class TakesTextCommands(Protocol):
+    """A board, motor or LED, whose ``takes_text_commands`` is true."""
 
-    # --- Precision mode ---
-    def set_precision_mode(self, axis: str, enabled: bool) -> None: ...
+    def exchange_command(
+        self, command: str, response_numlines: int = 1, timeout: float | None = None
+    ) -> str | list[str]: ...
+    def exchange_multiline(
+        self,
+        command: str,
+        timeout: float = 60,
+        end_markers: list[str] | None = None,
+        line_end: bytes = b'\n',
+    ) -> str: ...
 
-    # --- SPI ---
-    def spi_read(self, axis: str, addr: int) -> str | None: ...
-    def spi_write(self, axis: str, addr: int, payload: int | str) -> str: ...
 
-    # --- Serial ---
-    # Whether the board takes text commands; only one that does has
-    # ``exchange_command`` and ``exchange_multiline``.
-    takes_text_commands: bool
+@runtime_checkable
+class DrivesAFan(Protocol):
+    """A motor driver whose board drives a fan; the API asks by the members' presence."""
+
+    # How long the fan takes to reach a new duty, from a stop and to one.
+    fan_spin_up_s: float
+    fan_spin_down_s: float
+
+    def set_fan_duty(self, duty_pct: int) -> None: ...
+    def read_fanspeed(self) -> int | None: ...
+
+
+@runtime_checkable
+class ReportsDriverStatus(Protocol):
+    """A motor driver whose board reports an axis's driver status word."""
+
+    def read_drv_status(self, axis: str) -> int | None: ...
 
 
 @runtime_checkable
@@ -176,6 +196,6 @@ class LEDBoardProtocol(Protocol):
     def read_led_current(self, channel: int) -> float | None: ...
 
     # --- Serial ---
-    # Whether the board takes text commands; only one that does has
-    # ``exchange_command`` and ``exchange_multiline``.
+    # Whether the board takes text commands; one that does is a
+    # ``TakesTextCommands``.
     takes_text_commands: bool

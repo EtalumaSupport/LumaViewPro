@@ -257,7 +257,7 @@ def test_a_live_folder_no_file_system_can_name_is_refused(session):
     before = session.settings_snapshot
     with pytest.raises(SettingRefusedError) as refused:
         session.set_live_folder('/no/such\x00place')
-    assert refused.value.reason == 'out_of_range'
+    assert refused.value.reason == 'wrong_kind'
     assert refused.value.path == 'live_folder'
     assert session.settings_snapshot == before
 
@@ -269,7 +269,10 @@ def test_a_live_folder_under_a_file_is_refused_and_the_old_one_stays(session, tm
     before = session.settings_snapshot
     with pytest.raises(SettingRefusedError) as refused:
         session.set_live_folder(str(blocker / 'captures'))
-    assert (refused.value.reason, refused.value.path) == ('out_of_range', 'live_folder')
+    assert (refused.value.reason, refused.value.path) == (
+        'capture_location_unusable',
+        'live_folder',
+    )
     assert str(blocker / 'captures') in str(refused.value)
     assert session.settings_snapshot == before
 
@@ -287,7 +290,10 @@ def test_a_live_folder_the_os_will_not_create_is_refused(session, tmp_path):
         before = session.settings_snapshot
         with pytest.raises(SettingRefusedError) as refused:
             session.set_live_folder(str(locked / 'captures'))
-        assert (refused.value.reason, refused.value.path) == ('out_of_range', 'live_folder')
+        assert (refused.value.reason, refused.value.path) == (
+            'capture_location_unusable',
+            'live_folder',
+        )
         assert session.settings_snapshot == before
     finally:
         locked.chmod(0o700)

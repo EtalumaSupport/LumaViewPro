@@ -182,13 +182,13 @@ class TestMergeThreadResolver:
         outcome.resolve(
             token,
             artifact_path=None,
-            merge_reason=MergeReason.MERGE_ERROR,
+            merge_reason=MergeReason.MERGE_RAISED,
             merge_failure='write_batch_timeout',
         )
         settled = outcome.wait(timeout_s=0.1)
         # The merge's word and the failure's own word, each in its field.
         assert (settled.merge_reason, settled.merge_failure) == (
-            'merge_error',
+            'merge_raised',
             'write_batch_timeout',
         )
 
@@ -199,12 +199,12 @@ class TestMergeThreadResolver:
         # step went wrong, which is the collapse this shape exists to stop.
         outcome = PendingRunOutcome()
         token = outcome.arm(_COMPLETED)
-        outcome.resolve(token, artifact_path=None, merge_reason=MergeReason.MERGE_ERROR)
+        outcome.resolve(token, artifact_path=None, merge_reason=MergeReason.MERGE_RAISED)
         settled = outcome.wait(timeout_s=0.1)
         assert (settled.status, settled.reason) == ('completed', 'completed'), (
             f'a failed merge rewrote the run as {settled.status!r}/{settled.reason!r}'
         )
-        assert settled.merge_reason == 'merge_error'
+        assert settled.merge_reason == 'merge_raised'
 
     def test_a_wrong_token_is_refused(self):
         outcome = PendingRunOutcome()
@@ -216,10 +216,10 @@ class TestMergeThreadResolver:
         # merge finishing afterward must not reopen it.
         outcome = PendingRunOutcome()
         token = outcome.arm(_COMPLETED)
-        outcome.force_resolve(MergeReason.CLEANUP_ERROR, fallback=_SHUTDOWN)
+        outcome.force_resolve(MergeReason.SETTLING_RAISED, fallback=_SHUTDOWN)
 
         assert _record_merge(outcome, token) is False
-        assert outcome.wait(timeout_s=0.1).merge_reason == 'cleanup_error'
+        assert outcome.wait(timeout_s=0.1).merge_reason == 'settling_raised'
 
     def test_resolving_twice_keeps_the_first_answer(self):
         outcome = PendingRunOutcome()
@@ -235,10 +235,10 @@ class TestTeardownResolver:
         # ending of its own; the teardown is the only thing that knows why
         # it stopped, and its ending is the run's.
         outcome = PendingRunOutcome()
-        assert outcome.force_resolve(MergeReason.CLEANUP_ERROR, fallback=_SHUTDOWN) is True
+        assert outcome.force_resolve(MergeReason.SETTLING_RAISED, fallback=_SHUTDOWN) is True
         settled = outcome.wait(timeout_s=0.1)
         assert (settled.status, settled.reason) == ('aborted', 'shutdown')
-        assert settled.merge_reason == 'cleanup_error'
+        assert settled.merge_reason == 'settling_raised'
 
     def test_shutdown_keeps_the_ending_an_armed_run_already_reported(self):
         # The executors are about to be torn down without waiting, so the
@@ -248,14 +248,14 @@ class TestTeardownResolver:
         # the two channels in contradiction about the same run.
         outcome = PendingRunOutcome()
         outcome.arm(_COMPLETED)
-        assert outcome.force_resolve(MergeReason.CLEANUP_ERROR, fallback=_SHUTDOWN) is True
+        assert outcome.force_resolve(MergeReason.SETTLING_RAISED, fallback=_SHUTDOWN) is True
         assert outcome.state == RESOLVED
         settled = outcome.wait(timeout_s=0.1)
         assert (settled.status, settled.reason) == ('completed', 'completed'), (
             f'teardown overwrote the ending the run had already reported: '
             f'{settled.status!r}/{settled.reason!r}'
         )
-        assert settled.merge_reason == 'cleanup_error', (
+        assert settled.merge_reason == 'settling_raised', (
             'what settled it is why no artifact followed, not how the run ended'
         )
 
@@ -263,7 +263,7 @@ class TestTeardownResolver:
         outcome = PendingRunOutcome()
         token = outcome.arm(_COMPLETED)
         _record_merge(outcome, token, '/done.tiff')
-        assert outcome.force_resolve(MergeReason.CLEANUP_ERROR, fallback=_SHUTDOWN) is False
+        assert outcome.force_resolve(MergeReason.SETTLING_RAISED, fallback=_SHUTDOWN) is False
         assert outcome.wait(timeout_s=0.1).artifact_path == pathlib.Path('/done.tiff')
 
 
@@ -313,7 +313,7 @@ def _settle_by_cleanup(pending):
 
 
 def _settle_by_teardown(pending):
-    pending.force_resolve(MergeReason.CLEANUP_ERROR, fallback=_SHUTDOWN)
+    pending.force_resolve(MergeReason.SETTLING_RAISED, fallback=_SHUTDOWN)
 
 
 def _settle_by_merge(pending):
@@ -398,7 +398,7 @@ def _race_three_resolvers() -> tuple[int, str]:
         threading.Thread(target=_try, args=(lambda: _record_merge(outcome, token),)),
         threading.Thread(
             target=_try,
-            args=(lambda: outcome.force_resolve(MergeReason.CLEANUP_ERROR, fallback=_SHUTDOWN),),
+            args=(lambda: outcome.force_resolve(MergeReason.SETTLING_RAISED, fallback=_SHUTDOWN),),
         ),
         threading.Thread(target=_try, args=(lambda: outcome.resolve_if_pending(_FAILED),)),
     ]

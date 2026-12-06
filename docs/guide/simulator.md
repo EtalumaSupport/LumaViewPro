@@ -71,7 +71,7 @@ def session(tmp_path):
         session.shutdown()
 ```
 
-A saved still and a run are refused (`'none_selected'`) until the test
+A saved still and a run are refused (`'objective_not_confirmed'`) until the test
 confirms the objective the session proposes (`session.objective_question`),
 as a new install's are; `capture_still`, which saves nothing, is not.
 

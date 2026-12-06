@@ -152,7 +152,7 @@ class TestCompositeOutcomeIsObservable:
     # The merge's own reason is the failure's; another vocabulary's is its field.
     @pytest.mark.parametrize(
         ('merge_reason', 'merge_failure'),
-        [('merge_error', 'write_batch_timeout'), ('no_run_dir', None)],
+        [('merge_raised', 'write_batch_timeout'), ('no_run_dir', None)],
     )
     def test_a_completed_run_whose_merge_produced_nothing_names_the_merge(
         self, merge_reason, merge_failure
@@ -181,7 +181,7 @@ class TestCompositeOutcomeIsObservable:
         # There was no merge to blame: the run died first, so merge_reason
         # is empty and the code the caller gets is why the RUN stopped.
         # Collapsing both into one field is what made 'aborted' and
-        # 'merge_failed' indistinguishable to anyone deciding what to retry.
+        # 'merge_wrote_no_file' indistinguishable to anyone deciding what to retry.
         # A lost position names its axes; neither other ending names any.
         lost = {'Z': 'unknown'} if reason == 'position_lost' else None
         runner = self._runner_whose_run(

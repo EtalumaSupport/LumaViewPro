@@ -360,7 +360,7 @@ def generate_image_metadata(
     Raises:
         CatalogNameRefusedError: ``objective_id`` is not a catalog key
             (``'objective_not_in_catalog'``).
-        ObjectiveUnknownError: ``objective_id`` is None (``'none_selected'``).
+        ObjectiveUnknownError: ``objective_id`` is None (``'objective_not_confirmed'``).
         ConfigError: ``labware`` is None.
         ValueError: If channel is not a known channel or 'Composite'.
     """

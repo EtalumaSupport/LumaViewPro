@@ -158,9 +158,9 @@ class TestAChannelThatCapturesNothing:
             # merge failed with the post-processor's own outcome:
             # 'post_processing_failed' is a build whose every group failed,
             # and the runner carries it as the failure beside the merge's
-            # own 'merge_error', so the specific code is not lost.
+            # own 'merge_raised', so the specific code is not lost.
             assert (settled.merge_reason, settled.merge_failure) == (
-                'merge_error',
+                'merge_raised',
                 'post_processing_failed',
             ), (
                 f'the outcome named the failure {settled.merge_failure!r}; the '
@@ -217,7 +217,7 @@ class TestAChannelThatCapturesNothing:
                     ),
                 )
 
-            assert excinfo.value.reason == 'merge_error'
+            assert excinfo.value.reason == 'merge_raised'
             assert excinfo.value.merge_failure == 'post_processing_failed', (
                 f'the raise carried {excinfo.value.merge_failure!r}, not the '
                 f"post-processor's code for a build whose every group failed"
@@ -243,7 +243,7 @@ class TestAChannelThatCapturesNothing:
             assert settled is not None and settled.artifact_path is None, settled
             assert settled.artifact_path is None, settled
             assert (settled.merge_reason, settled.merge_failure) == (
-                'merge_error',
+                'merge_raised',
                 'post_processing_failed',
             ), settled
             assert settled.status == 'incomplete', settled

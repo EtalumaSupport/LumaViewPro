@@ -189,10 +189,10 @@ class TestOldProtocols:
         )
         with pytest.raises(ProtocolRunRefusedError) as at_prepare:
             _prepare(session, loaded, tmp_path)
-        assert at_prepare.value.reason == 'turret_slot_ambiguous'
+        assert at_prepare.value.reason == 'objective_in_several_slots'
         with pytest.raises(ProtocolRunRefusedError) as at_step:
             session.scope.protocols.step_targets(loaded, 0)
-        assert at_step.value.reason == 'turret_slot_ambiguous'
+        assert at_step.value.reason == 'objective_in_several_slots'
 
         assert session.point_steps_at_turret_slot(loaded, DOUBLED, 2) == (0, 1)
 

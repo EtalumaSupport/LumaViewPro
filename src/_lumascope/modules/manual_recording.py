@@ -379,7 +379,7 @@ class ManualRecordingController:
                 On a turret scope ``'slot_unknown'``, ``'slot_unassigned'``
                 or ``'not_in_catalog'``: the slot in the light path is not
                 known, has no objective, or has one the catalog lacks.
-                Without a turret ``'none_selected'``: no objective has been
+                Without a turret ``'objective_not_confirmed'``: no objective has been
                 confirmed. Nothing is committed.
             CameraReadFailedError: The camera did not answer the read of its
                 frame size, or the latch of its clock the recording maps
@@ -1230,9 +1230,9 @@ class ManualRecordingController:
 
 # Each reason a recording's frames cannot be used, as the hyperstack fault's.
 _HYPERSTACK_REASON_OF = {
-    'unreadable': 'unreadable_input_frame',
+    'image_unreadable': 'unreadable_input_frame',
     'mixed_pixel_types': 'mixed_input_pixel_types',
-    'geometry': 'input_frames_not_one_size',
+    'images_not_one_shape': 'input_frames_not_one_size',
 }
 if set(_HYPERSTACK_REASON_OF) != set(InputFramesUnusableError.titles):
     raise ImportError('every InputFramesUnusableError reason needs a hyperstack fault reason')

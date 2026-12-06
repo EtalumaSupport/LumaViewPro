@@ -419,7 +419,7 @@ def test_a_composite_run_that_merged_nothing_shows_nothing(gui_ctx, display, hel
 
     pending = PendingRunOutcome()
     token = pending.arm(RunEnding('aborted', 'stopped', 'The run was stopped.'))
-    pending.resolve(token, artifact_path=None, merge_reason=MergeReason.MERGE_ERROR)
+    pending.resolve(token, artifact_path=None, merge_reason=MergeReason.MERGE_RAISED)
     run = Operation()
     concurrent.futures.Future.set_result(run, pending.wait(timeout_s=0))
     gui_ctx.scope_display = display

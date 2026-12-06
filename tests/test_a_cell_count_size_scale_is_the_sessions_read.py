@@ -15,7 +15,7 @@ import numpy as np
 import pytest
 
 from _lumascope.modules.cell_count_method import CellCountMethod
-from _lumascope.modules.exceptions import ArgumentRefusedError, PostProcessingRefusedError
+from _lumascope.modules.exceptions import ArgumentRefusedError
 from _lumascope.modules.post_processing import CellCountImage
 from _lumascope.modules.scope_session import ScopeSession
 from tests.settings_fixtures import complete_settings
@@ -73,7 +73,8 @@ def test_a_methods_scale_wins_over_the_images(post_processing):
 
 def test_a_shape_or_scale_no_image_has_is_refused_not_answered(post_processing):
     # Over the wire these were a 500 (a scale of 0, a one-sided shape) or a
-    # record a form would draw (a negative scale, a side of 0).
+    # record a form would draw (a negative scale, a side of 0). Each is an
+    # argument, refused as one, naming it.
     refused = []
     for shape, pixel_size_um in (
         (_SHAPE, 0),
@@ -83,20 +84,27 @@ def test_a_shape_or_scale_no_image_has_is_refused_not_answered(post_processing):
         ((0, 64), _PIXEL_SIZE_UM),
         ((True, 64), _PIXEL_SIZE_UM),
     ):
-        with pytest.raises(PostProcessingRefusedError) as raised:
+        with pytest.raises(ArgumentRefusedError) as raised:
             post_processing.cell_count_size_scale(
                 CellCountMethod(), shape=shape, pixel_size_um=pixel_size_um
             )
-        refused.append(raised.value.reason)
-    with pytest.raises(PostProcessingRefusedError) as preview:
+        refused.append((raised.value.reason, raised.value.argument))
+    with pytest.raises(ArgumentRefusedError) as preview:
         post_processing.preview_cell_count(
             CellCountImage(np.zeros((8, 8), dtype=np.uint8), 8, None),
             CellCountMethod(),
             pixel_size_um=0,
         )
 
-    assert refused == ['invalid_setting'] * 6
-    assert preview.value.reason == 'invalid_setting'
+    assert refused == [
+        ('out_of_range', 'pixel_size_um'),
+        ('out_of_range', 'pixel_size_um'),
+        ('not_a_number', 'pixel_size_um'),
+        ('wrong_kind', 'shape'),
+        ('wrong_kind', 'shape'),
+        ('wrong_kind', 'shape'),
+    ]
+    assert (preview.value.reason, preview.value.argument) == ('out_of_range', 'pixel_size_um')
 
 
 def test_a_slider_pair_that_is_not_two_numbers_is_refused_and_an_infinity_is_the_end_stop(

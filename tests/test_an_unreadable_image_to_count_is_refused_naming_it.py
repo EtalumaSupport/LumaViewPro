@@ -47,7 +47,7 @@ def test_a_file_that_is_not_an_image_is_refused_naming_it(tmp_path):
     path.write_bytes(b'not a tiff')
     with pytest.raises(PostProcessingRefusedError) as refused:
         read_cell_count_image(path)
-    assert refused.value.reason == 'unreadable'
+    assert refused.value.reason == 'image_unreadable'
     assert str(path) in str(refused.value)
 
 

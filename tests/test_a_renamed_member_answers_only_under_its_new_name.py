@@ -3,7 +3,10 @@
 
 A rename is a hard rename: the old route answers 404 and an old body or
 query key 422, so a client still speaking the old word learns it at once
-instead of having its argument dropped. One row per renamed route or key.
+instead of having its argument dropped. A renamed reason is declared under
+its new string only, so a client branching on the old one learns it from
+the reference, never from a problem that still carries it. One row per
+renamed route, key or reason.
 """
 
 from __future__ import annotations
@@ -11,6 +14,8 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
+from _lumascope.lib.lumascope_error import defined_classes
+from _lumascope.modules import exceptions
 from _lumascope.modules.scope_session import ScopeSession
 from _lumascope.rest.app import build_app
 from tests.scope_fakes import home_sim_scope
@@ -295,6 +300,19 @@ RENAMED_KEYS = [
     (*CELL_FILTERS, 'intensity_max_pct', 'max_intensity_pct'),
 ]
 
+# (old reason, new reason, the class that carries it): one string per fact.
+RENAMED_REASONS = [
+    ('none_selected', 'objective_not_confirmed', exceptions.ObjectiveUnknownError),
+    ('frame_size_unknown', 'frame_size_unread', exceptions.ProtocolRunRefusedError),
+    ('turret_slot_ambiguous', 'objective_in_several_slots', exceptions.ProtocolRunRefusedError),
+    ('merge_failed', 'merge_wrote_no_file', exceptions.CompositeFailedError),
+    ('merge_error', 'merge_raised', exceptions.CompositeFailedError),
+    ('cleanup_error', 'settling_raised', exceptions.CompositeFailedError),
+    ('geometry', 'images_not_one_shape', exceptions.InputFramesUnusableError),
+    ('unreadable', 'image_unreadable', exceptions.InputFramesUnusableError),
+    ('unreadable', 'image_unreadable', exceptions.PostProcessingRefusedError),
+]
+
 
 @pytest.fixture
 def client(tmp_path):
@@ -348,4 +366,14 @@ def test_each_renamed_field_is_answered_under_its_new_key_only(client):
             record = record[key]
         if new not in record or old in record:
             wrong.append(f'{route} {"/".join(path)}: {old} -> {new}, answered {sorted(record)}')
+    assert not wrong, wrong
+
+
+def test_each_renamed_reason_is_declared_under_its_new_string_only():
+    declared = {reason for cls in defined_classes() for reason in vars(cls).get('causes', {})}
+    wrong = [
+        f'{carrier.__name__}: {old} -> {new}'
+        for old, new, carrier in RENAMED_REASONS
+        if old in declared or new not in vars(carrier)['causes']
+    ]
     assert not wrong, wrong

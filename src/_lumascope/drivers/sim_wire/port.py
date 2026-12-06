@@ -24,8 +24,8 @@ What a USB CDC link does that a pipe does not, the board does itself:
   which raises the firmware's own KeyboardInterrupt and, because the runtime
   runs with -i, leaves the real MicroPython REPL behind it. At that REPL a
   Ctrl-C is the REPL's own, as on the board: it goes as data and the REPL
-  answers with a fresh prompt. The runtime catches no SIGINT at its prompt,
-  so a signal there would end the process.
+  answers with a fresh prompt. The runtime catches no SIGINT at its prompt:
+  a signal there would end the 1.19 and 1.28 processes, and 1.29 ignores it.
 - Ctrl-D at that REPL is a soft reset: the board restarts the process, which
   runs the firmware from the top as the board does, and the connection
   stays up. While the firmware is running, Ctrl-D is ordinary data, as it

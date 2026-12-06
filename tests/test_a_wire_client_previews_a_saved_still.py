@@ -102,7 +102,7 @@ def test_a_name_that_is_no_file_or_no_image_is_refused(summed):
     outside = client.get('/api/v1/previews/..%2Fescape.tiff')
 
     assert missing.status_code == 404
-    assert unreadable.json()['reason'] == 'unreadable', unreadable.json()
+    assert unreadable.json()['reason'] == 'image_unreadable', unreadable.json()
     assert outside.json()['reason'] == 'outside_live_folder', outside.json()
 
 
@@ -131,7 +131,7 @@ def test_a_file_stating_a_depth_no_frame_has_is_refused_and_the_server_keeps_ans
     refused = client.get('/api/v1/previews/other.tif')
 
     assert refused.status_code == 422, refused.text
-    assert refused.json()['reason'] == 'unreadable', refused.json()
+    assert refused.json()['reason'] == 'image_unreadable', refused.json()
     _jpeg(client.get(f'/api/v1/previews/{_name(session, still)}?max_width=100'))
 
 
@@ -152,5 +152,5 @@ def test_a_file_the_system_will_not_open_is_refused_as_unreadable_and_the_server
         locked.chmod(0o600)
 
     assert refused.status_code == 422, refused.text
-    assert refused.json()['reason'] == 'unreadable', refused.json()
+    assert refused.json()['reason'] == 'image_unreadable', refused.json()
     _jpeg(client.get(f'/api/v1/previews/{_name(session, still)}?max_width=100'))

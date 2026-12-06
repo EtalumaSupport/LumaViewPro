@@ -88,7 +88,10 @@ def _declared_optics(scope_models: Mapping[str, ScopeModel], model: str) -> dict
 
 
 def _has_turret(
-    axes: tuple[Axis, ...], motion: object, scope_models: Mapping[str, ScopeModel], model: str
+    axes: tuple[Axis, ...],
+    motion: MotorBoardProtocol,
+    scope_models: Mapping[str, ScopeModel],
+    model: str,
 ) -> bool:
     """Whether this scope has a turret: the board when one came up, else the declared model.
 

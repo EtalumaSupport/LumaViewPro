@@ -153,10 +153,11 @@ RUN_REFUSAL_REASONS = (
     'exclusive_activity_running',
     'files_writing',
     'files_writing_stalled',
-    'frame_size_unknown',
+    'frame_size_unread',
     'lid_open_before_motion',
     'not_connected',
     'not_on_this_scope',
+    'objective_in_several_slots',
     'objective_not_mounted',
     'objectives_require_turret',
     'position_unknown',
@@ -168,7 +169,6 @@ RUN_REFUSAL_REASONS = (
     'stage_unpowered_before_motion',
     'step_position_missing',
     'turret_objectives_unassigned',
-    'turret_slot_ambiguous',
     'turret_slot_reassigned',
     'validation_failed',
 )
@@ -1826,7 +1826,7 @@ class SequencedCaptureRunner:
             )
             if frame_sizing is None:
                 self._refuse(
-                    reason='frame_size_unknown',
+                    reason='frame_size_unread',
                     message=(
                         "The camera's frame size is not known, so the disk this run will "
                         "write cannot be sized. Start the camera's live feed and try again."
@@ -2803,7 +2803,7 @@ class SequencedCaptureRunner:
                 'resolving it so no caller waits on a run that ended',
                 exc_info=True,
             )
-            outcome.force_resolve(MergeReason.CLEANUP_ERROR, fallback=ending)
+            outcome.force_resolve(MergeReason.SETTLING_RAISED, fallback=ending)
 
     def _last_run(self) -> 'EngineRun | None':
         """The live or last run, or None when no run has started."""
@@ -3147,7 +3147,7 @@ class SequencedCaptureRunner:
                     _settle(
                         failure,
                         artifact_path=None,
-                        merge_reason=MergeReason.MERGE_ERROR,
+                        merge_reason=MergeReason.MERGE_RAISED,
                         merge_failure=getattr(failure, 'reason', None),
                     )
                     return
@@ -3157,11 +3157,11 @@ class SequencedCaptureRunner:
                     _settle(None, artifact_path=pathlib.Path(paths[0]), merge_reason=None)
                 else:
                     _fail(
-                        MergeReason.MERGE_FAILED,
+                        MergeReason.MERGE_WROTE_NO_FILE,
                         'The merge finished without producing a composite file.',
                     )
             except Exception as defect:
-                _settle(defect, artifact_path=None, merge_reason=MergeReason.MERGE_ERROR)
+                _settle(defect, artifact_path=None, merge_reason=MergeReason.MERGE_RAISED)
 
         try:
             merge = self._post_processing.run_composite(

@@ -6,7 +6,7 @@ it answers the stored ``objective_id`` only while ``objective_confirmed``
 names that id (``RuntimeState.objective_confirmed``). A stored id nobody
 confirmed -- the shipped template's, one put in place of an id the
 catalogue does not hold, one a turret period left -- is refused as
-``ObjectiveUnknownError('none_selected')``, so no capture is stamped with
+``ObjectiveUnknownError('objective_not_confirmed')``, so no capture is stamped with
 a scale for glass nobody said is mounted. Selecting an objective without a
 turret is saying what is mounted, so ``select_objective`` and
 ``confirm_objective`` both record the confirmation as the id.
@@ -81,13 +81,13 @@ def test_an_unconfirmed_objective_is_unknown_and_asked_for(tmp_path, case):
     try:
         with pytest.raises(ObjectiveUnknownError) as refused:
             session.capture_settings_snapshot()
-        assert refused.value.reason == 'none_selected'
+        assert refused.value.reason == 'objective_not_confirmed'
         with pytest.raises(ObjectiveUnknownError) as no_objective:
             _ = session.objective_id
-        assert no_objective.value.reason == 'none_selected'
+        assert no_objective.value.reason == 'objective_not_confirmed'
         with pytest.raises(ObjectiveUnknownError) as no_scale:
             _ = session.scope.runtime_state.pixel_size_um
-        assert no_scale.value.reason == 'none_selected'
+        assert no_scale.value.reason == 'objective_not_confirmed'
         assert session.objective_question is not None
     finally:
         session.shutdown()

@@ -234,7 +234,7 @@ shows.
    ([Homing is required](motion.md#homing-is-required)).
 3. A new install does not yet know which objective is mounted. Until its
    question is answered (below), a saved still and a run are refused
-   `ObjectiveUnknownError` (`'none_selected'`).
+   `ObjectiveUnknownError` (`'objective_not_confirmed'`).
 4. A home that fails is not raised: it is reported as an outcome
    ([Hearing outcomes](python.md#hearing-outcomes); over REST an `outcome`
    event), and the motion ends there, without the turret move. Read

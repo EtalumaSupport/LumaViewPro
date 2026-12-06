@@ -38,6 +38,11 @@ from _lumascope.drivers import host_clock
 from _lumascope.modules import wall_time
 
 if TYPE_CHECKING:
+    from _lumascope.drivers.protocols import (
+        LEDBoardProtocol,
+        MotorBoardProtocol,
+        TakesTextCommands,
+    )
     from _lumascope.modules.lumascope_api._lumascope import Lumascope
 
 # A fan's PWM duty, in percent, ends included.
@@ -370,7 +375,7 @@ class LedBoardInfo:
 ORIGINAL_FIRMWARE = 'original'
 
 
-def _firmware_identity(driver) -> dict:
+def _firmware_identity(driver: MotorBoardProtocol | LEDBoardProtocol) -> dict:
     """A board's firmware as the API names it: version and date.
 
     The driver parses INFO; the original firmware carries a date but no
@@ -1546,7 +1551,7 @@ class DiagnosticsAPI:
         )
 
     @staticmethod
-    def _set_motor_fan_duty_impl(drv, duty_pct: int) -> None:
+    def _set_motor_fan_duty_impl(drv: MotorBoardProtocol, duty_pct: int) -> None:
         # Asked on the lane: the support probe is a board exchange.
         if not drv.supports_fan():
             raise _lacking(Part.FAN_CONTROL, 'set_motor_fan_duty')
@@ -1848,7 +1853,9 @@ class DiagnosticsAPI:
             return f'dltl{round(value / 1_000_000)}M'
         return 'dltlunknown'
 
-    def _diagnostic_board(self, target: str, command: str, member: str) -> tuple[Board, object]:
+    def _diagnostic_board(
+        self, target: str, command: str, member: str
+    ) -> tuple[Board, TakesTextCommands]:
         """The board a diagnostic command for ``target`` goes to, and its driver, once it may be sent.
 
         The board names the lane the command runs on, the one every other
@@ -1887,7 +1894,7 @@ class DiagnosticsAPI:
         return self._text_board(self._scope._led_driver, member)
 
     @staticmethod
-    def _text_board(board, member: str):
+    def _text_board(board: MotorBoardProtocol | LEDBoardProtocol, member: str) -> TakesTextCommands:
         if not board.takes_text_commands:
             raise _lacking(Part.TEXT_COMMANDS, member)
         return board

@@ -351,7 +351,7 @@ class TestLoadPixelsBoundary:
 
         with pytest.raises(InputFramesUnusableError, match='does_not_exist') as refused:
             image_utils.load_pixels(tmp_path / 'does_not_exist.tif')
-        assert refused.value.reason == 'unreadable'
+        assert refused.value.reason == 'image_unreadable'
 
     def _write_single_channel_rgb(self, tmp_path):
         import tifffile as tf

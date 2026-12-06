@@ -901,7 +901,7 @@ class ProtocolsAPI:
                 ``'objective_not_mounted'``, without a turret, it is not the
                 mounted objective. Asked here, so a step whose slot was cleared
                 after its protocol loaded is refused, never moved to through
-                the wrong glass. ``'turret_slot_ambiguous'`` or
+                the wrong glass. ``'objective_in_several_slots'`` or
                 ``'turret_slot_reassigned'``, the step cannot say which slot
                 it means (``turret_slot_questions``).
             CatalogNameRefusedError: as ``stage_targets``.
@@ -1582,7 +1582,7 @@ class ProtocolsAPI:
         Raises:
             ProtocolRunRefusedError: ``'turret_slot_reassigned'``, a step's
                 recorded slot now holds another objective;
-                ``'turret_slot_ambiguous'``, a step recorded no slot and its
+                ``'objective_in_several_slots'``, a step recorded no slot and its
                 objective is in two or more. Raised, not reported: the
                 caller's boundary reports it.
         """
@@ -1606,7 +1606,7 @@ class ProtocolsAPI:
                     ),
                 )
             self._refuse(
-                reason='turret_slot_ambiguous',
+                reason='objective_in_several_slots',
                 message=(
                     f'{steps} {question.objective_id}, which is in slots {slots}, and which of '
                     'them is meant is not recorded. Choose the slot.'

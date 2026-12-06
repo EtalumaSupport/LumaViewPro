@@ -422,7 +422,7 @@ class QuickEnhancer:
         """Enhance *source_path* to its own derived file and recipe beside it.
 
         Raises:
-            PostProcessingRefusedError: ``'unreadable'``, the source cannot
+            PostProcessingRefusedError: ``'image_unreadable'``, the source cannot
                 be read as an image.
             PostProcessingFailedError: the disk has no room for the enhanced
                 file (``common_utils.room_to_write``); nothing was written.
@@ -441,7 +441,7 @@ class QuickEnhancer:
             # is the file the caller chose, not the enhance.
             raise PostProcessingRefusedError(
                 operation=QUICK_ENHANCE_OPERATION,
-                reason='unreadable',
+                reason='image_unreadable',
                 # The reader's refusal is a sentence of its own, its period kept.
                 message=f'{source_path.name} cannot be enhanced: {e}',
                 detail=e.detail if isinstance(e, InputFramesUnusableError) else None,

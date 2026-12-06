@@ -1729,7 +1729,7 @@ class MotionAPI:
                 turret scope ``'slot_unknown'``, ``'slot_unassigned'`` or
                 ``'not_in_catalog'``: the slot in the light path is not
                 known, has no objective, or has one the catalog lacks.
-                Without a turret ``'none_selected'``: no objective has been
+                Without a turret ``'objective_not_confirmed'``: no objective has been
                 confirmed.
         """
         _, objective = self._scope.runtime_state.resolve_current_objective()
@@ -3924,7 +3924,7 @@ class MotionAPI:
             ObjectiveUnknownError: The scope may move but its active
                 objective is unknown, so no step can be sized:
                 ``'slot_unknown'``, ``'slot_unassigned'``,
-                ``'not_in_catalog'``, or ``'none_selected'`` (no turret, no
+                ``'not_in_catalog'``, or ``'objective_not_confirmed'`` (no turret, no
                 objective confirmed). Nothing was driven.
             PositionOutOfRangeError: ``'position_out_of_range'``, the jog
                 is beyond the safety limit or its target is outside the
@@ -3999,7 +3999,7 @@ class MotionAPI:
             ObjectiveUnknownError: The active objective is unknown, so no
                 distance can be measured: ``'slot_unknown'``,
                 ``'slot_unassigned'``, ``'not_in_catalog'`` or
-                ``'none_selected'``. Nothing was driven.
+                ``'objective_not_confirmed'``. Nothing was driven.
             PixelSizeUnknownError: ``'optics_undeclared'``,
                 ``'binning_unread'`` or ``'frame_size_unread'``, the
                 objective is known but no distance can be measured.

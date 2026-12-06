@@ -755,7 +755,7 @@ def _bad_rows() -> list[Bad]:
             'PostProcessingAPI.enhance',
             lambda s: pp(s).enhance(s.live / 'a_file.txt'),
             PostProcessingRefusedError,
-            'unreadable',
+            'image_unreadable',
             ('/api/v1/post_processing/start_enhance', lambda s: {'target': 'a_file.txt'}),
         ),
         Bad(

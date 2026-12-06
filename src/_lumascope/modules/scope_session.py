@@ -2799,7 +2799,7 @@ class ScopeSession:
         Raises:
             ObjectiveUnknownError: the objective in the light path is unknown:
                 ``'slot_unknown'``, ``'slot_unassigned'`` or
-                ``'not_in_catalog'`` on a turret scope; ``'none_selected'``
+                ``'not_in_catalog'`` on a turret scope; ``'objective_not_confirmed'``
                 with no turret, no person has confirmed the objective.
             ProtocolScheduleRefusedError: the stored period or duration is one
                 no protocol can run.
@@ -3477,7 +3477,7 @@ class ScopeSession:
             ObjectiveUnknownError: the objective in the light path is
                 unknown, so the config cannot be assembled:
                 ``'slot_unknown'``, ``'slot_unassigned'`` or
-                ``'not_in_catalog'`` on a turret scope; ``'none_selected'``
+                ``'not_in_catalog'`` on a turret scope; ``'objective_not_confirmed'``
                 with no turret, no person has confirmed the objective.
             ProtocolScheduleRefusedError: ``period_s`` or ``duration_s`` is
                 one no protocol can run.
@@ -4309,7 +4309,7 @@ class ScopeSession:
             StepNotFoundError: as ``start_go_to_step``. Nothing changes.
             ProtocolRunRefusedError: ``'step_position_missing'``,
                 ``'turret_objectives_unassigned'``, ``'turret_slot_reassigned'``,
-                ``'turret_slot_ambiguous'``, ``'objective_not_mounted'`` or
+                ``'objective_in_several_slots'``, ``'objective_not_mounted'`` or
                 ``'values_out_of_range'``, as ``start_go_to_step``. Nothing
                 changes.
             ArgumentRefusedError: ``'channel_unknown'`` or
@@ -4400,7 +4400,7 @@ class ScopeSession:
                 has no position on an axis the scope drives. This scope cannot
                 put the step's objective in the light path: on a turret scope
                 ``'turret_objectives_unassigned'``, no slot carries it, or
-                ``'turret_slot_reassigned'`` or ``'turret_slot_ambiguous'``,
+                ``'turret_slot_reassigned'`` or ``'objective_in_several_slots'``,
                 the slot the step meant is no longer one slot carrying it;
                 without a turret ``'objective_not_mounted'``, it is not the
                 selected objective. ``'values_out_of_range'``, a value the
@@ -5590,9 +5590,10 @@ class ScopeSession:
                 is created.
 
         Raises:
-            SettingRefusedError: ``'out_of_range'``, ``folder`` is a string
-                no file system can name (a NUL byte), or a folder that cannot
-                be created (a file in the way, no permission, a drive that is
+            SettingRefusedError: ``'wrong_kind'``, ``folder`` is a string
+                no file system can name (a NUL byte);
+                ``'capture_location_unusable'``, a folder that cannot be
+                created (a file in the way, no permission, a drive that is
                 not there). Nothing is written.
         """
         # Text before anything reads it: an absolute path object is stored as
@@ -5603,12 +5604,14 @@ class ScopeSession:
         except ValueError as e:
             # pathlib's answer to a string no file system can name (a NUL byte).
             raise SettingRefusedError(
-                'out_of_range', 'live_folder', f'{folder!r} is not a path'
+                'wrong_kind', 'live_folder', f'{folder!r} is not a path'
             ) from e
         if unreachable is not None:
             # Told now, not at the first capture into it.
             raise SettingRefusedError(
-                'out_of_range', 'live_folder', f'the folder cannot be created ({unreachable})'
+                'capture_location_unusable',
+                'live_folder',
+                f'the folder cannot be created ({unreachable})',
             ) from unreachable
         with self.settings_lock:
             self._store_setting('live_folder', stored)
@@ -6723,7 +6726,7 @@ class ScopeSession:
         Raises:
             ObjectiveUnknownError: The active objective is unknown:
                 ``'slot_unknown'``, ``'slot_unassigned'`` or
-                ``'not_in_catalog'`` on a turret scope; ``'none_selected'``
+                ``'not_in_catalog'`` on a turret scope; ``'objective_not_confirmed'``
                 with no turret, no person has confirmed the objective.
         """
         objective_id, _ = self.scope.runtime_state.resolve_current_objective()
@@ -6914,7 +6917,7 @@ class ScopeSession:
             ObjectiveUnknownError: ``'slot_unknown'``, the turret is in no
                 known slot; ``'slot_unassigned'``, the slot in the light path
                 has no objective assigned; ``'not_in_catalog'``, its
-                assignment is not in the catalog; ``'none_selected'``, with
+                assignment is not in the catalog; ``'objective_not_confirmed'``, with
                 no turret, no person has confirmed the selected objective.
         """
         objective_id, _ = self.scope.runtime_state.resolve_current_objective()

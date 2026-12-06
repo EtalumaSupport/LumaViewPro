@@ -205,7 +205,7 @@ def test_the_optics_status_answers_the_objective_and_the_field_of_view(tmp_path)
             'slot_unassigned',
         ),
         # No turret, and no person has confirmed the stored objective.
-        ({'microscope': 'LS850', 'objective_confirmed': None}, None, 'none_selected'),
+        ({'microscope': 'LS850', 'objective_confirmed': None}, None, 'objective_not_confirmed'),
     ],
 )
 def test_an_unknown_objective_is_answered_as_its_refusal_in_both_fields(

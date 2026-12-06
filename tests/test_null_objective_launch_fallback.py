@@ -38,12 +38,12 @@ def test_a_null_objective_id_is_none_selected_and_a_config_error(loader):
     """The regression: a stored null must be catchable at the launch boundary.
 
     Null is the settings' "nothing selected", a state of the scope, so it is
-    the objective question's ``none_selected``; it stays a ``ConfigError`` for
+    the objective question's ``objective_not_confirmed``; it stays a ``ConfigError`` for
     the launch path's recovery.
     """
     with pytest.raises(ObjectiveUnknownError) as refused:
         loader.get_objective_info(objective_id=None)
-    assert refused.value.reason == 'none_selected'
+    assert refused.value.reason == 'objective_not_confirmed'
     assert isinstance(refused.value, ConfigError)
 
 
