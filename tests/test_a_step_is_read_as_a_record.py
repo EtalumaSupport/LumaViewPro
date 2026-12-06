@@ -134,7 +134,7 @@ def test_a_step_with_no_slice_group_or_slot_reads_none_where_the_table_holds_min
 
     step = protocol.step_records[0]
 
-    assert (step.z_slice, step.tile_group_id, step.z_stack_group_id, step.turret_slot) == (
+    assert (step.z_slice, step.tile_group_id, step.zstack_group_id, step.turret_slot) == (
         None,
         None,
         None,

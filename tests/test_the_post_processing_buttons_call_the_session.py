@@ -165,7 +165,7 @@ def test_enhance_asks_and_shows_the_answer(session):
 
 
 _LEFT_OUT = LeftOutImage(path=pathlib.Path('copy.tif'), reason=LeftOutReason.NOT_IN_RECORD)
-_EXCLUDED = ExcludedInput(kind=PostProcessingOperation.STITCH, count=2)
+_EXCLUDED = ExcludedInput(operation=PostProcessingOperation.STITCH, count=2)
 
 
 @pytest.mark.parametrize(

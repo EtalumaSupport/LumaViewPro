@@ -335,6 +335,7 @@ RENAMED_KEYS = [
         'max_camera_significant_bits',
     ),
     ('scope/capabilities', {}, (), 'led_max_ma', 'max_led_ma'),
+    ('status', {}, (), 'lock', 'controls_lock'),
     ('scope/objective', OBJECTIVE, (), 'autofocus_step_min_um', 'min_autofocus_step_um'),
     ('scope/objective', OBJECTIVE, (), 'autofocus_step_max_um', 'max_autofocus_step_um'),
     (*CELL_FILTERS, 'intensity_min_pct', 'min_intensity_pct'),

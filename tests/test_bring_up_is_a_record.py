@@ -118,7 +118,7 @@ def _bring_up(monkeypatch, tmp_path, *, motor=None, led=None, camera=None, **set
 
 def _status(record, part):
     """``part``'s status, read from the record's ``parts``."""
-    (status,) = [status for status in record.parts if status.part == part]
+    (status,) = [status for status in record.parts if status.board == part]
     return status
 
 

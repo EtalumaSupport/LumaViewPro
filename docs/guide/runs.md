@@ -57,7 +57,7 @@ first slice and centered on its reference slice, and the found focus lands on
 that reference slice. The reference slice is the slice built at the channel's
 focus: the middle slice of a center stack (the lower middle of an even count),
 the top of a top stack, the bottom of a bottom stack. Every slice keeps its
-distance from that slice (its record's `z_stack_offset_um`), whichever of its
+distance from that slice (its record's `zstack_offset_um`), whichever of its
 slices a caller turned autofocus on or moved.
 
 `update_step` on a slice of a z-stack writes the channel's light and camera

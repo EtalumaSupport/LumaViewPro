@@ -94,13 +94,13 @@ class PartReason(enum.StrEnum):
 REASON_PHRASES: dict[str, str] = {reason: reason.meaning for reason in PartReason}
 
 
-@api_fields('detail', 'expected', 'part', 'reason', 'remedy', 'up')
+@api_fields('board', 'detail', 'expected', 'reason', 'remedy', 'up')
 @dataclass(frozen=True)
 class PartStatus:
     """One part of the scope at bring-up.
 
     Attributes:
-        part: Which board.
+        board: Which board.
         up: Whether a real driver came up for it.
         expected: Whether this scope's model has one. A manual scope has no
             motor board, so its absence is not a failure; until the model is
@@ -119,7 +119,7 @@ class PartStatus:
             run it. None when there is none.
     """
 
-    part: Board
+    board: Board
     up: bool
     expected: bool = True
     reason: PartReason | None = None
@@ -131,7 +131,7 @@ class PartStatus:
         # notice its absence raises is worded by it, and a client branches
         # on it. A record without one is a defect where it is built.
         if not self.up and self.reason is None:
-            raise TypeError(f'{self.part.label} is not up and names no reason')
+            raise TypeError(f'{self.board.label} is not up and names no reason')
 
     @property
     def missing(self) -> bool:
@@ -148,7 +148,7 @@ class PartStatus:
         Raises:
             Nothing.
         """
-        label = self.part.label
+        label = self.board.label
         if self.reason is None:
             return label
         return f'{label} ({REASON_PHRASES[self.reason]})'

@@ -9847,7 +9847,7 @@ wire client, a plugin, the GUI -- can act as the holder.
 
 A record ([`to_dict()`](#to_dict)).  
 Returned by: [`ScopeSession.controls_lock`](#ScopeSession.controls_lock).  
-Held in: [`Status.lock`](#Status.lock).
+Held in: [`Status.controls_lock`](#Status.controls_lock).
 
 Which of a person's controls the Session locks now, and why.
 
@@ -10037,7 +10037,7 @@ made.
 **Fields**
 
 - <a id="ExcludedInput.count"></a>`count`: `int` -- How many.
-- <a id="ExcludedInput.kind"></a>`kind`: `PostProcessingOperation` -- The build that made the files: `COMPOSITE`, `STITCH`, `Z_PROJECTION`, `VIDEO` or `HYPERSTACK`. A recording's frames, which only a video or a hyperstack takes, are never among them.
+- <a id="ExcludedInput.operation"></a>`operation`: `PostProcessingOperation` -- The build that made the files: `COMPOSITE`, `STITCH`, `Z_PROJECTION`, `VIDEO` or `HYPERSTACK`. A recording's frames, which only a video or a hyperstack takes, are never among them.
 
 <a id="FailedCapture"></a>
 ## `lumascope.FailedCapture`
@@ -10180,7 +10180,7 @@ recorded frame's are built the same way.
 
 **Fields**
 
-- <a id="FrameRecord.auto_gain"></a>`auto_gain`: `AutoGainConvergence | None` -- Where the standing auto-gain arm landed when the capture locked it (`AutoGainConvergence`); None when no arm stood. The lock's exposure and gain are `exposure_ms` and `gain_db`.
+- <a id="FrameRecord.auto_gain_convergence"></a>`auto_gain_convergence`: `AutoGainConvergence | None` -- Where the standing auto-gain arm landed when the capture locked it (`AutoGainConvergence`); None when no arm stood. The lock's exposure and gain are `exposure_ms` and `gain_db`.
 - <a id="FrameRecord.binning_size"></a>`binning_size`: `int` -- Binning the frame was delivered at.
 - <a id="FrameRecord.black_level"></a>`black_level`: `float | None` -- The camera's black level parameter the frame was taken at, in the camera's own units (`CameraAPI.read_black_level`). None for a recorded frame: no frame reports it.
 - <a id="FrameRecord.camera_model"></a>`camera_model`: `str | None` -- The camera that took it.
@@ -10978,9 +10978,9 @@ One part of the scope at bring-up.
 
 **Fields**
 
+- <a id="PartStatus.board"></a>`board`: `Board` -- Which board.
 - <a id="PartStatus.detail"></a>`detail`: `str = ''` -- The driver's or the error's own words, for the log and the record, each problem's joined with "; "; empty when there are none.
 - <a id="PartStatus.expected"></a>`expected`: `bool = True` -- Whether this scope's model has one. A manual scope has no motor board, so its absence is not a failure; until the model is known every part is expected.
-- <a id="PartStatus.part"></a>`part`: `Board` -- Which board.
 - <a id="PartStatus.reason"></a>`reason`: `PartReason | None = None` -- Why the part is not up, which a part that is not up always names; on a part that is up, a problem it met coming up, the one a person acts on first when it met several (`PartReason` lists them); None when nothing is wrong.
 - <a id="PartStatus.remedy"></a>`remedy`: `Remedy | None = None` -- The action LumaViewPro can take for the part, the one the notice of its reason offered, taken through `ScopeSession.apply_remedy` by its `member`: Repair for a camera on `camera_driver_unusable` where this installation can run it. None when there is none.
 - <a id="PartStatus.up"></a>`up`: `bool` -- Whether a real driver came up for it.
@@ -12648,7 +12648,7 @@ it served and the host shuts its session down itself.
 **Fields**
 
 - <a id="Server.close_begun"></a>`close_begun`: `bool` -- Whether a close began: SIGINT, SIGTERM or `close()` while it served.
-- <a id="Server.close_failed"></a>`close_failed`: `BaseException | None` -- What the host's shutdown raised, or None.
+- <a id="Server.close_error"></a>`close_error`: `BaseException | None` -- What the host's shutdown raised, or None.
 
 <a id="Server.close"></a>
 ### `Server.close`
@@ -12669,7 +12669,7 @@ True to the call that closed the session this way. False when this call closed n
 
 **Raises**
 
-- `ScopeDisconnectFailedError`: The host's close is `session.shutdown` and a part of the scope did not shut down cleanly; raised once the server has stopped, and `close_failed` holds it too. A host's own close raises what it raises.
+- `ScopeDisconnectFailedError`: The host's close is `session.shutdown` and a part of the scope did not shut down cleanly; raised once the server has stopped, and `close_error` holds it too. A host's own close raises what it raises.
 
 **Outcomes**
 
@@ -13033,9 +13033,9 @@ can describe slightly different moments: an axis can read HOMING in
 - <a id="Status.axes"></a>`axes`: `dict[StageAxis, AxisPosition]` -- Each stage axis's state and position, None where the position is not known (`MotionAPI.axis_positions`): X, Y and Z, in um. Moving now: an axis whose state is `moving` or `homing`, or `turret` in either.
 - <a id="Status.camera_streaming"></a>`camera_streaming`: `bool | None` -- Whether the camera is grabbing frames, asked of the camera itself (`ImagingAPI.read_streaming`); None when the camera did not answer, the failure reported in the log at each ask.
 - <a id="Status.control"></a>`control`: `ControlSession | None` -- The control session held, None when none is (`ScopeSession.control`).
+- <a id="Status.controls_lock"></a>`controls_lock`: `ControlsLock` -- Which of a person's controls the Session locks, and why (`ScopeSession.controls_lock`): its editing policy, not a refusal.
 - <a id="Status.host_reading"></a>`host_reading`: `HostReading | None` -- This PC's resources as read over the session's startup (`ScopeSession.host_reading`); None until the startup motion has ended.
 - <a id="Status.live_work"></a>`live_work`: `LiveWork` -- Everything the session is still doing (`ScopeSession.live_work`).
-- <a id="Status.lock"></a>`lock`: `ControlsLock` -- Which of a person's controls the Session locks, and why (`ScopeSession.controls_lock`): its editing policy, not a refusal.
 - <a id="Status.run_refused"></a>`run_refused`: `ProtocolRunRefusedError | None` -- The refusal a run's start would give now for the scope's state alone, None when the state refuses none. None does not promise a run starts: the protocol, an axis's position, the camera feed and the interlocks are judged when the run is asked.
 - <a id="Status.simulator_tier"></a>`simulator_tier`: `SimulatorTier | None` -- The tier the simulated scope runs on: the `simulator_tier` setting's, or `fast` where this computer has no MicroPython runtime for it, told then as `'simulator_tier_fallback'`. None on a real scope.
 - <a id="Status.slow_camera_stop"></a>`slow_camera_stop`: `SlowCameraStop | None` -- The camera's slow stop (`SlowCameraStop`): the first stop this session that outlasted the camera's maximum exposure by 5 s, told then as `'camera_stop_stalled'`. None until one is told.
@@ -13090,9 +13090,9 @@ One step of a protocol, a field per column of its steps table.
 - <a id="StepRecord.x_mm"></a>`x_mm`: `float | None` -- X in mm on the protocol's plate; None where the step has no position on X.
 - <a id="StepRecord.y_mm"></a>`y_mm`: `float | None` -- Y in mm on the protocol's plate; None as for X.
 - <a id="StepRecord.z_slice"></a>`z_slice`: `int | None` -- The step's slice in its z-stack; None for none.
-- <a id="StepRecord.z_stack_group_id"></a>`z_stack_group_id`: `int | None` -- The z-stack the step is one slice of; None for none.
-- <a id="StepRecord.z_stack_offset_um"></a>`z_stack_offset_um`: `float` -- The slice's distance in um from its channel's reference slice in its z-stack, the slice built at the focus the stack was built around; 0 for a step in no z-stack.
 - <a id="StepRecord.z_um"></a>`z_um`: `float | None` -- Z in um; None as for X.
+- <a id="StepRecord.zstack_group_id"></a>`zstack_group_id`: `int | None` -- The z-stack the step is one slice of; None for none.
+- <a id="StepRecord.zstack_offset_um"></a>`zstack_offset_um`: `float` -- The slice's distance in um from its channel's reference slice in its z-stack, the slice built at the focus the stack was built around; 0 for a step in no z-stack.
 
 <a id="StepStarted"></a>
 ## `lumascope.StepStarted`
@@ -13154,8 +13154,8 @@ A support report or logs zip that was saved, and the words that say where.
 
 **Fields**
 
+- <a id="SupportReportSaved.kind"></a>`kind`: `SupportReportKind` -- Which ZIP it is.
 - <a id="SupportReportSaved.path"></a>`path`: `Path` -- The ZIP.
-- <a id="SupportReportSaved.report"></a>`report`: `SupportReportKind` -- Which ZIP it is.
 
 <a id="SupportReportSaved.message"></a>
 ### `SupportReportSaved.message`
@@ -13633,7 +13633,7 @@ the ones the settings and a protocol file store, so neither changes.
 <a id="AutoGainConvergence"></a>
 ### `lumascope.AutoGainConvergence`
 
-Held in: [`AutoGainLock.state`](#AutoGainLock.state), [`FrameRecord.auto_gain`](#FrameRecord.auto_gain).
+Held in: [`AutoGainLock.state`](#AutoGainLock.state), [`FrameRecord.auto_gain_convergence`](#FrameRecord.auto_gain_convergence).
 
 Where a continuous auto-gain arm landed when the capture locked it.
 
@@ -13718,7 +13718,7 @@ darkfield is transmitted light on a dark field.
 ### `lumascope.Board`
 
 Returned by: [`Lumascope.unconnected_parts`](#Lumascope.unconnected_parts).  
-Held in: [`DisconnectFailure.board`](#DisconnectFailure.board), [`PartStatus.part`](#PartStatus.part), [`ProtocolRunRefusedError.unconnected_parts`](#ProtocolRunRefusedError.unconnected_parts), [`RunOutcome.unconnected_parts`](#RunOutcome.unconnected_parts).  
+Held in: [`DisconnectFailure.board`](#DisconnectFailure.board), [`PartStatus.board`](#PartStatus.board), [`ProtocolRunRefusedError.unconnected_parts`](#ProtocolRunRefusedError.unconnected_parts), [`RunOutcome.unconnected_parts`](#RunOutcome.unconnected_parts).  
 Taken by: [`SimulationAPI.delay_reply`](#SimulationAPI.delay_reply), [`SimulationAPI.drop_replies`](#SimulationAPI.drop_replies), [`SimulationAPI.reboot`](#SimulationAPI.reboot), [`SimulationAPI.replug`](#SimulationAPI.replug), [`SimulationAPI.silence`](#SimulationAPI.silence), [`SimulationAPI.unplug`](#SimulationAPI.unplug), [`SimulationAPI.unsilence`](#SimulationAPI.unsilence).
 
 A board a scope is brought up from, in the order bring-up connects them.
@@ -14222,7 +14222,7 @@ Each carries its meaning, the phrase a list of parts names it by:
 <a id="PostProcessingOperation"></a>
 ### `lumascope.PostProcessingOperation`
 
-Held in: [`BuildStep.operation`](#BuildStep.operation), [`ExcludedInput.kind`](#ExcludedInput.kind), [`SkippedBuild.operation`](#SkippedBuild.operation).  
+Held in: [`BuildStep.operation`](#BuildStep.operation), [`ExcludedInput.operation`](#ExcludedInput.operation), [`SkippedBuild.operation`](#SkippedBuild.operation).  
 Taken by: [`PostProcessingAPI.folder_to_choose_from`](#PostProcessingAPI.folder_to_choose_from).
 
 Every post-processing operation, by the name a person reads.
@@ -14475,7 +14475,7 @@ the `FastPreview` token; a quality stitch's carries none.
 <a id="SupportReportKind"></a>
 ### `lumascope.SupportReportKind`
 
-Held in: [`SupportReportSaved.report`](#SupportReportSaved.report).
+Held in: [`SupportReportSaved.kind`](#SupportReportSaved.kind).
 
 Which ZIP a support request saved: the full support report, or the logs alone.
 
@@ -16510,7 +16510,7 @@ report.
 
 **Attributes**
 
-- `report`: Which ZIP was not saved.
+- `kind`: Which ZIP was not saved.
 
 Reason `support_report_not_saved`: no cause, REST 500.
 

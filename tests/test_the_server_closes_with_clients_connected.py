@@ -152,7 +152,7 @@ def test_a_signal_closes_the_session_with_its_clients_connected(session):
     ]
     assert after == []
     assert not server.force_exit
-    assert server.close_failed is None
+    assert server.close_error is None
     assert session.live_work.lifecycle == SessionLifecycle.CLOSED
 
 
@@ -408,7 +408,7 @@ def test_a_failed_shutdown_is_raised_to_the_close_that_ran_it(session):
 
     (raised,) = answered
     assert isinstance(raised, RuntimeError) and str(raised) == 'the scope did not disconnect'
-    assert server.close_failed is raised
+    assert server.close_error is raised
     assert not server.serving
 
 

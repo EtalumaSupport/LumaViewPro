@@ -111,6 +111,6 @@ def test_a_deleted_composite_is_not_counted_among_the_inputs_left_out(session, r
 
     stitched = session.post_processing.stitch(run_folder)
 
-    assert [(item.kind, item.count) for item in stitched.excluded_inputs] == [
+    assert [(item.operation, item.count) for item in stitched.excluded_inputs] == [
         (PostProcessingOperation.COMPOSITE, 11)
     ]

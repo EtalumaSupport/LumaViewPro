@@ -85,7 +85,7 @@ def _record(imaging, chunks):
         judgments=(),
         saturated_fraction=None,
         dark=None,
-        auto_gain=None,
+        auto_gain_convergence=None,
     )
 
 

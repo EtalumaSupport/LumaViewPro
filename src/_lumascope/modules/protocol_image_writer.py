@@ -635,8 +635,8 @@ def _capture_evidence(still: CapturedStill, capture_info: dict) -> str:
         parts.append(f'hold_ms={capture_info["hold_ms"]:.0f}')
     if capture_info.get('drained') is not None:
         parts.append(f'drained={capture_info["drained"]}')
-    if record.auto_gain is not None:
-        parts.append(f'auto_gain={record.auto_gain}')
+    if record.auto_gain_convergence is not None:
+        parts.append(f'auto_gain={record.auto_gain_convergence}')
     if record.dark:
         # The frame was delivered and saved with no pixel above the
         # dark floor while illumination was commanded on. Stated on

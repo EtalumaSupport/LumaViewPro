@@ -1092,7 +1092,7 @@ class ImagingAPI:
                         judgments=judgments,
                         saturated_fraction=grabbed.saturated_fraction,
                         dark=grabbed.dark,
-                        auto_gain=lock.state if lock is not None else None,
+                        auto_gain_convergence=lock.state if lock is not None else None,
                     )
                 except CameraReadFailedError as unread:
                     _record_capture_info()
@@ -1219,7 +1219,7 @@ class ImagingAPI:
         judgments: tuple[Judgment, ...],
         saturated_fraction: float | None,
         dark: bool | None,
-        auto_gain: AutoGainConvergence | None,
+        auto_gain_convergence: AutoGainConvergence | None,
     ) -> FrameRecord:
         """The instrument's account of the frame just grabbed, on the grab's lane.
 
@@ -1254,7 +1254,7 @@ class ImagingAPI:
             saturated_fraction=saturated_fraction,
             dark=dark,
             held_channel=self._camera.get_held_channel(),
-            auto_gain=auto_gain,
+            auto_gain_convergence=auto_gain_convergence,
         )
 
     def map_camera_clock(self) -> ClockMapping | None:

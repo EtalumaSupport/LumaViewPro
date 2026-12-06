@@ -233,7 +233,7 @@ class TestTheRecord:
         assert record.judgments is None, 'an empty tuple would say no change was recorded'
         assert record.black_level is None
         assert (record.clock_mapping, record.saturated_fraction, record.dark) == (None, None, None)
-        assert record.auto_gain is None
+        assert record.auto_gain_convergence is None
 
     def test_a_setting_without_its_source_is_refused(self):
         with pytest.raises(ValueError, match='exposure and its source'):

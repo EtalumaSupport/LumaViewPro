@@ -178,7 +178,7 @@ and `scope.motion_expected` (False for a model with no motion). The record's
 ```python
 record = session.bring_up_record
 for part in record.parts:
-    print(part.part, 'up' if part.up else 'not up')
+    print(part.board, 'up' if part.up else 'not up')
 assert record.missing == ()                # the simulator has every part
 ```
 
@@ -192,7 +192,7 @@ that takes a dict and not a record, such as MATLAB's `struct()`:
 ```python
 facts = record.to_dict()
 assert facts['missing'] == []
-print([part['part'] for part in facts['parts']])
+print([part['board'] for part in facts['parts']])
 ```
 
 ### Hearing it come up

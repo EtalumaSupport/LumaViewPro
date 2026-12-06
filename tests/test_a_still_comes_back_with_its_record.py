@@ -107,10 +107,10 @@ class TestTheStillIsHandedBackWithItsRecord:
 
         still = session.capture_still('BF')
 
-        assert isinstance(still.record.auto_gain, AutoGainConvergence)
+        assert isinstance(still.record.auto_gain_convergence, AutoGainConvergence)
 
     def test_a_still_with_no_auto_gain_states_none(self, session):
-        assert session.capture_still('BF').record.auto_gain is None
+        assert session.capture_still('BF').record.auto_gain_convergence is None
 
     def test_below_the_session_the_scope_has_one_capture(self, session):
         """A caller below the Session -- autofocus, the engineering plugin, a

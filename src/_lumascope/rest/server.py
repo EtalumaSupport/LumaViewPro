@@ -125,7 +125,7 @@ class _Serving(enum.Enum):
     ENDED = 'ended'
 
 
-@api_fields('close_begun', 'close_failed')
+@api_fields('close_begun', 'close_error')
 class Server(uvicorn.Server):
     """A uvicorn server that closes its host's session before it stops.
 
@@ -138,11 +138,11 @@ class Server(uvicorn.Server):
     Attributes:
         close_begun: Whether a close began: SIGINT, SIGTERM or ``close()``
             while it served.
-        close_failed: What the host's shutdown raised, or None.
+        close_error: What the host's shutdown raised, or None.
     """
 
     close_begun: bool
-    close_failed: BaseException | None
+    close_error: BaseException | None
 
     def __init__(
         self,
@@ -168,7 +168,7 @@ class Server(uvicorn.Server):
         self._ended = threading.Event()
         self.close_begun = False
         # What the host's shutdown raised, if it did.
-        self.close_failed: BaseException | None = None
+        self.close_error: BaseException | None = None
 
     @api(in_process=True)
     def run(self) -> None:
@@ -249,7 +249,7 @@ class Server(uvicorn.Server):
         Raises:
             ScopeDisconnectFailedError: The host's close is ``session.shutdown``
                 and a part of the scope did not shut down cleanly; raised
-                once the server has stopped, and ``close_failed`` holds it
+                once the server has stopped, and ``close_error`` holds it
                 too. A host's own close raises what it raises.
         """
         with self._lock:
@@ -263,8 +263,8 @@ class Server(uvicorn.Server):
                 self._state = _Serving.ENDED
         if state is _Serving.SERVING:
             self._ended.wait()
-            if self.close_failed is not None:
-                raise self.close_failed
+            if self.close_error is not None:
+                raise self.close_error
             return True
         if state in (_Serving.STARTING, _Serving.CLOSING):
             # Waited for, so nothing serves while the host shuts down.
@@ -307,7 +307,7 @@ class Server(uvicorn.Server):
         except Exception as e:
             # Reported where it is read: raised to the host's close(), or
             # by the headless launcher.
-            self.close_failed = e
+            self.close_error = e
         self._closing.finish()
         running = await asyncio.to_thread(self._closing.join_jobs, JOIN_S)
         if running:

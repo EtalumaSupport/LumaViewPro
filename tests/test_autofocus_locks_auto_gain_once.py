@@ -109,7 +109,9 @@ def test_lock_and_resume_pair_on_the_api():
     assert cam._auto_gain_enabled is False
     for _ in range(3):
         record = imaging._capture_still_impl(member='capture_still', timeout_s=1.0).record
-        assert record.auto_gain is None, 'a capture inside the bracket locked on its own'
+        assert record.auto_gain_convergence is None, (
+            'a capture inside the bracket locked on its own'
+        )
         assert cam._auto_gain_enabled is False
     camera._resume_auto_gain_impl(lock)
     assert cam._auto_gain_enabled is True

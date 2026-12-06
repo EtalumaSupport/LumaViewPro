@@ -1595,18 +1595,18 @@ class SupportReportKind(enum.StrEnum):
     LOGS_ZIP = 'logs_zip', 'logs zip', 'Logs Zip Saved'
 
 
-@api_fields('path', 'report')
+@api_fields('path', 'kind')
 @dataclasses.dataclass(frozen=True)
 class SupportReportSaved:
     """A support report or logs zip that was saved, and the words that say where.
 
     Attributes:
         path: The ZIP.
-        report: Which ZIP it is.
+        kind: Which ZIP it is.
     """
 
     path: pathlib.Path
-    report: SupportReportKind
+    kind: SupportReportKind
 
     @api
     @property
@@ -1616,7 +1616,7 @@ class SupportReportSaved:
         Raises:
             Nothing.
         """
-        return self.report.notice_title
+        return self.kind.notice_title
 
     @api
     @property

@@ -517,7 +517,7 @@ class ControlsLock:
 
 @api_fields(
     'live_work',
-    'lock',
+    'controls_lock',
     'control',
     'something_to_stop',
     'run_refused',
@@ -541,7 +541,7 @@ class Status:
     Attributes:
         live_work: Everything the session is still doing
             (``ScopeSession.live_work``).
-        lock: Which of a person's controls the Session locks, and why
+        controls_lock: Which of a person's controls the Session locks, and why
             (``ScopeSession.controls_lock``): its editing policy, not a
             refusal.
         control: The control session held, None when none is
@@ -578,7 +578,7 @@ class Status:
     """
 
     live_work: LiveWork
-    lock: ControlsLock
+    controls_lock: ControlsLock
     control: ControlSession | None
     something_to_stop: bool
     run_refused: ProtocolRunRefusedError | None
@@ -1689,7 +1689,7 @@ class ScopeSession:
         """
         at_edge = {
             'live_work': self.live_work,
-            'lock': self.controls_lock,
+            'controls_lock': self.controls_lock,
             'control': self._activity_claim.control,
             'something_to_stop': self.something_to_stop,
             'run_refused': self._sequenced_capture_runner.state_refusal(self._activity_claim),
@@ -7804,7 +7804,7 @@ class ScopeSession:
         # Bring-up has already reported the missing board once, in its own
         # report; homing it would only have the home refused as "not
         # connected" and show the same absence a second time.
-        if any(status.part == Board.MOTOR for status in self.scope.bring_up_record.missing):
+        if any(status.board == Board.MOTOR for status in self.scope.bring_up_record.missing):
             return skipped('the motor board did not come up at bring-up')
 
         @slow_task_budget(STARTUP_MOTION_SLOW_TASK_S)

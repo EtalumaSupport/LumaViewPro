@@ -713,7 +713,7 @@ class ProtocolPostProcessor(abc.ABC):
         # reads name it by its files, as the build flags do.
         left_out_in_order = sorted(left_out_counts.items(), key=lambda item: item[0].value.lower())
         excluded_inputs = tuple(
-            ExcludedInput(kind=_OPERATION_LABELS[kind], count=count)
+            ExcludedInput(operation=_OPERATION_LABELS[kind], count=count)
             for kind, count in left_out_in_order
         )
         excluded_text = ', '.join(

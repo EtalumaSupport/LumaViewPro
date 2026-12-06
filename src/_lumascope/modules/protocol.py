@@ -885,14 +885,14 @@ class VideoConfig:
     'z_slice',
     'custom_step',
     'tile_group_id',
-    'z_stack_group_id',
+    'zstack_group_id',
     'acquire',
     'video_config',
     'auto_named',
     'label',
     'channel_group_id',
     'turret_slot',
-    'z_stack_offset_um',
+    'zstack_offset_um',
 )
 @dataclasses.dataclass(frozen=True)
 class StepRecord:
@@ -920,7 +920,7 @@ class StepRecord:
         custom_step: The step was made at a position of the caller's, not
             at a well of the plate.
         tile_group_id: The tile grid the step is one tile of; None for none.
-        z_stack_group_id: The z-stack the step is one slice of; None for
+        zstack_group_id: The z-stack the step is one slice of; None for
             none.
         acquire: What the step captures.
         video_config: What the step records as video; None where the step
@@ -930,7 +930,7 @@ class StepRecord:
         channel_group_id: The steps captured together as one composite
             share it; None for a step recorded before groups were.
         turret_slot: The turret slot the step uses; None for none.
-        z_stack_offset_um: The slice's distance in um from its channel's
+        zstack_offset_um: The slice's distance in um from its channel's
             reference slice in its z-stack, the slice built at the focus
             the stack was built around; 0 for a step in no z-stack.
     """
@@ -953,14 +953,14 @@ class StepRecord:
     z_slice: int | None
     custom_step: bool
     tile_group_id: int | None
-    z_stack_group_id: int | None
+    zstack_group_id: int | None
     acquire: AcquireMode
     video_config: VideoConfig | None
     auto_named: bool
     label: str
     channel_group_id: int | None
     turret_slot: int | None
-    z_stack_offset_um: float
+    zstack_offset_um: float
 
 
 # Each steps-table column with the step record's field for it: the one place
@@ -984,14 +984,14 @@ _STEP_FIELDS = {
     'Z-Slice': 'z_slice',
     'Custom Step': 'custom_step',
     'Tile Group ID': 'tile_group_id',
-    'Z-Stack Group ID': 'z_stack_group_id',
+    'Z-Stack Group ID': 'zstack_group_id',
     'Acquire': 'acquire',
     'Video Config': 'video_config',
     'Auto_Named': 'auto_named',
     'Label': 'label',
     'Channel Group ID': 'channel_group_id',
     'Turret Slot': 'turret_slot',
-    'Z-Stack Offset': 'z_stack_offset_um',
+    'Z-Stack Offset': 'zstack_offset_um',
 }
 
 # The columns whose -1 says the step has none, answered as None.

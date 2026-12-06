@@ -130,9 +130,9 @@ def main(argv: list[str] | None = None) -> int:
             # It stopped without its close: it did not start serving, or was stopped before it did.
             session.shutdown()
             return 1
-        if server.close_failed is not None:
+        if server.close_error is not None:
             # Its flight stops here, so this is its one report.
-            notifications.report_outcome(server.close_failed, solicited=False, category='Hardware')
+            notifications.report_outcome(server.close_error, solicited=False, category='Hardware')
             return 1
         return 0
     except BaseException:

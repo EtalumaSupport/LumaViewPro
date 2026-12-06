@@ -72,7 +72,7 @@ def _create(
 
 
 def _camera_part(session):
-    (camera,) = [p for p in session.bring_up_record.parts if p.part == 'camera']
+    (camera,) = [p for p in session.bring_up_record.parts if p.board == 'camera']
     return camera
 
 
@@ -328,7 +328,7 @@ def test_an_fx2_not_on_the_bus_takes_its_camera_and_led_board_and_is_told_as_a_r
     heard = []
     session = _create(heard, microscope=microscope, camera_present=False)
     try:
-        parts = {p.part: p for p in session.bring_up_record.parts}
+        parts = {p.board: p for p in session.bring_up_record.parts}
         assert {part: (parts[part].up, parts[part].reason) for part in ('camera', 'led')} == {
             'camera': (False, 'not_detected'),
             'led': (False, 'not_detected'),

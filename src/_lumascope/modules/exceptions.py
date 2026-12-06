@@ -3215,7 +3215,7 @@ class PostProcessingRefusedError(Refusal, CaptureError):
         super().__init__(f'{self.operation}: {message}{advice}', reason)
 
 
-@api_fields('kind', 'count')
+@api_fields('operation', 'count')
 @dataclass(frozen=True)
 class ExcludedInput:
     """Files of one kind a post-processing build found in the folder and did not take.
@@ -3224,14 +3224,14 @@ class ExcludedInput:
     made.
 
     Attributes:
-        kind: The build that made the files: ``COMPOSITE``, ``STITCH``,
+        operation: The build that made the files: ``COMPOSITE``, ``STITCH``,
             ``Z_PROJECTION``, ``VIDEO`` or ``HYPERSTACK``. A recording's
             frames, which only a video or a hyperstack takes, are never
             among them.
         count: How many.
     """
 
-    kind: PostProcessingOperation
+    operation: PostProcessingOperation
     count: int
 
 
@@ -6323,7 +6323,7 @@ class SupportReportNotSavedError(Fault, Exception):
     report.
 
     Attributes:
-        report: Which ZIP was not saved.
+        kind: Which ZIP was not saved.
     """
 
     causes: ClassVar[dict[str, RefusalCause | None]] = {'support_report_not_saved': None}
@@ -6331,12 +6331,12 @@ class SupportReportNotSavedError(Fault, Exception):
     words_for_person = True
     title = 'Support Report Not Saved'
 
-    def __init__(self, report: 'SupportReportKind', cause: BaseException):
+    def __init__(self, kind: 'SupportReportKind', cause: BaseException):
         words = str(cause) or type(cause).__name__
         super().__init__(
-            f'The {report.phrase} was not saved: {words}\n\nContact {SUPPORT_ADDRESS} directly.'
+            f'The {kind.phrase} was not saved: {words}\n\nContact {SUPPORT_ADDRESS} directly.'
         )
-        self.report = report
+        self.kind = kind
 
 
 class AlreadyStartedError(Refusal, RuntimeError):

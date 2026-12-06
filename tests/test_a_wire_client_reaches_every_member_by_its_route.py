@@ -212,7 +212,7 @@ def test_a_read_answers_its_encoded_value(client, session):
     assert client.get('/api/v1/engineering_mode').json() is False
     assert set(client.get('/api/v1/status').json()) == {
         'live_work',
-        'lock',
+        'controls_lock',
         'control',
         'something_to_stop',
         'run_refused',

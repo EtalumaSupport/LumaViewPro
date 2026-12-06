@@ -66,8 +66,8 @@ server = build_server(session, shut_down=session.shutdown)
 server.run()    # until Ctrl-C, whose close shuts the session down
 if not server.close_begun:    # it stopped before it served
     session.shutdown()
-elif server.close_failed is not None:    # what the session's shutdown raised
-    print(server.close_failed)
+elif server.close_error is not None:    # what the session's shutdown raised
+    print(server.close_error)
 ```
 
 To mount the API in an ASGI application of your own, take it from
