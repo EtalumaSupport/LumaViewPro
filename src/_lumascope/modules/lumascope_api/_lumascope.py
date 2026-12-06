@@ -58,6 +58,7 @@ from _lumascope.lib.lumascope_error import Fault
 # finds no 'sim' drivers and startup aborts.
 from _lumascope.drivers.ledboard import LEDBoard  # noqa: F401
 from _lumascope.drivers.motorboard import MotorBoard  # noqa: F401
+from _lumascope.drivers.el0940_motorboard import El0940MotorBoard  # noqa: F401
 from _lumascope.drivers.tmcm6110 import Tmcm6110Board
 from _lumascope.drivers.pyloncamera import PylonCamera  # noqa: F401
 from _lumascope.drivers.simulated_camera import SimulatedCamera  # noqa: F401

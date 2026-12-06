@@ -1,8 +1,8 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
 """The production board drivers over the firmware-backed simulator.
 
-The one place a test builds a `MotorBoard` or `LEDBoard` on the wire
-emulation: the shipped firmware behind an emulated port, reached through
+The one place a test builds a `MotorBoard`, an `El0940MotorBoard` or an
+`LEDBoard` on the wire emulation: the shipped firmware behind an emulated port, reached through
 the driver's own ``backend=`` seam, so what the board answers is the
 firmware's reply rather than a hand-written one. Each builder returns the
 driver and the simulated board behind it, through which a test reaches
@@ -27,6 +27,7 @@ import threading
 
 from serial.serialutil import SerialException
 
+from _lumascope.drivers.el0940_motorboard import El0940MotorBoard
 from _lumascope.drivers.ledboard import LEDBoard
 from _lumascope.drivers.motorboard import MotorBoard
 from _lumascope.drivers.sim_wire.backend import (
@@ -79,12 +80,18 @@ class WatchedPort(EmulatedPort):
 
 
 class _WatchedBackend(SimWireBackend):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # Every port a driver opened, oldest first.
+        self.opened: list[WatchedPort] = []
+
     def open(self, **kwargs) -> WatchedPort:
         port = kwargs.get('port')
         board = {MOTOR_DEVICE: self.motor_board, LED_DEVICE: self.led_board}.get(port)
         if board is None:
             raise SerialException(f'no simulated board at {port!r}')
-        return WatchedPort(board, **kwargs)
+        self.opened.append(WatchedPort(board, **kwargs))
+        return self.opened[-1]
 
 
 def motor_on_the_wire(
@@ -103,6 +110,25 @@ def motor_on_the_wire(
     board = MotorBoard(motorconfig_defaults=SHIPPED_MOTOR_DEFAULTS, backend=backend)
     _TEARDOWNS.append(board.disconnect)
     return board, backend.motor_board
+
+
+def motor_5_0_on_the_wire(
+    model: str = 'LS850T', axes: str = 'XYZT', backend: _WatchedBackend | None = None, **spec
+):
+    """(El0940MotorBoard, its backend) on the 5.0 firmware's motor build.
+
+    The backend holds the simulated board (``motor_board``) and every port
+    a driver opened to it (``opened``, the newest last). *spec* goes to
+    `MotorBoardSpec`: ``timing``, ``oracle``. Given the ``backend`` of an
+    earlier call, the driver is a second one started on that same board,
+    which has gone on running. This connect resets nothing and costs a few
+    milliseconds.
+    """
+    if backend is None:
+        backend = _WatchedBackend(MotorBoardSpec(model, frozenset(axes), dialect='5.0', **spec))
+    board = El0940MotorBoard(motorconfig_defaults=SHIPPED_MOTOR_DEFAULTS, backend=backend)
+    _TEARDOWNS.append(board.disconnect)
+    return board, backend
 
 
 def led_on_the_wire(model: str = 'LS850T', **spec):
