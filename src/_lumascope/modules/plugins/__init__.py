@@ -40,6 +40,7 @@ from packaging.version import InvalidVersion, Version
 
 from _lumascope.modules.exceptions import (
     AlreadyStartedError,
+    PluginError,
     PluginFailedError,
     PluginNotLoadedError,
     PluginProcessorSkippedError,
@@ -78,7 +79,7 @@ ENGINEERING_PLUGIN = 'etaluma_engineering'
 # reads it at its own entry through session.plugin_api_level and refuses
 # below what it needs; a host older than the level has no such member,
 # which the plugin reads as 0.
-PLUGIN_API_LEVEL = 234
+PLUGIN_API_LEVEL = 235
 
 
 class UIMountPoint(enum.StrEnum):
@@ -100,7 +101,7 @@ class UIMountPoint(enum.StrEnum):
 # ---------------------------------------------------------------------------
 
 
-class PluginRegistrationError(Refusal, Exception):
+class PluginRegistrationError(Refusal, PluginError):
     """A plugin asked a namespace for something this LumaViewPro does not give.
 
     The plugin is NOT loaded and the app continues. The loader catches the

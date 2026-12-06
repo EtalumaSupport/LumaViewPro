@@ -327,6 +327,7 @@ NaN stays a NaN, and a key keeps its type.
 - [`OperationWaitExpiredError`](#OperationWaitExpiredError)
 - [`PathRefusedError`](#PathRefusedError)
 - [`PixelSizeUnknownError`](#PixelSizeUnknownError)
+- [`PluginError`](#PluginError)
 - [`PluginRegistrationError`](#PluginRegistrationError)
 - [`PositionOutOfRangeError`](#PositionOutOfRangeError)
 - [`PostProcessingFailedError`](#PostProcessingFailedError)
@@ -15832,10 +15833,29 @@ no camera the camera's `'not_connected'`; this is what is left.
 | `frame_size_unread` | state | 409 |
 | `optics_undeclared` | request | 422 |
 
+<a id="PluginError"></a>
+### `lumascope.PluginError`
+
+A subject: never raised itself; bases `Exception`.
+
+A plugin failed or was refused: it did not load, or it failed after loading.
+
+The faults are never raised: the plugin host catches the plugin's own
+failure and has no caller to raise to, so each is built to be reported,
+chained from the plugin's exception when there is one so the log record
+carries that traceback. A plugin is separately versioned and may not be
+ours, so its failure is a fault for the person to hear about while the
+rest of the application carries on. The one refusal,
+`PluginRegistrationError`, is raised to the plugin's `register(ctx)`
+by a namespace it asked for what this release does not give, and the
+loader reports it as that plugin's load failure.
+
+Each kind's title is its class's; the words name the plugin.
+
 <a id="PluginRegistrationError"></a>
 ### `lumascope.PluginRegistrationError`
 
-A refusal; bases `Refusal`, `Exception`.
+A refusal; bases `Refusal`, `PluginError`.
 
 A plugin asked a namespace for something this LumaViewPro does not give.
 

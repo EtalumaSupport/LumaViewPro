@@ -4350,14 +4350,17 @@ class FrameHandlerRemovedError(Refusal, Exception):
 
 
 class PluginError(_Umbrella, Exception):
-    """A plugin failed: it did not load, or it failed after loading.
+    """A plugin failed or was refused: it did not load, or it failed after loading.
 
-    Nothing raises these: the plugin host catches the plugin's own failure
-    and has no caller to raise to, so each is built to be reported, chained
-    from the plugin's exception when there is one so the log record carries
-    that traceback. A plugin is separately versioned and may not be ours,
-    so its failure is a fault for the person to hear about while the rest
-    of the application carries on.
+    The faults are never raised: the plugin host catches the plugin's own
+    failure and has no caller to raise to, so each is built to be reported,
+    chained from the plugin's exception when there is one so the log record
+    carries that traceback. A plugin is separately versioned and may not be
+    ours, so its failure is a fault for the person to hear about while the
+    rest of the application carries on. The one refusal,
+    ``PluginRegistrationError``, is raised to the plugin's ``register(ctx)``
+    by a namespace it asked for what this release does not give, and the
+    loader reports it as that plugin's load failure.
 
     Each kind's title is its class's; the words name the plugin.
     """
