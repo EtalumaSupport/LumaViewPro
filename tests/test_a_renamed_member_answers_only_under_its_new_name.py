@@ -273,6 +273,20 @@ RENAMED = [
         'scope/labware',
         {'labware_id': '96 well microplate'},
     ),
+    (
+        'POST',
+        'set_protocol_capture_root',
+        {'protocol': PROTOCOL, 'root': 'plate1'},
+        'set_protocol_file_name_prefix',
+        {'protocol': PROTOCOL, 'prefix': 'plate1'},
+    ),
+    (
+        'GET',
+        f'handles/Protocol/{PROTOCOL}/capture_root',
+        {},
+        f'handles/Protocol/{PROTOCOL}/file_name_prefix',
+        {},
+    ),
 ]
 
 # (route, its query, the keys from the answer's top to the record, old

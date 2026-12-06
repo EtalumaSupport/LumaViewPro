@@ -86,7 +86,7 @@ def _drive_capture(monkeypatch, debug_enabled):
         ),
     )
     protocol = MagicMock()
-    protocol.capture_root = ''
+    protocol.file_name_prefix = ''
     writer.capture(
         scan_count=0,
         curr_step=0,

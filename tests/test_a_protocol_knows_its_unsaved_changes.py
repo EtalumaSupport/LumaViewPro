@@ -86,7 +86,7 @@ class TestAProtocolArrivesUnchanged:
     def test_a_save_after_an_edit(self, make_session, tmp_path):
         session = make_session('LS820')
         protocol = session.create_empty_protocol()
-        session.set_protocol_capture_root(protocol, 'edited')
+        session.set_protocol_file_name_prefix(protocol, 'edited')
         assert protocol.has_unsaved_changes
 
         path = session.save_protocol(protocol, tmp_path / 'saved.tsv')
@@ -136,7 +136,7 @@ _EDITS = {
     'modify_autofocus_all_steps': lambda s, p: p.modify_autofocus_all_steps(
         enabled=not p.step_row(step_index=0)['Auto_Focus']
     ),
-    'modify_capture_root': lambda s, p: s.set_protocol_capture_root(p, 'another root'),
+    'modify_file_name_prefix': lambda s, p: s.set_protocol_file_name_prefix(p, 'another root'),
     'modify_labware': lambda s, p: s.set_protocol_labware(p, '6 well microplate'),
     'modify_name': lambda s, p: s.rename_step(p, 0, 'renamed'),
     'modify_step': lambda s, p: s.update_step(p, 0, channel='BF', label='updated'),
@@ -214,7 +214,7 @@ def test_a_rest_client_reads_the_same_answers(make_session, tmp_path):
             client.get(f'{route}/file_path').json(),
         )
         client.post(
-            '/api/v1/set_protocol_capture_root', json={'protocol': handle, 'root': 'edited'}
+            '/api/v1/set_protocol_file_name_prefix', json={'protocol': handle, 'prefix': 'edited'}
         )
         after = client.get(f'{route}/has_unsaved_changes').json()
 

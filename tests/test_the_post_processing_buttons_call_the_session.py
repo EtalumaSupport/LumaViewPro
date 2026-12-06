@@ -34,7 +34,7 @@ def session(monkeypatch):
     ctx = MagicMock()
     built = BuildResult(
         message='done',
-        output_root=pathlib.Path('folder'),
+        output_folder=pathlib.Path('folder'),
         artifact_paths=(),
         degraded_outputs=(),
         excluded_inputs=(),
@@ -194,7 +194,7 @@ _EXCLUDED = ExcludedInput(kind=PostProcessingOperation.STITCH, count=2)
         (
             BuildResult(
                 message='Built 1, left out 2 mosaics.',
-                output_root=pathlib.Path('folder'),
+                output_folder=pathlib.Path('folder'),
                 artifact_paths=(),
                 degraded_outputs=(),
                 excluded_inputs=(_EXCLUDED,),

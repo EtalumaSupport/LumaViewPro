@@ -142,7 +142,7 @@ def _build_protocol(steps, period_min=1.0, duration_hrs=1.0, labware='6 well mic
         'period': datetime.timedelta(minutes=period_min),
         'duration': datetime.timedelta(hours=duration_hrs),
         'labware_id': labware,
-        'capture_root': '',
+        'file_name_prefix': '',
         'tiling': '1x1',
     }
     return protocol_of(
@@ -836,7 +836,7 @@ class TestExecuteSaveLoadRun:
 
 
 class TestRoundTripMetadata:
-    """Protocol metadata (period, duration, labware, capture_root) survives round-trip."""
+    """Protocol metadata (period, duration, labware, file_name_prefix) survives round-trip."""
 
     def test_period_preserved(self, tmp_path):
         proto = _build_protocol([_make_step()], period_min=5.0)
@@ -887,7 +887,7 @@ class TestRoundTripMetadata:
             'period': None,
             'duration': None,
             'labware_id': '6 well microplate',
-            'capture_root': '',
+            'file_name_prefix': '',
             'tiling': '1x1',
         }
         proto = protocol_of(
@@ -910,7 +910,7 @@ class TestRoundTripMetadata:
             'period': None,
             'duration': None,
             'labware_id': '6 well microplate',
-            'capture_root': '',
+            'file_name_prefix': '',
             'tiling': '1x1',
         }
         proto = protocol_of(
@@ -943,9 +943,9 @@ class TestRoundTripMetadata:
     def test_capture_root_preserved(self, tmp_path):
         steps = [_make_step()]
         proto = _build_protocol(steps)
-        proto._config['capture_root'] = 'experiment_42'
+        proto._config['file_name_prefix'] = 'experiment_42'
         reloaded = _save_and_reload(proto, tmp_path)
-        assert reloaded.capture_root == 'experiment_42'
+        assert reloaded.file_name_prefix == 'experiment_42'
 
     def test_video_config_various_durations(self, tmp_path):
         """Different duration values round-trip correctly."""
@@ -1480,8 +1480,8 @@ class TestProtocolModification:
 
     def test_capture_root_accessor(self):
         proto = _build_protocol([_make_step()])
-        proto._config['capture_root'] = 'experiment_1'
-        assert proto.capture_root == 'experiment_1'
+        proto._config['file_name_prefix'] = 'experiment_1'
+        assert proto.file_name_prefix == 'experiment_1'
 
 
 class TestProtocolNumStepsCache:

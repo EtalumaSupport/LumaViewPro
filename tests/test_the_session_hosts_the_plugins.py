@@ -115,7 +115,7 @@ def _one_scan_protocol(name='P1'):
             'period': datetime.timedelta(minutes=1.0),
             'duration': datetime.timedelta(seconds=1.0),
             'labware_id': '6 well microplate',
-            'capture_root': '',
+            'file_name_prefix': '',
             'tiling': '1x1',
         },
     )

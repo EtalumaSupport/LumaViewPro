@@ -69,7 +69,7 @@ def _protocol(period=PERIOD, duration=DURATION) -> Protocol:
             'custom_step_count': 0,
             'period': period,
             'duration': duration,
-            'capture_root': '',
+            'file_name_prefix': '',
             'labware_id': 'Center Plate',
         },
     )

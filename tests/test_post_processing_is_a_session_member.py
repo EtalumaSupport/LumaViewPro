@@ -54,7 +54,7 @@ def _spy_build(monkeypatch, cls, method_name):
         return {
             'status': True,
             'message': 'Success.',
-            'output_root': str(path),
+            'output_folder': str(path),
             'artifact_paths': [],
             'excluded_inputs': (),
         }
@@ -102,7 +102,7 @@ def test_a_build_runs_on_its_lane_with_the_installations_tiling(
     result = getattr(session.post_processing, member)(tmp_path, on_progress=progress, **kwargs)
 
     assert result.message == 'Success.'
-    assert result.output_root == tmp_path
+    assert result.output_folder == tmp_path
     assert seen['lane'] is session.post_processing.lane
     assert seen['lane'] is not session.file_io_executor
     assert seen['tiling_grids'] is session.scope.protocols.tiling_grids()

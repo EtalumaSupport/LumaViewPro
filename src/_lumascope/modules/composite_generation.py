@@ -123,7 +123,7 @@ class CompositeGeneration(ProtocolPostProcessor):
         # what the capture path writes: an OME composite named plain .tiff
         # reads as a different format than it is, and the readers that
         # branch on the double extension would take the wrong path.
-        prefix = self._prepend_capture_root(name, kwargs)
+        prefix = self._prepend_file_name_prefix(name, kwargs)
         return f'{prefix}{image_utils.derived_file_suffix(output_format)}'
 
     def _filter_ignored_types(self, df: pd.DataFrame) -> pd.DataFrame:

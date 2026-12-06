@@ -51,7 +51,7 @@ def _make_protocol(steps_data, period_min=20.0, duration_hr=1.0, *, period=None,
             'steps': pd.DataFrame(),
             'period': period or datetime.timedelta(minutes=period_min),
             'duration': duration or datetime.timedelta(hours=duration_hr),
-            'capture_root': '',
+            'file_name_prefix': '',
             'labware_id': 'Center Plate',
         },
     )

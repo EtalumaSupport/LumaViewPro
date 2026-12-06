@@ -499,12 +499,12 @@ class HyperstacksSavedNotice(Notice, Exception):  # noqa: N818 -- a notice, not 
             # Said of the folder alone: a run stopped after its first scan
             # leaves the same folder as a run of one scan.
             message = (
-                f'Nothing to stack: no place in {result["output_root"]} has more than one '
+                f'Nothing to stack: no place in {result["output_folder"]} has more than one '
                 f'image; its images are saved.{result["accounting_note"]}'
             )
         else:
             message = (
-                f'{len(result["artifact_paths"])} hyperstack(s) saved to {result["output_root"]}.'
+                f'{len(result["artifact_paths"])} hyperstack(s) saved to {result["output_folder"]}.'
                 f'{result["accounting_note"]}'
             )
         super().__init__(message)
@@ -3263,7 +3263,7 @@ class PostProcessingFailedError(Fault, CaptureError):
     Attributes:
         operation: The operation's name as a person reads it ("Stitch").
         produced_paths: Every artifact that was written.
-        output_root: The folder the artifacts went under, or None.
+        output_folder: The folder the artifacts went under, or None.
         errors: Every item that failed and why, in order, as (item, cause)
             pairs; the message states each cause once.
         excluded_inputs: The files of each kind the build did not take, as
@@ -3288,13 +3288,13 @@ class PostProcessingFailedError(Fault, CaptureError):
         operation: str,
         missing: str,
         produced_paths: Iterable[str] = (),
-        output_root: 'str | None' = None,
+        output_folder: 'str | None' = None,
         errors: 'Iterable[tuple[str, str]]' = (),
         excluded_inputs: 'Iterable[ExcludedInput]' = (),
     ):
         produced_paths = tuple(produced_paths)
         if produced_paths:
-            saved = f'{len(produced_paths)} output(s) were saved to {output_root}.'
+            saved = f'{len(produced_paths)} output(s) were saved to {output_folder}.'
         else:
             saved = 'Nothing was saved.'
         operation = PostProcessingOperation(operation)
@@ -3303,7 +3303,7 @@ class PostProcessingFailedError(Fault, CaptureError):
         super().__init__(f'{operation}: {missing} {saved}', reason)
         self.operation = operation
         self.produced_paths = produced_paths
-        self.output_root = output_root
+        self.output_folder = output_folder
         self.errors = tuple(errors)
         self.excluded_inputs = tuple(excluded_inputs)
 

@@ -153,7 +153,7 @@ class TestAFailedMergeTellsTheUserOnce:
             return {
                 'status': True,
                 'message': 'Success.',
-                'output_root': str(path),
+                'output_folder': str(path),
                 'artifact_paths': artifact_paths,
             }
 

@@ -43,7 +43,7 @@ def _two_intervals():
             'period': period,
             'duration': period * 2,
             'labware_id': '6 well microplate',
-            'capture_root': '',
+            'file_name_prefix': '',
             'tiling': '1x1',
         },
     )

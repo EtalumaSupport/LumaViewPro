@@ -1870,7 +1870,7 @@ def test_not_saving_capture_builds_record_task_without_crash():
     scope.capabilities.has_turret = False
     scope.led_connected = False
     protocol = MagicMock()
-    protocol.capture_root = ''
+    protocol.file_name_prefix = ''
 
     # Must not raise; the file lane is a stub so the queued task is not run.
     writer.capture(
@@ -7018,7 +7018,7 @@ class TestAutoGainArmedInScanIterate:
         scope.capabilities.has_turret = False
         scope.led_connected = False
         protocol = MagicMock()
-        protocol.capture_root = ''
+        protocol.file_name_prefix = ''
         writer.capture(
             scan_count=0,
             curr_step=0,
@@ -8569,7 +8569,7 @@ class TestPS11VideoCancelledRecordsRow:
         monkeypatch.setattr(piw, 'ProtocolVideoStep', lambda **kw: fake_recorder)
 
         protocol = MagicMock()
-        protocol.capture_root = ''
+        protocol.file_name_prefix = ''
         step = _protocol_step(Acquire='video', **{'Video Config': {'duration': 1}})
         writer.capture(
             save_folder=str(tmp_path),
@@ -8619,7 +8619,7 @@ class TestVideoCameraLostFeedsStrikeCounter:
         monkeypatch.setattr(piw, 'ProtocolVideoStep', lambda **kw: fake_recorder)
 
         protocol = MagicMock()
-        protocol.capture_root = ''
+        protocol.file_name_prefix = ''
         step = _protocol_step(Acquire='video', **{'Video Config': {'duration': 1}})
         writer.capture(
             save_folder=str(tmp_path),
@@ -8786,7 +8786,7 @@ class TestCaptureFailureAbortNotificationOrdering:
         # Force the capture to fail (returns no frame) so the failure branch runs.
         scope.imaging.capture_still.side_effect = CaptureFailedError('no_frame')
         protocol = MagicMock()
-        protocol.capture_root = ''
+        protocol.file_name_prefix = ''
 
         # Two prior failures so this call crosses the 3-strike abort threshold.
         writer._consecutive_capture_failures = 2

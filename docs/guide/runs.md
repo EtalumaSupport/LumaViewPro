@@ -74,7 +74,7 @@ with a warning in the log.
 
 A protocol is edited only through the session (`add_step`, `update_step`,
 `rename_step`, `delete_step`, `apply_tiling`, `apply_zstacking`,
-`set_protocol_schedule`, `set_protocol_labware`, `set_protocol_capture_root`,
+`set_protocol_schedule`, `set_protocol_labware`, `set_protocol_file_name_prefix`,
 `set_step_autofocus`, `apply_focus_to_channel_steps`,
 `point_steps_at_turret_slot`, ...), and each edit is a write, refused under
 another's control session. Its records (`step_records`) are read-only, and a

@@ -367,7 +367,7 @@ def test_a_build_reports_its_progress_and_the_builds_behind_it_wait(sim_session,
     def built(folder):
         return BuildResult(
             message='built',
-            output_root=pathlib.Path(folder),
+            output_folder=pathlib.Path(folder),
             artifact_paths=(),
             degraded_outputs=(),
             excluded_inputs=(),

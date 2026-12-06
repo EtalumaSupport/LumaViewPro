@@ -54,7 +54,7 @@ _NOTICES = [
             {
                 'artifact_paths': ['/data/run/hyperstack.ome.tiff'],
                 'nothing_to_combine': False,
-                'output_root': '/data/run',
+                'output_folder': '/data/run',
                 'accounting_note': '',
             }
         ),

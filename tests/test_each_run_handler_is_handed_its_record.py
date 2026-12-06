@@ -45,7 +45,7 @@ def test_each_handler_of_a_scan_is_handed_its_events_record(tmp_path):
             'period': datetime.timedelta(seconds=1.0),
             'duration': datetime.timedelta(seconds=1.0),
             'labware_id': '6 well microplate',
-            'capture_root': '',
+            'file_name_prefix': '',
             'tiling': '1x1',
         },
     )

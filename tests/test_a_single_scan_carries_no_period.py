@@ -39,7 +39,7 @@ def _protocol(duration):
             'period': _PERIOD,
             'duration': duration,
             'labware_id': '6 well microplate',
-            'capture_root': '',
+            'file_name_prefix': '',
             'tiling': '1x1',
         },
     )

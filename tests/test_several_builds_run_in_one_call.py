@@ -39,7 +39,7 @@ from tests.stock_channels import LED0, LED1
 def _made(result) -> dict[PostProcessingOperation, list[str]]:
     return {
         step.operation: sorted(
-            str(pathlib.Path(path).relative_to(step.result.output_root))
+            str(pathlib.Path(path).relative_to(step.result.output_folder))
             for path in step.result.artifact_paths
         )
         for step in result.built

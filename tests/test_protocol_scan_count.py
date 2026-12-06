@@ -63,7 +63,7 @@ def _protocol(*, period: datetime.timedelta, duration: datetime.timedelta) -> Pr
             'period': period,
             'duration': duration,
             'labware_id': '6 well microplate',
-            'capture_root': '',
+            'file_name_prefix': '',
             'tiling': '1x1',
         },
     )

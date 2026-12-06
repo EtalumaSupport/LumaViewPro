@@ -1528,7 +1528,7 @@ class ProtocolImageWriter:
             if self._scope.capabilities.has_turret and frame_objective is not None:
                 objective_short_name = frame_objective.short_name
 
-            # Build base name from the protocol's root prefix + step name. The
+            # Build base name from the protocol's file name prefix + step name. The
             # prefix is the one post-processing reads, so its outputs find
             # these files.
             capture_prefix = protocol.capture_prefix()
@@ -1541,8 +1541,8 @@ class ProtocolImageWriter:
                 turret_pos = self._scope.motion.turret_status.slot
 
             # The objective is stamped onto the saved filename here (the one
-            # writer), separate from the step's identity Name. capture_root is
-            # a path prefix kept out of the name seed, so a root that happens
+            # writer), separate from the step's identity Name. file_name_prefix is
+            # a path prefix kept out of the name seed, so a prefix that happens
             # to contain a token cannot perturb the derived name.
             step_name = common_utils.build_step_name(
                 common_utils.step_components(

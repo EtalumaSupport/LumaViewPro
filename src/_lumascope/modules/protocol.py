@@ -1824,25 +1824,27 @@ class Protocol:
 
     @api
     @property
-    def capture_root(self) -> str:
-        """The capture root as it was typed or loaded.
+    def file_name_prefix(self) -> str:
+        """The prefix a run's saved file names begin with, as it was typed or loaded.
+
+        The protocol file holds it in its ``Capture Root`` row.
 
         Raises:
             Nothing.
         """
-        return self._config.get('capture_root', '')
+        return self._config.get('file_name_prefix', '')
 
     def capture_prefix(self) -> str:
-        """The capture root as the prefix of a saved file's name.
+        """The file name prefix made safe for a saved file's name.
 
         The one derivation, read by the image writer and by post-processing:
         two derivations named the images ``exp202610_A1_BF`` and looked for
-        ``exp/2026:10_A1_BF``. Empty when there is no root.
+        ``exp/2026:10_A1_BF``. Empty when there is no prefix.
 
         Raises:
             Nothing.
         """
-        return self.sanitize_step_name(self.capture_root or '')
+        return self.sanitize_step_name(self.file_name_prefix or '')
 
     @api
     @property
@@ -1952,8 +1954,8 @@ class Protocol:
         csvwriter.writerow(
             [
                 'Capture Root',
-                self.capture_root
-                if self.capture_root is not None or self.capture_root != ''
+                self.file_name_prefix
+                if self.file_name_prefix is not None or self.file_name_prefix != ''
                 else '',
             ]
         )
@@ -3029,13 +3031,13 @@ class Protocol:
             ]
         return count
 
-    def modify_capture_root(self, capture_root: str) -> None:
-        """Set the capture root, which prefixes the run's saved file names (``capture_prefix``).
+    def modify_file_name_prefix(self, prefix: str) -> None:
+        """Set the prefix the run's saved file names begin with (``capture_prefix``).
 
         Raises:
             Nothing.
         """
-        self._config['capture_root'] = capture_root
+        self._config['file_name_prefix'] = prefix
 
     def _render_step_names(self) -> None:
         """Render every step's derived Name from its structured columns."""
@@ -3779,7 +3781,7 @@ class Protocol:
             'positions': positions,
             'labware_id': labware_id,
             'custom_step_count': 0,
-            'capture_root': '',
+            'file_name_prefix': '',
         }
 
         if positions is not None:
@@ -4340,10 +4342,10 @@ class Protocol:
                     # The shipped data/new_default_protocol.tsv writes
                     # "Capture Root" as a single-cell row (no tab + value),
                     # so next_row[1] raises IndexError. Treat a missing or
-                    # empty value column as the empty-capture-root default.
-                    config['capture_root'] = next_row[1] if len(next_row) > 1 else ''
+                    # empty value column as the empty-prefix default.
+                    config['file_name_prefix'] = next_row[1] if len(next_row) > 1 else ''
                 else:
-                    config['capture_root'] = ''
+                    config['file_name_prefix'] = ''
             except StopIteration:
                 raise ProtocolFormatError('Protocol file is incomplete.', file=file_path) from None
 
@@ -4353,7 +4355,7 @@ class Protocol:
             # blank row or at the 'Steps' marker. Its rows are typed into
             # records once the channel names are read as the unit's.
             block_rows = None
-            if next_row[0] != 'Steps':  # Check to ensure compatibility with no capture_root field
+            if next_row[0] != 'Steps':  # Check to ensure compatibility with no Capture Root row
                 found_steps = False
                 try:
                     while not found_steps:

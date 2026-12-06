@@ -709,7 +709,7 @@ class PostProcessing:
                     f' {method_file_path} ({system_words(e)}).{uncounted_sentence}'
                 ),
                 produced_paths=(results_file_path,),
-                output_root=str(path),
+                output_folder=str(path),
                 errors=not_counted,
             ) from e
 
@@ -718,7 +718,7 @@ class PostProcessing:
                 operation=CELL_COUNT_OPERATION,
                 missing=f'{uncounted_sentence.lstrip()}{left_out_sentence}',
                 produced_paths=(results_file_path, method_file_path),
-                output_root=str(path),
+                output_folder=str(path),
                 errors=not_counted,
             )
         return {

@@ -457,7 +457,7 @@ Session things are its members; hardware is `scope`
 | [`set_channel_settings`](#ScopeSession.set_channel_settings) | Write any of `channel`'s settings, judged whole: all of them are stored, or none. |
 | [`set_engineering_mode`](#ScopeSession.set_engineering_mode) | Turn engineering mode on or off. |
 | [`set_live_folder`](#ScopeSession.set_live_folder) | Make `folder` the live folder, where captures and runs are saved. |
-| [`set_protocol_capture_root`](#ScopeSession.set_protocol_capture_root) | Give `protocol` the capture root that prefixes its runs' file names. |
+| [`set_protocol_file_name_prefix`](#ScopeSession.set_protocol_file_name_prefix) | Give `protocol` the prefix its runs' saved file names begin with. |
 | [`set_protocol_labware`](#ScopeSession.set_protocol_labware) | Put `protocol` on the plate `labware_id`; returns the key it took. |
 | [`set_protocol_schedule`](#ScopeSession.set_protocol_schedule) | Set `protocol`'s period and duration, in seconds; 0 for both is one scan. |
 | [`set_scale_bar_enabled`](#ScopeSession.set_scale_bar_enabled) | Draw the scale bar on captured images, or stop, and store it. |
@@ -3090,23 +3090,23 @@ Stored in `live_folder` as a load stores it, as text.
 
 - [`SettingRefusedError`](#SettingRefusedError): [`capture_location_unusable`](#reason-capture_location_unusable), [`wrong_kind`](#reason-wrong_kind)
 
-<a id="ScopeSession.set_protocol_capture_root"></a>
-### `ScopeSession.set_protocol_capture_root`
+<a id="ScopeSession.set_protocol_file_name_prefix"></a>
+### `ScopeSession.set_protocol_file_name_prefix`
 
 ```python
-def set_protocol_capture_root(self, protocol: Protocol, root: str) -> None
+def set_protocol_file_name_prefix(self, protocol: Protocol, prefix: str) -> None
 ```
 
 Marks: enters: `guarded_write`.  
-Route: `POST /api/v1/set_protocol_capture_root`.  
+Route: `POST /api/v1/set_protocol_file_name_prefix`.  
 Raises nothing.
 
-Give `protocol` the capture root that prefixes its runs' file names.
+Give `protocol` the prefix its runs' saved file names begin with.
 
 **Args**
 
-- `protocol`: The protocol given the root.
-- `root`: The capture root, kept as given; a run's saved file names begin with it, made safe for a file name.
+- `protocol`: The protocol given the prefix.
+- `prefix`: The prefix, kept as given; a run's saved file names begin with it, made safe for a file name.
 
 **Outcomes by REST status**
 
@@ -9410,7 +9410,7 @@ What a stitch, z-projection, composite or video build made.
 - <a id="BuildResult.degraded_outputs"></a>`degraded_outputs`: `tuple[DegradedOutput, ...]` -- The files a fallback algorithm made; empty when none.
 - <a id="BuildResult.excluded_inputs"></a>`excluded_inputs`: `tuple[ExcludedInput, ...]` -- The files of each kind in the folder the build did not take (a stitch's per-tile composites), not counting its own earlier outputs; empty when none. The message names them, with the route to their output where there is one.
 - <a id="BuildResult.message"></a>`message`: `str` -- The outcome in words, with what was skipped and why.
-- <a id="BuildResult.output_root"></a>`output_root`: `pathlib.Path` -- The folder it read and wrote under.
+- <a id="BuildResult.output_folder"></a>`output_folder`: `pathlib.Path` -- The folder it read and wrote under.
 
 <a id="BuildStep"></a>
 ## `lumascope.BuildStep`
@@ -11244,15 +11244,15 @@ Another program's share of the CPU over the startup.
 A wire client holds one as a handle: `/api/v1/handles/Protocol/{handle_id}/`.  
 Returned by: [`ScopeSession.create_empty_protocol`](#ScopeSession.create_empty_protocol), [`ScopeSession.load_protocol`](#ScopeSession.load_protocol), [`ScopeSession.new_protocol`](#ScopeSession.new_protocol).  
 Held in: [`RunEnded.protocol`](#RunEnded.protocol).  
-Taken by: [`ProtocolRunner.run_autofocus_all_steps`](#ProtocolRunner.run_autofocus_all_steps), [`ProtocolRunner.run_protocol`](#ProtocolRunner.run_protocol), [`ProtocolRunner.run_single_scan`](#ProtocolRunner.run_single_scan), [`ProtocolRunner.start_autofocus_all_steps`](#ProtocolRunner.start_autofocus_all_steps), [`ProtocolRunner.start_protocol`](#ProtocolRunner.start_protocol), [`ProtocolRunner.start_single_scan`](#ProtocolRunner.start_single_scan), [`ScopeSession.add_step`](#ScopeSession.add_step), [`ScopeSession.apply_focus_to_channel_steps`](#ScopeSession.apply_focus_to_channel_steps), [`ScopeSession.apply_tiling`](#ScopeSession.apply_tiling), [`ScopeSession.apply_zstacking`](#ScopeSession.apply_zstacking), [`ScopeSession.delete_step`](#ScopeSession.delete_step), [`ScopeSession.go_to_step`](#ScopeSession.go_to_step), [`ScopeSession.point_steps_at_turret_slot`](#ScopeSession.point_steps_at_turret_slot), [`ScopeSession.protocol_size_advisory`](#ScopeSession.protocol_size_advisory), [`ScopeSession.rename_step`](#ScopeSession.rename_step), [`ScopeSession.save_protocol`](#ScopeSession.save_protocol), [`ScopeSession.set_protocol_capture_root`](#ScopeSession.set_protocol_capture_root), [`ScopeSession.set_protocol_labware`](#ScopeSession.set_protocol_labware), [`ScopeSession.set_protocol_schedule`](#ScopeSession.set_protocol_schedule), [`ScopeSession.set_step_autofocus`](#ScopeSession.set_step_autofocus), [`ScopeSession.start_go_to_step`](#ScopeSession.start_go_to_step), [`ScopeSession.turret_slot_questions`](#ScopeSession.turret_slot_questions), [`ScopeSession.update_step`](#ScopeSession.update_step).
+Taken by: [`ProtocolRunner.run_autofocus_all_steps`](#ProtocolRunner.run_autofocus_all_steps), [`ProtocolRunner.run_protocol`](#ProtocolRunner.run_protocol), [`ProtocolRunner.run_single_scan`](#ProtocolRunner.run_single_scan), [`ProtocolRunner.start_autofocus_all_steps`](#ProtocolRunner.start_autofocus_all_steps), [`ProtocolRunner.start_protocol`](#ProtocolRunner.start_protocol), [`ProtocolRunner.start_single_scan`](#ProtocolRunner.start_single_scan), [`ScopeSession.add_step`](#ScopeSession.add_step), [`ScopeSession.apply_focus_to_channel_steps`](#ScopeSession.apply_focus_to_channel_steps), [`ScopeSession.apply_tiling`](#ScopeSession.apply_tiling), [`ScopeSession.apply_zstacking`](#ScopeSession.apply_zstacking), [`ScopeSession.delete_step`](#ScopeSession.delete_step), [`ScopeSession.go_to_step`](#ScopeSession.go_to_step), [`ScopeSession.point_steps_at_turret_slot`](#ScopeSession.point_steps_at_turret_slot), [`ScopeSession.protocol_size_advisory`](#ScopeSession.protocol_size_advisory), [`ScopeSession.rename_step`](#ScopeSession.rename_step), [`ScopeSession.save_protocol`](#ScopeSession.save_protocol), [`ScopeSession.set_protocol_file_name_prefix`](#ScopeSession.set_protocol_file_name_prefix), [`ScopeSession.set_protocol_labware`](#ScopeSession.set_protocol_labware), [`ScopeSession.set_protocol_schedule`](#ScopeSession.set_protocol_schedule), [`ScopeSession.set_step_autofocus`](#ScopeSession.set_step_autofocus), [`ScopeSession.start_go_to_step`](#ScopeSession.start_go_to_step), [`ScopeSession.turret_slot_questions`](#ScopeSession.turret_slot_questions), [`ScopeSession.update_step`](#ScopeSession.update_step).
 
 A protocol: its steps, its plate and its schedule, and the file it is read from and written to.
 
 | Member | Summary |
 |---|---|
-| [`capture_root`](#Protocol.capture_root) | The capture root as it was typed or loaded. |
 | [`channel_settings`](#Protocol.channel_settings) | Each channel's Layer Settings row as its record, keyed by channel. |
 | [`duration_s`](#Protocol.duration_s) | How long the protocol runs its scans, in seconds; 0 or None for one scan. |
+| [`file_name_prefix`](#Protocol.file_name_prefix) | The prefix a run's saved file names begin with, as it was typed or loaded. |
 | [`file_path`](#Protocol.file_path) | The file this protocol was last loaded from or saved to; None when it has none. |
 | [`has_unsaved_changes`](#Protocol.has_unsaved_changes) | Whether the protocol has changed since it was last built, loaded or saved. |
 | [`labware_id`](#Protocol.labware_id) | The catalog key of the plate the protocol's steps are placed on. |
@@ -11261,19 +11261,6 @@ A protocol: its steps, its plate and its schedule, and the file it is read from 
 | [`period_s`](#Protocol.period_s) | How often the protocol scans, in seconds; 0 or None for one scan. |
 | [`step_records`](#Protocol.step_records) | Every step, in order, as its record: the step table in one read. |
 | [`tiling`](#Protocol.tiling) | The tile grid this protocol's steps carry. |
-
-<a id="Protocol.capture_root"></a>
-### `Protocol.capture_root`
-
-```python
-capture_root: str  # property
-```
-
-Marks: reads (changes nothing).  
-Route: `GET /api/v1/handles/Protocol/{handle_id}/capture_root`.  
-Raises nothing.
-
-The capture root as it was typed or loaded.
 
 <a id="Protocol.channel_settings"></a>
 ### `Protocol.channel_settings`
@@ -11311,6 +11298,21 @@ Route: `GET /api/v1/handles/Protocol/{handle_id}/duration_s`.
 Raises nothing.
 
 How long the protocol runs its scans, in seconds; 0 or None for one scan.
+
+<a id="Protocol.file_name_prefix"></a>
+### `Protocol.file_name_prefix`
+
+```python
+file_name_prefix: str  # property
+```
+
+Marks: reads (changes nothing).  
+Route: `GET /api/v1/handles/Protocol/{handle_id}/file_name_prefix`.  
+Raises nothing.
+
+The prefix a run's saved file names begin with, as it was typed or loaded.
+
+The protocol file holds it in its `Capture Root` row.
 
 <a id="Protocol.file_path"></a>
 ### `Protocol.file_path`
@@ -15938,7 +15940,7 @@ incomplete build as a complete one.
 
 - `operation`: The operation's name as a person reads it ("Stitch").
 - `produced_paths`: Every artifact that was written.
-- `output_root`: The folder the artifacts went under, or None.
+- `output_folder`: The folder the artifacts went under, or None.
 - `errors`: Every item that failed and why, in order, as (item, cause) pairs; the message states each cause once.
 - `reason`: `'post_processing_failed'` -- the build produced nothing. `'post_processing_incomplete'` -- the build produced part of what it was asked for, named in `produced_paths`.
 
@@ -16925,9 +16927,9 @@ Each member's route. The server's own (jobs, handles, events, the live view, fil
 | `POST` | `/api/v1/end_control` | [`ScopeSession.end_control`](#ScopeSession.end_control) |
 | `GET` | `/api/v1/engineering_mode` | [`ScopeSession.engineering_mode`](#ScopeSession.engineering_mode) |
 | `PUT` | `/api/v1/engineering_mode` | [`ScopeSession.set_engineering_mode`](#ScopeSession.set_engineering_mode) |
-| `GET` | `/api/v1/handles/Protocol/{handle_id}/capture_root` | [`Protocol.capture_root`](#Protocol.capture_root) |
 | `GET` | `/api/v1/handles/Protocol/{handle_id}/channel_settings` | [`Protocol.channel_settings`](#Protocol.channel_settings) |
 | `GET` | `/api/v1/handles/Protocol/{handle_id}/duration_s` | [`Protocol.duration_s`](#Protocol.duration_s) |
+| `GET` | `/api/v1/handles/Protocol/{handle_id}/file_name_prefix` | [`Protocol.file_name_prefix`](#Protocol.file_name_prefix) |
 | `GET` | `/api/v1/handles/Protocol/{handle_id}/file_path` | [`Protocol.file_path`](#Protocol.file_path) |
 | `GET` | `/api/v1/handles/Protocol/{handle_id}/has_unsaved_changes` | [`Protocol.has_unsaved_changes`](#Protocol.has_unsaved_changes) |
 | `GET` | `/api/v1/handles/Protocol/{handle_id}/labware_id` | [`Protocol.labware_id`](#Protocol.labware_id) |
@@ -17099,7 +17101,7 @@ Each member's route. The server's own (jobs, handles, events, the live view, fil
 | `GET` | `/api/v1/scope/unconnected_parts` | [`Lumascope.unconnected_parts`](#Lumascope.unconnected_parts) |
 | `GET` | `/api/v1/selected_model` | [`ScopeSession.selected_model`](#ScopeSession.selected_model) |
 | `PUT` | `/api/v1/selected_model` | [`ScopeSession.select_model`](#ScopeSession.select_model) |
-| `POST` | `/api/v1/set_protocol_capture_root` | [`ScopeSession.set_protocol_capture_root`](#ScopeSession.set_protocol_capture_root) |
+| `POST` | `/api/v1/set_protocol_file_name_prefix` | [`ScopeSession.set_protocol_file_name_prefix`](#ScopeSession.set_protocol_file_name_prefix) |
 | `POST` | `/api/v1/set_protocol_labware` | [`ScopeSession.set_protocol_labware`](#ScopeSession.set_protocol_labware) |
 | `POST` | `/api/v1/set_protocol_schedule` | [`ScopeSession.set_protocol_schedule`](#ScopeSession.set_protocol_schedule) |
 | `POST` | `/api/v1/set_step_autofocus` | [`ScopeSession.set_step_autofocus`](#ScopeSession.set_step_autofocus) |

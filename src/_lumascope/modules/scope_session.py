@@ -4113,18 +4113,18 @@ class ScopeSession:
 
     @api(admitted_by=(Admission.GUARDED_WRITE,))
     @_guarded_write
-    def set_protocol_capture_root(self, protocol: 'Protocol', root: str) -> None:
-        """Give ``protocol`` the capture root that prefixes its runs' file names.
+    def set_protocol_file_name_prefix(self, protocol: 'Protocol', prefix: str) -> None:
+        """Give ``protocol`` the prefix its runs' saved file names begin with.
 
         Args:
-            protocol: The protocol given the root.
-            root: The capture root, kept as given; a run's saved file names
+            protocol: The protocol given the prefix.
+            prefix: The prefix, kept as given; a run's saved file names
                 begin with it, made safe for a file name.
 
         Raises:
             Nothing.
         """
-        protocol.modify_capture_root(capture_root=root)
+        protocol.modify_file_name_prefix(prefix)
 
     @api(admitted_by=(Admission.GUARDED_WRITE,))
     @_guarded_write

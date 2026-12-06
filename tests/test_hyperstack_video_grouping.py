@@ -132,7 +132,7 @@ class TestVideoWellGrouping:
         builder = StackBuilder(has_turret=False)
         names = {
             builder._generate_filename(
-                df=group.reset_index(drop=True), post=('hyperstack',), capture_root=None
+                df=group.reset_index(drop=True), post=('hyperstack',), file_name_prefix=None
             )
             for _, group in StackBuilder._get_groups(df)
         }

@@ -92,14 +92,14 @@ class DegradedOutput:
     fallback_message: str
 
 
-@api_fields('message', 'output_root', 'artifact_paths', 'degraded_outputs', 'excluded_inputs')
+@api_fields('message', 'output_folder', 'artifact_paths', 'degraded_outputs', 'excluded_inputs')
 @dataclasses.dataclass(frozen=True)
 class BuildResult:
     """What a stitch, z-projection, composite or video build made.
 
     Attributes:
         message: The outcome in words, with what was skipped and why.
-        output_root: The folder it read and wrote under.
+        output_folder: The folder it read and wrote under.
         artifact_paths: Each file it made, where it landed.
         degraded_outputs: The files a fallback algorithm made; empty when
             none.
@@ -110,7 +110,7 @@ class BuildResult:
     """
 
     message: str
-    output_root: pathlib.Path
+    output_folder: pathlib.Path
     artifact_paths: tuple[pathlib.Path, ...]
     degraded_outputs: tuple[DegradedOutput, ...]
     excluded_inputs: tuple[ExcludedInput, ...]
@@ -432,10 +432,10 @@ def _rows_among(files: frozenset[pathlib.Path], images: pd.DataFrame) -> pd.Seri
 
 def _build_result(answer: dict) -> BuildResult:
     """The published record of a builder's answer."""
-    root = pathlib.Path(answer['output_root'])
+    root = pathlib.Path(answer['output_folder'])
     return BuildResult(
         message=answer['message'],
-        output_root=root,
+        output_folder=root,
         artifact_paths=tuple(pathlib.Path(path) for path in answer['artifact_paths']),
         degraded_outputs=tuple(
             DegradedOutput(

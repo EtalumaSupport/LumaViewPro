@@ -85,7 +85,7 @@ class TestRunnerHyperstackTrigger:
                 'message': 'Success.',
                 'degraded': False,
                 'nothing_to_combine': False,
-                'output_root': path,
+                'output_folder': path,
                 'accounting_note': '',
             }
 
