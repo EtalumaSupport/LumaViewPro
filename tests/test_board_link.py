@@ -84,7 +84,9 @@ def test_a_line_is_read_as_one_of_the_four_kinds_or_as_none():
 
 
 # parametrize-justified: each runtime is its own binary, running its own build
-@pytest.fixture(params=[('led-field', '1.19.1'), ('motor', '1.29.0')], ids=['mp1.19.1', 'mp1.29.0'])
+@pytest.fixture(
+    params=[('led-field', '1.19.1'), ('led-factory', '1.29.0')], ids=['mp1.19.1', 'mp1.29.0']
+)
 def wired(request):
     """A board running one build of the tree, a port open to it, and the
     link on that port: (link, board, port, the runtime's version)."""
@@ -101,7 +103,7 @@ def test_a_reply_is_read_to_its_status_line(wired):
     reply = link.ask('INFO', timeout_s=_PATIENCE_S)
     assert reply.data == ('HEAP INFO REPL',)
     assert re.fullmatch(
-        r'board=(led|motor) fw=5\.0\.0 build=[0-9a-f]{8} proto=1 '
+        r'board=led fw=5\.0\.0 build=[0-9a-f]{8} proto=1 '
         rf'mp={re.escape(micropython)} uid=e661410353494d01 reset=power',
         reply.values,
     ), reply.values

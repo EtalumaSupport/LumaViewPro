@@ -98,6 +98,13 @@ DIALECTS = tuple(
 # The firmware a simulated scope's board runs unless a caller names another:
 # the one the shipped boards run.
 DEFAULT_DIALECT = 'field'
+# The 5.0 firmware tree, whose motor build a simulated motor board can run
+# too. It is no member of DIALECTS: its image is a folder of modules with a
+# unit file of its own, and it speaks another language than theirs.
+EL0940_DIALECT = '5.0'
+# The Z module a simulated 5.0 unit's file names: the one whose scale, offset
+# and position after home the base unit config holds.
+EL0940_Z_MODULE = 'EL-1210'
 
 
 def runtime_platform() -> str | None:
@@ -209,8 +216,10 @@ class MotorBoardSpec:
         unknown = set(self.axes) - set(AXES)
         if unknown:
             raise ValueError(f'{self.model}: unknown axes {sorted(unknown)}')
-        if self.dialect not in DIALECTS:
-            raise ValueError(f'firmware dialect {self.dialect!r} is not one of {DIALECTS}')
+        if self.dialect not in (*DIALECTS, EL0940_DIALECT):
+            raise ValueError(
+                f'firmware dialect {self.dialect!r} is not one of {(*DIALECTS, EL0940_DIALECT)}'
+            )
         if self.timing not in TIMINGS:
             raise ValueError(f'timing mode {self.timing!r} is not one of {TIMINGS}')
         if self.unit_config is not None:
@@ -218,6 +227,14 @@ class MotorBoardSpec:
             unit_axes = {
                 axis for axis, present in self.unit_config['Axis Present'].items() if present
             }
+            if self.dialect == EL0940_DIALECT:
+                # A 5.0 board reads its Z module's part number, which no
+                # field config states; one guessed from the config would boot
+                # the unit as a part it may not have.
+                raise ValueError(
+                    f"a unit's motorconfig.json is not a {EL0940_DIALECT} board's unit file: "
+                    'it names no Z module'
+                )
             if (unit_model, unit_axes) != (self.model, set(self.axes)):
                 raise ValueError(
                     f'the unit config is a {unit_model} with axes {sorted(unit_axes)}, '
@@ -232,11 +249,35 @@ class MotorBoardSpec:
         config['Axis Present'] = {axis: int(axis in self.axes) for axis in AXES}
         return config
 
+    def unit_file(self) -> dict:
+        """The unit's file as a 5.0 board reads it (`motorconfig2.json`): the
+        axes the unit has, its Z module, and the measured offset of each of
+        its other axes."""
+        config = self.motorconfig()
+        present = config['Axis Present']
+        unit = {
+            'Axis Present': present,
+            'Axis Offset': {axis: config['Axis Offset'][axis] for axis in 'XYT' if present[axis]},
+        }
+        if present['Z']:
+            unit['Z Module'] = EL0940_Z_MODULE
+        return unit
+
     def image(self) -> BoardImage:
         config = self.motorconfig()
-        ini_dir = _register_table_dir(self.dialect)
-        files = {name: (ini_dir / name).read_bytes() for name in config['IniFiles'].values()}
-        files['main.mpy'] = (_PACKAGE / 'firmware' / f'motor-{self.dialect}.mpy').read_bytes()
+        if self.dialect == EL0940_DIALECT:
+            runtime, files, build = _el0940_build('motor')
+            files['motorconfig2.json'] = json.dumps(self.unit_file()).encode()
+            firmware = f'{self.dialect} build {build}'
+        else:
+            runtime = str(runtime_path(self.dialect))
+            ini_dir = _register_table_dir(self.dialect)
+            files = {name: (ini_dir / name).read_bytes() for name in config['IniFiles'].values()}
+            files['main.mpy'] = (_PACKAGE / 'firmware' / f'motor-{self.dialect}.mpy').read_bytes()
+            firmware = self.dialect
+        # The stage the drivers' model moves is built from this file, which a
+        # field or 3.0 firmware reads at boot too; a 5.0 firmware reads its
+        # unit file and never this one.
         files['motorconfig.json'] = json.dumps(config).encode()
         files['sim_board.json'] = json.dumps(
             {
@@ -250,12 +291,12 @@ class MotorBoardSpec:
             }
         ).encode()
         return BoardImage(
-            runtime=str(runtime_path(self.dialect)),
+            runtime=runtime,
             files=files,
             module_path=_module_path(self.timing),
             fault_targets=AXES,
             fault_names=FAULTS,
-            label=f'[sim motor {self.model} fw {self.dialect} {self.timing}]',
+            label=f'[sim motor {self.model} fw {firmware} {self.timing}]',
             oracle=self.oracle,
         )
 
@@ -306,11 +347,24 @@ class LedBoardSpec:
 _EL0940_BUILDS = _PACKAGE / 'firmware' / 'el0940'
 
 
+def _el0940_build(build: str) -> tuple[str, dict[str, bytes], str]:
+    """A build of the 5.0 firmware tree, by its folder: (the runtime its
+    board runs, its files by name, the commit it was built from)."""
+    folder = _EL0940_BUILDS / build
+    # The build's own manifest names the MicroPython its files were
+    # compiled for, which is the one its board runs.
+    manifest = json.loads((folder / 'MANIFEST.json').read_text())
+    files = {name: (folder / name).read_bytes() for name in manifest['files']}
+    return str(_runtime_at(manifest['micropython'])), files, manifest['build']
+
+
 @dataclass(frozen=True)
 class El0940BuildSpec:
-    """A simulated board running one build of the 5.0 firmware tree: which
-    build, by its folder, and which clock. No simulated scope has one yet: a
-    test builds an `EmulatedBoard` from its image."""
+    """A simulated board running one build of the 5.0 firmware tree that
+    drives no hardware: which build, by its folder, and which clock. No
+    simulated scope has one: a test builds an `EmulatedBoard` from its image.
+    The motor build's board is a `MotorBoardSpec`'s, which gives it its
+    drivers and its unit file."""
 
     build: str
     timing: str = 'instant'
@@ -319,22 +373,24 @@ class El0940BuildSpec:
         builds = sorted(path.name for path in _EL0940_BUILDS.iterdir() if path.is_dir())
         if self.build not in builds:
             raise ValueError(f'build {self.build!r} is not one of {builds}')
+        if self.build == 'motor':
+            raise ValueError(
+                f'build {self.build!r} drives its chips at boot: its board is '
+                f"MotorBoardSpec(dialect={EL0940_DIALECT!r})'s"
+            )
         if self.timing not in TIMINGS:
             raise ValueError(f'timing mode {self.timing!r} is not one of {TIMINGS}')
 
     def image(self) -> BoardImage:
-        folder = _EL0940_BUILDS / self.build
-        # The build's own manifest names the MicroPython its files were
-        # compiled for, which is the one its board runs.
-        manifest = json.loads((folder / 'MANIFEST.json').read_text())
+        runtime, files, build = _el0940_build(self.build)
         return BoardImage(
-            runtime=str(_runtime_at(manifest['micropython'])),
-            files={name: (folder / name).read_bytes() for name in manifest['files']},
+            runtime=runtime,
+            files=files,
             module_path=_module_path(self.timing),
-            # The tree drives no hardware yet, so there is no fault to inject.
+            # These builds drive no hardware yet, so there is no fault to inject.
             fault_targets=(),
             fault_names=(),
-            label=f'[sim el0940 {self.build} build {manifest["build"]} {self.timing}]',
+            label=f'[sim el0940 {self.build} build {build} {self.timing}]',
         )
 
 
