@@ -182,7 +182,8 @@ class El0940MotorBoard:
     Constructed on every host the registry tries it on, so it opens only a
     port with the motor board's USB identity, closes one whose ``INFO`` is
     not a 5.0 motor board's, and never raises for finding none: it answers
-    ``found = False``.
+    ``found = False``, and names in ``another_drivers_board`` a 5.0 board
+    that is not a motor board in a language version known here.
 
     Raises:
         HardwareError: a 5.0 motor board was found and did not state its
@@ -204,6 +205,9 @@ class El0940MotorBoard:
         self.motorconfig = MotorConfig(motorconfig_defaults)
         self._parts: dict[str, AxisPart] = {}
         self.axes_config = read_only_axes_config({})
+        # What a 5.0 board met here is when it is not a motor board in a
+        # language version known here: the registry passes it on.
+        self.another_drivers_board: str | None = None
 
         self.found = self._open_identified()
         self.firmware_responding = self.found
@@ -272,6 +276,9 @@ class El0940MotorBoard:
                 raise
             if stated.get('board') != 'motor' or stated.get('proto') not in PROTOCOL_VERSIONS:
                 port.close()
+                self.another_drivers_board = (
+                    f'a 5.0 board stating board={stated.get("board")} proto={stated.get("proto")}'
+                )
                 logger.info(
                     f'{_LABEL} {info.device} is a 5.0 board and not a motor board in a '
                     f'language version known here ({stated}); closed'

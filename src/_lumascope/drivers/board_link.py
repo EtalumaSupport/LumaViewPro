@@ -60,6 +60,11 @@ ERR = 'ERR'
 DATA = '+'
 UNSOLICITED = '!'
 
+# Every code a refusal carries.
+ERROR_CODES = frozenset(
+    {'BAD_PARAM', 'UNKNOWN_CMD', 'HW_ERROR', 'RANGE', 'SAFETY', 'BUSY', 'TIMEOUT', 'NOT_PRESENT'}
+)
+
 _ID_CHARACTERS = '0123456789abcdefghijklmnopqrstuvwxyz'
 _VERB_CHARACTERS = frozenset('ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789')
 # The start character and the id's mark are their marks and nothing else, in
@@ -123,6 +128,22 @@ def read_line(line: bytes) -> ReplyLine | None:
     # The board writes a '#' nowhere but before the id, which ends the line.
     words, mark, request_id = words.partition('#')
     return ReplyLine(kind, words.rstrip(' '), request_id if mark else None)
+
+
+def is_a_status_line_of_this_language(text: str) -> bool:
+    """Whether ``text`` is a status line only a 5.0 board writes: an ``OK``
+    stating ``board=``, as ``INFO``'s does, or an ``ERR`` carrying one of
+    the language's codes.
+
+    For a driver of another language that has asked ``INFO`` its own way and
+    must tell whose board answered.
+    """
+    line = read_line(text.strip().encode('ascii', 'replace'))
+    if line is None:
+        return False
+    if line.kind == OK:
+        return any(word.startswith('board=') for word in line.words.split())
+    return line.kind == ERR and line.words.partition(' ')[0] in ERROR_CODES
 
 
 @dataclass(frozen=True)

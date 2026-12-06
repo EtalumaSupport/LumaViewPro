@@ -30,6 +30,7 @@ from serial.serialutil import SerialException
 from _lumascope.drivers.el0940_motorboard import El0940MotorBoard
 from _lumascope.drivers.ledboard import LEDBoard
 from _lumascope.drivers.motorboard import MotorBoard
+from _lumascope.drivers.registry import motor_registry
 from _lumascope.drivers.sim_wire.backend import (
     LED_DEVICE,
     MOTOR_DEVICE,
@@ -46,19 +47,22 @@ class WatchedPort(EmulatedPort):
     """The emulated port, telling a test when the driver has written and how
     many lines of the board's output have landed in it.
 
-    ``wrote`` is set by every write. A held reply lands all at once when its
-    delay ends, and a write-only command's reply lands with no read waiting
-    for it; `wait_for_lines` is how a test knows it has.
+    ``wrote`` is set by every write, and ``written`` holds each write's
+    bytes in order. A held reply lands all at once when its delay ends, and
+    a write-only command's reply lands with no read waiting for it;
+    `wait_for_lines` is how a test knows it has.
     """
 
     def __init__(self, *args, **kwargs):
         self.wrote = threading.Event()
+        self.written: list[bytes] = []
         self._landed = threading.Condition()
         self._lines = 0
         super().__init__(*args, **kwargs)
 
     def write(self, data):
         written = super().write(data)
+        self.written.append(bytes(data))
         self.wrote.set()
         return written
 
@@ -129,6 +133,26 @@ def motor_5_0_on_the_wire(
     board = El0940MotorBoard(motorconfig_defaults=SHIPPED_MOTOR_DEFAULTS, backend=backend)
     _TEARDOWNS.append(board.disconnect)
     return board, backend
+
+
+def motor_by_auto_on_the_wire(board):
+    """(the driver the registry's auto path chose, its fallback, the backend)
+    for a host whose motor port holds *board*, a `MotorBoardSpec` or an
+    `EmulatedBoard`.
+
+    The backend holds every port a driver opened (``opened``, oldest first),
+    each with what was ``written`` to it.
+    """
+    if isinstance(board, MotorBoardSpec):
+        backend = _WatchedBackend(board)
+    else:
+        backend = _WatchedBackend(None)
+        backend.motor_board = board
+    driver, fallback = motor_registry.create_with_fallback(
+        'auto', backend=backend, motorconfig_defaults=SHIPPED_MOTOR_DEFAULTS
+    )
+    _TEARDOWNS.append(driver.disconnect)
+    return driver, fallback, backend
 
 
 def led_on_the_wire(model: str = 'LS850T', **spec):

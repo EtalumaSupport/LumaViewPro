@@ -7,6 +7,7 @@ its two TMC5072s: what the driver reads is what the firmware wrote, and a
 move or a home is the firmware's. Nothing here has run on a board.
 """
 
+import logging
 import threading
 import time
 
@@ -20,7 +21,7 @@ from _lumascope.drivers.exceptions import (
     BoardReportedError,
     MotionNotCompletedError,
 )
-from _lumascope.drivers.registry import motor_registry
+from _lumascope.drivers.registry import DriverNotLiveError, motor_registry
 from _lumascope.drivers.sim_wire.backend import (
     MOTOR_DEVICE,
     El0940BuildSpec,
@@ -29,7 +30,7 @@ from _lumascope.drivers.sim_wire.backend import (
 )
 from _lumascope.drivers.sim_wire.port import EmulatedBoard, RegisterWrite
 from tests.motorconfig_fixtures import SHIPPED_MOTOR_DEFAULTS
-from tests.wire_boards import motor_5_0_on_the_wire
+from tests.wire_boards import motor_5_0_on_the_wire, motor_by_auto_on_the_wire
 
 # How long a move or a home may take before a test fails: a bound on a
 # failure, never a wait a pass depends on.
@@ -98,16 +99,65 @@ def test_a_field_board_is_closed_and_not_found():
 
 
 @pytest.mark.firmware_tier
-def test_a_5_0_board_that_is_not_a_motor_board_is_closed_and_not_found():
+def test_a_5_0_board_that_is_not_a_motor_board_is_closed_and_named_as_another_drivers():
     """A board that speaks the language and says ``board=led`` is another
-    driver's."""
+    driver's: the port is closed and the driver says what it met."""
     backend = SimWireBackend(None)
     backend.motor_board = EmulatedBoard(El0940BuildSpec('led-factory').image())
 
     board = El0940MotorBoard(motorconfig_defaults=SHIPPED_MOTOR_DEFAULTS, backend=backend)
 
     assert (board.found, board.is_connected()) == (False, False)
+    assert board.another_drivers_board == 'a 5.0 board stating board=led proto=1'
     backend.open(port=MOTOR_DEVICE).close()
+
+
+@pytest.mark.firmware_tier
+def test_auto_hands_a_5_0_motor_board_from_the_field_driver_to_this_one(caplog):
+    """The field driver meets every motor board first. A 5.0 board answers
+    its ``INFO`` and none of its other commands, so it sends no more, and
+    the board comes up on this driver with nothing logged as a failure."""
+    spec = MotorBoardSpec('LS850T', frozenset('XYZT'), dialect='5.0')
+
+    with caplog.at_level(logging.WARNING):
+        board, fallback, backend = motor_by_auto_on_the_wire(spec)
+
+    assert isinstance(board, El0940MotorBoard)
+    assert fallback is None
+    assert board.detect_present_axes() == ['X', 'Y', 'Z', 'T']
+    field_port = backend.opened[0]
+    assert field_port.written == [b'\n', b'INFO\n']
+    assert [record.getMessage() for record in caplog.records] == []
+
+
+@pytest.mark.firmware_tier
+def test_a_5_0_motor_board_asked_for_by_the_field_drivers_name_is_refused_as_another_drivers():
+    backend = SimWireBackend(MotorBoardSpec('LS850T', frozenset('XYZT'), dialect='5.0'))
+
+    with pytest.raises(DriverNotLiveError, match=r"5\.0 firmware, which is another driver's"):
+        motor_registry.create(
+            'rp2040', backend=backend, motorconfig_defaults=SHIPPED_MOTOR_DEFAULTS
+        )
+
+    # The refused driver left the port closed.
+    backend.open(port=MOTOR_DEVICE).close()
+
+
+@pytest.mark.firmware_tier
+def test_a_5_0_board_no_driver_takes_is_the_fallbacks_detail():
+    """A working board on the motor port that is no motor board: each driver
+    that met it passed it on, and the fallback says so, never that nothing
+    was found."""
+    led_build = EmulatedBoard(El0940BuildSpec('led-factory').image())
+
+    _null, fallback, _backend = motor_by_auto_on_the_wire(led_build)
+
+    assert fallback.cause == 'connect_failed'
+    assert fallback.detail == (
+        'a working board no driver here takes: '
+        "MotorBoard met a motor board on the 5.0 firmware, which is another driver's; "
+        "El0940MotorBoard met a 5.0 board stating board=led proto=1, which is another driver's"
+    )
 
 
 def test_auto_tries_it_after_the_field_driver_and_before_the_tmcm_6110s():

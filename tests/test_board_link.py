@@ -229,3 +229,30 @@ def test_every_exchange_is_in_the_serial_trace_with_what_it_ended_in(wired, capl
     answered, refused = (message for _, message in traced)
     assert re.search(r"b'>INFO#\w\w\\n' -> 'board=led .*' \('HEAP INFO REPL',\) \(\d", answered)
     assert re.search(r"b'>ON 5#\w\w\\n' -> BoardReportedError \(\d", refused), refused
+
+
+def test_only_a_5_0_boards_status_line_reads_as_this_languages():
+    """The field driver asks ``INFO`` its own way and tells whose board
+    answered by this: an ``OK`` stating ``board=`` or an ``ERR`` with one of
+    the language's codes, and no line a field firmware or a prompt writes."""
+    expected = {
+        'OK board=motor fw=5.0.0 build=b7c223bb proto=1 mp=1.29.0': True,
+        'OK board=led fw=5.0.0 proto=1 #k3\r': True,
+        'ERR UNKNOWN_CMD': True,
+        'ERR SAFETY no motorconfig2.json #k3': True,
+        'OK': False,
+        'OK free=182304 alloc=9120': False,
+        '+ CONFIG DRV HEAP HOME INFO MOVE PARAM POS REPL STOP': False,
+        'ERR': False,
+        'ERR NOT_A_CODE': False,
+        'ERROR: unknown command': False,
+        'EL-0940-03 Firmware: 2024-02-01': False,
+        'Etaluma Motor Controller Board EL-0940 Firmware: v3.0.9 2026-01-10': False,
+        'Traceback (most recent call last):': False,
+        '>>> ': False,
+        '': False,
+    }
+
+    read = {line: board_link.is_a_status_line_of_this_language(line) for line in expected}
+
+    assert read == expected

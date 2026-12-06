@@ -30,6 +30,7 @@ from _lumascope.drivers.raw_repl import (
 
 from _lumascope.lib import profile_trace
 from _lumascope.drivers import host_clock
+from _lumascope.drivers.board_link import is_a_status_line_of_this_language
 from _lumascope.drivers.exceptions import BoardNoReplyError, BoardPortFailedError, HardwareError
 from _lumascope.drivers.serial_backend import PYSERIAL, SerialBackend
 
@@ -125,6 +126,9 @@ class SerialBoard:
         self.write_timeout = write_timeout
         self._in_raw_repl = False
         self.protocol_version = ProtocolVersion.LEGACY
+        # Whether the board answered INFO in the 5.0 language: such a board
+        # answers none of this driver's other commands.
+        self.speaks_5_0 = False
         if port is not None:
             self.port = port
             self.found = True
@@ -648,6 +652,7 @@ class SerialBoard:
             firmware_version: Parsed version string (e.g. "3.0.3") or None
             firmware_date: Parsed date string (e.g. "2024-02-01") or None
             firmware_responding: True if board sent a meaningful INFO response
+            speaks_5_0: True if that response is in the 5.0 language
         """
         # Snapshot pre-INFO driver state so serial.log shows what the
         # port looked like before we asked for version info. #619 --
@@ -682,6 +687,7 @@ class SerialBoard:
         except BoardNoReplyError as e:
             self.firmware_version = None
             self.firmware_responding = False
+            self.speaks_5_0 = False
             self.protocol_version = ProtocolVersion.LEGACY
             logger.info(f'{self._label} No response from INFO')
             # Log full diagnostic snapshot so the failure case is
@@ -721,6 +727,7 @@ class SerialBoard:
 
         # Board is responding -- mark it even if we can't parse a version
         self.firmware_responding = True
+        self.speaks_5_0 = any(is_a_status_line_of_this_language(line) for line in resp_lines)
 
         # v3.0 STUB: JSON Lines protocol detection
         if resp_stripped.startswith('{'):
