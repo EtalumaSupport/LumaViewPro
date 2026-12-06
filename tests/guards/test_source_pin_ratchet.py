@@ -137,12 +137,14 @@ _FRAGILE_PIN = {
     'tests/test_histogram_display_gating.py': 1,
     'tests/test_image_mode.py': 2,
     'tests/test_installer_log_capture.py': 1,
-    'tests/test_issue_629_zproj_picker.py': 1,
     'tests/test_issue_684_jpg_quality_row.py': 1,
     'tests/test_issue_691_video_duration.py': 1,
     'tests/test_issue_697_nav_led_sweep.py': 3,
     'tests/test_issue_749_led_address_of_contract.py': 1,
-    'tests/test_least_astonishment_fixes.py': 7,
+    # 7 -> 4: the z-projection picker's shape went with the helper; where a
+    # build's folder is asked for is driven through the member by
+    # tests/test_a_build_asks_for_its_folder_where_its_captures_are.py.
+    'tests/test_least_astonishment_fixes.py': 4,
     'tests/test_led_ack_and_tsr_filename.py': 1,
     'tests/test_manual_recording_controller.py': 1,
     'tests/test_popup_close_button.py': 2,

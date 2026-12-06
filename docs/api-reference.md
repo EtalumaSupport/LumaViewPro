@@ -4146,6 +4146,7 @@ The post-processing builds, each run on the post-processing lane.
 | [`default_cell_count_method`](#PostProcessingAPI.default_cell_count_method) | The default cell-count method, for `count_cells(method=)`: `CellCountMethod()`. |
 | [`enhance`](#PostProcessingAPI.enhance) | Quick Enhance `target` -- one image, or every image in a folder -- each to its own derived file beside its source. |
 | [`start_enhance`](#PostProcessingAPI.start_enhance) | Start `enhance` without waiting for it; returns its `Operation`. |
+| [`folder_to_choose_from`](#PostProcessingAPI.folder_to_choose_from) | Where a window opens its question for the folder `operation` is to build from. |
 | [`graph`](#PostProcessingAPI.graph) | Save the graph of column `y` against column `x` of the cell-count `results` file to `path` as a PNG. |
 | [`graph_options`](#PostProcessingAPI.graph_options) | The columns of the cell-count `results` file a graph can take, and the trendlines the axes given so far take. |
 | [`load_cell_count_method`](#PostProcessingAPI.load_cell_count_method) | The cell-count method saved in the file at `path`. |
@@ -4510,6 +4511,29 @@ The route answers `202` with the operation's job. An outcome below is the route'
 
 - 409: [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`capture_location_unusable`](#reason-capture_location_unusable)
 - 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
+
+<a id="PostProcessingAPI.folder_to_choose_from"></a>
+### `PostProcessingAPI.folder_to_choose_from`
+
+```python
+def folder_to_choose_from(self, operation: PostProcessingOperation) -> pathlib.Path
+```
+
+Marks: in-process; reads (changes nothing).  
+Raises nothing.
+
+Where a window opens its question for the folder `operation` is to build from.
+
+Where that build's captures land: a stitch, a composite or a video
+at the live folder's `ProtocolData`, where a protocol writes its
+runs. A z-projection at the one of `Manual/Z-Stacks` (the Z-Stack
+button's) and `ProtocolData` (a protocol's) that is there; when
+both are, at the live folder, so neither hides the other's stacks.
+Every other build, and a folder not there yet, at the live folder.
+
+**Args**
+
+- `operation`: The build the folder is asked for.
 
 <a id="PostProcessingAPI.graph"></a>
 ### `PostProcessingAPI.graph`
@@ -14195,7 +14219,8 @@ Each carries its meaning, the phrase a list of parts names it by:
 <a id="PostProcessingOperation"></a>
 ### `lumascope.PostProcessingOperation`
 
-Held in: [`BuildStep.operation`](#BuildStep.operation), [`ExcludedInput.kind`](#ExcludedInput.kind), [`SkippedBuild.operation`](#SkippedBuild.operation).
+Held in: [`BuildStep.operation`](#BuildStep.operation), [`ExcludedInput.kind`](#ExcludedInput.kind), [`SkippedBuild.operation`](#SkippedBuild.operation).  
+Taken by: [`PostProcessingAPI.folder_to_choose_from`](#PostProcessingAPI.folder_to_choose_from).
 
 Every post-processing operation, by the name a person reads.
 

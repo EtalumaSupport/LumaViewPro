@@ -614,6 +614,16 @@ def _save_graph(results, path, *, x, y, trendline, x_label, y_label, title, on_p
     return GraphResult(message=f'Saved the graph of {y} against {x} to {path}.', path=path)
 
 
+# The builds whose folder is asked for in ProtocolData, where a protocol writes its runs.
+_BUILT_FROM_PROTOCOL_DATA = frozenset(
+    {
+        PostProcessingOperation.STITCH,
+        PostProcessingOperation.COMPOSITE,
+        PostProcessingOperation.VIDEO,
+    }
+)
+
+
 @host_wiring('lane')
 class PostProcessingAPI:
     """The post-processing builds, each run on the post-processing lane."""
@@ -727,6 +737,33 @@ class PostProcessingAPI:
             Nothing.
         """
         return tuple(ZProjectMethod)
+
+    @api(in_process=True, reads=True)
+    def folder_to_choose_from(self, operation: PostProcessingOperation) -> pathlib.Path:
+        """Where a window opens its question for the folder ``operation`` is to build from.
+
+        Where that build's captures land: a stitch, a composite or a video
+        at the live folder's ``ProtocolData``, where a protocol writes its
+        runs. A z-projection at the one of ``Manual/Z-Stacks`` (the Z-Stack
+        button's) and ``ProtocolData`` (a protocol's) that is there; when
+        both are, at the live folder, so neither hides the other's stacks.
+        Every other build, and a folder not there yet, at the live folder.
+
+        Args:
+            operation: The build the folder is asked for.
+
+        Raises:
+            Nothing.
+        """
+        live = pathlib.Path(self._settings_snapshot()['live_folder'])
+        if operation in _BUILT_FROM_PROTOCOL_DATA:
+            candidates = [live / 'ProtocolData']
+        elif operation == PostProcessingOperation.Z_PROJECTION:
+            candidates = [live / 'Manual' / 'Z-Stacks', live / 'ProtocolData']
+        else:
+            candidates = []
+        there = [folder for folder in candidates if folder.exists()]
+        return there[0] if len(there) == 1 else live
 
     def stitch(
         self,

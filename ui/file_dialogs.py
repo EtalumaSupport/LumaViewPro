@@ -14,6 +14,7 @@ from ui.startup_window import bring_to_front
 from _lumascope.modules.gui_request import run_reported
 import _lumascope.modules.app_context as _app_ctx
 from _lumascope.modules import gui_logger, image_utils
+from _lumascope.modules.exceptions import PostProcessingOperation
 from _lumascope.modules.ui_queue import schedule_ui
 
 logger = logging.getLogger('LVP.ui.file_dialogs')
@@ -23,32 +24,16 @@ logger = logging.getLogger('LVP.ui.file_dialogs')
 _IMAGE_FILETYPES = [('Images', ' '.join(sorted(image_utils.IMAGE_SUFFIXES)))]
 
 
-def _zprojection_picker_default_path(live_folder: pathlib.Path) -> str:
-    """Return the Z-stack folder the projection picker should open at.
-
-    Z-stacks live in two canonical places:
-      - live_folder/Manual/Z-Stacks/<ts>/ -- manual ZSTACK button
-        (path defined at ui/zstack.py:234)
-      - live_folder/ProtocolData/<ts>/ -- protocol with Z-stack steps
-
-    When exactly ONE of those exists, descend into it (the manual path is
-    listed first so a lone manual run is one click away). When BOTH exist,
-    open at live_folder instead so neither shadows the other -- always
-    descending into Manual/Z-Stacks otherwise hid protocol-produced
-    z-stacks even after a protocol run. Neither present also falls back to
-    live_folder, so a fresh install never yields an invalid picker target.
-    Pure function -- no kivy import; tested via direct invocation in
-    tests/test_least_astonishment_fixes.py.
-    """
-    base = pathlib.Path(live_folder)
-    candidates = [
-        base / 'Manual' / 'Z-Stacks',
-        base / 'ProtocolData',
-    ]
-    existing = [c for c in candidates if c.exists()]
-    if len(existing) == 1:
-        return str(existing[0])
-    return str(base)
+# The build each folder chooser asks for, which says where its question opens
+# (PostProcessingAPI.folder_to_choose_from).
+_BUILD_OF_CONTEXT = {
+    'apply_stitching_to_folder': PostProcessingOperation.STITCH,
+    'apply_composite_gen_to_folder': PostProcessingOperation.COMPOSITE,
+    'apply_video_gen_to_folder': PostProcessingOperation.VIDEO,
+    'apply_zprojection_to_folder': PostProcessingOperation.Z_PROJECTION,
+    'apply_quick_enhance_to_folder': PostProcessingOperation.QUICK_ENHANCE,
+    'apply_cell_count_method_to_folder': PostProcessingOperation.CELL_COUNT,
+}
 
 
 # ---------------------------------------------------------------------------
@@ -511,30 +496,12 @@ class FolderChooseBTN(HoverBehavior, Button):
         self.context = context
 
         ctx = _app_ctx.ctx
-        settings = ctx.settings
-
-        # Show previously selected/default folder
-        if self.context in (
-            'apply_stitching_to_folder',
-            'apply_composite_gen_to_folder',
-            'apply_video_gen_to_folder',
-        ):
-            selected_path = pathlib.Path(settings['live_folder']) / 'ProtocolData'
-            if not selected_path.exists():
-                selected_path = pathlib.Path(settings['live_folder'])
-            selected_path = str(selected_path)
-        elif self.context == 'apply_zprojection_to_folder':
-            # Z-stacks live in TWO canonical places: Manual/Z-Stacks/<ts>/
-            # for the manual ZSTACK button (path defined at
-            # ui/zstack.py:234) and ProtocolData/<ts>/ for a protocol
-            # with Z-stack steps. Pick the most-specific existing target
-            # so a single click reaches the timestamped run, with
-            # graceful fallback when the deeper folder was never made.
-            selected_path = _zprojection_picker_default_path(
-                pathlib.Path(settings['live_folder']),
-            )
+        operation = _BUILD_OF_CONTEXT.get(context)
+        if operation is None:
+            # The live folder's own chooser opens at the live folder.
+            selected_path = ctx.settings['live_folder']
         else:
-            selected_path = settings['live_folder']
+            selected_path = str(ctx.session.post_processing.folder_to_choose_from(operation))
 
         # All FolderChooseBTN contexts use the OS-native folder picker.
         # The earlier in-app Kivy picker was added for post-processing
