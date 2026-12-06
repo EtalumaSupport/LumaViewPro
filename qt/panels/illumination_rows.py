@@ -1,8 +1,8 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
 """One number a channel shows twice, on a slider and in a typed box: ``ValueRow``.
 
-The slider's range is a display hint (the session's ``channel_slider_maxima``
-and the camera's known limits): a typed value goes to the API as typed,
+The slider's ends and step are a display hint (the session's
+``channel_sliders``): a typed value goes to the API as typed,
 whatever the slider can show, and the API stores it, clamps it and tells, or
 refuses it and tells. The row only reports what the person did
 (``committed``) and shows what it is handed (``show_value``).
@@ -55,19 +55,18 @@ class ValueRow(QWidget):
         self,
         label: str,
         *,
-        step: float,
         decimals: int,
         integer: bool = False,
         live: bool = False,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
-        self._step = step
         self._decimals = decimals
         self._integer = integer
         self._live = live
         self._low = 0.0
         self._high = 1.0
+        self._step = 1.0
 
         self._label = QLabel(label)
         self._label.setMinimumWidth(72)
@@ -94,10 +93,17 @@ class ValueRow(QWidget):
 
     # -- display -------------------------------------------------------------
 
-    def set_range(self, low: float, high: float) -> None:
-        """Show the slider from ``low`` to ``high``; the box takes any number."""
-        self._low, self._high = float(low), float(high)
-        positions = max(1, round((self._high - self._low) / self._step))
+    def set_range(self, low: float | None, high: float | None, step: float) -> None:
+        """Show the slider from ``low`` to ``high`` at ``step``; the box takes any number.
+
+        With an end not known (None) the slider has no span to show, so it
+        is disabled and empty; the box still sends what is typed.
+        """
+        ranged = low is not None and high is not None
+        self._slider.setEnabled(ranged)
+        self._low, self._high = (float(low), float(high)) if ranged else (0.0, 0.0)
+        self._step = float(step)
+        positions = max(1, round((self._high - self._low) / self._step)) if ranged else 0
         with signals_blocked(self._slider):
             self._slider.setRange(0, positions)
 
@@ -135,16 +141,16 @@ class ValueRow(QWidget):
         )
 
     def _position_of(self, value: float) -> int:
-        low, high = self._low, self._high
-        if high <= low:
+        if self._high <= self._low:
             return 0
-        shown = min(max(float(value), low), high)
-        return round((shown - low) / (high - low) * self._slider.maximum())
+        position = round((float(value) - self._low) / self._step)
+        return min(max(position, 0), self._slider.maximum())
 
     def _value_at(self, position: int) -> float:
-        low, high = self._low, self._high
-        fraction = position / max(1, self._slider.maximum())
-        value = low + (high - low) * fraction
+        # The last position is the top, where the span is no whole number of steps.
+        if position >= self._slider.maximum():
+            return self._high
+        value = self._low + position * self._step
         if self._integer:
             return float(round(value))
         return round(value, self._decimals)

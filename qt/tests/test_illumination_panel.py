@@ -74,6 +74,21 @@ def test_a_refused_exposure_is_told_and_the_box_shows_the_stored_one_again(drive
     assert [each['reason'] for each in results['refused_exposure_told']] == ['out_of_range']
 
 
+def test_a_typed_fractional_video_duration_is_stored_as_typed(driven):
+    results, _errors = driven
+    assert results['typed_video_stored'] is True
+    assert results['typed_video_box'] == '2.5'
+
+
+def test_the_exposure_and_video_sliders_move_over_the_sessions_span_and_step(driven):
+    """A drag to the first, second and last position stores the floor, a step above it and the top."""
+    results, _errors = driven
+    for field, landed in results['slider_drags'].items():
+        assert [stored for _expected, stored in landed] == [
+            expected for expected, _stored in landed
+        ], field
+
+
 def test_the_illumination_slider_stores_where_it_was_moved(driven):
     results, _errors = driven
     assert results['dragged_illumination_target'] != results['dragged_illumination_before']

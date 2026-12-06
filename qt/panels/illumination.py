@@ -86,12 +86,6 @@ if TYPE_CHECKING:
 # How often the shown channel's histogram is drawn, as the Kivy window draws it.
 HISTOGRAM_INTERVAL_S = 0.5
 
-# The slider ends shown while the API has none to give (no camera, its range
-# unread, no LED board): the Kivy window's placeholders. A display hint only;
-# the controls they sit on are disabled or hidden then.
-_PLACEHOLDER_ILLUMINATION_MA = (0.0, 500.0)
-_PLACEHOLDER_GAIN_DB = (0.0, 48.0)
-_PLACEHOLDER_EXPOSURE_MS = (0.01, 1000.0)
 # A drawer's swatch, as Kivy draws it beside the title.
 _SWATCH_SIZE = (28, 16)
 # Kivy's Enable LED switch and histogram box.
@@ -100,8 +94,6 @@ _HISTOGRAM_HEIGHT = 128
 # How far a heading's colour moves from its channel's toward white, as Kivy's
 # drawer chrome: pure blue becomes (0.4, 0.4, 1.0), readable on the panel.
 _CHROME_LIGHTENING = 0.4
-# A video step's slider: the Kivy window's span.
-_VIDEO_DURATION_SLIDER_S = (1.0, 60.0)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -160,7 +152,8 @@ class _RowSpec:
         camera: The row is disabled with no camera connected, or while the
             channel's auto-gain runs.
         offered: Whether the shown channel shows the row.
-        span: The slider's ends for the shown channel.
+        span: The slider's ends and step for the shown channel; an end is
+            None while it is not known, and the slider is then disabled.
         row: The row's widget's construction arguments.
         tooltip: Kivy's tooltip on the row's label.
     """
@@ -172,29 +165,21 @@ class _RowSpec:
     lane: str | None
     camera: bool
     offered: Callable[[_Shown], bool]
-    span: Callable[[ScopeSession, _Shown], tuple[float, float]]
+    span: Callable[[ScopeSession, _Shown], tuple[float | None, float | None, float]]
     row: dict
     tooltip: str = ''
 
 
-def _illumination_span(session: ScopeSession, shown: _Shown) -> tuple[float, float]:
-    maximum = session.channel_slider_maxima(shown.channel).illumination_ma
-    return (0.0, float(maximum)) if maximum is not None else _PLACEHOLDER_ILLUMINATION_MA
+def _published(
+    field: str,
+) -> Callable[[ScopeSession, _Shown], tuple[float | None, float | None, float]]:
+    """The span the session publishes for ``field``'s slider; an end is None while it is not known."""
 
+    def span(session: ScopeSession, shown: _Shown) -> tuple[float | None, float | None, float]:
+        published = getattr(session.channel_sliders(shown.channel), field)
+        return (published.min, published.max, published.step)
 
-def _gain_span(session: ScopeSession, shown: _Shown) -> tuple[float, float]:
-    # From 0, as Kivy's slider; its floor is the API-gaps row's (I34, I37).
-    maximum = session.channel_slider_maxima(shown.channel).gain_db
-    return (0.0, maximum) if maximum is not None else _PLACEHOLDER_GAIN_DB
-
-
-def _exposure_span(session: ScopeSession, shown: _Shown) -> tuple[float, float]:
-    limits = session.scope.camera.known_setting_limits
-    maximum = session.channel_slider_maxima(shown.channel).exposure_ms
-    low = limits.min_exposure_ms if limits is not None and limits.min_exposure_ms else None
-    if maximum is None or low is None:
-        return _PLACEHOLDER_EXPOSURE_MS
-    return (low, maximum)
+    return span
 
 
 def _lit_by_an_led(shown: _Shown) -> bool:
@@ -215,8 +200,8 @@ _LIGHT_ROWS = (
         'io',
         False,
         _lit_by_an_led,
-        _illumination_span,
-        {'step': 1.0, 'decimals': 0, 'live': True},
+        _published('illumination_ma'),
+        {'decimals': 0, 'live': True},
         'Adjust LED brightness',
     ),
 )
@@ -229,8 +214,8 @@ _CAMERA_ROWS = (
         'camera',
         True,
         lambda shown: True,
-        _gain_span,
-        {'step': 0.1, 'decimals': 1, 'live': True},
+        _published('gain_db'),
+        {'decimals': 1, 'live': True},
         'Adjust camera gain setting',
     ),
     _RowSpec(
@@ -241,8 +226,8 @@ _CAMERA_ROWS = (
         'camera',
         True,
         lambda shown: True,
-        _exposure_span,
-        {'step': 0.01, 'decimals': 2, 'live': True},
+        _published('exposure_ms'),
+        {'decimals': 2, 'live': True},
         'Adjust camera exposure setting',
     ),
     _RowSpec(
@@ -253,8 +238,8 @@ _CAMERA_ROWS = (
         None,
         False,
         lambda shown: _modality(shown) == channel_record.Modality.LUMINESCENCE,
-        lambda session, shown: (float(SUM_COUNT_RANGE[0]), float(SUM_COUNT_RANGE[1])),
-        {'step': 1.0, 'decimals': 0, 'integer': True},
+        lambda session, shown: (float(SUM_COUNT_RANGE[0]), float(SUM_COUNT_RANGE[1]), 1.0),
+        {'decimals': 0, 'integer': True},
     ),
 )
 _VIDEO_ROWS = (
@@ -266,8 +251,8 @@ _VIDEO_ROWS = (
         None,
         False,
         lambda shown: True,
-        lambda session, shown: _VIDEO_DURATION_SLIDER_S,
-        {'step': 1.0, 'decimals': 0, 'integer': True},
+        _published('video_duration_s'),
+        {'decimals': 1},
         'Recording time for Protocol videos',
     ),
 )
@@ -285,8 +270,9 @@ _ACQUIRE_ROWS = (
         lambda session, shown: (
             float(COMPOSITE_THRESHOLD_RANGE[0]),
             float(COMPOSITE_THRESHOLD_RANGE[1]),
+            1.0,
         ),
-        {'step': 1.0, 'decimals': 1},
+        {'decimals': 1},
         'Minimum Composite Brightness Threshold for Composite acquisition',
     ),
 )

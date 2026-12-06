@@ -334,6 +334,33 @@ def main() -> None:
     video.click()
     results['acquire_video_stored'] = pump_until(lambda: stored('acquire') == AcquireMode.VIDEO)
 
+    # A typed fractional video duration is stored as typed.
+    type_into(rows['video_duration_s'], '2.5')
+    results['typed_video_stored'] = pump_until(lambda: stored('video_duration_s') == 2.5)
+    settle()
+    results['typed_video_box'] = rows['video_duration_s']._box.text()
+
+    # Each slider's ends and step are the session's: a drag to the first
+    # position, the second and the last stores the published floor, one step
+    # above it and the top.
+    published = session.channel_sliders(session.shown_channel.channel)
+    results['slider_drags'] = {}
+    for field in ('exposure_ms', 'video_duration_s'):
+        span = getattr(published, field)
+        slider = rows[field]._slider
+        landed = []
+        for position, expected in (
+            (0, span.min),
+            (1, round(span.min + span.step, 6)),
+            (slider.maximum(), span.max),
+        ):
+            slider.setValue(position)
+            # A row that is not live writes its drag on letting go.
+            slider.set_by_hand.emit()
+            pump_until(lambda expected=expected, field=field: stored(field) == expected, 10)
+            landed.append([expected, stored(field)])
+        results['slider_drags'][field] = landed
+
     # A write from outside the panel (as a REST client's) is drawn.
     with calling(Caller.GUI):
         session.set_channel_settings(fluorescence.key_name, gain_db=7.0)

@@ -141,8 +141,8 @@ def test_an_armed_slider_draws_kivys_cyan_border(panel):
 @pytest.mark.parametrize('live', [False, True])
 def test_a_row_writes_once_for_each_wheel_notch(app, live):
     """Live or not, a notch is one write: a live row's change, any other's set_by_hand."""
-    row = ValueRow('Gain', step=0.5, decimals=1, live=live)
-    row.set_range(0, 10)
+    row = ValueRow('Gain', decimals=1, live=live)
+    row.set_range(0, 10, 0.5)
     row.show_value(2.0)
     row.show()
     QTest.qWaitForWindowExposed(row)
@@ -154,6 +154,30 @@ def test_a_row_writes_once_for_each_wheel_notch(app, live):
         wheel(row._slider, 1)
         wheel(row._slider, 1, shift=True)
         assert written == [(2.5, Gesture.SLIDER), (5.0, Gesture.SLIDER)]
+    finally:
+        row.close()
+
+
+def test_a_row_with_no_known_span_has_no_slider_to_move_and_its_box_still_writes(app):
+    """An end the session does not know is None: the slider is disabled, never drawn over a made-up span."""
+    row = ValueRow('Exp', decimals=2, live=True)
+    row.set_range(None, None, 0.01)
+    row.show_value(5.0)
+    row.show()
+    QTest.qWaitForWindowExposed(row)
+    try:
+        written = []
+        row.committed.connect(lambda value, gesture: written.append((value, gesture)))
+        # A press on its middle: an empty slider has no handle to find.
+        QTest.mouseClick(row._slider, Qt.MouseButton.LeftButton)
+        wheel(row._slider, 1)
+        box = row._box
+        box.setFocus()
+        box.selectAll()
+        QTest.keyClicks(box, '7.5')
+        QTest.keyClick(box, Qt.Key.Key_Return)
+        assert not row._slider.isEnabled()
+        assert written == [(7.5, Gesture.TEXT)]
     finally:
         row.close()
 
