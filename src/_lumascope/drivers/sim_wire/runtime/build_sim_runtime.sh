@@ -32,6 +32,12 @@
 # - patches/<tag>_*.patch: a Ctrl-C that lands just before the
 #   firmware blocks reading stdin waits for the next input byte instead of
 #   firing; the patch makes it fire, as on the board.
+# - 1.29 ignores SIGINT while the firmware has Ctrl-C turned off
+#   (micropython.kbd_intr(-1)), where the unix port restores the signal's
+#   default and the interrupt ends the process. On a board the 0x03 is then
+#   an ordinary input byte and the firmware runs on; the simulated port
+#   delivers a 0x03 as SIGINT, so here the byte is dropped. The firmware
+#   this runtime is for turns Ctrl-C off across the clean-up that ends a home.
 # - 1.19's nlr_jump asm lacks a "memory" clobber, so a GCC 14 or newer build
 #   reads a stale return value after a raise and segfaults on every
 #   MemoryError; its patch is upstream's fix (35f3f0a87d, carried by 1.28).
