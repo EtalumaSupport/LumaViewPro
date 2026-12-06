@@ -15,7 +15,7 @@ from _lumascope.modules.exceptions import (
     MoveFaultError,
     MoveNotCompletedError,
     MoveStoppedError,
-    ScopeDisconnectError,
+    ScopeDisconnectFailedError,
 )
 from _lumascope.modules.axes import AxisState
 from _lumascope.modules.scope_parts import Board
@@ -102,7 +102,7 @@ def test_a_move_the_closes_failed_stop_was_meant_to_end_ends_stopped(session):
     handle = _held_move(session)
     session.scope.simulation.drop_replies('motor', count=None, command='STOP')
 
-    with pytest.raises(ScopeDisconnectError) as raised:
+    with pytest.raises(ScopeDisconnectFailedError) as raised:
         session.scope.disconnect()
 
     assert [(f.board, f.step) for f in raised.value.failures] == [

@@ -185,7 +185,7 @@ class StackBuilder(ProtocolPostProcessor):
             )
         )
 
-        outfile = f'{self._prepend_capture_root(name, kwargs)}.ome.tiff'
+        outfile = f'{self._prepend_file_name_prefix(name, kwargs)}.ome.tiff'
         return outfile
 
     def _filter_ignored_types(self, df: pd.DataFrame) -> pd.DataFrame:

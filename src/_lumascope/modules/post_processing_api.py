@@ -4,7 +4,7 @@
 Stitch, z-projection, composite, video, Quick Enhance and cell count: each
 member takes a folder and its build's own settings, reports progress through
 an optional callback, and returns what the build made or raises the typed
-outcome (``LiveFolderPathRefusedError`` when nothing is at the folder,
+outcome (``PathRefusedError`` when nothing is at the folder,
 ``'path_not_found'``, or a file is, ``'not_a_folder'``;
 ``PostProcessingRefusedError`` when the folder is there and cannot yield
 it; ``PostProcessingFailedError`` when the build did not produce
@@ -92,14 +92,14 @@ class DegradedOutput:
     fallback_message: str
 
 
-@api_fields('message', 'output_root', 'artifact_paths', 'degraded_outputs', 'excluded_inputs')
+@api_fields('message', 'output_folder', 'artifact_paths', 'degraded_outputs', 'excluded_inputs')
 @dataclasses.dataclass(frozen=True)
 class BuildResult:
     """What a stitch, z-projection, composite or video build made.
 
     Attributes:
         message: The outcome in words, with what was skipped and why.
-        output_root: The folder it read and wrote under.
+        output_folder: The folder it read and wrote under.
         artifact_paths: Each file it made, where it landed.
         degraded_outputs: The files a fallback algorithm made; empty when
             none.
@@ -110,7 +110,7 @@ class BuildResult:
     """
 
     message: str
-    output_root: pathlib.Path
+    output_folder: pathlib.Path
     artifact_paths: tuple[pathlib.Path, ...]
     degraded_outputs: tuple[DegradedOutput, ...]
     excluded_inputs: tuple[ExcludedInput, ...]
@@ -432,10 +432,10 @@ def _rows_among(files: frozenset[pathlib.Path], images: pd.DataFrame) -> pd.Seri
 
 def _build_result(answer: dict) -> BuildResult:
     """The published record of a builder's answer."""
-    root = pathlib.Path(answer['output_root'])
+    root = pathlib.Path(answer['output_folder'])
     return BuildResult(
         message=answer['message'],
-        output_root=root,
+        output_folder=root,
         artifact_paths=tuple(pathlib.Path(path) for path in answer['artifact_paths']),
         degraded_outputs=tuple(
             DegradedOutput(
@@ -787,7 +787,7 @@ class PostProcessingAPI:
         Raises:
             ArgumentRefusedError: ``'not_offered'``, *mode* is not a
                 ``StitchMode``, before the build is queued.
-            LiveFolderPathRefusedError: ``'path_not_found'``, nothing is at
+            PathRefusedError: ``'path_not_found'``, nothing is at
                 *folder*; ``'not_a_folder'``, a file is.
             PostProcessingRefusedError: a folder it cannot build from
                 (``ProtocolPostProcessor``): ``'protocol_data_unreadable'``,
@@ -820,7 +820,7 @@ class PostProcessingAPI:
         Raises:
             ArgumentRefusedError: ``'not_offered'``, *method* is not a
                 ``ZProjectMethod``, before the build is queued.
-            LiveFolderPathRefusedError: ``'path_not_found'``, nothing is at
+            PathRefusedError: ``'path_not_found'``, nothing is at
                 *folder*; ``'not_a_folder'``, a file is.
             PostProcessingRefusedError: a folder it cannot build from
                 (``ProtocolPostProcessor``): ``'protocol_data_unreadable'``,
@@ -854,7 +854,7 @@ class PostProcessingAPI:
         TIFF otherwise, whatever the settings say when it is built.
 
         Raises:
-            LiveFolderPathRefusedError: ``'path_not_found'``, nothing is at
+            PathRefusedError: ``'path_not_found'``, nothing is at
                 *folder*; ``'not_a_folder'``, a file is.
             PostProcessingRefusedError: a
                 folder it cannot build from (``ProtocolPostProcessor``):
@@ -894,7 +894,7 @@ class PostProcessingAPI:
                 is a manual one or a protocol's video step saved as frames.
 
         Raises:
-            LiveFolderPathRefusedError: ``'path_not_found'``, nothing is at
+            PathRefusedError: ``'path_not_found'``, nothing is at
                 *folder*; ``'not_a_folder'``, a file is.
             PostProcessingRefusedError: ``'invalid_setting'``,
                 *frame_rate_fps* is not a playback rate, before the build is
@@ -977,7 +977,7 @@ class PostProcessingAPI:
                 for no progress.
 
         Raises:
-            LiveFolderPathRefusedError: ``'path_not_found'``, nothing is at
+            PathRefusedError: ``'path_not_found'``, nothing is at
                 ``folder``; ``'not_a_folder'``, a file is.
             PostProcessingRefusedError: ``'invalid_setting'``, no build is
                 chosen, or a chosen build's setting is one its own member
@@ -1363,7 +1363,7 @@ class PostProcessingAPI:
             words.
 
         Raises:
-            LiveFolderPathRefusedError: ``'path_not_found'``, nothing is at
+            PathRefusedError: ``'path_not_found'``, nothing is at
                 ``target``.
             PostProcessingRefusedError: ``'image_unreadable'``, ``target`` is
                 a file that is not an image Quick Enhance can read;
@@ -1455,8 +1455,8 @@ class PostProcessingAPI:
         return CellCountMethod()
 
     @api(reads=True)
-    def load_cell_count_method(self, path: FilePath) -> CellCountMethod:
-        """The cell-count method saved in the file at ``path``.
+    def load_cell_count_method(self, file_path: FilePath) -> CellCountMethod:
+        """The cell-count method saved in the file at ``file_path``.
 
         Read on the caller's thread, not the post-processing lane, so a
         form taking a method does not wait behind a build. A file saved
@@ -1465,7 +1465,7 @@ class PostProcessingAPI:
         once.
 
         Args:
-            path: The method file to read, as ``save_cell_count_method``
+            file_path: The method file to read, as ``save_cell_count_method``
                 writes it.
 
         Raises:
@@ -1476,11 +1476,11 @@ class PostProcessingAPI:
         """
         from _lumascope.modules.post_processing import load_cell_count_method
 
-        return load_cell_count_method(path)
+        return load_cell_count_method(file_path)
 
     @api
-    def save_cell_count_method(self, method: CellCountMethod, path: FilePath) -> None:
-        """Write ``method`` to ``path`` as a cell-count method file, which
+    def save_cell_count_method(self, method: CellCountMethod, file_path: FilePath) -> None:
+        """Write ``method`` to ``file_path`` as a cell-count method file, which
         ``load_cell_count_method`` reads back.
 
         Written on the caller's thread, as the load is read, and written
@@ -1489,12 +1489,12 @@ class PostProcessingAPI:
 
         Args:
             method: The cell-count method to write.
-            path: The file to write, its name ending in ``.json``; a missing
+            file_path: The file to write, its name ending in ``.json``; a missing
                 folder is made where it sends it.
 
         Raises:
-            LiveFolderPathRefusedError: ``'not_a_file'``, a folder is at
-                ``path``; ``'wrong_extension'``, its name does not end in
+            PathRefusedError: ``'not_a_file'``, a folder is at
+                ``file_path``; ``'wrong_extension'``, its name does not end in
                 ``.json`` (in any case), which is not added; ``'not_a_folder'``,
                 a file is where its folder would be. Nothing is written.
             PostProcessingRefusedError: ``'method_invalid'``, a
@@ -1507,7 +1507,7 @@ class PostProcessingAPI:
         """
         from _lumascope.modules.post_processing import save_cell_count_method
 
-        save_cell_count_method(method, path)
+        save_cell_count_method(method, file_path)
 
     @api
     def cell_count_size_scale(
@@ -1671,7 +1671,7 @@ class PostProcessingAPI:
         Raises:
             ArgumentRefusedError: ``'channel_unknown'``, ``channel`` is not
                 one of this release's channels, before the count is queued.
-            LiveFolderPathRefusedError: ``'path_not_found'``, nothing is at
+            PathRefusedError: ``'path_not_found'``, nothing is at
                 ``folder``; ``'not_a_folder'``, a file is.
             PostProcessingRefusedError: ``'method_invalid'``, a
                 ``method`` sent as its fields holds what ``CellCountMethod``
@@ -1784,7 +1784,7 @@ class PostProcessingAPI:
             y: The Y axis's column chosen so far, or None for none yet.
 
         Raises:
-            LiveFolderPathRefusedError: ``'path_not_found'``, nothing is at
+            PathRefusedError: ``'path_not_found'``, nothing is at
                 ``results``; ``'not_a_file'``, a folder is.
             PostProcessingRefusedError: ``'results_unreadable'``, the file
                 cannot be graphed; ``'axis_not_plottable'``, ``x`` or ``y`` is
@@ -1824,7 +1824,7 @@ class PostProcessingAPI:
             title: The graph's title; empty for none.
 
         Raises:
-            LiveFolderPathRefusedError: ``'path_not_found'``, nothing is at
+            PathRefusedError: ``'path_not_found'``, nothing is at
                 *results*; ``'not_a_file'``, a folder is.
             PostProcessingRefusedError: ``'results_unreadable'``, the file
                 cannot be graphed; ``'axis_not_plottable'``, *x* or *y* is
@@ -1840,7 +1840,7 @@ class PostProcessingAPI:
     def graph(
         self,
         results: FilePath | None,
-        path: FilePath,
+        file_path: FilePath,
         *,
         x: str | None,
         y: str | None,
@@ -1850,12 +1850,12 @@ class PostProcessingAPI:
         title: str = '',
     ) -> GraphResult:
         """Save the graph of column ``y`` against column ``x`` of the cell-count
-        ``results`` file to ``path`` as a PNG.
+        ``results`` file to ``file_path`` as a PNG.
 
         Args:
             results: The cell-count results file, as ``count_cells`` writes
                 it; None is refused.
-            path: The PNG to write, its name ending in ``.png``; a missing
+            file_path: The PNG to write, its name ending in ``.png``; a missing
                 folder is made where it sends it.
             x: The column on the X axis; None is refused.
             y: The column on the Y axis; None is refused.
@@ -1869,9 +1869,9 @@ class PostProcessingAPI:
             The PNG written and the outcome in words.
 
         Raises:
-            LiveFolderPathRefusedError: ``'path_not_found'``, nothing is at
-                ``results``; ``'not_a_file'``, a folder is there or at ``path``;
-                ``'wrong_extension'``, ``path`` does not end in ``.png`` (in
+            PathRefusedError: ``'path_not_found'``, nothing is at
+                ``results``; ``'not_a_file'``, a folder is there or at ``file_path``;
+                ``'wrong_extension'``, ``file_path`` does not end in ``.png`` (in
                 any case), which is not added; ``'not_a_folder'``, a file is
                 where its folder would be. Nothing is written.
             PostProcessingRefusedError: ``'graph_incomplete'``, no ``results``
@@ -1894,14 +1894,14 @@ class PostProcessingAPI:
                 message='There is nothing to graph yet: choose a results file and an X and a Y '
                 'axis first.',
             )
-        path = path_utils.file_to_write(path, extension='.png')
+        file_path = path_utils.file_to_write(file_path, extension='.png')
         return self._run(
             _save_graph,
             'graph',
             results,
-            path,
+            file_path,
             operation=PostProcessingOperation.GRAPHING,
-            # The image goes to *path*, which may be on another drive than
+            # The image goes to *file_path*, which may be on another drive than
             # the results it reads.
             writes_beside=False,
             saved_in=lambda result: result.path.parent,

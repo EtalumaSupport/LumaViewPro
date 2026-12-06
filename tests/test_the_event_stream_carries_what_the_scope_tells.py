@@ -37,7 +37,7 @@ import _lumascope.rest.events
 from _lumascope.modules import wire_encoding
 from _lumascope.modules.acquire_mode import AcquireMode
 from _lumascope.modules.api_surface import api_fields
-from _lumascope.modules.exceptions import LiveFolderPathRefusedError, ScopeModelDeferredNotice
+from _lumascope.modules.exceptions import PathRefusedError, ScopeModelDeferredNotice
 from _lumascope.modules.notification_center import notifications
 from _lumascope.modules.protocol import Protocol
 from _lumascope.modules.scope_session import ScopeSession
@@ -142,7 +142,7 @@ def test_the_first_event_is_the_status_with_the_current_id(client):
     assert first['id'].isdigit()
     assert set(first['data']) == {
         'live_work',
-        'lock',
+        'controls_lock',
         'control',
         'something_to_stop',
         'run_refused',
@@ -262,13 +262,13 @@ def test_each_run_state_edge_sends_the_status_in_the_order_heard(client, session
 
         # The run lets go before its job ends, but a file write can hold the
         # controls a moment longer; its release is an edge of its own.
-        while last_state()['lock']['run_lockout']:
+        while last_state()['controls_lock']['run_lockout']:
             events.append(stream.next())
 
     states = [e['data'] for e in events if e['event'] == 'status']
     assert {
         'live_work',
-        'lock',
+        'controls_lock',
         'control',
         'something_to_stop',
         'run_refused',
@@ -279,7 +279,7 @@ def test_each_run_state_edge_sends_the_status_in_the_order_heard(client, session
         'slow_camera_stop',
         'simulator_tier',
     } == set(states[0])
-    lockouts = [s['lock']['run_lockout'] for s in states]
+    lockouts = [s['controls_lock']['run_lockout'] for s in states]
     # Held from the run's grant until it lets go, and never held again after.
     assert True in lockouts, lockouts
     first_held = lockouts.index(True)
@@ -317,7 +317,7 @@ def test_a_status_read_waiting_on_the_camera_does_not_hold_the_edge(client, sess
     # The grant and the release are made on this thread; the camera is never
     # asked on it, and the grant's event still says what held the scope.
     assert asked_on and transitioning not in asked_on, asked_on
-    assert events[-1]['data']['lock']['run_named'] == 'A diagnostic is in progress.'
+    assert events[-1]['data']['controls_lock']['run_named'] == 'A diagnostic is in progress.'
 
 
 @api_fields('outcome', 'protocol')
@@ -419,7 +419,7 @@ def test_a_model_set_for_the_next_start_is_sent_to_the_client_that_set_it(ls620_
 def test_an_outcomes_event_carries_its_cause_and_a_plain_post_none(client):
     """The wire event says what the in-process outcome says: a refusal's cause
     from its type's declaration, and None for a post with no outcome behind it."""
-    refused = LiveFolderPathRefusedError('path_not_found', 'gone.tsv', 'Nothing is at gone.tsv.')
+    refused = PathRefusedError('path_not_found', 'gone.tsv', 'Nothing is at gone.tsv.')
     with _reading(client) as stream:
         stream.until('status')
         notifications.report_outcome(refused, solicited=False, category='Unasked')

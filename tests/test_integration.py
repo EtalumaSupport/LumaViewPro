@@ -177,7 +177,7 @@ def _make_protocol(steps_config):
         'period': datetime.timedelta(minutes=1),
         'duration': datetime.timedelta(hours=1),
         'labware_id': '6 well microplate',
-        'capture_root': '',
+        'file_name_prefix': '',
         'tiling': '1x1',
     }
     return protocol_of(config=config)

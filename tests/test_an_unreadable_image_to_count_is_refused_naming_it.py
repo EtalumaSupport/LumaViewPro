@@ -23,7 +23,7 @@ import tifffile
 from _lumascope.modules.cell_count_method import CellCountMethod
 import ui.post_processing as panel_module
 from _lumascope.modules.exceptions import (
-    LiveFolderPathRefusedError,
+    PathRefusedError,
     PostProcessingFailedError,
     PostProcessingRefusedError,
 )
@@ -36,7 +36,7 @@ from tests.installation_fixtures import shipped_grids
 
 def test_a_missing_file_is_refused_naming_it(tmp_path):
     path = tmp_path / 'nowhere.tif'
-    with pytest.raises(LiveFolderPathRefusedError) as refused:
+    with pytest.raises(PathRefusedError) as refused:
         read_cell_count_image(path)
     assert refused.value.reason == 'path_not_found'
     assert str(path) in str(refused.value)

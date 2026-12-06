@@ -138,7 +138,7 @@ def test_a_display_hint_and_a_host_path_have_no_route(client):
     so neither is served."""
     paths = client.get('/api/v1/openapi.json').json()['paths']
 
-    assert {'/api/v1/channel_slider_maxima', '/api/v1/source_path'} & set(paths) == set()
+    assert {'/api/v1/channel_sliders', '/api/v1/source_path'} & set(paths) == set()
 
 
 def test_every_engineering_member_is_in_process_and_served_nowhere(client, session):
@@ -212,7 +212,7 @@ def test_a_read_answers_its_encoded_value(client, session):
     assert client.get('/api/v1/engineering_mode').json() is False
     assert set(client.get('/api/v1/status').json()) == {
         'live_work',
-        'lock',
+        'controls_lock',
         'control',
         'something_to_stop',
         'run_refused',

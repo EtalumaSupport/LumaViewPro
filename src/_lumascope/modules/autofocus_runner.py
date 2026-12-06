@@ -1009,10 +1009,10 @@ class AutofocusRunner:
             # score would be recorded at this one. A capture that got no
             # frame is tried again; the last failure is the sweep's, raised
             # as itself. A camera that is gone is refused, and stops the
-            # sweep at once. all_ones_check: every point logs the frame's
+            # sweep at once. measure_saturation: every point logs the frame's
             # saturated share, since a clipped frame scores differently.
             try:
-                still = self._scope.imaging.capture_still(accept_dark=True, all_ones_check=True)
+                still = self._scope.imaging.capture_still(accept_dark=True, measure_saturation=True)
                 break
             except CaptureFailedError as failed:
                 if attempt == num_retries:

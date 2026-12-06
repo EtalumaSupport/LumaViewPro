@@ -176,7 +176,9 @@ class RecordingEndReason(enum.StrEnum):
     starting it; no manifest is written for one, since nothing was
     recorded. ``DISCARDED`` -- its frames were given up before they were
     written. ``LANE_EXITED`` -- a writer lane ended abnormally.
-    ``ABORTED`` -- a writer failed, and its backlog was dropped.
+    ``WRITE_RAISED`` -- a frame's write raised what is neither the save
+    location's nor the encoder's refusal (a defect), and its backlog was
+    dropped.
     """
 
     STOPPED = 'stopped'
@@ -190,7 +192,7 @@ class RecordingEndReason(enum.StrEnum):
     START_FAILED = 'start_failed'
     DISCARDED = 'discarded'
     LANE_EXITED = 'lane_exited'
-    ABORTED = 'aborted'
+    WRITE_RAISED = 'write_raised'
 
 
 # How long saving may run on past a recording's end before the person is
@@ -1233,7 +1235,7 @@ class VideoRecordingEngine:
         with self._lock:
             if take.writer_failure is None:
                 take.writer_failure = ex
-            self._end_from_lane_locked(take, RecordingEndReason.ABORTED)
+            self._end_from_lane_locked(take, RecordingEndReason.WRITE_RAISED)
 
     def _end_from_lane_locked(self, take: _Take, reason: RecordingEndReason) -> None:
         """End the recording from a lane; the caller holds the lock.
@@ -1274,7 +1276,7 @@ class VideoRecordingEngine:
             # none did.
             self._close_selection_locked(
                 take,
-                RecordingEndReason.ABORTED
+                RecordingEndReason.WRITE_RAISED
                 if take.writer_failure is not None
                 else RecordingEndReason.LANE_EXITED,
             )

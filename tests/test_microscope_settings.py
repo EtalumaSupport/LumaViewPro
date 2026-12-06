@@ -14,8 +14,8 @@ zeros back to disk, corrupting the settings file for future sessions.
 Structural fix (4.1): the camera's limits (`capabilities.camera_limits`)
 are `None` (not 0.0) when no camera is connected, so callers can
 distinguish "camera missing" from a real driver value. The exposure slider's
-maximum is the session's answer (`ScopeSession.channel_slider_maxima`, pinned in
-tests/test_the_slider_maxima_are_the_sessions.py), None with no camera, which
+maximum is the session's answer (`ScopeSession.channel_sliders`, pinned in
+tests/test_the_slider_spans_are_the_sessions.py), None with no camera, which
 the slider leaves alone.
 """
 

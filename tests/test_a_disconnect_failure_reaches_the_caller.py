@@ -5,7 +5,7 @@ Before, `disconnect` caught each part's failure, logged it, posted its own
 popup and returned a bool no caller read. The GUI mutes notifications before
 it shuts down, so the popup was never seen, and `shutdown` returned nothing,
 so an SDK or REST caller was never told. Now `disconnect` runs every step,
-then raises one `ScopeDisconnectError` naming each step that failed on its
+then raises one `ScopeDisconnectFailedError` naming each step that failed on its
 board, as data (`failures`); the paths already failing for another reason
 report it and keep their own fault.
 """
@@ -21,7 +21,7 @@ from _lumascope.modules.exceptions import (
     DisconnectFailure,
     DisconnectStep,
     MotorStopFailedError,
-    ScopeDisconnectError,
+    ScopeDisconnectFailedError,
 )
 from _lumascope.modules.live_work import SessionLifecycle
 from _lumascope.modules.lumascope_api import Lumascope
@@ -44,7 +44,7 @@ def test_the_fault_names_the_board_and_step_in_its_own_words_and_is_chained(sim_
     driver_error = RuntimeError('port gone')
     sim_scope._led_driver.disconnect = MagicMock(side_effect=driver_error)
 
-    with pytest.raises(ScopeDisconnectError) as excinfo:
+    with pytest.raises(ScopeDisconnectFailedError) as excinfo:
         sim_scope.disconnect()
 
     fault = excinfo.value
@@ -61,7 +61,7 @@ def test_two_boards_failing_are_one_fault_naming_both_in_teardown_order(sim_scop
     sim_scope._led_driver.disconnect = MagicMock(side_effect=led_error)
     sim_scope._camera_driver.disconnect = MagicMock(side_effect=camera_error)
 
-    with pytest.raises(ScopeDisconnectError) as excinfo:
+    with pytest.raises(ScopeDisconnectFailedError) as excinfo:
         sim_scope.disconnect()
 
     assert [(f.board, f.step) for f in excinfo.value.failures] == [
@@ -76,7 +76,7 @@ def test_an_led_off_that_failed_is_the_led_controllers_failure_ahead_of_the_rest
     board_error = BoardNoReplyError('no response from LED board')
     sim_scope._led_driver.leds_off = MagicMock(side_effect=board_error)
 
-    with pytest.raises(ScopeDisconnectError) as excinfo:
+    with pytest.raises(ScopeDisconnectFailedError) as excinfo:
         sim_scope.disconnect()
 
     fault = excinfo.value
@@ -93,7 +93,7 @@ def test_one_board_failing_two_steps_is_two_failures_in_teardown_order(sim_scope
     sim_scope._led_driver.leds_off = MagicMock(side_effect=BoardNoReplyError('no reply'))
     sim_scope._led_driver.disconnect = MagicMock(side_effect=RuntimeError('port gone'))
 
-    with pytest.raises(ScopeDisconnectError) as excinfo:
+    with pytest.raises(ScopeDisconnectFailedError) as excinfo:
         sim_scope.disconnect()
 
     assert [(f.board, f.step) for f in excinfo.value.failures] == [
@@ -120,7 +120,7 @@ def test_disconnect_led_failure_raises_after_resetting_the_slot(sim_scope, monke
         MagicMock(side_effect=RuntimeError('boom')),
         raising=False,
     )
-    with pytest.raises(ScopeDisconnectError) as excinfo:
+    with pytest.raises(ScopeDisconnectFailedError) as excinfo:
         sim_scope.disconnect()
     assert [(f.board, f.step) for f in excinfo.value.failures] == [
         (Board.LED, DisconnectStep.DISCONNECT)
@@ -137,7 +137,7 @@ def test_disconnect_motion_failure_raises_after_resetting_the_slot(sim_scope, mo
         MagicMock(side_effect=RuntimeError('boom')),
         raising=False,
     )
-    with pytest.raises(ScopeDisconnectError) as excinfo:
+    with pytest.raises(ScopeDisconnectFailedError) as excinfo:
         sim_scope.disconnect()
     assert [(f.board, f.step) for f in excinfo.value.failures] == [
         (Board.MOTOR, DisconnectStep.DISCONNECT)
@@ -151,7 +151,7 @@ def test_disconnect_camera_failure_raises(sim_scope):
     """A camera whose disconnect raises still has its slot cleared, and the
     failure is raised naming the camera's disconnect."""
     sim_scope._camera_driver.disconnect = MagicMock(side_effect=RuntimeError('boom'))
-    with pytest.raises(ScopeDisconnectError) as excinfo:
+    with pytest.raises(ScopeDisconnectFailedError) as excinfo:
         sim_scope.disconnect()
     assert [(f.board, f.step) for f in excinfo.value.failures] == [
         (Board.CAMERA, DisconnectStep.DISCONNECT)
@@ -180,7 +180,7 @@ def test_a_failed_stop_does_not_skip_the_board_teardown(sim_scope, monkeypatch, 
 
     monkeypatch.setattr(sim_scope.motion, '_stop', MagicMock(side_effect=stop_error))
 
-    with pytest.raises(ScopeDisconnectError) as excinfo:
+    with pytest.raises(ScopeDisconnectFailedError) as excinfo:
         sim_scope.disconnect()
 
     assert [(f.board, f.step) for f in excinfo.value.failures] == [
@@ -197,7 +197,7 @@ def test_session_shutdown_raises_it_and_a_second_call_completes(tmp_path):
     scope = session.scope
     scope._motion_driver.disconnect = MagicMock(side_effect=RuntimeError('port gone'))
 
-    with pytest.raises(ScopeDisconnectError) as excinfo:
+    with pytest.raises(ScopeDisconnectFailedError) as excinfo:
         session.shutdown()
 
     assert [(f.board, f.step) for f in excinfo.value.failures] == [
@@ -213,7 +213,7 @@ def _disconnect_then_fail(monkeypatch):
 
     def disconnect(self):
         real(self)
-        raise ScopeDisconnectError({(Board.CAMERA, DisconnectStep.DISCONNECT): None})
+        raise ScopeDisconnectFailedError({(Board.CAMERA, DisconnectStep.DISCONNECT): None})
 
     monkeypatch.setattr(Lumascope, 'disconnect', disconnect)
 
@@ -238,7 +238,7 @@ def test_a_failed_construction_keeps_its_fault_and_reports_the_disconnect(monkey
         ScopeSession.create(complete_settings(), simulate=True)
 
     assert excinfo.value is construction_error
-    assert [type(e) for e in reported] == [ScopeDisconnectError]
+    assert [type(e) for e in reported] == [ScopeDisconnectFailedError]
 
 
 def test_a_failed_bring_up_keeps_its_fault_and_reports_the_disconnect(monkeypatch, tmp_path):
@@ -251,7 +251,7 @@ def test_a_failed_bring_up_keeps_its_fault_and_reports_the_disconnect(monkeypatc
         ScopeSession.create(complete_settings(live_folder=str(tmp_path)), simulate=True)
 
     assert excinfo.value is configure_error
-    assert [type(e) for e in reported] == [ScopeDisconnectError]
+    assert [type(e) for e in reported] == [ScopeDisconnectFailedError]
 
 
 # parametrize-justified: each model is its own motor driver over its own simulated board
@@ -284,7 +284,7 @@ def test_each_failed_steps_traceback_is_logged_once(sim_scope, caplog):
     sim_scope._led_driver.leds_off = MagicMock(side_effect=RuntimeError('LED_OFF_MARKER'))
     sim_scope._motion_driver.disconnect = MagicMock(side_effect=RuntimeError('MOTOR_PORT_MARKER'))
 
-    with pytest.raises(ScopeDisconnectError) as excinfo:
+    with pytest.raises(ScopeDisconnectFailedError) as excinfo:
         sim_scope.disconnect()
     notifications.report_outcome(excinfo.value, solicited=False, category='Hardware')
 
@@ -300,5 +300,5 @@ def test_the_exit_hook_logs_the_disconnect_it_swallows(sim_scope, caplog):
     sim_scope._emergency_shutdown()
 
     [hooked] = [r for r in caplog.records if 'the disconnect did not complete' in r.getMessage()]
-    assert isinstance(hooked.exc_info[1], ScopeDisconnectError)
+    assert isinstance(hooked.exc_info[1], ScopeDisconnectFailedError)
     assert caplog.text.count('RuntimeError: EXIT_MARKER') == 1

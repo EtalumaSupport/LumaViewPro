@@ -20,7 +20,10 @@ quarto render docs/manual --to typst
 ```
 
 The PDF is written to `docs/manual/_book/LumaViewPro-Manual.pdf`, which git
-ignores. It is distributed as a separate download, not committed.
+ignores. It is never committed: the Windows release build renders it from the
+commit it builds and ships it in the install folder's `docs\`, with a
+LumaViewPro Manual shortcut on the desktop
+(`scripts/appBuild/config/manual_bundle.py`).
 
 ## Layout
 

@@ -129,7 +129,7 @@ def test_a_frame_with_its_own_index_is_written_by_position():
             'period': datetime.timedelta(minutes=1),
             'duration': datetime.timedelta(hours=1),
             'labware_id': '6 well microplate',
-            'capture_root': '',
+            'file_name_prefix': '',
             'tiling': '1x1',
         },
     )

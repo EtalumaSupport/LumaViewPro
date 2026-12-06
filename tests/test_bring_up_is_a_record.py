@@ -118,7 +118,7 @@ def _bring_up(monkeypatch, tmp_path, *, motor=None, led=None, camera=None, **set
 
 def _status(record, part):
     """``part``'s status, read from the record's ``parts``."""
-    (status,) = [status for status in record.parts if status.part == part]
+    (status,) = [status for status in record.parts if status.board == part]
     return status
 
 
@@ -316,7 +316,7 @@ class TestEachPartNamesItsCause:
             assert 'PermissionError' in camera.detail
             faults = _outcomes(centre_posts, OutcomeKind.FAULT)
             assert [(n.title, n.reason, n.category) for n in faults] == [
-                ('Port In Use', 'port_in_use', 'Camera')
+                ('Port in Use', 'port_in_use', 'Camera')
             ]
         finally:
             s.shutdown()
@@ -417,7 +417,7 @@ class TestASimulatedManualScope:
 
 class TestAClassicRefusedItsDriver:
     """A Classic's FX2 is the camera and the LED board: one failure, one
-    notice, the camera's with Repair's cause, never "No hardware detected"."""
+    notice, the camera's with Repair's cause, never "No Hardware Detected"."""
 
     def test_the_simulated_classic_is_told_by_the_camera_alone(self, tmp_path, centre_posts):
         s = ScopeSession.create(
@@ -944,4 +944,4 @@ class TestAFailedStartIsRecordedOnce:
         fn = find_def('lumaviewpro.py', '_fit', class_name='LumaViewProApp')
         source = ast.unparse(fn)
         assert 'no_hardware' not in source
-        assert 'No hardware detected' not in source
+        assert 'No Hardware Detected' not in source

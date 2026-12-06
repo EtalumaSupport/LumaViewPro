@@ -211,59 +211,31 @@ class ImageSettings(BoxLayout):
                 channel_control.ids['image_stats_stddev_id'].height = '30dp'
                 channel_control.ids['image_af_score_id'].height = '30dp'
 
-    def set_channel_exposure_ranges(self):
-        """Size each channel's exposure slider to the session's answer
-        (``channel_slider_maxima``), the one owner of exp_slider.max. With no
-        camera there is no maximum to show, and the camera controls are
-        disabled (set_camera_controls_support), so the slider keeps its own.
-        """
-        session = _app_ctx.ctx.session
-        for channel in common_utils.get_fluorescence_channels():
-            channel_control = self.channel_control_lookup(channel=channel)
-            channel_control.ids[
-                'exp_slider'
-            ].min = 1.0  # 1ms floor -- sub-ms never realistic for fluorescence
-            channel_control.ids['exp_slider'].step = 1.0  # Integer steps only
-
-        for channel in common_utils.get_luminescence_channels():
-            channel_control = self.channel_control_lookup(channel=channel)
-            channel_control.ids['exp_slider'].min = 1.0  # 1ms floor
-            channel_control.ids['exp_slider'].step = 1.0  # Integer steps only
-
-        for channel in common_utils.get_channels():
-            maximum = session.channel_slider_maxima(channel).exposure_ms
-            if maximum is not None:
-                self.channel_control_lookup(channel=channel).ids['exp_slider'].max = maximum
-
-    def set_channel_gain_ranges(self):
-        """Size each channel's gain slider to the connected camera's cap.
-
-        Parallel to set_channel_exposure_ranges. Pre-fix the gain slider
-        was hardcoded 0-48 dB in the kv regardless of camera -- that
-        let LS620 users drag past the usable range and black out the
-        image. The cap is the session's answer
-        (``channel_slider_maxima``), the camera's gain maximum now. With no
-        maximum known (no camera, or its range unread) the slider keeps its
-        own.
+    def set_channel_slider_spans(self):
+        """Size each channel's sliders to the session's answer
+        (``channel_sliders``), the one owner of their min, max and step; the
+        .kv values are placeholders until this runs. An end not known (no
+        camera, or its range unread; no LED board, or no LED for the
+        channel) leaves the slider's own: its controls are disabled or
+        hidden then (set_camera_controls_support,
+        set_channel_led_controller_support).
         """
         session = _app_ctx.ctx.session
         for channel in common_utils.get_channels():
-            maximum = session.channel_slider_maxima(channel).gain_db
-            if maximum is not None:
-                self.channel_control_lookup(channel=channel).ids['gain_slider'].max = maximum
-
-    def set_channel_illumination_ranges(self):
-        """Size each channel's illumination slider to the session's answer
-        (``channel_slider_maxima``), the one owner of ill_slider.max; the .kv
-        value is the placeholder until this runs. A scope with no LED board
-        has no maximum to show, and its illumination controls are hidden
-        (set_channel_led_controller_support), so the slider keeps its own.
-        """
-        session = _app_ctx.ctx.session
-        for channel in common_utils.get_channels():
-            maximum = session.channel_slider_maxima(channel).illumination_ma
-            if maximum is not None:
-                self.channel_control_lookup(channel=channel).ids['ill_slider'].max = maximum
+            sliders = session.channel_sliders(channel)
+            ids = self.channel_control_lookup(channel=channel).ids
+            for slider_id, span in (
+                ('exp_slider', sliders.exposure_ms),
+                ('gain_slider', sliders.gain_db),
+                ('ill_slider', sliders.illumination_ma),
+                ('video_duration_slider', sliders.video_duration_s),
+            ):
+                slider = ids[slider_id]
+                if span.max is not None:
+                    slider.max = span.max
+                if span.min is not None:
+                    slider.min = span.min
+                slider.step = span.step
 
     def set_channel_autogain_support(self):
         """Gate the Auto Gain/Exp control on the camera's hardware auto-gain.
@@ -272,7 +244,7 @@ class ImageSettings(BoxLayout):
         driver.auto_gain), which CameraAPI refuses on a camera without it
         (IDS U3-34Lx, FX2 LS620), so there the control is hidden. Auto-gain
         and auto-exposure come together on every shipped camera. Parallel to
-        set_channel_gain_ranges: runs at every capability-sync point (connect /
+        set_channel_slider_spans: runs at every capability-sync point (connect /
         scope-change). The per-channel static rule (Lumi has no autogain) is
         preserved -- this only drives the orthogonal camera_autogain_support
         gate, AND-ed with autogain_support in the kv. The answer is the
@@ -339,11 +311,9 @@ class ImageSettings(BoxLayout):
         for channel_control in channel_controls:
             channel_control._initializing = True
         try:
-            self.set_channel_exposure_ranges()
-            self.set_channel_gain_ranges()
+            self.set_channel_slider_spans()
             self.set_channel_led_controller_support()
             self.set_camera_controls_support()
-            self.set_channel_illumination_ranges()
             self.set_channel_autogain_support()
         finally:
             for channel_control, was in zip(channel_controls, were_initializing, strict=True):

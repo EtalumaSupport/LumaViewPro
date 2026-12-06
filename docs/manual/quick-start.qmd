@@ -9,8 +9,8 @@ manual that tells the rest.
    [Etaluma downloads page](https://etaluma.com/products/downloads/), or,
    without internet, take it from the USB stick in the box.
 2. Open the zip file and run the setup program. It installs LumaViewPro and
-   the camera drivers, and puts a LumaViewPro shortcut on the desktop
-   (@sec-download).
+   the camera drivers, and puts a LumaViewPro shortcut and a LumaViewPro
+   Manual shortcut on the desktop (@sec-download).
 
 ## Connect and start {#sec-qs-connect}
 

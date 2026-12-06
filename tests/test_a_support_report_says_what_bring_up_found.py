@@ -40,7 +40,7 @@ def test_the_logs_zip_carries_the_bring_up_record(session, tmp_path):
     saved = session.make_logs_zip(output_dir=tmp_path / 'out')
     body = _read(saved.path, 'bring_up.json')
     record = session.bring_up_record
-    assert [part['part'] for part in body['parts']] == [part.part for part in record.parts]
+    assert [part['board'] for part in body['parts']] == [part.board for part in record.parts]
     assert [part['up'] for part in body['parts']] == [part.up for part in record.parts]
 
 
@@ -57,7 +57,7 @@ def test_a_part_that_did_not_come_up_is_in_the_zip_with_its_reason(monkeypatch, 
         session.shutdown()
         session.scope.disconnect()
     motor = next(
-        part for part in _read(saved.path, 'bring_up.json')['parts'] if part['part'] == Board.MOTOR
+        part for part in _read(saved.path, 'bring_up.json')['parts'] if part['board'] == Board.MOTOR
     )
     assert (motor['up'], motor['reason'], motor['reason_words']) == (
         False,

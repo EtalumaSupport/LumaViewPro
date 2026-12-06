@@ -204,7 +204,7 @@ def no_post_run_builds() -> MagicMock:
                 'message': 'Nothing was built.',
                 'degraded': False,
                 'nothing_to_combine': False,
-                'output_root': '',
+                'output_folder': '',
                 'accounting_note': '',
                 'artifact_paths': [],
             }

@@ -8,6 +8,7 @@ re-exports everything for existing callers.
 """
 
 import datetime
+import decimal
 import logging
 import time
 import typing
@@ -211,6 +212,22 @@ class CommitInput(TextInput):
 
     def on_commit(self) -> None:
         """The person's entry, bound in the kv; one call per entry."""
+
+
+def slider_value(slider) -> float:
+    """The value a slider is at, as its step states it.
+
+    Kivy snaps a drag onto the step in binary floats, so a 0.1 step lands
+    on 2.5000000000000004; the step's own decimal places read it back as
+    2.5. A whole-number step answers an int, and a step of 0, Kivy's
+    unstepped slider, the value as it is.
+    """
+    if not slider.step:
+        return slider.value
+    places = -decimal.Decimal(repr(float(slider.step))).normalize().as_tuple().exponent
+    if places <= 0:
+        return round(slider.value)
+    return round(slider.value, places)
 
 
 def show_on_slider(slider, value: float) -> None:

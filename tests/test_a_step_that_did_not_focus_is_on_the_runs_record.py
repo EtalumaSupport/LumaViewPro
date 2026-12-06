@@ -94,7 +94,7 @@ def test_a_step_that_did_not_focus_in_every_scan_is_one_step(tmp_path, every_sco
             'period': period,
             'duration': period * 2,
             'labware_id': '6 well microplate',
-            'capture_root': '',
+            'file_name_prefix': '',
             'tiling': '1x1',
         },
     )

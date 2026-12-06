@@ -352,7 +352,7 @@ class TestTheStartupLoad:
 
 
 class TestCaptureRoot:
-    """The capture root's field is an edit the API may refuse, shown once like any other."""
+    """The file name prefix's field is an edit the API may refuse, shown once like any other."""
 
     @pytest.fixture
     def held(self, tmp_path, monkeypatch):
@@ -374,12 +374,12 @@ class TestCaptureRoot:
         self, held, centre_posts
     ):
         protocol = held.create_empty_protocol()
-        kept = protocol.capture_root
+        kept = protocol.file_name_prefix
         panel = _Panel(protocol)
         panel.ids['capture_root'].text = 'typed'
 
         panel.update_capture_root('typed')
 
         assert [n.title for n in centre_posts] == ['Under Remote Control']
-        assert protocol.capture_root == kept
+        assert protocol.file_name_prefix == kept
         assert panel.ids['capture_root'].text == kept, 'the field shows the root the protocol kept'

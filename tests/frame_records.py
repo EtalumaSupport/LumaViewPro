@@ -47,7 +47,7 @@ def frame_record(**overrides) -> FrameRecord:
         'saturated_fraction': None,
         'dark': None,
         'held_channel': None,
-        'auto_gain': None,
+        'auto_gain_convergence': None,
     }
     fields.update(overrides)
     if isinstance(fields['captured_at'], datetime.datetime):

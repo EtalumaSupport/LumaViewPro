@@ -132,7 +132,7 @@ def test_a_stitch_names_the_composites_it_left_out_and_the_route_to_them(session
 
     assert len(stitched.artifact_paths) == 2
     assert stitched.excluded_inputs == (
-        ExcludedInput(kind=PostProcessingOperation.COMPOSITE, count=4),
+        ExcludedInput(operation=PostProcessingOperation.COMPOSITE, count=4),
     )
     assert '4 composite file(s)' in stitched.message
     assert 'Composite builds them from the stitched channels' in stitched.message
@@ -164,7 +164,7 @@ def test_a_restitch_leaves_out_only_what_is_not_its_own(session, run_folder):
     restitched = session.post_processing.stitch(run_folder)
 
     assert restitched.excluded_inputs == (
-        ExcludedInput(kind=PostProcessingOperation.COMPOSITE, count=4),
+        ExcludedInput(operation=PostProcessingOperation.COMPOSITE, count=4),
     )
 
 
@@ -196,7 +196,7 @@ def test_a_build_with_a_failed_group_still_names_what_it_left_out(session, run_f
         session.post_processing.stitch(run_folder)
 
     assert failed.value.excluded_inputs == (
-        ExcludedInput(kind=PostProcessingOperation.COMPOSITE, count=4),
+        ExcludedInput(operation=PostProcessingOperation.COMPOSITE, count=4),
     )
     assert '4 composite file(s)' in str(failed.value)
 

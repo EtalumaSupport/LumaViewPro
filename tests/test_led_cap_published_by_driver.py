@@ -89,8 +89,8 @@ def _calls_in(fn_node) -> set[str]:
     return names
 
 
-def _ill_slider_max_writes_in(fn_node) -> int:
-    """Assignments whose target ends in ``.max`` on an ``ill_slider`` lookup."""
+def _slider_max_writes_in(fn_node) -> int:
+    """Assignments whose target ends in ``.max`` on a slider."""
     hits = 0
     for node in ast.walk(fn_node):
         if isinstance(node, ast.Assign):
@@ -98,7 +98,7 @@ def _ill_slider_max_writes_in(fn_node) -> int:
                 if (
                     isinstance(target, ast.Attribute)
                     and target.attr == 'max'
-                    and 'ill_slider' in ast.unparse(target.value)
+                    and 'slider' in ast.unparse(target.value)
                 ):
                     hits += 1
     return hits
@@ -107,12 +107,12 @@ def _ill_slider_max_writes_in(fn_node) -> int:
 def test_the_capability_grouping_owns_the_slider_bound():
     grouping = find_def('ui/image_settings.py', 'sync_camera_capability_ranges', 'ImageSettings')
     assert grouping is not None
-    assert 'self.set_channel_illumination_ranges' in _calls_in(grouping)
+    assert 'self.set_channel_slider_spans' in _calls_in(grouping)
 
-    setter = find_def('ui/image_settings.py', 'set_channel_illumination_ranges', 'ImageSettings')
+    setter = find_def('ui/image_settings.py', 'set_channel_slider_spans', 'ImageSettings')
     assert setter is not None
-    assert _ill_slider_max_writes_in(setter) == 1
-    assert 'session.channel_slider_maxima' in _calls_in(setter)
+    assert _slider_max_writes_in(setter) == 1
+    assert 'session.channel_sliders' in _calls_in(setter)
 
 
 def test_nothing_else_in_the_panel_writes_the_slider_bound():
@@ -120,9 +120,9 @@ def test_nothing_else_in_the_panel_writes_the_slider_bound():
     writers = [
         node.name
         for node in ast.walk(tree)
-        if isinstance(node, ast.FunctionDef) and _ill_slider_max_writes_in(node)
+        if isinstance(node, ast.FunctionDef) and _slider_max_writes_in(node)
     ]
-    assert writers == ['set_channel_illumination_ranges'], writers
+    assert writers == ['set_channel_slider_spans'], writers
 
 
 def test_the_text_box_carries_no_bound_of_its_own():

@@ -258,7 +258,7 @@ def test_the_post_run_build_announces_then_answers_under_one_key(
         'status': True,
         'message': 'Success.',
         'nothing_to_combine': False,
-        'output_root': str(tmp_path),
+        'output_folder': str(tmp_path),
         'artifact_paths': [],
         'accounting_note': '',
     }
@@ -351,7 +351,7 @@ def test_the_stitcher_plugin_answers_a_typed_failure_in_its_words_with_its_outpu
         operation='Stitch',
         missing='1 of 2 stitch group(s) failed (A1: bad tile).',
         produced_paths=[str(tmp_path / 'B1.tiff')],
-        output_root=str(tmp_path),
+        output_folder=str(tmp_path),
     )
 
     post_processing = MagicMock()

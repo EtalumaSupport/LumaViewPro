@@ -210,7 +210,7 @@ def test_auto_gain_capture_locks_and_passes_the_gate():
     imaging, camera, cam = _build(ae_lands_on_ms=62.003)
     _arm(camera, AG_SETTINGS_FLUORESCENCE, resume_after_capture=False)
     record = imaging._capture_still_impl(member='capture_still', timeout_s=1.0).record
-    assert record.auto_gain is AutoGainConvergence.CONVERGED
+    assert record.auto_gain_convergence is AutoGainConvergence.CONVERGED
     assert (record.exposure_ms, record.exposure_source) == (62.003, SettingSource.FRAME)
     assert imaging._frame_validity.target('exposure') == 62003.0
     assert cam._auto_gain_enabled is False
@@ -224,7 +224,7 @@ def test_auto_gain_capture_reports_maxed_and_saves(caplog):
     caplog.clear()
     _arm(camera, AG_SETTINGS_FLUORESCENCE, resume_after_capture=False)
     record = imaging._capture_still_impl(member='capture_still', timeout_s=1.0).record
-    assert record.auto_gain is AutoGainConvergence.AT_MAXIMUM
+    assert record.auto_gain_convergence is AutoGainConvergence.AT_MAXIMUM
     assert record.exposure_ms == 200.0
     lock_lines = [
         m for m in _logged(caplog, logging.INFO) if '[AG CONVERGE] locked: state=AT_MAXIMUM' in m
@@ -239,7 +239,7 @@ def test_auto_gain_capture_reports_at_minimum_below_class_floor():
     imaging, camera, _cam = _build(ae_lands_on_ms=0.4)
     _arm(camera, AG_SETTINGS_FLUORESCENCE, resume_after_capture=False)
     record = imaging._capture_still_impl(member='capture_still', timeout_s=1.0).record
-    assert record.auto_gain is AutoGainConvergence.AT_MINIMUM
+    assert record.auto_gain_convergence is AutoGainConvergence.AT_MINIMUM
     assert record.exposure_ms == 0.4
     assert imaging._frame_validity.target('exposure') == 400.0
 
@@ -277,7 +277,7 @@ def test_a_lock_is_at_a_limit_only_when_exposure_and_gain_both_are():
     """The camera's loop moves exposure and gain, so an exposure at its
     ceiling with gain short of its limit is a converged lock, and the
     limit states are the pair at one end of both (#876: four of five
-    "Exposure at the maximum" notices fired at 200 ms and 10.5 dB of 20)."""
+    "Exposure at the Maximum" notices fired at 200 ms and 10.5 dB of 20)."""
     wrong = []
     for settings, exposure_ms, gain_db, state in _LOCK_STATES:
         _imaging, camera, cam = _build(ae_lands_on_ms=exposure_ms, gain_lands_on_db=gain_db)

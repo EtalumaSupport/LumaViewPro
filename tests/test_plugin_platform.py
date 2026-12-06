@@ -22,6 +22,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+import lumascope
 from _lumascope.modules.api_surface import IN_PROCESS, mark_of
 from _lumascope.modules.exceptions import (
     ArgumentRefusedError,
@@ -169,6 +170,16 @@ def test_ui_register_duplicate_name_raises(harness_ctx):
         RefusalCause.REQUEST,
         'name_taken',
     )
+
+
+def test_a_registration_refusal_is_caught_as_a_plugin_outcome(harness_ctx):
+    # A plugin catches its subject by the published name, as `except
+    # lumascope.ConfigError` catches every configuration outcome.
+    spec = _make_spec(name='dup')
+    harness_ctx.plugins.ui.register(spec, 'left_sidebar.accordion', lambda: None)
+    with pytest.raises(lumascope.PluginError) as exc:
+        harness_ctx.plugins.ui.register(spec, 'left_sidebar.accordion', lambda: None)
+    assert exc.value.reason == 'name_taken'
 
 
 def test_ui_health_after_register(harness_ctx):

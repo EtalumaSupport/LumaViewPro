@@ -185,7 +185,7 @@ def test_a_provisional_session_keeps_its_writes_unsaved_and_says_so_once(
     session.shutdown()
 
     assert not (tmp_path / 'current.json').exists()
-    told = [n for n in heard if n.title == 'Settings not saved']
+    told = [n for n in heard if n.title == 'Settings Not Saved']
     assert [n.reason for n in told] == ['settings_provisional']
     # The file may have been read and held a value this version cannot use,
     # so the words say what is true of both: it could not be used.
@@ -204,5 +204,5 @@ def test_a_scope_with_no_hardware_keeps_its_writes_unsaved_and_says_so_once(
     saving_session.shutdown()
 
     assert not (tmp_path / 'current.json').exists()
-    told = [n for n in heard if n.title == 'Settings not saved']
+    told = [n for n in heard if n.title == 'Settings Not Saved']
     assert [n.reason for n in told] == ['settings_unmeasured']

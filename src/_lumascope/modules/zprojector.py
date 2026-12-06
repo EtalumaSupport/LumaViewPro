@@ -97,7 +97,7 @@ class ZProjector(ProtocolPostProcessor):
             )
         )
 
-        prefix = self._prepend_capture_root(name, kwargs)
+        prefix = self._prepend_file_name_prefix(name, kwargs)
         return f'{prefix}{image_utils.derived_file_suffix(output_format)}'
 
     def _filter_ignored_types(self, df: pd.DataFrame) -> pd.DataFrame:

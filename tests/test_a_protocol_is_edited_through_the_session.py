@@ -1,7 +1,7 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
 """Every edit of a protocol a caller makes is a Session member taking the protocol.
 
-The protocol panel set the schedule and the capture root through the
+The protocol panel set the schedule and the file name prefix through the
 ``Protocol`` object's own writers, and a REST caller changed a step's
 autofocus the same way: a second GUI or a script had to know the data
 object's writers to do what the panel does. Each edit is now a member of
@@ -42,9 +42,9 @@ def test_the_schedule_is_set_and_an_unrunnable_one_refused_leaving_it(session):
 def test_the_capture_root_is_kept_as_given(session):
     protocol = session.create_empty_protocol()
 
-    session.set_protocol_capture_root(protocol, 'plate 7')
+    session.set_protocol_file_name_prefix(protocol, 'plate 7')
 
-    assert protocol.capture_root == 'plate 7'
+    assert protocol.file_name_prefix == 'plate 7'
 
 
 def test_one_steps_autofocus_or_every_steps_is_set(session):

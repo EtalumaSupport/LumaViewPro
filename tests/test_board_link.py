@@ -8,6 +8,7 @@ wrote.
 """
 
 import re
+import time
 
 import pytest
 
@@ -169,6 +170,22 @@ def test_a_request_cut_short_does_nothing_and_the_next_gets_its_own_reply(wired)
     reply = link.ask('INFO', timeout_s=_PATIENCE_S)
     assert reply.data == ('HEAP INFO REPL',)
     assert reply.values.startswith('board=')
+
+
+@pytest.mark.firmware_tier
+def test_a_request_cut_short_is_dropped_once_no_byte_has_come_for_its_silence(wired):
+    """The board's clock runs while the board waits for input, in the
+    simulator's instant timing as on a board: a piece of a request that no
+    byte follows for longer than the board's 200 ms is gone when a line ending
+    comes, so the first line the board writes is the next request's."""
+    _link, _board, port, _ = wired
+    port.timeout = _PATIENCE_S
+    port.write(b'>HEAP 99')
+    # The silence's lower bound, never a wait a pass depends on: a slower
+    # host only lengthens it.
+    time.sleep(0.4)
+    port.write(b'\n>INFO#aa\n')
+    assert port.readline() == b'+ HEAP INFO REPL\n'
 
 
 @pytest.mark.firmware_tier

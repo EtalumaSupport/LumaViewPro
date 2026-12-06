@@ -18,7 +18,7 @@ import os
 
 import pytest
 
-from _lumascope.modules.exceptions import LiveFolderPathRefusedError
+from _lumascope.modules.exceptions import PathRefusedError
 from _lumascope.modules.scope_session import EntryKind, LiveFolderEntry, ScopeSession
 from tests.settings_fixtures import complete_settings
 
@@ -89,7 +89,7 @@ def test_a_live_folder_given_through_a_link_names_entries_the_same(tmp_path, liv
 
 @pytest.mark.parametrize('name', ['..', '../x', '/etc', ''])
 def test_a_name_outside_the_live_folder_is_refused(session, name):
-    with pytest.raises(LiveFolderPathRefusedError) as refused:
+    with pytest.raises(PathRefusedError) as refused:
         session.live_folder_listing(name)
     assert refused.value.reason == 'outside_live_folder'
 
@@ -98,7 +98,7 @@ def test_a_name_outside_the_live_folder_is_refused(session, name):
     ('name', 'reason'), [('plate.tsv', 'not_a_folder'), ('no_such_folder', 'path_not_found')]
 )
 def test_a_name_that_is_not_a_folder_is_refused_by_what_is_there(session, name, reason):
-    with pytest.raises(LiveFolderPathRefusedError) as refused:
+    with pytest.raises(PathRefusedError) as refused:
         session.live_folder_listing(name)
     assert refused.value.reason == reason
     assert refused.value.name == name

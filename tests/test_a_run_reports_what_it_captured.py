@@ -481,7 +481,7 @@ def _shown(posts, start, title):
     return [n.message for n in posts[start:] if n.shown and n.title == title]
 
 
-DETAILS_NOT_SAVED = 'Recording details not saved'
+DETAILS_NOT_SAVED = 'Recording Details Not Saved'
 
 
 class TestALostDetailsFileIsToldAtTheRunsEnd:

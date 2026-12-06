@@ -91,6 +91,13 @@ from licence_bundle import bundled_distributions
 _fx2_datas, binaries = fx2_bundle_entries(SPECPATH)
 datas += _fx2_datas
 
+# The user manual, rendered from this clone into docs/, where the installer's
+# desktop shortcut opens it; the build is refused when it cannot render
+# (manual_bundle.py).
+from manual_bundle import manual_bundle_entries
+
+datas += manual_bundle_entries(SPECPATH)
+
 # The build ID lives in its own file, never in version.txt. version.txt
 # line 1 names the user's Documents data folder and is stamped into the
 # TIFF Software tag of every saved image, so a diagnostic writer sharing

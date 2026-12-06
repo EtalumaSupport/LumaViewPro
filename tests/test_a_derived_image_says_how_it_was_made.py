@@ -211,7 +211,7 @@ def test_a_projection_takes_the_slices_and_names_the_stitched_mosaics_with_the_r
 
     assert _names(projected.artifact_paths, 'Stitched-ZProject') == []
     assert len(_names(projected.artifact_paths, 'ZProject')) == len(_TILES) * 2
-    assert [(left.kind, left.count) for left in projected.excluded_inputs] == [
+    assert [(left.operation, left.count) for left in projected.excluded_inputs] == [
         (PostProcessingOperation.STITCH, mosaics)
     ]
     assert 'Stitch then stitches the projections' in projected.message
@@ -249,7 +249,7 @@ def test_a_stitched_projection_is_a_projection_already_made(session, run_folder)
     again = session.post_processing.zproject(run_folder, method='Sum')
 
     assert len(again.artifact_paths) == 0
-    assert [(left.kind, left.count) for left in again.excluded_inputs] == [
+    assert [(left.operation, left.count) for left in again.excluded_inputs] == [
         (PostProcessingOperation.STITCH, len(slice_mosaics))
     ]
 

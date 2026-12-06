@@ -885,14 +885,14 @@ class VideoConfig:
     'z_slice',
     'custom_step',
     'tile_group_id',
-    'z_stack_group_id',
+    'zstack_group_id',
     'acquire',
     'video_config',
     'auto_named',
     'label',
     'channel_group_id',
     'turret_slot',
-    'z_stack_offset_um',
+    'zstack_offset_um',
 )
 @dataclasses.dataclass(frozen=True)
 class StepRecord:
@@ -920,7 +920,7 @@ class StepRecord:
         custom_step: The step was made at a position of the caller's, not
             at a well of the plate.
         tile_group_id: The tile grid the step is one tile of; None for none.
-        z_stack_group_id: The z-stack the step is one slice of; None for
+        zstack_group_id: The z-stack the step is one slice of; None for
             none.
         acquire: What the step captures.
         video_config: What the step records as video; None where the step
@@ -930,7 +930,7 @@ class StepRecord:
         channel_group_id: The steps captured together as one composite
             share it; None for a step recorded before groups were.
         turret_slot: The turret slot the step uses; None for none.
-        z_stack_offset_um: The slice's distance in um from its channel's
+        zstack_offset_um: The slice's distance in um from its channel's
             reference slice in its z-stack, the slice built at the focus
             the stack was built around; 0 for a step in no z-stack.
     """
@@ -953,14 +953,14 @@ class StepRecord:
     z_slice: int | None
     custom_step: bool
     tile_group_id: int | None
-    z_stack_group_id: int | None
+    zstack_group_id: int | None
     acquire: AcquireMode
     video_config: VideoConfig | None
     auto_named: bool
     label: str
     channel_group_id: int | None
     turret_slot: int | None
-    z_stack_offset_um: float
+    zstack_offset_um: float
 
 
 # Each steps-table column with the step record's field for it: the one place
@@ -984,14 +984,14 @@ _STEP_FIELDS = {
     'Z-Slice': 'z_slice',
     'Custom Step': 'custom_step',
     'Tile Group ID': 'tile_group_id',
-    'Z-Stack Group ID': 'z_stack_group_id',
+    'Z-Stack Group ID': 'zstack_group_id',
     'Acquire': 'acquire',
     'Video Config': 'video_config',
     'Auto_Named': 'auto_named',
     'Label': 'label',
     'Channel Group ID': 'channel_group_id',
     'Turret Slot': 'turret_slot',
-    'Z-Stack Offset': 'z_stack_offset_um',
+    'Z-Stack Offset': 'zstack_offset_um',
 }
 
 # The columns whose -1 says the step has none, answered as None.
@@ -1824,25 +1824,27 @@ class Protocol:
 
     @api
     @property
-    def capture_root(self) -> str:
-        """The capture root as it was typed or loaded.
+    def file_name_prefix(self) -> str:
+        """The prefix a run's saved file names begin with, as it was typed or loaded.
+
+        The protocol file holds it in its ``Capture Root`` row.
 
         Raises:
             Nothing.
         """
-        return self._config.get('capture_root', '')
+        return self._config.get('file_name_prefix', '')
 
     def capture_prefix(self) -> str:
-        """The capture root as the prefix of a saved file's name.
+        """The file name prefix made safe for a saved file's name.
 
         The one derivation, read by the image writer and by post-processing:
         two derivations named the images ``exp202610_A1_BF`` and looked for
-        ``exp/2026:10_A1_BF``. Empty when there is no root.
+        ``exp/2026:10_A1_BF``. Empty when there is no prefix.
 
         Raises:
             Nothing.
         """
-        return self.sanitize_step_name(self.capture_root or '')
+        return self.sanitize_step_name(self.file_name_prefix or '')
 
     @api
     @property
@@ -1952,8 +1954,8 @@ class Protocol:
         csvwriter.writerow(
             [
                 'Capture Root',
-                self.capture_root
-                if self.capture_root is not None or self.capture_root != ''
+                self.file_name_prefix
+                if self.file_name_prefix is not None or self.file_name_prefix != ''
                 else '',
             ]
         )
@@ -2107,7 +2109,7 @@ class Protocol:
             (``record_saved``).
 
         Raises:
-            LiveFolderPathRefusedError: ``'not_a_file'``, a folder is at
+            PathRefusedError: ``'not_a_file'``, a folder is at
                 ``file_path``; ``'wrong_extension'``, its name does not end
                 in ``.tsv`` (in any case), which is not added; ``'not_a_folder'``,
                 a file is where its folder would be. Nothing is written.
@@ -3029,13 +3031,13 @@ class Protocol:
             ]
         return count
 
-    def modify_capture_root(self, capture_root: str) -> None:
-        """Set the capture root, which prefixes the run's saved file names (``capture_prefix``).
+    def modify_file_name_prefix(self, prefix: str) -> None:
+        """Set the prefix the run's saved file names begin with (``capture_prefix``).
 
         Raises:
             Nothing.
         """
-        self._config['capture_root'] = capture_root
+        self._config['file_name_prefix'] = prefix
 
     def _render_step_names(self) -> None:
         """Render every step's derived Name from its structured columns."""
@@ -3779,7 +3781,7 @@ class Protocol:
             'positions': positions,
             'labware_id': labware_id,
             'custom_step_count': 0,
-            'capture_root': '',
+            'file_name_prefix': '',
         }
 
         if positions is not None:
@@ -4340,10 +4342,10 @@ class Protocol:
                     # The shipped data/new_default_protocol.tsv writes
                     # "Capture Root" as a single-cell row (no tab + value),
                     # so next_row[1] raises IndexError. Treat a missing or
-                    # empty value column as the empty-capture-root default.
-                    config['capture_root'] = next_row[1] if len(next_row) > 1 else ''
+                    # empty value column as the empty-prefix default.
+                    config['file_name_prefix'] = next_row[1] if len(next_row) > 1 else ''
                 else:
-                    config['capture_root'] = ''
+                    config['file_name_prefix'] = ''
             except StopIteration:
                 raise ProtocolFormatError('Protocol file is incomplete.', file=file_path) from None
 
@@ -4353,7 +4355,7 @@ class Protocol:
             # blank row or at the 'Steps' marker. Its rows are typed into
             # records once the channel names are read as the unit's.
             block_rows = None
-            if next_row[0] != 'Steps':  # Check to ensure compatibility with no capture_root field
+            if next_row[0] != 'Steps':  # Check to ensure compatibility with no Capture Root row
                 found_steps = False
                 try:
                     while not found_steps:

@@ -147,7 +147,7 @@ def _build_real_protocol(rows, period_min=1.0, duration_hrs=1.0):
         'period': datetime.timedelta(minutes=period_min),
         'duration': datetime.timedelta(hours=duration_hrs),
         'labware_id': '6 well microplate',
-        'capture_root': '',
+        'file_name_prefix': '',
         'tiling': '1x1',
     }
     return protocol_of(config=config)
@@ -1082,8 +1082,8 @@ class TestARunThatFailsValidationIsRefusedWithItsErrors:
 
     def test_it_is_titled_for_the_person_and_nothing_starts(self):
         runner, protocol, refusal = self._refused_with(['step 1: X position outside axis limits'])
-        assert refusal.title == 'Validation failed', (
-            f"the refusal's title must be 'Validation failed'; got {refusal.title!r}"
+        assert refusal.title == 'Validation Failed', (
+            f"the refusal's title must be 'Validation Failed'; got {refusal.title!r}"
         )
         assert not protocol.copy_for_execution.called, (
             'run must abort at validation, before snapshotting the protocol'

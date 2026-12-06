@@ -173,7 +173,7 @@ class LightTiming(enum.StrEnum):
 
 
 @api_fields(
-    'auto_gain',
+    'auto_gain_convergence',
     'black_level',
     'binning_size',
     'camera_model',
@@ -244,7 +244,7 @@ class FrameRecord:
             a recorded frame, which is never judged.
         saturated_fraction: The fraction of the frame's pixels at or near
             full scale, measured when the
-            capture asked for the check (``all_ones_check``); for a summed
+            capture asked for the check (``measure_saturation``); for a summed
             capture, its most saturated frame. None when it did not ask.
         dark: True when the frame was kept with no pixel above the dark
             floor while illumination was commanded on, after the capture
@@ -256,7 +256,7 @@ class FrameRecord:
             channel's, after a raw camera write or with the settings a run's
             step wrote. The frame's own exposure and gain are the fields
             above either way.
-        auto_gain: Where the standing auto-gain arm landed when the capture
+        auto_gain_convergence: Where the standing auto-gain arm landed when the capture
             locked it (``AutoGainConvergence``); None when no arm stood.
             The lock's exposure and gain are ``exposure_ms`` and ``gain_db``.
     """
@@ -281,7 +281,7 @@ class FrameRecord:
     saturated_fraction: float | None
     dark: bool | None
     held_channel: str | None
-    auto_gain: AutoGainConvergence | None
+    auto_gain_convergence: AutoGainConvergence | None
 
     def __post_init__(self):
         # A setting is stated with where it came from, or not at all.
@@ -351,7 +351,7 @@ def grab_record(
     saturated_fraction: float | None,
     dark: bool | None,
     held_channel: str | None,
-    auto_gain: AutoGainConvergence | None,
+    auto_gain_convergence: AutoGainConvergence | None,
 ) -> FrameRecord:
     """The record of a still, built on the grab's lane beside the grab.
 
@@ -392,7 +392,7 @@ def grab_record(
         saturated_fraction=saturated_fraction,
         dark=dark,
         held_channel=held_channel,
-        auto_gain=auto_gain,
+        auto_gain_convergence=auto_gain_convergence,
     )
 
 
@@ -441,7 +441,7 @@ def delivered_frame_record(
         saturated_fraction=None,
         dark=None,
         held_channel=held_channel,
-        auto_gain=None,
+        auto_gain_convergence=None,
     )
 
 

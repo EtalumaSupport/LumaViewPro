@@ -302,7 +302,7 @@ def _protocol(scans):
             'period': _PERIOD,
             'duration': _PERIOD * scans,
             'labware_id': '6 well microplate',
-            'capture_root': '',
+            'file_name_prefix': '',
             'tiling': '1x1',
         },
     )

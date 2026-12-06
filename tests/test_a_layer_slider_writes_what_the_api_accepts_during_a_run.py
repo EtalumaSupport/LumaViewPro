@@ -27,11 +27,11 @@ from tests.settings_fixtures import as_channel_writes
 from ui.channel_control import ChannelControl
 from tests.stock_channels import LED0
 
-# Each handler, the widgets it reads, and the setting it writes.
+# Each handler, the widgets it reads, the setting it writes, and its slider's step.
 _HANDLERS = (
-    ('ill_slider', 'ill_text', 'illumination_ma', 200.0),
-    ('gain_slider', 'gain_text', 'gain_db', 6.0),
-    ('exp_slider', 'exp_text', 'exposure_ms', 40.0),
+    ('ill_slider', 'ill_text', 'illumination_ma', 200.0, 1.0),
+    ('gain_slider', 'gain_text', 'gain_db', 6.0, 0.1),
+    ('exp_slider', 'exp_text', 'exposure_ms', 40.0, 0.01),
 )
 
 
@@ -70,8 +70,10 @@ def _panel(monkeypatch, *, initializing, update_settings=None):
     panel.channel = LED0
     panel._initializing = initializing
     panel.ids = {}
-    for slider, text, _key, value in _HANDLERS:
-        panel.ids[slider] = SimpleNamespace(value=value, disabled=False, min=0.0, max=1000.0)
+    for slider, text, _key, value, step in _HANDLERS:
+        panel.ids[slider] = SimpleNamespace(
+            value=value, disabled=False, min=0.0, max=1000.0, step=step
+        )
         panel.ids[text] = SimpleNamespace(text='')
     return panel, writes
 
@@ -82,7 +84,7 @@ def test_a_slider_moved_while_a_run_holds_the_scope_writes_its_setting(monkeypat
     for handler, *_ in _HANDLERS:
         getattr(ChannelControl, handler)(panel)
 
-    assert writes == [(f'{LED0}.{key}', value) for *_, key, value in _HANDLERS]
+    assert writes == [(f'{LED0}.{key}', value) for _, _, key, value, _ in _HANDLERS]
 
 
 def test_a_display_of_a_step_during_a_run_writes_no_setting(monkeypatch):
@@ -118,7 +120,8 @@ def test_a_refused_slider_write_shows_the_stored_value_again(monkeypatch, centre
         run_reported(call, redraw, label)
 
     shown = {
-        key: (panel.ids[slider].value, panel.ids[text].text) for slider, text, key, _ in _HANDLERS
+        key: (panel.ids[slider].value, panel.ids[text].text)
+        for slider, text, key, _, _ in _HANDLERS
     }
     assert shown == {key: (value, str(value)) for key, value in _STORED.items()}
     assert [post.title for post in centre_posts] == [UNDER_CONTROL_TITLE] * len(_HANDLERS)

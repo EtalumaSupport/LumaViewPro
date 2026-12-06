@@ -14,7 +14,7 @@ from unittest.mock import MagicMock
 
 import uvicorn
 
-from _lumascope.modules.exceptions import ScopeDisconnectError
+from _lumascope.modules.exceptions import ScopeDisconnectFailedError
 from tests.settings_fixtures import complete_settings, installation_of_its_own
 
 
@@ -51,7 +51,7 @@ def test_a_close_that_failed_is_reported_once_with_its_traceback(
                 threading.Event().wait(0.01)
             try:
                 server.close()
-            except ScopeDisconnectError:
+            except ScopeDisconnectFailedError:
                 pass  # the launcher's to report
 
         threading.Thread(target=close_once_serving, daemon=True).start()
@@ -68,7 +68,9 @@ def test_a_close_that_failed_is_reported_once_with_its_traceback(
 
     assert exited == 1
     reported = [
-        r for r in caplog.records if r.exc_info and isinstance(r.exc_info[1], ScopeDisconnectError)
+        r
+        for r in caplog.records
+        if r.exc_info and isinstance(r.exc_info[1], ScopeDisconnectFailedError)
     ]
     assert len(reported) == 1
     assert caplog.text.count('RuntimeError: CLOSE_MARKER') == 1

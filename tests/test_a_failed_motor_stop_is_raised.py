@@ -18,7 +18,7 @@ from _lumascope.drivers.exceptions import BoardNoReplyError
 from _lumascope.modules.exceptions import (
     DisconnectStep,
     MotorStopFailedError,
-    ScopeDisconnectError,
+    ScopeDisconnectFailedError,
 )
 from _lumascope.modules.scope_parts import Board
 from _lumascope.modules.axes import AxisState
@@ -74,7 +74,7 @@ def test_a_defect_in_the_stop_leaves_as_itself_and_moves_the_generation(scope, m
 def test_disconnect_raises_a_failed_stop_after_finishing(scope, centre_posts, monkeypatch):
     _stop_fails(scope, monkeypatch)
 
-    with pytest.raises(ScopeDisconnectError) as excinfo:
+    with pytest.raises(ScopeDisconnectFailedError) as excinfo:
         scope.disconnect()
 
     assert [(f.board, f.step) for f in excinfo.value.failures] == [

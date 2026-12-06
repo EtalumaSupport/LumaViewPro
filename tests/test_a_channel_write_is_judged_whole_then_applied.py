@@ -61,7 +61,7 @@ def _layers(*steps: dict, **rows: ChannelSettings) -> Protocol:
             'period': datetime.timedelta(minutes=1.0),
             'duration': datetime.timedelta(hours=1.0),
             'labware_id': _PLATE,
-            'capture_root': '',
+            'file_name_prefix': '',
             'tiling': '1x1',
             'channel_settings': rows,
         },

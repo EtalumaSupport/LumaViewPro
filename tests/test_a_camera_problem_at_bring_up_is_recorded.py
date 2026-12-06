@@ -72,7 +72,7 @@ def _create(
 
 
 def _camera_part(session):
-    (camera,) = [p for p in session.bring_up_record.parts if p.part == 'camera']
+    (camera,) = [p for p in session.bring_up_record.parts if p.board == 'camera']
     return camera
 
 
@@ -243,9 +243,9 @@ def test_a_camera_range_unread_at_bring_up_is_told_once_and_the_scope_comes_up()
         assert [(n.category, n.reason) for n in told] == [('Camera', 'camera_read_failed')]
         assert 'gain and exposure range could not be read' in told[0].message
 
-        maxima = session.channel_slider_maxima('BF')
-        assert (maxima.exposure_ms, maxima.gain_db) == (None, None)
-        assert maxima.illumination_ma == 50
+        sliders = session.channel_sliders('BF')
+        assert (sliders.exposure_ms.max, sliders.gain_db.max) == (None, None)
+        assert sliders.illumination_ma.max == 50
         assert session.capped_channels == ()
         with pytest.raises(CameraSettingRejected) as refused:
             session.show_channel('BF')
@@ -257,7 +257,7 @@ def test_a_camera_range_unread_at_bring_up_is_told_once_and_the_scope_comes_up()
         camera.set_binning(2)
 
         assert camera.known_setting_limits is not None
-        assert session.channel_slider_maxima('BF').gain_db == 48.0
+        assert session.channel_sliders('BF').gain_db.max == 48.0
         assert 'BF' in session.capped_channels
         session.show_channel('BF')
     finally:
@@ -311,7 +311,7 @@ def test_a_camera_not_on_the_bus_is_recorded_not_detected_and_told_once(microsco
 @pytest.mark.parametrize(
     ('microscope', 'motor_up', 'told'),
     [
-        ('LS620', False, [('Hardware', 'No hardware detected')]),
+        ('LS620', False, [('Hardware', 'No Hardware Detected')]),
         (
             'LS720',
             True,
@@ -328,7 +328,7 @@ def test_an_fx2_not_on_the_bus_takes_its_camera_and_led_board_and_is_told_as_a_r
     heard = []
     session = _create(heard, microscope=microscope, camera_present=False)
     try:
-        parts = {p.part: p for p in session.bring_up_record.parts}
+        parts = {p.board: p for p in session.bring_up_record.parts}
         assert {part: (parts[part].up, parts[part].reason) for part in ('camera', 'led')} == {
             'camera': (False, 'not_detected'),
             'led': (False, 'not_detected'),

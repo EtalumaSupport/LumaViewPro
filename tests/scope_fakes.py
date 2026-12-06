@@ -735,7 +735,7 @@ def answer_auto_gain_like_the_api(camera, *, has_auto_gain: bool = True) -> None
     camera.applied_auto_gain_for = CameraAPI.applied_auto_gain_for.__get__(camera)
 
 
-def identity_with_layers(keys, *, model=None, filterset=''):
+def identity_with_layers(keys, *, model=None, filterset=None):
     """A unit carrying the layers ``keys``, resolved by the real resolver.
 
     Each layer's row is the one the shipped catalogue's models state for it

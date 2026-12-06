@@ -21,7 +21,7 @@ import pytest
 
 from _lumascope.modules.live_work import SessionLifecycle
 import _lumascope.modules.scope_session as scope_session_module
-from _lumascope.modules.exceptions import ScopeDisconnectError
+from _lumascope.modules.exceptions import ScopeDisconnectFailedError
 from _lumascope.modules.scope_session import ScopeSession
 from _lumascope.modules.sequential_io_executor import IOTask
 from tests.log_capture import messages, records_of
@@ -126,7 +126,7 @@ class TestAFactoryBuiltScopeIsTornDown:
         scope = session.scope
         monkeypatch.setattr(scope.motion, '_stop', MagicMock(side_effect=RuntimeError('bus gone')))
         try:
-            with pytest.raises(ScopeDisconnectError) as excinfo:
+            with pytest.raises(ScopeDisconnectFailedError) as excinfo:
                 session.shutdown()
             assert isinstance(excinfo.value.__cause__, RuntimeError)
             assert session.live_work.lifecycle == SessionLifecycle.OPEN, (

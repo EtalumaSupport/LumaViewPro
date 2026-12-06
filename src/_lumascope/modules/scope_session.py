@@ -48,7 +48,7 @@ from _lumascope.modules import (
     wall_time,
     windows_update,
 )
-from _lumascope.modules.channel_record import ChannelSliderMaxima, refuse_unknown_channel
+from _lumascope.modules.channel_record import ChannelSliders, refuse_unknown_channel
 from _lumascope.modules.composition import COMPOSED_BY_CREATE, refuse_unless_composed
 from _lumascope.modules.activity_claim import (
     SCOPE_HOLDING_KINDS,
@@ -83,14 +83,14 @@ from _lumascope.modules.exceptions import (
     HomingFailedError,
     LaneCallStillRunningError,
     LiveFolderFileNotWrittenError,
-    LiveFolderPathRefusedError,
+    PathRefusedError,
     MissingPart,
     MoveStoppedError,
     ObjectiveUnknownError,
     ProtocolNotLoadedError,
     ProtocolRunRefusedError,
     RemedyName,
-    ScopeDisconnectError,
+    ScopeDisconnectFailedError,
     ScopeModelDeferredNotice,
     SessionClosingError,
     SettingRefusedError,
@@ -517,7 +517,7 @@ class ControlsLock:
 
 @api_fields(
     'live_work',
-    'lock',
+    'controls_lock',
     'control',
     'something_to_stop',
     'run_refused',
@@ -541,7 +541,7 @@ class Status:
     Attributes:
         live_work: Everything the session is still doing
             (``ScopeSession.live_work``).
-        lock: Which of a person's controls the Session locks, and why
+        controls_lock: Which of a person's controls the Session locks, and why
             (``ScopeSession.controls_lock``): its editing policy, not a
             refusal.
         control: The control session held, None when none is
@@ -578,7 +578,7 @@ class Status:
     """
 
     live_work: LiveWork
-    lock: ControlsLock
+    controls_lock: ControlsLock
     control: ControlSession | None
     something_to_stop: bool
     run_refused: ProtocolRunRefusedError | None
@@ -1689,7 +1689,7 @@ class ScopeSession:
         """
         at_edge = {
             'live_work': self.live_work,
-            'lock': self.controls_lock,
+            'controls_lock': self.controls_lock,
             'control': self._activity_claim.control,
             'something_to_stop': self.something_to_stop,
             'run_refused': self._sequenced_capture_runner.state_refusal(self._activity_claim),
@@ -2429,7 +2429,7 @@ class ScopeSession:
 
     @api(in_process=True)
     @staticmethod
-    def user_settings_file(source_path: FilePath) -> str:
+    def user_settings_file(source_path: FilePath) -> pathlib.Path:
         """The file the installation at ``source_path`` keeps its user configuration in.
 
         For a host that saves accepted writes, to pass to ``create``:
@@ -2445,7 +2445,7 @@ class ScopeSession:
         Raises:
             Nothing.
         """
-        return settings_init.current_json_path(source_path)
+        return pathlib.Path(settings_init.current_json_path(source_path))
 
     @staticmethod
     def _report_teardown_failure(teardown: typing.Callable[[], None]) -> None:
@@ -2460,7 +2460,7 @@ class ScopeSession:
 
         try:
             teardown()
-        except ScopeDisconnectError as e:
+        except ScopeDisconnectFailedError as e:
             notifications.report_outcome(e, solicited=False, category='Hardware')
 
     @classmethod
@@ -2738,18 +2738,18 @@ class ScopeSession:
         return colors
 
     @api(in_process=True, reads=True)
-    def channel_slider_maxima(self, channel: str) -> ChannelSliderMaxima:
-        """Where ``channel``'s manual exposure and illumination sliders stop.
+    def channel_sliders(self, channel: str) -> ChannelSliders:
+        """Where ``channel``'s manual sliders start and stop, and their steps.
 
-        Display hints for a control, never a bound: a typed value may exceed
-        either, up to the camera's or the LED board's limit; past it the
-        write sets the limit and tells it, ``'value_clamped'``. In-process
-        only: a wire client reads the bounds in
-        ``scope.camera.setting_limits`` and ``scope.capabilities.max_led_ma``.
+        Display hints for a control, never a bound: a typed value may lie
+        outside a span or off its step, up to the camera's or the LED
+        board's limit; past it the write sets the limit and tells it,
+        ``'value_clamped'``. In-process only: a wire client reads the bounds
+        in ``scope.camera.setting_limits`` and ``scope.capabilities.max_led_ma``.
         The illumination maximum is None for a channel with no LED on this
-        scope; the camera's maxima are None while its range is not known
-        (``CameraAPI.setting_limits`` raises), and the illumination maximum
-        is answered whatever the camera's.
+        scope; the camera's ends are None while its range is not known
+        (``CameraAPI.setting_limits`` raises), and the illumination and
+        video spans are answered whatever the camera's.
 
         Args:
             channel: The channel read.
@@ -2764,11 +2764,10 @@ class ScopeSession:
         limits = self.scope.camera.known_setting_limits
         record = self.scope.channel_identity.find(channel)
         lit = record is not None and bool(record.led_addresses)
-        return config_helpers.channel_slider_maxima(
+        return config_helpers.channel_sliders(
             channel,
-            exposure_cap_ms=None if limits is None else limits.max_exposure_ms,
+            camera_limits=limits,
             illumination_cap_ma=capabilities.max_led_ma if lit else None,
-            gain_limits=limits,
         )
 
     def get_auto_gain_settings(self) -> 'AutoGainSettings':
@@ -2850,7 +2849,7 @@ class ScopeSession:
             file_path: The protocol file (``.tsv``) to read.
 
         Raises:
-            LiveFolderPathRefusedError: ``'path_not_found'``, nothing is at
+            PathRefusedError: ``'path_not_found'``, nothing is at
                 ``file_path``; ``'not_a_file'``, a folder is.
             ProtocolNotLoadedError: The file is there and cannot be read.
             ProtocolFormatError: The file is not a protocol LumaViewPro can
@@ -3043,7 +3042,7 @@ class ScopeSession:
             The path written; a missing folder is made.
 
         Raises:
-            LiveFolderPathRefusedError: ``'not_a_file'``, a folder is at
+            PathRefusedError: ``'not_a_file'``, a folder is at
                 ``file_path``; ``'wrong_extension'``, its name does not end
                 in ``.tsv``; ``'not_a_folder'``, a file is where its folder
                 would be. Nothing is written.
@@ -3325,7 +3324,7 @@ class ScopeSession:
         *,
         force_to_8bit: bool = True,
         accept_dark: bool = False,
-        all_ones_check: bool = False,
+        measure_saturation: bool = False,
         timeout_s: float = 0.0,
         frames_summed: int = 1,
         sum_delay_s: float = 0.0,
@@ -3354,7 +3353,7 @@ class ScopeSession:
                 once, its record's ``dark`` None. False (the default) retries
                 such a frame until ``timeout_s`` and then keeps it, its
                 record's ``dark`` True.
-            all_ones_check: Measure the frame's saturation: a blown frame is
+            measure_saturation: Measure the frame's saturation: a blown frame is
                 grabbed again once and, blown again, kept; the record carries
                 the fraction either way. False leaves both None.
             timeout_s: Seconds each grab keeps taking frames for one that
@@ -3425,7 +3424,7 @@ class ScopeSession:
             channel,
             force_to_8bit=force_to_8bit,
             accept_dark=accept_dark,
-            all_ones_check=all_ones_check,
+            measure_saturation=measure_saturation,
             timeout_s=timeout_s,
             frames_summed=frames_summed,
             sum_delay_s=sum_delay_s,
@@ -3908,7 +3907,7 @@ class ScopeSession:
         Raises:
             ArgumentRefusedError: ``'channel_unknown'``, ``channel`` is not a
                 channel. Nothing was driven.
-            FocusNotSavedError: ``'focus_not_saved'``, no focus was ever
+            NoSavedFocusError: ``'no_saved_focus'``, no focus was ever
                 saved for ``channel``. Nothing was driven.
             HardwareCommandRefusedError: ``'not_connected'``,
                 ``'axis_absent'``, ``'position_unread'`` or
@@ -3921,13 +3920,13 @@ class ScopeSession:
             MoveFaultError: ``'driver_failed'``, the board did not take the
                 command; ``'board_lost'``, the board is no longer connected.
         """
-        from _lumascope.modules.exceptions import FocusNotSavedError
+        from _lumascope.modules.exceptions import NoSavedFocusError
 
         refuse_unknown_channel(channel)
         with self.settings_lock:
             focus = self._settings[channel]['focus']
         if focus is None:
-            raise FocusNotSavedError(channel)
+            raise NoSavedFocusError(channel)
         return self.scope.motion.start_move_z(focus)
 
     def go_to_channel_focus(self, channel: str) -> None:
@@ -3941,7 +3940,7 @@ class ScopeSession:
         Raises:
             ArgumentRefusedError: ``'channel_unknown'``, as
                 ``start_go_to_channel_focus``.
-            FocusNotSavedError: ``'focus_not_saved'``, no focus was ever
+            NoSavedFocusError: ``'no_saved_focus'``, no focus was ever
                 saved for ``channel``. Nothing was driven.
             HardwareCommandRefusedError: ``'not_connected'``,
                 ``'axis_absent'``, ``'position_unread'`` or
@@ -4048,22 +4047,22 @@ class ScopeSession:
 
     @api(admitted_by=(Admission.GUARDED_WRITE,))
     @_guarded_write
-    def rename_step(self, protocol: 'Protocol', step_index: int, name: str) -> str:
-        """Give step ``step_index`` of ``protocol`` the label ``name``; returns its new name.
+    def rename_step(self, protocol: 'Protocol', step_index: int, label: str) -> str:
+        """Give step ``step_index`` of ``protocol`` the label ``label``; returns its new name.
 
         Args:
             protocol: The protocol whose step is renamed.
             step_index: The step renamed, counted from 0.
-            name: The step's new label; it holds at least one letter, digit,
+            label: The step's new label; it holds at least one letter, digit,
                 dash or underscore.
 
         Raises:
             StepNotFoundError: ``'no_such_step'``, ``step_index`` is not a
                 step of ``protocol``. The step keeps its name.
-            StepEditRefusedError: ``'step_value_refused'``, ``name`` has no
+            StepEditRefusedError: ``'step_value_refused'``, ``label`` has no
                 letter, digit, dash or underscore. The step keeps its name.
         """
-        return self.scope.protocols.rename_step(protocol, step_index, name)
+        return self.scope.protocols.rename_step(protocol, step_index, label)
 
     @api(admitted_by=(Admission.GUARDED_WRITE,))
     @_guarded_write
@@ -4113,18 +4112,18 @@ class ScopeSession:
 
     @api(admitted_by=(Admission.GUARDED_WRITE,))
     @_guarded_write
-    def set_protocol_capture_root(self, protocol: 'Protocol', root: str) -> None:
-        """Give ``protocol`` the capture root that prefixes its runs' file names.
+    def set_protocol_file_name_prefix(self, protocol: 'Protocol', prefix: str) -> None:
+        """Give ``protocol`` the prefix its runs' saved file names begin with.
 
         Args:
-            protocol: The protocol given the root.
-            root: The capture root, kept as given; a run's saved file names
+            protocol: The protocol given the prefix.
+            prefix: The prefix, kept as given; a run's saved file names
                 begin with it, made safe for a file name.
 
         Raises:
             Nothing.
         """
-        protocol.modify_capture_root(capture_root=root)
+        protocol.modify_file_name_prefix(prefix)
 
     @api(admitted_by=(Admission.GUARDED_WRITE,))
     @_guarded_write
@@ -5631,7 +5630,7 @@ class ScopeSession:
                 ``ProtocolData/run1``.
 
         Raises:
-            LiveFolderPathRefusedError: ``'outside_live_folder'``, ``name`` is
+            PathRefusedError: ``'outside_live_folder'``, ``name`` is
                 empty, absolute, carries a drive (``C:x``, ``C:\\x``) or a
                 network share, is no file system's name (a NUL byte), or
                 resolves outside the live folder through
@@ -5641,7 +5640,7 @@ class ScopeSession:
         try:
             root = path_utils.require_capture_location(self.setting('live_folder'))
         except path_utils.CaptureLocationError as e:
-            raise LiveFolderPathRefusedError('capture_location_unusable', name, str(e)) from e
+            raise PathRefusedError('capture_location_unusable', name, str(e)) from e
         root = root.resolve()
         # Read as Windows reads it on every host, so a drive, a share or a
         # rooted name is refused wherever the server runs; its root also
@@ -5654,7 +5653,7 @@ class ScopeSession:
             or as_windows.root
             or not path_utils.resolves_inside(root, root / name)
         ):
-            raise LiveFolderPathRefusedError(
+            raise PathRefusedError(
                 'outside_live_folder',
                 name,
                 f'{name!r} does not name a place inside the live folder {root}. Give a '
@@ -5681,7 +5680,7 @@ class ScopeSession:
             The file written.
 
         Raises:
-            LiveFolderPathRefusedError: ``'outside_live_folder'`` and
+            PathRefusedError: ``'outside_live_folder'`` and
                 ``'capture_location_unusable'``, as ``live_folder_path``
                 raises them; ``'file_exists'``, a file is already at the
                 name; ``'not_a_folder'``, a file is where one of its folders
@@ -5715,7 +5714,7 @@ class ScopeSession:
                 live folder itself.
 
         Raises:
-            LiveFolderPathRefusedError: as ``live_folder_path`` raises it;
+            PathRefusedError: as ``live_folder_path`` raises it;
                 ``'path_not_found'``, ``name`` names nothing; ``'not_a_folder'``,
                 ``name`` is a file.
         """
@@ -5772,7 +5771,7 @@ class ScopeSession:
         A file that is refused or fails to load leaves no path remembered.
 
         Raises:
-            LiveFolderPathRefusedError: ``'path_not_found'``, nothing is at
+            PathRefusedError: ``'path_not_found'``, nothing is at
                 ``file_path``; ``'not_a_file'``, a folder is.
             ProtocolNotLoadedError: As ``load_protocol``.
             ProtocolFormatError: As ``load_protocol``.
@@ -5833,7 +5832,7 @@ class ScopeSession:
             return None
         try:
             return self.open_protocol(file_path)
-        except LiveFolderPathRefusedError as gone:
+        except PathRefusedError as gone:
             logger.info(f'[Session   ] The remembered protocol is gone ({gone}); forgotten.')
             self.set_protocol_filepath('')
             return None
@@ -6385,7 +6384,7 @@ class ScopeSession:
             Where the ZIP is, and the words that say where to send it.
 
         Raises:
-            LiveFolderPathRefusedError: ``'not_a_folder'``, a file is at
+            PathRefusedError: ``'not_a_folder'``, a file is at
                 ``output_dir`` or above it; refused before anything is made.
             SupportReportNotSavedError: no ZIP was saved; chained from the
                 failure, whose words it carries: a failure that is not the
@@ -6427,7 +6426,7 @@ class ScopeSession:
             Where the ZIP is, and the words that say where to send it.
 
         Raises:
-            LiveFolderPathRefusedError: ``'not_a_folder'``, a file is at
+            PathRefusedError: ``'not_a_folder'``, a file is at
                 ``output_dir`` or above it; refused before anything is made.
             SupportReportNotSavedError: no ZIP was saved; chained from the
                 failure, whose words it carries.
@@ -7555,7 +7554,7 @@ class ScopeSession:
         again.
 
         Raises:
-            ScopeDisconnectError: a part of the scope did not shut down
+            ScopeDisconnectFailedError: a part of the scope did not shut down
                 cleanly; every teardown step has still run, and a second
                 call completes.
         """
@@ -7764,7 +7763,7 @@ class ScopeSession:
         move against a reference the caller asked not to establish. The
         skip is logged, and no outcome is told.
 
-        A scope whose model has no motor board (``scope.motion_expected``
+        A scope whose model has no motor board (``scope.has_motor_board``
         False) has nothing to home, so it issues no startup motion either;
         nor does one whose motor board bring-up recorded as missing, which
         bring-up's own report has already named. A skip takes nothing.
@@ -7798,13 +7797,13 @@ class ScopeSession:
 
         if disable_homing:
             return skipped('homing disabled; the turret is left where it is')
-        if not self.scope.motion_expected:
+        if not self.scope.has_motor_board:
             return skipped('this scope model has no motor board')
 
         # Bring-up has already reported the missing board once, in its own
         # report; homing it would only have the home refused as "not
         # connected" and show the same absence a second time.
-        if any(status.part == Board.MOTOR for status in self.scope.bring_up_record.missing):
+        if any(status.board == Board.MOTOR for status in self.scope.bring_up_record.missing):
             return skipped('the motor board did not come up at bring-up')
 
         @slow_task_budget(STARTUP_MOTION_SLOW_TASK_S)
@@ -7859,7 +7858,9 @@ class ScopeSession:
         except OSError as refused:
             notifications.report_outcome(refused, solicited=False, category='Host')
             return
-        reading = host_resources.reading_between(opened, settled, live_folder, self._drawing_gpu)
+        reading = host_resources.reading_between(
+            opened, settled, pathlib.Path(live_folder), self._drawing_gpu
+        )
         self._host_reading = reading
         logger.info(host_resources.log_line(reading, settled.read_s))
         notice = host_resources.judge(reading)

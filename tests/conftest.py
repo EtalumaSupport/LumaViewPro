@@ -1142,7 +1142,7 @@ def pytest_addoption(parser):
         help='Resident-memory cap per pytest process (controller and each xdist '
         'worker); over it the process writes the running test and every '
         f"thread's stack to build/memcap_<pid>.txt and exits {MEMORY_CAP_EXIT_STATUS}. "
-        'Lowered only by the guard test that proves the cap fires.',
+        'Lower it by hand to see the cap fire.',
     )
     _safe(
         '--driver-log',

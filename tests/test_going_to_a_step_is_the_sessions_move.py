@@ -90,7 +90,7 @@ def _protocol(labware: str, *steps: dict) -> Protocol:
             'period': datetime.timedelta(minutes=1.0),
             'duration': datetime.timedelta(hours=1.0),
             'labware_id': labware,
-            'capture_root': '',
+            'file_name_prefix': '',
             'tiling': '1x1',
         },
     )

@@ -339,14 +339,14 @@ class TestEveryHostReadsAnOutcomeAlike:
     def test_each_kind_is_read_from_its_type(self):
         from _lumascope.modules.exceptions import (
             CaptureFailedError,
-            LiveFolderPathRefusedError,
+            PathRefusedError,
             OperationWaitExpiredError,
             RefusalCause,
             SingleScanNotice,
         )
         from _lumascope.modules.notification_center import OutcomeKind, outcome_of
 
-        refusal = outcome_of(LiveFolderPathRefusedError('outside_live_folder', '..', 'Not there.'))
+        refusal = outcome_of(PathRefusedError('outside_live_folder', '..', 'Not there.'))
         notice = outcome_of(SingleScanNotice(period_s=0.0, duration_s=0.0))
         quiet = outcome_of(OperationWaitExpiredError(None, 5.0))
         typed = outcome_of(CaptureFailedError('no_frame'))
@@ -384,11 +384,11 @@ class TestEveryHostReadsAnOutcomeAlike:
 
     def test_an_outcome_of_any_kind_with_no_remedy_answers_none(self):
         """``remedy`` is every outcome's field: a fault that never has one answers None, as a refusal does."""
-        from _lumascope.modules.exceptions import CaptureFailedError, LiveFolderPathRefusedError
+        from _lumascope.modules.exceptions import CaptureFailedError, PathRefusedError
         from _lumascope.modules.notification_center import outcome_of
 
         fault = CaptureFailedError('no_frame')
-        refusal = LiveFolderPathRefusedError('outside_live_folder', '..', 'Not there.')
+        refusal = PathRefusedError('outside_live_folder', '..', 'Not there.')
 
         assert (fault.remedy, refusal.remedy) == (None, None)
         assert outcome_of(fault).remedy is None
@@ -405,14 +405,14 @@ class TestARaiseNobodyWaitsOnIsReportedOnce:
     """``NotificationCenter.reported``: the one routine that runs a call and reports what it raises."""
 
     def test_a_raise_is_reported_under_the_callers_category_and_answers_false(self):
-        from _lumascope.modules.exceptions import LiveFolderPathRefusedError
+        from _lumascope.modules.exceptions import PathRefusedError
 
         nc = NotificationCenter(dedup_window_s=0.0)
         told = []
         nc.add_listener(told.append, min_severity=Severity.INFO)
 
         def refused():
-            raise LiveFolderPathRefusedError('outside_live_folder', '..', 'Not there.')
+            raise PathRefusedError('outside_live_folder', '..', 'Not there.')
 
         def broken():
             raise RuntimeError('broken')

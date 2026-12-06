@@ -14,7 +14,7 @@ from __future__ import annotations
 import pytest
 
 from _lumascope.modules.axes import StageAxis
-from _lumascope.modules.exceptions import ArgumentRefusedError, FocusNotSavedError
+from _lumascope.modules.exceptions import ArgumentRefusedError, NoSavedFocusError
 from _lumascope.modules.scope_session import ScopeSession
 from tests.scope_fakes import home_sim_scope
 from tests.settings_fixtures import complete_settings
@@ -53,10 +53,10 @@ def test_the_waiting_form_returns_once_z_has_arrived(session):
 def test_a_channel_whose_focus_was_never_saved_is_refused_and_nothing_moves(session):
     before = _z(session)
 
-    with pytest.raises(FocusNotSavedError) as refused:
+    with pytest.raises(NoSavedFocusError) as refused:
         session.start_go_to_channel_focus(LED0)
 
-    assert refused.value.reason == 'focus_not_saved'
+    assert refused.value.reason == 'no_saved_focus'
     assert refused.value.channel == LED0
     assert _z(session) == before
 

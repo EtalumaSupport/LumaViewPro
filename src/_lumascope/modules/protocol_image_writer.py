@@ -614,7 +614,7 @@ def _capture_evidence(still: CapturedStill, capture_info: dict) -> str:
     ``image_utils.image_statistics`` would cost 2.8 ms more per capture to
     print the one number), and the saturation the frame record's,
     measured by the capture against each frame's own full scale, which a
-    run's capture always asks for (``all_ones_check``). Exposure
+    run's capture always asks for (``measure_saturation``). Exposure
     and gain are the frame record's, the values the saved file carries: the
     frame's own chunk values where the camera stamps them, otherwise the
     applied settings read beside the grab, marked ``(applied)`` so a reader
@@ -635,8 +635,8 @@ def _capture_evidence(still: CapturedStill, capture_info: dict) -> str:
         parts.append(f'hold_ms={capture_info["hold_ms"]:.0f}')
     if capture_info.get('drained') is not None:
         parts.append(f'drained={capture_info["drained"]}')
-    if record.auto_gain is not None:
-        parts.append(f'auto_gain={record.auto_gain}')
+    if record.auto_gain_convergence is not None:
+        parts.append(f'auto_gain={record.auto_gain_convergence}')
     if record.dark:
         # The frame was delivered and saved with no pixel above the
         # dark floor while illumination was commanded on. Stated on
@@ -1528,7 +1528,7 @@ class ProtocolImageWriter:
             if self._scope.capabilities.has_turret and frame_objective is not None:
                 objective_short_name = frame_objective.short_name
 
-            # Build base name from the protocol's root prefix + step name. The
+            # Build base name from the protocol's file name prefix + step name. The
             # prefix is the one post-processing reads, so its outputs find
             # these files.
             capture_prefix = protocol.capture_prefix()
@@ -1541,8 +1541,8 @@ class ProtocolImageWriter:
                 turret_pos = self._scope.motion.turret_status.slot
 
             # The objective is stamped onto the saved filename here (the one
-            # writer), separate from the step's identity Name. capture_root is
-            # a path prefix kept out of the name seed, so a root that happens
+            # writer), separate from the step's identity Name. file_name_prefix is
+            # a path prefix kept out of the name seed, so a prefix that happens
             # to contain a token cannot perturb the derived name.
             step_name = common_utils.build_step_name(
                 common_utils.step_components(
@@ -1721,7 +1721,7 @@ class ProtocolImageWriter:
                         still = self._scope.imaging.capture_still(
                             None,
                             force_to_8bit=capture_depth == 8,
-                            all_ones_check=True,
+                            measure_saturation=True,
                             timeout_s=1.0,
                             frames_summed=sum_count,
                             sum_iteration_callback=sum_iteration_callback,

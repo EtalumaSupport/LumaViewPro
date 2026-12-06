@@ -991,12 +991,12 @@ class FirmwareDiagnostics:
     def motor_board_presence(self) -> MotorBoardPresence:
         """Whether this scope's motor board is connected, missing, or never fitted.
 
-        The scope's ``motion_expected`` tells a manual scope from one whose
+        The scope's ``has_motor_board`` tells a manual scope from one whose
         board did not come up.
         """
         if self._scope.motor_connected:
             return MotorBoardPresence.CONNECTED
-        if not self._scope.motion_expected:
+        if not self._scope.has_motor_board:
             return MotorBoardPresence.NOT_ON_THIS_MODEL
         return MotorBoardPresence.MISSING
 
@@ -1595,18 +1595,18 @@ class SupportReportKind(enum.StrEnum):
     LOGS_ZIP = 'logs_zip', 'logs zip', 'Logs Zip Saved'
 
 
-@api_fields('path', 'report')
+@api_fields('path', 'kind')
 @dataclasses.dataclass(frozen=True)
 class SupportReportSaved:
     """A support report or logs zip that was saved, and the words that say where.
 
     Attributes:
         path: The ZIP.
-        report: Which ZIP it is.
+        kind: Which ZIP it is.
     """
 
     path: pathlib.Path
-    report: SupportReportKind
+    kind: SupportReportKind
 
     @api
     @property
@@ -1616,7 +1616,7 @@ class SupportReportSaved:
         Raises:
             Nothing.
         """
-        return self.report.notice_title
+        return self.kind.notice_title
 
     @api
     @property
@@ -1686,7 +1686,7 @@ class TechSupportReport:
         """Make the full report and return the ZIP's path.
 
         Raises:
-            LiveFolderPathRefusedError: ``'not_a_folder'``, a file is at
+            PathRefusedError: ``'not_a_folder'``, a file is at
                 ``output_dir`` or above it; refused before the report starts.
             SupportReportNotSavedError: no ZIP was saved; chained from the
                 failure, whose words it carries. What the hardware says
@@ -2930,7 +2930,7 @@ class TechSupportReport:
         the full report. Returns the ZIP's path.
 
         Raises:
-            LiveFolderPathRefusedError: ``'not_a_folder'``, a file is at
+            PathRefusedError: ``'not_a_folder'``, a file is at
                 ``output_dir`` or above it; refused before the zip starts.
             SupportReportNotSavedError: no ZIP was saved; chained from the
                 failure, whose words it carries.

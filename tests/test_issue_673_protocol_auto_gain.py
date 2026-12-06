@@ -100,7 +100,7 @@ def _build_single_step_ag_protocol(color='BF', auto_gain=True):
         'period': datetime.timedelta(minutes=20.0),
         'duration': datetime.timedelta(hours=1.0),
         'labware_id': '6 well microplate',
-        'capture_root': '',
+        'file_name_prefix': '',
         'tiling': '1x1',
     }
     return protocol_of(config=config)

@@ -111,7 +111,7 @@ class TestDurationPrecision:
             'period': datetime.timedelta(minutes=1),
             'duration': datetime.timedelta(seconds=10),
             'labware_id': 'none',
-            'capture_root': '',
+            'file_name_prefix': '',
             'steps': Protocol._create_empty_steps_df(),
         }
 

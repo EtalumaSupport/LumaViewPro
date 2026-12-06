@@ -183,7 +183,7 @@ ALLOWED = frozenset(
         'tests/test_a_refusal_names_the_run_holding_the_scope.py::TestWhoStartedTheRunNeverReachesTheSentence.test_a_diagnostic_refused_by_a_run_names_the_run',
         'tests/test_a_refused_frame_listener_is_raised.py::TestAFailingHandlerIsBounded.test_a_handler_raising_k_frames_running_is_removed_with_one_traceback',
         'tests/test_a_refused_frame_listener_is_raised.py::TestAFailingHandlerIsBounded.test_a_handler_that_recovers_before_k_is_kept',
-        'tests/test_a_refused_frame_listener_is_raised.py::TestARemovalIsReportedAndStopsCalls.test_an_over_budget_removal_is_one_warning_and_no_traceback',
+        'tests/test_a_refused_frame_listener_is_raised.py::TestARemovalIsReportedAndStopsCalls.test_an_over_budget_removal_is_one_notice_and_no_traceback',
         'tests/test_a_run_reads_its_settings_once.py::_runner_over_a_store_edited_after_the_first_read',
         'tests/test_a_stalled_writer_is_reported_by_the_api.py::session',
         'tests/test_a_stalled_writer_refusal_names_its_remedy.py::session',

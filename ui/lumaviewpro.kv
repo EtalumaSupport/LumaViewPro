@@ -3065,10 +3065,8 @@
 				ModSlider:
 					id: ill_slider
 					disabled: app.lock.run_lockout
-					min: 0.
 					max: 500.
 					value: 100.
-					step: 1.
 					cursor_size: '20dp','20dp'
 					cursor_image: build_file('data/icons/slider_cursor.png')
 					value_track: True
@@ -3406,12 +3404,10 @@
 					width: SLIDER_LABEL_WIDTH
 					text_size: self.size
 				ModSlider:
-					id: gain_slider # 0 to 48, default 0, based on camera limits
+					id: gain_slider # span from ScopeSession.channel_sliders, set in image_settings
 					disabled: app.lock.run_lockout or auto_gain.active or not root.camera_connected
-					min: 0.
 					max: 48.
 					value: 0.
-					step: 0.1
 					cursor_size: '20dp','20dp'
 					cursor_image: build_file('data/icons/slider_cursor.png')
 					value_track: True
@@ -3453,10 +3449,8 @@
 				ModSlider:
 					id: exp_slider
 					disabled: app.lock.run_lockout or auto_gain.active or not root.camera_connected
-					min: 0.01
 					max: 1000. # values are in ms
 					value: 100.
-					step: 0.01
 					# # This was to create a log scale
 					# min: -2. # minimum allowable by camera 10.0 us = 0.01 ms -> 10^-2 log-10 scale
 					# max: 3. # maximum, allowable by camera 1000000.0 us = 1000.0 ms -> 10^3 -> 10^-2 log-10 scale
@@ -3684,10 +3678,8 @@
 				ModSlider:
 					id: video_duration_slider
 					disabled: app.lock.run_lockout
-					min: 1
 					max: 60
 					value: 5
-					step: 1
 					cursor_size: '20dp','20dp'
 					cursor_image: build_file('data/icons/slider_cursor.png')
 					value_track: True

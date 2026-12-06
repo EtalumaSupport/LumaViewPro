@@ -20,12 +20,12 @@ a channel to its addresses.
 scope.motion.move_to_well('B2')
 session.show_channel('BF')
 session.light_shown_channel(True)           # at BF's stored current, 5 mA
-still = session.capture_still('BF', all_ones_check=True)
+still = session.capture_still('BF', measure_saturation=True)
 record = still.record
 print(still.image.shape, still.image.dtype)
 print(record.held_channel, record.exposure_ms, record.gain_db, record.illumination_by_address_ma)
 assert record.dark is False                 # lit, and light was seen
-assert record.saturated_fraction < 0.98     # measured, because all_ones_check asked
+assert record.saturated_fraction < 0.98     # measured, because measure_saturation asked
 ```
 
 Over REST: `POST /api/v1/still`, its body the member's arguments, answers the
@@ -71,7 +71,7 @@ other setters) the written values stand, and the frame's record says so: its
 **Dark and saturated frames are returned, not refused.** With an LED lit, a
 frame with no lit pixel is retried until `timeout_s` and then returned, its
 `record.dark` True. With nothing lit, a dark frame is expected and is not judged
-(`dark` None). With `all_ones_check=True` a frame at least 98% saturated is
+(`dark` None). With `measure_saturation=True` a frame at least 98% saturated is
 taken again once and then returned, its `saturated_fraction` measured. Read the
 record to tell; never re-measure the pixels.
 

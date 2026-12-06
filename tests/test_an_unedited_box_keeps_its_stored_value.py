@@ -123,3 +123,15 @@ def test_an_edit_the_writer_refuses_is_not_stored_and_the_box_goes_back(monkeypa
     assert layer.ids['exp_text'].text == '500.0'
     assert reported == ['SettingRefusedError']
     assert applied == []
+
+
+def test_a_fractional_video_duration_is_committed_as_typed(monkeypatch):
+    layer, settings, _ = _blue_layer(monkeypatch, exposure_ms=500.0, illumination_ma=100.0)
+    settings[LED0]['video_config'] = {'duration': 5}
+    layer.ids['video_duration_slider'] = _Slider(0.1, 60.0, 5)
+    layer.ids['video_duration_text'] = SimpleNamespace(focus=False, text='2.5')
+
+    layer.video_duration_text()
+
+    assert settings[LED0]['video_config']['duration'] == 2.5
+    assert layer.ids['video_duration_text'].text == '2.5'

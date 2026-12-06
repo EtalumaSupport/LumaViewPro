@@ -87,7 +87,7 @@ def _writer(events):
 
 def _capture_one_still(writer, channel='BF'):
     protocol = MagicMock()
-    protocol.capture_root = ''
+    protocol.file_name_prefix = ''
     writer.capture(
         scan_count=0,
         curr_step=0,

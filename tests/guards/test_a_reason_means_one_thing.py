@@ -40,7 +40,7 @@ from _lumascope.lib.lumascope_error import (
 from _lumascope.modules.exceptions import (
     CellCountScaleDroppedNotice,
     CompositeFailedError,
-    FrameHandlerRemovedError,
+    FrameHandlerRemovedNotice,
     HardwareCommandRefusedError,
     HomingFaultError,
     MoveStoppedError,
@@ -389,12 +389,12 @@ _BUILT_WITH = {
     'CaptureLocationError': lambda reason: CaptureLocationError(reason, 'm'),
     'PluginRegistrationError': lambda reason: PluginRegistrationError(reason, 'm'),
     'HomingFaultError': lambda reason: HomingFaultError('ALL', reason, ()),
-    'FrameHandlerRemovedError': lambda reason: FrameHandlerRemovedError(
+    'FrameHandlerRemovedNotice': lambda reason: FrameHandlerRemovedNotice(
         'n',
         reason,
         budget_ms=1,
         drop_k=1,
-        first_error='ValueError: e' if reason == 'raised' else None,
+        first_error='ValueError: e' if reason == 'handler_raised' else None,
     ),
     'CompositeFailedError': lambda reason: CompositeFailedError('m', reason),
 }

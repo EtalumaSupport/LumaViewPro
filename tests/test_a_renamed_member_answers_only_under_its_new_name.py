@@ -14,6 +14,8 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
+import lumascope
+
 from _lumascope.lib.lumascope_error import defined_classes
 from _lumascope.modules import exceptions
 from _lumascope.modules.scope_session import ScopeSession
@@ -24,6 +26,8 @@ from tests.stock_channels import LED0
 
 # Stands for a new empty protocol's handle, made for each request that names it.
 PROTOCOL = '<protocol>'
+# Stands for a new protocol with steps, for a member that edits a step.
+STEPPED = '<protocol with steps>'
 
 
 def _cell_count_method(threshold: str, area: str, perimeter: str, intensity: str) -> dict:
@@ -41,6 +45,9 @@ def _cell_count_method(threshold: str, area: str, perimeter: str, intensity: str
         filters[intensity.format(which)] = {'min': 0, 'max': 100}
     return {'pixels_per_um': None, 'fluorescent_mode': True, threshold: 20, 'filters': filters}
 
+
+# The cell-count method's fields under their current names.
+METHOD_FIELDS = ('threshold_pct', 'area_um2', 'perimeter_um', '{}_intensity_pct')
 
 # (method, old route, old arguments, new route, new arguments): a GET's
 # arguments are its query, any other method's its JSON body. PROTOCOL in a
@@ -214,7 +221,7 @@ RENAMED = [
             'method': _cell_count_method(
                 'threshold_pct', 'area_um2', 'perimeter_um', '{}_intensity_pct'
             ),
-            'path': 'cells.json',
+            'file_path': 'cells.json',
         },
     ),
     (
@@ -231,7 +238,7 @@ RENAMED = [
             'method': _cell_count_method(
                 'threshold_pct', 'area_um2', 'perimeter_um', '{}_intensity_pct'
             ),
-            'path': 'cells.json',
+            'file_path': 'cells.json',
         },
     ),
     (
@@ -271,6 +278,48 @@ RENAMED = [
         'scope/labware',
         {'labware_id': '96 well microplate'},
     ),
+    (
+        'POST',
+        'set_protocol_capture_root',
+        {'protocol': PROTOCOL, 'root': 'plate1'},
+        'set_protocol_file_name_prefix',
+        {'protocol': PROTOCOL, 'prefix': 'plate1'},
+    ),
+    (
+        'GET',
+        f'handles/Protocol/{PROTOCOL}/capture_root',
+        {},
+        f'handles/Protocol/{PROTOCOL}/file_name_prefix',
+        {},
+    ),
+    (
+        'POST',
+        'post_processing/save_cell_count_method',
+        {'method': _cell_count_method(*METHOD_FIELDS), 'path': 'cells.json'},
+        'post_processing/save_cell_count_method',
+        {'method': _cell_count_method(*METHOD_FIELDS), 'file_path': 'cells.json'},
+    ),
+    (
+        'GET',
+        'scope/motion_expected',
+        {},
+        'scope/has_motor_board',
+        {},
+    ),
+    (
+        'POST',
+        'rename_step',
+        {'protocol': STEPPED, 'step_index': 0, 'name': 'first'},
+        'rename_step',
+        {'protocol': STEPPED, 'step_index': 0, 'label': 'first'},
+    ),
+    (
+        'POST',
+        'still',
+        {'accept_dark': True, 'all_ones_check': True},
+        'still',
+        {'accept_dark': True, 'measure_saturation': True},
+    ),
 ]
 
 # (route, its query, the keys from the answer's top to the record, old
@@ -293,6 +342,7 @@ RENAMED_KEYS = [
         'max_camera_significant_bits',
     ),
     ('scope/capabilities', {}, (), 'led_max_ma', 'max_led_ma'),
+    ('status', {}, (), 'lock', 'controls_lock'),
     ('scope/objective', OBJECTIVE, (), 'autofocus_step_min_um', 'min_autofocus_step_um'),
     ('scope/objective', OBJECTIVE, (), 'autofocus_step_max_um', 'max_autofocus_step_um'),
     (*CELL_FILTERS, 'intensity_min_pct', 'min_intensity_pct'),
@@ -311,6 +361,21 @@ RENAMED_REASONS = [
     ('geometry', 'images_not_one_shape', exceptions.InputFramesUnusableError),
     ('unreadable', 'image_unreadable', exceptions.InputFramesUnusableError),
     ('unreadable', 'image_unreadable', exceptions.PostProcessingRefusedError),
+    ('focus_not_saved', 'no_saved_focus', exceptions.NoSavedFocusError),
+    ('over_budget', 'handler_over_budget', exceptions.FrameHandlerRemovedNotice),
+    ('raised', 'handler_raised', exceptions.FrameHandlerRemovedNotice),
+]
+
+# (old class name, new class name): a published outcome named for what it is.
+RENAMED_CLASSES = [
+    ('FocusNotSavedError', 'NoSavedFocusError'),
+    ('ScopeDisconnectError', 'ScopeDisconnectFailedError'),
+    ('LiveFolderPathRefusedError', 'PathRefusedError'),
+]
+
+# (published closed set, old value, new value): what a stored or wire value now says.
+RENAMED_VALUES = [
+    (lumascope.RecordingEndReason, 'aborted', 'write_raised'),
 ]
 
 
@@ -336,10 +401,11 @@ def client(tmp_path):
 
 
 def _send(client, method: str, route: str, arguments: dict):
-    if PROTOCOL in route or PROTOCOL in arguments.values():
-        handle = client.post('/api/v1/create_empty_protocol').json()['handle']
-        route = route.replace(PROTOCOL, handle)
-        arguments = {k: handle if v == PROTOCOL else v for k, v in arguments.items()}
+    for sentinel, maker in ((PROTOCOL, 'create_empty_protocol'), (STEPPED, 'new_protocol')):
+        if sentinel in route or sentinel in arguments.values():
+            handle = client.post(f'/api/v1/{maker}', json={}).json()['handle']
+            route = route.replace(sentinel, handle)
+            arguments = {k: handle if v == sentinel else v for k, v in arguments.items()}
     if method == 'GET':
         return client.get(f'/api/v1/{route}', params=arguments)
     return client.request(method, f'/api/v1/{route}', json=arguments)
@@ -351,10 +417,14 @@ def test_each_renamed_name_answers_and_its_old_name_is_refused(client):
         answer = _send(client, method, new_route, new)
         # A start route answers its operation's job, 202, as it starts.
         if answer.status_code not in (200, 202):
-            wrong[f'{method} {new_route} {sorted(new)}'] = (answer.status_code, answer.json())
+            wrong[f'{method} {new_route} {sorted(new)}'] = (answer.status_code, answer.text[:300])
         answer = _send(client, method, old_route, old)
         if answer.status_code not in (404, 422):
-            wrong[f'{method} {old_route} {sorted(old)} (old)'] = (answer.status_code, answer.json())
+            # The still answers pixels, so the body is shown as text, cut short.
+            wrong[f'{method} {old_route} {sorted(old)} (old)'] = (
+                answer.status_code,
+                answer.text[:300],
+            )
     assert not wrong, wrong
 
 
@@ -375,5 +445,25 @@ def test_each_renamed_reason_is_declared_under_its_new_string_only():
         f'{carrier.__name__}: {old} -> {new}'
         for old, new, carrier in RENAMED_REASONS
         if old in declared or new not in vars(carrier)['causes']
+    ]
+    assert not wrong, wrong
+
+
+def test_each_renamed_class_is_published_under_its_new_name_only():
+    # A caller's `except` on the old name fails at import, never matches nothing.
+    defined = {cls.__name__ for cls in defined_classes()}
+    wrong = [
+        f'{old} -> {new}'
+        for old, new in RENAMED_CLASSES
+        if hasattr(lumascope, old) or old in defined or not hasattr(lumascope, new)
+    ]
+    assert not wrong, wrong
+
+
+def test_each_renamed_value_is_its_closed_sets_under_its_new_string_only():
+    wrong = [
+        f'{closed.__name__}: {old} -> {new}'
+        for closed, old, new in RENAMED_VALUES
+        if old in {*closed} or new not in {*closed}
     ]
     assert not wrong, wrong

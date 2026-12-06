@@ -55,7 +55,7 @@ def session(tmp_path, heard):
 
 
 def _told(heard):
-    return [n for n in heard if n.title == 'Computer may sleep']
+    return [n for n in heard if n.title == 'Computer May Sleep']
 
 
 def test_a_session_holds_the_computer_awake_with_nothing_running(session):
@@ -87,6 +87,9 @@ def test_a_run_a_recording_and_a_control_session_end_without_releasing_it(sessio
 
     run = session.protocol_runner().start_single_scan(protocol, parent_dir=str(tmp_path / 'runs'))
     assert run.result(timeout=SETTLE_S).status == 'completed'
+    # The run's files are written after it ends; a control session is
+    # refused until they are.
+    assert run.files.result(timeout=SETTLE_S) is not None
     after_the_run = host.held
     recording = session.manual_recording.start()
     recording.stop()

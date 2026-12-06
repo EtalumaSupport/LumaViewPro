@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import concurrent.futures
 import dataclasses
+import pathlib
 import threading
 from collections import namedtuple
 
@@ -47,7 +48,7 @@ from tests.scope_fakes import stand_in_startup_motion
 from tests.settings_fixtures import complete_settings
 
 GB = 2**30
-TITLE = 'This PC may slow LumaViewPro'
+TITLE = 'This PC May Slow LumaViewPro'
 # The laptop's two GPUs as its dxdiag types them: the Intel integrated, the NVIDIA discrete.
 INTEL = GpuAdapter('Intel(R) HD Graphics 530', 0x8086, GpuHybridType.INTEGRATED)
 NVIDIA = GpuAdapter('NVIDIA GeForce GTX 970M', 0x10DE, GpuHybridType.DISCRETE)
@@ -63,7 +64,7 @@ def _reading(**changed) -> HostReading:
     """A reading inside every line, with ``changed`` applied."""
     roomy = HostReading(
         ram_available_bytes=16 * GB,
-        live_folder='/data',
+        live_folder=pathlib.Path('/data'),
         disk_free_bytes=500 * GB,
         cpu_pct=20.0,
         programs=(),
@@ -130,7 +131,9 @@ def test_each_line_is_past_only_beyond_it():
 
 def test_a_save_drive_that_could_not_be_read_is_not_judged_and_memory_still_is():
     notice = judge(
-        _reading(ram_available_bytes=2 * GB, disk_free_bytes=None, live_folder='E:\\data')
+        _reading(
+            ram_available_bytes=2 * GB, disk_free_bytes=None, live_folder=pathlib.Path('E:\\data')
+        )
     )
 
     assert (notice.ram_low, notice.disk_low) == (True, False)

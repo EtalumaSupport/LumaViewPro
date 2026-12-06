@@ -1051,8 +1051,8 @@ class TestRule14_A10_ProtocolCleanupErrorCollection:
         )
         run_cleanup(**kwargs)
         assert len(captured) == 1, f'exactly one summary warning expected; got {captured}'
-        assert captured[0][1] == 'Protocol cleanup issues', (
-            f"notification title must be 'Protocol cleanup issues'; got {captured[0]}"
+        assert captured[0][1] == 'Run Cleanup Failed', (
+            f"notification title must be 'Run Cleanup Failed'; got {captured[0]}"
         )
         assert 'Check LED state, camera settings, and stage position.' in captured[0][2], (
             'notification body must prompt the user to verify hardware state'
@@ -1348,7 +1348,7 @@ class TestHomeRaises:
 class TestDisconnectRaisesAfterTheTeardown:
     """Lumascope.disconnect runs every teardown step even when one fails,
     resets every slot to its Null variant, and only then raises one
-    ScopeDisconnectError naming each step that failed. It returns nothing:
+    ScopeDisconnectFailedError naming each step that failed. It returns nothing:
     success is returning, and no caller has a bool to forget to read.
     """
 
@@ -1368,7 +1368,7 @@ class TestDisconnectRaisesAfterTheTeardown:
         motion + camera teardown or the state reset."""
         from _lumascope.drivers.null_ledboard import NullLEDBoard
         from _lumascope.drivers.null_motorboard import NullMotionBoard
-        from _lumascope.modules.exceptions import ScopeDisconnectError
+        from _lumascope.modules.exceptions import ScopeDisconnectFailedError
 
         monkeypatch.setattr(
             sim_scope._led_driver,
@@ -1376,7 +1376,7 @@ class TestDisconnectRaisesAfterTheTeardown:
             MagicMock(side_effect=RuntimeError('boom')),
             raising=False,
         )
-        with pytest.raises(ScopeDisconnectError):
+        with pytest.raises(ScopeDisconnectFailedError):
             sim_scope.disconnect()
         assert isinstance(sim_scope._led_driver, NullLEDBoard)
         assert isinstance(sim_scope._motion_driver, NullMotionBoard)
@@ -1870,7 +1870,7 @@ def test_not_saving_capture_builds_record_task_without_crash():
     scope.capabilities.has_turret = False
     scope.led_connected = False
     protocol = MagicMock()
-    protocol.capture_root = ''
+    protocol.file_name_prefix = ''
 
     # Must not raise; the file lane is a stub so the queued task is not run.
     writer.capture(
@@ -7018,7 +7018,7 @@ class TestAutoGainArmedInScanIterate:
         scope.capabilities.has_turret = False
         scope.led_connected = False
         protocol = MagicMock()
-        protocol.capture_root = ''
+        protocol.file_name_prefix = ''
         writer.capture(
             scan_count=0,
             curr_step=0,
@@ -7426,8 +7426,8 @@ class TestRunPreValidationFiresNotificationOnException:
             'a reported validation crash must post an error, not only a log line, '
             'so the user sees the failure popup.'
         )
-        assert captured[0][1] == 'Cannot validate protocol', (
-            f"notification title must be 'Cannot validate protocol'; got {captured[0]}"
+        assert captured[0][1] == 'Cannot Validate Protocol', (
+            f"notification title must be 'Cannot Validate Protocol'; got {captured[0]}"
         )
         assert not runner._scope.are_all_connected.called, (
             'run must return at the validation failure, not fall through '
@@ -8569,7 +8569,7 @@ class TestPS11VideoCancelledRecordsRow:
         monkeypatch.setattr(piw, 'ProtocolVideoStep', lambda **kw: fake_recorder)
 
         protocol = MagicMock()
-        protocol.capture_root = ''
+        protocol.file_name_prefix = ''
         step = _protocol_step(Acquire='video', **{'Video Config': {'duration': 1}})
         writer.capture(
             save_folder=str(tmp_path),
@@ -8619,7 +8619,7 @@ class TestVideoCameraLostFeedsStrikeCounter:
         monkeypatch.setattr(piw, 'ProtocolVideoStep', lambda **kw: fake_recorder)
 
         protocol = MagicMock()
-        protocol.capture_root = ''
+        protocol.file_name_prefix = ''
         step = _protocol_step(Acquire='video', **{'Video Config': {'duration': 1}})
         writer.capture(
             save_folder=str(tmp_path),
@@ -8786,7 +8786,7 @@ class TestCaptureFailureAbortNotificationOrdering:
         # Force the capture to fail (returns no frame) so the failure branch runs.
         scope.imaging.capture_still.side_effect = CaptureFailedError('no_frame')
         protocol = MagicMock()
-        protocol.capture_root = ''
+        protocol.file_name_prefix = ''
 
         # Two prior failures so this call crosses the 3-strike abort threshold.
         writer._consecutive_capture_failures = 2

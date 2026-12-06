@@ -70,7 +70,7 @@ def _opening(opened):
 
 
 def _edited(ctx, protocol):
-    ctx.session.set_protocol_capture_root(protocol, 'edited')
+    ctx.session.set_protocol_file_name_prefix(protocol, 'edited')
     return protocol
 
 

@@ -29,8 +29,8 @@ def _with_version_cell_over_the_limit(lines):
 
 
 def _with_layer_settings_cell_over_the_limit(lines):
-    capture_root = lines.index('Capture Root')
-    lines[capture_root + 1 : capture_root + 1] = [
+    file_name_prefix = lines.index('Capture Root')
+    lines[file_name_prefix + 1 : file_name_prefix + 1] = [
         'Layer Settings',
         'Layer\tGain',
         f'BF\t{OVER_THE_FIELD_LIMIT}',

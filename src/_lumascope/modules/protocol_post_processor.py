@@ -472,18 +472,18 @@ class ProtocolPostProcessor(abc.ABC):
         )
 
     @staticmethod
-    def _prepend_capture_root(name: str, kwargs: dict) -> str:
-        """Prefix a post-processed output name with the protocol's capture_root.
+    def _prepend_file_name_prefix(name: str, kwargs: dict) -> str:
+        """Prefix a post-processed output name with the protocol's file_name_prefix.
 
         load_folder is the only caller of _generate_filename and always threads
-        capture_root into kwargs, so it is read as a required key: a missing key
-        is a caller bug and fails loud rather than silently dropping the root.
-        An empty root is a valid state (no custom root set). The root is kept
-        out of the name seed, so a root that happens to contain a token cannot
+        file_name_prefix into kwargs, so it is read as a required key: a missing key
+        is a caller bug and fails loud rather than silently dropping the prefix.
+        An empty prefix is a valid state (no prefix set). The prefix is kept
+        out of the name seed, so a prefix that happens to contain a token cannot
         perturb the derived name.
         """
-        capture_root = kwargs['capture_root']
-        return f'{capture_root}_{name}' if capture_root else name
+        file_name_prefix = kwargs['file_name_prefix']
+        return f'{file_name_prefix}_{name}' if file_name_prefix else name
 
     def load_folder(
         self,
@@ -528,16 +528,6 @@ class ProtocolPostProcessor(abc.ABC):
         """This operation's name as a person reads it."""
         return _OPERATION_LABELS[self._post_function]
 
-    @property
-    def operation_key(self) -> str:
-        """Ties a start notice to the outcome that answers it.
-
-        A caller that announces a long build passes this with both ends, or
-        the outcome opens a second modal instead of replacing the "please
-        wait" one.
-        """
-        return operation_key(self._post_function)
-
     def _incomplete(
         self,
         *,
@@ -547,7 +537,7 @@ class ProtocolPostProcessor(abc.ABC):
         colliding_names: set,
         dropped_frames: 'Sequence[tuple[str, str]]',
         artifact_paths: list,
-        output_root: str,
+        output_folder: str,
         accounting_note: str,
         excluded_inputs: tuple[ExcludedInput, ...],
         stopped: '_Unwritten | None' = None,
@@ -595,7 +585,7 @@ class ProtocolPostProcessor(abc.ABC):
             operation=self.operation_label,
             missing=f'{sentence}.{record_note}{accounting_note}',
             produced_paths=artifact_paths,
-            output_root=output_root,
+            output_folder=output_folder,
             errors=errors,
             excluded_inputs=excluded_inputs,
         )
@@ -673,7 +663,7 @@ class ProtocolPostProcessor(abc.ABC):
         # must use the same prefix; pipe it via kwargs to _generate_filename.
         protocol = results.get('protocol')
         kwargs.setdefault(
-            'capture_root',
+            'file_name_prefix',
             protocol.capture_prefix() if protocol is not None else '',
         )
 
@@ -723,7 +713,7 @@ class ProtocolPostProcessor(abc.ABC):
         # reads name it by its files, as the build flags do.
         left_out_in_order = sorted(left_out_counts.items(), key=lambda item: item[0].value.lower())
         excluded_inputs = tuple(
-            ExcludedInput(kind=_OPERATION_LABELS[kind], count=count)
+            ExcludedInput(operation=_OPERATION_LABELS[kind], count=count)
             for kind, count in left_out_in_order
         )
         excluded_text = ', '.join(
@@ -819,7 +809,7 @@ class ProtocolPostProcessor(abc.ABC):
         # The build that made each removed group's images (``_removed``).
         removed_groups: list[PostProcessingOperation] = []
         # Where each produced artifact landed. The return used to carry only
-        # the output ROOT, which tells a caller a directory was touched but
+        # the output folder, which tells a caller a directory was touched but
         # not whether its own file exists -- an unattended caller could not
         # distinguish a successful run from one that produced nothing, and
         # had to re-derive the filename to find out.
@@ -1068,7 +1058,7 @@ class ProtocolPostProcessor(abc.ABC):
                 colliding_names=colliding_names,
                 dropped_frames=dropped_frames,
                 artifact_paths=artifact_paths,
-                output_root=str(root_path),
+                output_folder=str(root_path),
                 accounting_note='',
                 excluded_inputs=excluded_inputs,
                 stopped=unwritten,
@@ -1171,7 +1161,7 @@ class ProtocolPostProcessor(abc.ABC):
                 colliding_names=colliding_names,
                 dropped_frames=dropped_frames,
                 artifact_paths=artifact_paths,
-                output_root=str(root_path),
+                output_folder=str(root_path),
                 accounting_note=accounting_note,
                 excluded_inputs=excluded_inputs,
             )
@@ -1190,7 +1180,7 @@ class ProtocolPostProcessor(abc.ABC):
                 'message': f'Success with degraded output: {summary}{accounting_note}',
                 'degraded': True,
                 'degraded_outputs': degraded_outputs,
-                'output_root': str(root_path),
+                'output_folder': str(root_path),
                 'artifact_paths': artifact_paths,
                 'carried_forward': frozenset(carried),
                 'accounting_note': accounting_note,
@@ -1200,7 +1190,7 @@ class ProtocolPostProcessor(abc.ABC):
             'status': True,
             'message': f'Success.{accounting_note}',
             'nothing_to_combine': nothing_to_combine,
-            'output_root': str(root_path),
+            'output_folder': str(root_path),
             'artifact_paths': artifact_paths,
             'carried_forward': frozenset(carried),
             'accounting_note': accounting_note,

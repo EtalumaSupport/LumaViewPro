@@ -613,7 +613,7 @@ class QuickEnhancer:
                     f'{skipped_note}'
                 ),
                 produced_paths=produced,
-                output_root=str(folder),
+                output_folder=str(folder),
                 errors=[*failures, *stopped.errors],
             ) from stopped
         # Nothing enhanced and nothing failed in the enhance itself: the
@@ -636,7 +636,7 @@ class QuickEnhancer:
                     f'{causes_in_words(failures)}.'
                 ),
                 produced_paths=produced,
-                output_root=str(folder),
+                output_folder=str(folder),
                 errors=failures,
             )
         return {

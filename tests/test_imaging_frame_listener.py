@@ -113,7 +113,7 @@ def test_a_handler_removed_for_raising_names_its_first_error(centre_posts):
         w(None)
 
     imaging._remove_wrapper.assert_called_once_with(w)
-    (removed,) = [n for n in centre_posts if n.reason == 'raised']
+    (removed,) = [n for n in centre_posts if n.reason == 'handler_raised']
     assert '(the first: ValueError: the first frame was 12-bit)' in removed.message, removed.message
     assert 'log' not in removed.message, removed.message
 

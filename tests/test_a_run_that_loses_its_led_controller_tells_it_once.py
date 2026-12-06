@@ -50,7 +50,7 @@ def test_an_fx2_pulled_mid_run_is_told_by_the_abort_alone(tmp_path, centre_posts
 
         shown = [(n.title, n.severity) for n in centre_posts if n.shown]
         assert (outcome.status, outcome.reason) == ('failed', 'hardware_disconnected')
-        assert shown == [('Protocol Failed', Severity.CRITICAL)]
+        assert shown == [('Run Failed', Severity.CRITICAL)]
         assert 'Restore LED states' in outcome.cleanup_failures, outcome.cleanup_failures
     finally:
         session.shutdown()

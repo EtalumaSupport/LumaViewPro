@@ -291,6 +291,17 @@ class TestPrecedence:
         assert [r.key_name for r in identity.channels] == ['BF', LED1]
         assert identity.find(LED2) is None
 
+    def test_a_filterset_named_nowhere_is_none_on_every_rung(self, tmp_path):
+        # ScopeModel.filterset says no filterset with None; the unit's
+        # identity says it the same way, by a block, a model row or neither.
+        path = write_scopes(tmp_path, {'LS850T': {'Layers': LS850T_ROWS}})
+        block = {'Channels': channels(LS560_ROWS)}
+        assert [
+            resolve(path, board_block=block, motor_model='LS850T').filterset,
+            resolve(path, motor_model='LS850T').filterset,
+            resolve(path).filterset,
+        ] == [None, None, None]
+
     def test_no_block_resolves_the_motor_model(self, tmp_path):
         path = write_scopes(tmp_path, {'LS850T': {'Layers': LS850T_ROWS, 'Filterset': 'Stock'}})
         identity = resolve(path, motor_model='LS850T')
@@ -725,7 +736,7 @@ class TestSnapshotSemantics:
             record.display_name = 'PC-BF'
         identity = ChannelIdentity(
             channels=(record,),
-            filterset='',
+            filterset=None,
             source='scopes',
             model=None,
             model_named_by_board=False,

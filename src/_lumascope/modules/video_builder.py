@@ -227,7 +227,7 @@ class VideoBuilder(ProtocolPostProcessor):
             )
         )
 
-        outfile = f'{self._prepend_capture_root(name, kwargs)}.mp4'
+        outfile = f'{self._prepend_file_name_prefix(name, kwargs)}.mp4'
         return outfile
 
     def _filter_ignored_types(self, df: pd.DataFrame) -> pd.DataFrame:
@@ -851,7 +851,7 @@ class VideoBuilder(ProtocolPostProcessor):
                 colliding_names=set(),
                 dropped_frames=(),
                 artifact_paths=[],
-                output_root=str(path),
+                output_folder=str(path),
                 accounting_note='',
                 excluded_inputs=(),
                 stopped=_Unwritten(output_file_loc, failed, written=False),
@@ -870,7 +870,7 @@ class VideoBuilder(ProtocolPostProcessor):
                 colliding_names=set(),
                 dropped_frames=(),
                 artifact_paths=[],
-                output_root=str(path),
+                output_folder=str(path),
                 accounting_note='',
                 excluded_inputs=(),
             )
@@ -883,7 +883,7 @@ class VideoBuilder(ProtocolPostProcessor):
                 colliding_names=set(),
                 dropped_frames=dropped,
                 artifact_paths=[str(result['actual_output_file_loc'])],
-                output_root=str(path),
+                output_folder=str(path),
                 accounting_note='',
                 excluded_inputs=(),
             )
@@ -893,7 +893,7 @@ class VideoBuilder(ProtocolPostProcessor):
         return {
             'status': True,
             'message': 'Success.',
-            'output_root': str(path),
+            'output_folder': str(path),
             'artifact_paths': [str(result['actual_output_file_loc'])],
             'excluded_inputs': (),
         }

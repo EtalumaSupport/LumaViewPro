@@ -1254,7 +1254,7 @@ class TestFourWriterLanes:
         assert engine.wait_for_drain(timeout=10)
         result = engine.result()
         assert result.aborted
-        assert result.end_reason == 'aborted'
+        assert result.end_reason == 'write_raised'
         assert 0 in writer.finished
         assert claim.owner is None
 

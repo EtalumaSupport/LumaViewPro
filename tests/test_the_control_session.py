@@ -1152,7 +1152,7 @@ class TestTheRestDoor:
                 '/api/v1/set_protocol_schedule',
                 {'protocol': protocol, 'period_s': 0, 'duration_s': 0},
             ),
-            ('/api/v1/set_protocol_capture_root', {'protocol': protocol, 'root': 'plate'}),
+            ('/api/v1/set_protocol_file_name_prefix', {'protocol': protocol, 'prefix': 'plate'}),
         ]
 
     def test_a_protocol_is_edited_and_its_handle_forgotten_by_the_holder_alone(self, client):
@@ -1169,7 +1169,7 @@ class TestTheRestDoor:
         assert refused.json()['reason'] == 'control_session_held'
         steps = client.get(f'/api/v1/handles/Protocol/{protocol}/num_steps')
         assert steps.json() == 0, 'a refused add adds no step'
-        root = client.get(f'/api/v1/handles/Protocol/{protocol}/capture_root')
+        root = client.get(f'/api/v1/handles/Protocol/{protocol}/file_name_prefix')
         assert root.json() != 'plate', 'a refused root is not kept'
 
         holder = {'Control-Session': session_id}

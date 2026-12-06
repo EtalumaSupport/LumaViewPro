@@ -375,14 +375,14 @@ class ProtocolSettings(FloatLayout):
         gui_logger.text_input('CAPTURE_ROOT', text)
         if hasattr(self, '_protocol') and (self._protocol is not None):
             run_reported(
-                lambda: _app_ctx.ctx.session.set_protocol_capture_root(self._protocol, text),
+                lambda: _app_ctx.ctx.session.set_protocol_file_name_prefix(self._protocol, text),
                 self._show_capture_root,
                 'CAPTURE_ROOT',
             )
 
     def _show_capture_root(self) -> None:
         """Show the capture root the protocol holds."""
-        self.ids['capture_root'].text = self._protocol.capture_root
+        self.ids['capture_root'].text = self._protocol.file_name_prefix
 
     # Labware Selection
     def select_labware(self):

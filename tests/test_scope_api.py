@@ -271,7 +271,7 @@ class TestGetCurrentPlatePosition:
 
         scope = MagicMock()
         type(scope).motor_connected = PropertyMock(return_value=False)
-        type(scope).motion_expected = PropertyMock(return_value=True)
+        type(scope).has_motor_board = PropertyMock(return_value=True)
         # The real presence question, asked of this scope.
         from _lumascope.modules.lumascope_api.motion import MotionAPI
 

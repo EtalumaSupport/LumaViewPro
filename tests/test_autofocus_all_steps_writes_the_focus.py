@@ -400,7 +400,7 @@ class TestTheProtocolsOneFocusWriter:
             protocol.adopt_focus_from(scanned)
 
         assert isinstance(refused.value, Refusal)
-        assert refused.value.title == 'Focus Not Saved'
+        assert refused.value.title == 'Focus Not Written'
         assert protocol.steps()['Z'].tolist() == [STEP_Z_UM, STEP_Z_UM]
 
     def test_the_refusal_names_the_first_step_and_its_first_identity_that_differ(self):

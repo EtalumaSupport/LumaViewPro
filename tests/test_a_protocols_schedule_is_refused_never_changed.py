@@ -69,7 +69,7 @@ def _protocol(period=PERIOD, duration=DURATION) -> Protocol:
             'custom_step_count': 0,
             'period': period,
             'duration': duration,
-            'capture_root': '',
+            'file_name_prefix': '',
             'labware_id': 'Center Plate',
         },
     )
@@ -319,7 +319,7 @@ class TestAStoredDefaultOutOfRange:
 
         built = ScopeSession.create(settings, simulate=True, outcome_listener=heard.append)
         try:
-            told = [n for n in heard if n.title == 'Saved settings replaced']
+            told = [n for n in heard if n.title == 'Saved Settings Replaced']
             assert len(told) == 1 and told[0].shown
             assert '0.001' in told[0].message and 'period' in told[0].message
         finally:
@@ -331,7 +331,7 @@ class TestAStoredDefaultOutOfRange:
             outcome_listener=heard.append,
         )
         try:
-            assert len([n for n in heard if n.title == 'Saved settings replaced']) == 1
+            assert len([n for n in heard if n.title == 'Saved Settings Replaced']) == 1
         finally:
             again.shutdown()
 

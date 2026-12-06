@@ -28,7 +28,7 @@ computer to sleep anyway, and the screen LumaViewPro keeps on runs the
 battery down.
 
 If the computer or its screen still goes to sleep during a run, or
-LumaViewPro shows the notice "Computer may sleep", set Windows to stay
+LumaViewPro shows the notice "Computer May Sleep", set Windows to stay
 awake on its own: open Settings (the Start button, then the gear), choose
 System, then Power & Battery, and set the screen and sleep times to Never
 (@fig-windows-power).

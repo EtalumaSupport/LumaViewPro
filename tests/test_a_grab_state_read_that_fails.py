@@ -136,7 +136,7 @@ def test_a_run_whose_grab_state_read_fails_raises_the_read(tmp_path):
 
 
 def _camera_part(session):
-    (camera,) = [p for p in session.bring_up_record.parts if p.part == 'camera']
+    (camera,) = [p for p in session.bring_up_record.parts if p.board == 'camera']
     return camera
 
 

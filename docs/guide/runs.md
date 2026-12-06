@@ -57,7 +57,7 @@ first slice and centered on its reference slice, and the found focus lands on
 that reference slice. The reference slice is the slice built at the channel's
 focus: the middle slice of a center stack (the lower middle of an even count),
 the top of a top stack, the bottom of a bottom stack. Every slice keeps its
-distance from that slice (its record's `z_stack_offset_um`), whichever of its
+distance from that slice (its record's `zstack_offset_um`), whichever of its
 slices a caller turned autofocus on or moved.
 
 `update_step` on a slice of a z-stack writes the channel's light and camera
@@ -74,7 +74,7 @@ with a warning in the log.
 
 A protocol is edited only through the session (`add_step`, `update_step`,
 `rename_step`, `delete_step`, `apply_tiling`, `apply_zstacking`,
-`set_protocol_schedule`, `set_protocol_labware`, `set_protocol_capture_root`,
+`set_protocol_schedule`, `set_protocol_labware`, `set_protocol_file_name_prefix`,
 `set_step_autofocus`, `apply_focus_to_channel_steps`,
 `point_steps_at_turret_slot`, ...), and each edit is a write, refused under
 another's control session. Its records (`step_records`) are read-only, and a

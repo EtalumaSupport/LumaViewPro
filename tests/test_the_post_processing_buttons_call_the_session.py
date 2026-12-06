@@ -34,7 +34,7 @@ def session(monkeypatch):
     ctx = MagicMock()
     built = BuildResult(
         message='done',
-        output_root=pathlib.Path('folder'),
+        output_folder=pathlib.Path('folder'),
         artifact_paths=(),
         degraded_outputs=(),
         excluded_inputs=(),
@@ -165,7 +165,7 @@ def test_enhance_asks_and_shows_the_answer(session):
 
 
 _LEFT_OUT = LeftOutImage(path=pathlib.Path('copy.tif'), reason=LeftOutReason.NOT_IN_RECORD)
-_EXCLUDED = ExcludedInput(kind=PostProcessingOperation.STITCH, count=2)
+_EXCLUDED = ExcludedInput(operation=PostProcessingOperation.STITCH, count=2)
 
 
 @pytest.mark.parametrize(
@@ -194,7 +194,7 @@ _EXCLUDED = ExcludedInput(kind=PostProcessingOperation.STITCH, count=2)
         (
             BuildResult(
                 message='Built 1, left out 2 mosaics.',
-                output_root=pathlib.Path('folder'),
+                output_folder=pathlib.Path('folder'),
                 artifact_paths=(),
                 degraded_outputs=(),
                 excluded_inputs=(_EXCLUDED,),

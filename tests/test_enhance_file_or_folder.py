@@ -57,7 +57,7 @@ def test_a_target_that_is_not_there_is_refused_on_the_lane(tmp_path, monkeypatch
     import pytest
 
     import _lumascope.modules.path_utils as path_utils
-    from _lumascope.modules.exceptions import LiveFolderPathRefusedError
+    from _lumascope.modules.exceptions import PathRefusedError
     from _lumascope.modules.scope_session import ScopeSession
     from tests.settings_fixtures import complete_settings
 
@@ -73,7 +73,7 @@ def test_a_target_that_is_not_there_is_refused_on_the_lane(tmp_path, monkeypatch
 
     try:
         monkeypatch.setattr(path_utils, 'existing_file', recording)
-        with pytest.raises(LiveFolderPathRefusedError) as caught:
+        with pytest.raises(PathRefusedError) as caught:
             session.post_processing.enhance(tmp_path / 'gone.tif')
     finally:
         session.shutdown()
@@ -165,7 +165,7 @@ def test_a_started_enhance_ends_with_the_derived_file_and_a_missing_target_in_it
     that is not there is refused on the lane, so the operation raises it."""
     import pytest
 
-    from _lumascope.modules.exceptions import LiveFolderPathRefusedError
+    from _lumascope.modules.exceptions import PathRefusedError
     from _lumascope.modules.scope_session import ScopeSession
     from tests.settings_fixtures import complete_settings
 
@@ -177,7 +177,7 @@ def test_a_started_enhance_ends_with_the_derived_file_and_a_missing_target_in_it
     try:
         made = session.post_processing.start_enhance(source).result(timeout=30).created[0]
         missing = session.post_processing.start_enhance(tmp_path / 'gone.tif')
-        with pytest.raises(LiveFolderPathRefusedError) as caught:
+        with pytest.raises(PathRefusedError) as caught:
             missing.result(timeout=30)
     finally:
         session.shutdown()

@@ -153,7 +153,7 @@ def _empty_protocol_for_add():
         'period': datetime.timedelta(minutes=20.0),
         'duration': datetime.timedelta(hours=48.0),
         'labware_id': 'Blank',
-        'capture_root': '',
+        'file_name_prefix': '',
         'tiling': '1x1',
         'custom_step_count': 0,
     }

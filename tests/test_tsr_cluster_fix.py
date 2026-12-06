@@ -141,18 +141,18 @@ class TestMotorAndLedConnectionProbes:
 
         scope = MagicMock()
         scope.motor_connected = False
-        scope.motion_expected = True
+        scope.has_motor_board = True
         diag = FirmwareDiagnostics(scope=scope)
         assert diag.motor_board_presence() is MotorBoardPresence.MISSING
 
     def test_no_motor_board_on_a_model_built_without_one(self):
         # An LS620 and an LS850T with its board unplugged both run on the
-        # null board; only the scope's motion_expected tells them apart.
+        # null board; only the scope's has_motor_board tells them apart.
         from _lumascope.modules.tech_support_report import FirmwareDiagnostics, MotorBoardPresence
 
         scope = MagicMock()
         scope.motor_connected = False
-        scope.motion_expected = False
+        scope.has_motor_board = False
         diag = FirmwareDiagnostics(scope=scope)
         assert diag.motor_board_presence() is MotorBoardPresence.NOT_ON_THIS_MODEL
 

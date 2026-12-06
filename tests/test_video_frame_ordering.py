@@ -180,7 +180,7 @@ class TestMultiScanVideoGrouping:
         builder = VideoBuilder(has_turret=False)
         names = {
             builder._generate_filename(
-                df=group.reset_index(drop=True), post=('video',), capture_root=None
+                df=group.reset_index(drop=True), post=('video',), file_name_prefix=None
             )
             for _, group in VideoBuilder._get_groups(df)
         }
@@ -201,6 +201,6 @@ class TestMultiScanVideoGrouping:
         builder = VideoBuilder(has_turret=False)
         ((_, group),) = groups
         name = builder._generate_filename(
-            df=group.reset_index(drop=True), post=('video',), capture_root=None
+            df=group.reset_index(drop=True), post=('video',), file_name_prefix=None
         )
         assert name == 'A1_BF_video.mp4'

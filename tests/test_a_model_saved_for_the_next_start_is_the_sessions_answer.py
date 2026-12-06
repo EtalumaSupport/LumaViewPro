@@ -65,7 +65,7 @@ def heard(ls620_session):
 def test_another_model_is_reported_once_as_waiting_for_the_next_start(ls620_session, heard):
     ls620_session.select_model('LS560')
 
-    deferred = [n for n in heard if n.title == 'Scope model saved']
+    deferred = [n for n in heard if n.title == 'Scope Model Applies at Next Start']
     assert len(deferred) == 1
     assert deferred[0].reason == 'scope_model_deferred'
     assert deferred[0].solicited is True
@@ -76,7 +76,7 @@ def test_another_model_is_reported_once_as_waiting_for_the_next_start(ls620_sess
 def test_the_running_model_is_reported_as_nothing(ls620_session, heard):
     ls620_session.select_model('LS620')
 
-    assert [n for n in heard if n.title == 'Scope model saved'] == []
+    assert [n for n in heard if n.title == 'Scope Model Applies at Next Start'] == []
 
 
 def test_an_unknown_model_is_refused_and_reported_as_nothing(ls620_session, heard):
@@ -86,7 +86,7 @@ def test_an_unknown_model_is_refused_and_reported_as_nothing(ls620_session, hear
         ls620_session.select_model('LS9999')
     assert refused.value.reason == 'model_unknown'
 
-    assert [n for n in heard if n.title == 'Scope model saved'] == []
+    assert [n for n in heard if n.title == 'Scope Model Applies at Next Start'] == []
 
 
 @pytest.fixture
@@ -120,7 +120,7 @@ def test_a_model_chosen_on_a_scope_that_names_its_own_is_refused_and_nothing_sav
     assert refused.value.path == 'microscope'
     assert 'LS850' in str(refused.value)
     assert session.selected_model == 'LS620'
-    assert [n for n in heard if n.title == 'Scope model saved'] == []
+    assert [n for n in heard if n.title == 'Scope Model Applies at Next Start'] == []
 
 
 def test_a_wire_client_choosing_a_model_on_a_scope_that_names_its_own_is_refused(started):

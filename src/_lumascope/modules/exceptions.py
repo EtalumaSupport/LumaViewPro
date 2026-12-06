@@ -184,7 +184,7 @@ class Refusal(LumascopeError):  # noqa: N818 -- a kind of outcome, not an error
     _needs_cause = True
 
 
-class LiveFolderPathRefusedError(Refusal, ValueError):
+class PathRefusedError(Refusal, ValueError):
     """A path the caller gave was refused: it cannot be used as the member uses it.
 
     Raised by ``ScopeSession.live_folder_path`` for a wire caller's name,
@@ -301,7 +301,7 @@ class ExposureAtMaximumNotice(Notice, Exception):  # noqa: N818 -- a notice, not
     limit.
     """
 
-    title = 'Exposure at the maximum'
+    title = 'Exposure at the Maximum'
     causes: ClassVar[dict[str, RefusalCause | None]] = {'exposure_at_maximum': None}
 
     def __init__(self, max_exposure_ms: float, max_gain_db: float):
@@ -318,7 +318,7 @@ class ExposureAtMinimumNotice(Notice, Exception):  # noqa: N818 -- a notice, not
     The setting keeps the floor, since it cannot hold the raw value.
     """
 
-    title = 'Exposure at the minimum'
+    title = 'Exposure at the Minimum'
     causes: ClassVar[dict[str, RefusalCause | None]] = {'exposure_at_minimum': None}
 
     def __init__(self, exposure_ms: float, floor_ms: float):
@@ -380,7 +380,7 @@ class DuplicateCaptureFilenamesNotice(Notice, Exception):  # noqa: N818 -- a not
     refused at start until each step's file name is unique.
     """
 
-    title = 'Duplicate filenames in protocol'
+    title = 'Duplicate Filenames in Protocol'
     causes: ClassVar[dict[str, RefusalCause | None]] = {'duplicate_capture_filenames': None}
 
     def __init__(self, *, colliding_steps: int, shared_names: int):
@@ -400,7 +400,7 @@ class ProtocolStepsInvalidNotice(Notice, Exception):  # noqa: N818 -- a notice, 
     are the validator's own lines, one per field.
     """
 
-    title = 'Protocol has steps that cannot run'
+    title = 'Protocol Has Steps That Cannot Run'
     causes: ClassVar[dict[str, RefusalCause | None]] = {'protocol_steps_invalid': None}
 
     def __init__(self, *, errors: list[str]):
@@ -499,12 +499,12 @@ class HyperstacksSavedNotice(Notice, Exception):  # noqa: N818 -- a notice, not 
             # Said of the folder alone: a run stopped after its first scan
             # leaves the same folder as a run of one scan.
             message = (
-                f'Nothing to stack: no place in {result["output_root"]} has more than one '
+                f'Nothing to stack: no place in {result["output_folder"]} has more than one '
                 f'image; its images are saved.{result["accounting_note"]}'
             )
         else:
             message = (
-                f'{len(result["artifact_paths"])} hyperstack(s) saved to {result["output_root"]}.'
+                f'{len(result["artifact_paths"])} hyperstack(s) saved to {result["output_folder"]}.'
                 f'{result["accounting_note"]}'
             )
         super().__init__(message)
@@ -523,7 +523,7 @@ class NoHardwareDetectedNotice(Notice, Exception):  # noqa: N818 -- a notice, no
             installation.
     """
 
-    title = 'No hardware detected'
+    title = 'No Hardware Detected'
 
     _CONNECT: ClassVar[dict[str, str]] = {
         'no_hardware': (
@@ -575,7 +575,7 @@ class LowSystemResourcesNotice(Notice, Exception):  # noqa: N818 -- a notice, no
             drawing on its integrated one (``GpuAdapter``); None otherwise.
     """
 
-    title = 'This PC may slow LumaViewPro'
+    title = 'This PC May Slow LumaViewPro'
     causes: ClassVar[dict[str, RefusalCause | None]] = {'low_system_resources': None}
 
     def __init__(
@@ -766,7 +766,7 @@ class CellCountScaleDroppedNotice(Notice, Exception):  # noqa: N818 -- a notice,
     image at its own scale. A person who meant 1.0 types it again.
     """
 
-    title = 'Cell-count scale'
+    title = 'Cell-Count Scale Dropped'
     causes: ClassVar[dict[str, RefusalCause | None]] = {'cell_count_scale_dropped': None}
 
     def __init__(self, path):
@@ -785,7 +785,7 @@ class ScopeModelDeferredNotice(Notice, Exception):  # noqa: N818 -- a notice, no
     when it is next brought up and changes nothing yet.
     """
 
-    title = 'Scope model saved'
+    title = 'Scope Model Applies at Next Start'
     causes: ClassVar[dict[str, RefusalCause | None]] = {'scope_model_deferred': None}
 
     def __init__(self, model: str):
@@ -803,7 +803,7 @@ class BinningSubstitutedNotice(Notice, Exception):  # noqa: N818 -- a notice, no
     camera delivered.
     """
 
-    title = 'Saved binning not supported'
+    title = 'Saved Binning Not Supported'
     causes: ClassVar[dict[str, RefusalCause | None]] = {'binning_substituted': None}
 
     def __init__(self, saved: int, used: int):
@@ -824,7 +824,7 @@ class CameraConfigNotAppliedNotice(Notice, Exception):  # noqa: N818 -- a notice
         not_applied: The configuration steps the camera did not take, by name.
     """
 
-    title = 'Camera configuration incomplete'
+    title = 'Camera Configuration Incomplete'
     causes: ClassVar[dict[str, RefusalCause | None]] = {'camera_config_not_applied': None}
 
     def __init__(self, not_applied: tuple[str, ...]):
@@ -844,7 +844,7 @@ class FrameRefittedNotice(Notice, Exception):  # noqa: N818 -- a notice, not an 
     substituted binning is, so the next bring-up has nothing to refit.
     """
 
-    title = 'Saved frame refitted'
+    title = 'Saved Frame Refitted'
     causes: ClassVar[dict[str, RefusalCause | None]] = {'frame_refitted': None}
 
     def __init__(self, saved: tuple[int, int], used: tuple[int, int], binning_size: int):
@@ -866,7 +866,7 @@ class CameraFeatureAbsentNotice(Notice, Exception):  # noqa: N818 -- a notice, n
         feature: The feature, in words (``'high conversion gain'``).
     """
 
-    title = 'Saved camera feature not available'
+    title = 'Saved Camera Feature Not Available'
     causes: ClassVar[dict[str, RefusalCause | None]] = {'camera_feature_absent': None}
 
     def __init__(self, feature: str):
@@ -884,7 +884,7 @@ class ChannelBlockSupersededNotice(Notice, Exception):  # noqa: N818 -- a notice
     are its ``Channels`` block, beside its ``Filterset``.
     """
 
-    title = 'Board channel block not read'
+    title = 'Board Channel Block Not Read'
     causes: ClassVar[dict[str, RefusalCause | None]] = {'channel_block_superseded': None}
 
     def __init__(self, model: str | None):
@@ -902,7 +902,7 @@ class ChannelBlockUnusableNotice(Notice, Exception):  # noqa: N818 -- a notice, 
     itself is not read in part: no row can be trusted over another.
     """
 
-    title = 'Board channel block unusable'
+    title = 'Board Channel Block Unusable'
     causes: ClassVar[dict[str, RefusalCause | None]] = {'channel_block_unusable': None}
 
     def __init__(self, why: str):
@@ -922,7 +922,7 @@ class ChannelRowsSkippedNotice(Notice, Exception):  # noqa: N818 -- a notice, no
         skipped: Each skipped row's key and why it was not read.
     """
 
-    title = 'Board channels not read'
+    title = 'Board Channels Not Read'
     causes: ClassVar[dict[str, RefusalCause | None]] = {'channel_rows_skipped': None}
 
     def __init__(self, skipped: dict[str, str]):
@@ -948,7 +948,7 @@ class StoredSettingReplacedNotice(Notice, Exception):  # noqa: N818 -- a notice,
             value now in its place.
     """
 
-    title = 'Saved settings replaced'
+    title = 'Saved Settings Replaced'
     causes: ClassVar[dict[str, RefusalCause | None]] = {'stored_setting_replaced': None}
 
     def __init__(self, replacements: list[tuple[str, object, object]]):
@@ -975,7 +975,7 @@ class ChannelSettingCappedNotice(Notice, Exception):  # noqa: N818 -- a notice, 
             the camera's or the LED board's.
     """
 
-    title = "Saved channel settings outside this scope's range"
+    title = "Saved Channel Settings Outside This Scope's Range"
     causes: ClassVar[dict[str, RefusalCause | None]] = {'channel_setting_capped': None}
 
     def __init__(self, capped: list[tuple[str, str, float, float]]):
@@ -1011,7 +1011,7 @@ class ValueClampedNotice(Notice, Exception):  # noqa: N818 -- a notice, not an e
     that name, and ``clamped`` keeps the setting.
     """
 
-    title = 'Set at the hardware limit'
+    title = 'Set at the Hardware Limit'
     causes: ClassVar[dict[str, RefusalCause | None]] = {'value_clamped': None}
 
     def __init__(
@@ -1055,7 +1055,7 @@ class SettingsNotSavedNotice(Notice, Exception):  # noqa: N818 -- a notice, not 
         file: The file the writes would have been saved to.
     """
 
-    title = 'Settings not saved'
+    title = 'Settings Not Saved'
 
     _SENTENCES: ClassVar[dict[str, str]] = {
         'settings_provisional': (
@@ -1094,7 +1094,7 @@ class KeepAwakeNotHeldNotice(Notice, Exception):  # noqa: N818 -- a notice, not 
         detail: The operating system's own words.
     """
 
-    title = 'Computer may sleep'
+    title = 'Computer May Sleep'
     causes: ClassVar[dict[str, RefusalCause | None]] = {
         'keep_awake_unsupported': None,
         'keep_awake_refused': None,
@@ -1184,7 +1184,7 @@ class FocusNotWrittenError(Refusal, ProtocolError):
     """
 
     causes: ClassVar[dict[str, RefusalCause | None]] = {'focus_not_written': RefusalCause.STATE}
-    title = 'Focus Not Saved'
+    title = 'Focus Not Written'
 
     def __init__(self, difference: str):
         super().__init__(
@@ -1322,7 +1322,7 @@ class ScopeInUseError(Refusal, Exception):
     """
 
     causes: ClassVar[dict[str, RefusalCause | None]] = {'scope_in_use': RefusalCause.STATE}
-    title = 'Microscope In Use'
+    title = 'Microscope in Use'
 
     def __init__(self):
         super().__init__(
@@ -1426,7 +1426,7 @@ class CameraNotAvailableError(Fault, BringUpError):
 
     _WORDS: ClassVar[dict[str, tuple[str, str]]] = {
         'port_in_use': (
-            'Port In Use',
+            'Port in Use',
             'Camera port is in use by another program. Close the other program and restart LumaViewPro.',
         ),
         'not_detected': (
@@ -1957,7 +1957,7 @@ class LedSafetyOffNotTakenError(Fault, BringUpError):
         )
 
 
-class FocusNotSavedError(Refusal, ConfigError):
+class NoSavedFocusError(Refusal, ConfigError):
     """A channel's saved focus was asked for, and none was ever saved.
 
     A channel with no saved focus is imaged at the stage's current Z when a
@@ -1965,12 +1965,12 @@ class FocusNotSavedError(Refusal, ConfigError):
     stored placeholder is what sent every such channel to one fixed height.
 
     Attributes:
-        reason: ``'focus_not_saved'``; ``ScopeSession.set_channel_settings``
+        reason: ``'no_saved_focus'``; ``ScopeSession.set_channel_settings``
             saves one, as its ``focus_z_um``.
         channel: The channel asked about.
     """
 
-    causes: ClassVar[dict[str, RefusalCause | None]] = {'focus_not_saved': RefusalCause.STATE}
+    causes: ClassVar[dict[str, RefusalCause | None]] = {'no_saved_focus': RefusalCause.STATE}
     title = 'No Focus Saved'
 
     def __init__(self, channel: str):
@@ -2239,10 +2239,10 @@ class SettingRefusedError(Refusal, ConfigError):
         ),
         RefusalCause.REQUEST,
     ) | {'capture_location_unusable': RefusalCause.STATE}
-    same_fact_as = (LiveFolderPathRefusedError,)
+    same_fact_as = (PathRefusedError,)
     titles: ClassVar[dict[str, str]] = {
         **dict.fromkeys(causes, 'Setting Not Changed'),
-        'capture_location_unusable': LiveFolderPathRefusedError.titles['capture_location_unusable'],
+        'capture_location_unusable': PathRefusedError.titles['capture_location_unusable'],
         'out_of_range': 'Value Out of Range',
         'not_a_number': 'Not a Number',
         'wrong_kind': 'Wrong Kind of Value',
@@ -2710,7 +2710,7 @@ class ProtocolRunRefusedError(Refusal, ProtocolError):
         'values_out_of_range': RefusalCause.REQUEST,
     }
     same_fact_as = (
-        LiveFolderPathRefusedError,
+        PathRefusedError,
         CatalogNameRefusedError,
         PixelSizeUnknownError,
     )
@@ -2731,7 +2731,7 @@ class ProtocolRunRefusedError(Refusal, ProtocolError):
         'position_unknown': 'Scope Not Homed',
         'lid_open_before_motion': INTERLOCK_TITLES['lid_open'],
         'stage_unpowered_before_motion': INTERLOCK_TITLES['stage_unpowered'],
-        'capture_location_unusable': LiveFolderPathRefusedError.titles['capture_location_unusable'],
+        'capture_location_unusable': PathRefusedError.titles['capture_location_unusable'],
         'frame_size_unread': PixelSizeUnknownError.titles['frame_size_unread'],
         'disk_space_insufficient': 'Not Enough Disk Space',
         'no_acquiring_channel': 'No Channel Set to Acquire',
@@ -2745,7 +2745,7 @@ class ProtocolRunRefusedError(Refusal, ProtocolError):
         'no_room_above_the_floor': 'No Room to Find Focus',
         'sequence_name_invalid': 'Run Name Not Valid',
         'empty_protocol': 'No Steps',
-        'validation_failed': 'Validation failed',
+        'validation_failed': 'Validation Failed',
         'composite_needs_two_channels': 'Not Enough Channels',
         'tiling_unknown': 'Tiling Not Available',
         'tiling_scale_unknown': 'Tiling Not Available',
@@ -2760,7 +2760,7 @@ class ProtocolRunRefusedError(Refusal, ProtocolError):
         'step_position_missing': 'Step Has No Position',
         'not_on_this_scope': 'Not on This Microscope',
         'channel_unknown': 'Not a Channel',
-        'objectives_require_turret': 'One Objective At A Time',
+        'objectives_require_turret': 'One Objective at a Time',
         'objective_not_given': 'No Objective Given',
         'focus_not_given': 'No Focus Given',
         'overlap_out_of_range': 'Tile Overlap Out of Range',
@@ -2828,7 +2828,7 @@ class RunCheckFailedError(Fault, ProtocolError):
     """
 
     titles: ClassVar[dict[str, str]] = {
-        'validation_crashed': 'Cannot validate protocol',
+        'validation_crashed': 'Cannot Validate Protocol',
     }
     causes: ClassVar[dict[str, RefusalCause | None]] = dict.fromkeys(titles)
 
@@ -2922,7 +2922,7 @@ class RecordingRefusedError(Refusal, CaptureError):
         'disk_space_insufficient': ProtocolRunRefusedError.titles['disk_space_insufficient'],
         'falsifying_change_in_flight': 'Microscope Changing',
         'other_led_lit': 'Another Light Is On',
-        'camera_holds_another_channel': 'Camera On Another Channel',
+        'camera_holds_another_channel': 'Camera on Another Channel',
         'changes_not_in_force': 'Microscope Not Settled',
     }
     causes: ClassVar[dict[str, RefusalCause | None]] = dict.fromkeys(titles, RefusalCause.STATE)
@@ -3215,7 +3215,7 @@ class PostProcessingRefusedError(Refusal, CaptureError):
         super().__init__(f'{self.operation}: {message}{advice}', reason)
 
 
-@api_fields('kind', 'count')
+@api_fields('operation', 'count')
 @dataclass(frozen=True)
 class ExcludedInput:
     """Files of one kind a post-processing build found in the folder and did not take.
@@ -3224,14 +3224,14 @@ class ExcludedInput:
     made.
 
     Attributes:
-        kind: The build that made the files: ``COMPOSITE``, ``STITCH``,
+        operation: The build that made the files: ``COMPOSITE``, ``STITCH``,
             ``Z_PROJECTION``, ``VIDEO`` or ``HYPERSTACK``. A recording's
             frames, which only a video or a hyperstack takes, are never
             among them.
         count: How many.
     """
 
-    kind: PostProcessingOperation
+    operation: PostProcessingOperation
     count: int
 
 
@@ -3263,7 +3263,7 @@ class PostProcessingFailedError(Fault, CaptureError):
     Attributes:
         operation: The operation's name as a person reads it ("Stitch").
         produced_paths: Every artifact that was written.
-        output_root: The folder the artifacts went under, or None.
+        output_folder: The folder the artifacts went under, or None.
         errors: Every item that failed and why, in order, as (item, cause)
             pairs; the message states each cause once.
         excluded_inputs: The files of each kind the build did not take, as
@@ -3288,13 +3288,13 @@ class PostProcessingFailedError(Fault, CaptureError):
         operation: str,
         missing: str,
         produced_paths: Iterable[str] = (),
-        output_root: 'str | None' = None,
+        output_folder: 'str | None' = None,
         errors: 'Iterable[tuple[str, str]]' = (),
         excluded_inputs: 'Iterable[ExcludedInput]' = (),
     ):
         produced_paths = tuple(produced_paths)
         if produced_paths:
-            saved = f'{len(produced_paths)} output(s) were saved to {output_root}.'
+            saved = f'{len(produced_paths)} output(s) were saved to {output_folder}.'
         else:
             saved = 'Nothing was saved.'
         operation = PostProcessingOperation(operation)
@@ -3303,7 +3303,7 @@ class PostProcessingFailedError(Fault, CaptureError):
         super().__init__(f'{operation}: {missing} {saved}', reason)
         self.operation = operation
         self.produced_paths = produced_paths
-        self.output_root = output_root
+        self.output_folder = output_folder
         self.errors = tuple(errors)
         self.excluded_inputs = tuple(excluded_inputs)
 
@@ -3534,7 +3534,7 @@ class RecordingDetailsNotSavedError(Fault, CaptureError):
     its file, naming the first.
     """
 
-    title = 'Recording details not saved'
+    title = 'Recording Details Not Saved'
     causes: ClassVar[dict[str, RefusalCause | None]] = {'recording_details_not_saved': None}
 
     def __init__(self, failed: OSError, *, in_run: 'Sequence[str] | None'):
@@ -3740,7 +3740,7 @@ class RunCleanupFailedError(Fault, CaptureError):
         steps: Each failed step's name, in the order they failed.
     """
 
-    title = 'Protocol cleanup issues'
+    title = 'Run Cleanup Failed'
     causes: ClassVar[dict[str, RefusalCause | None]] = {'cleanup_failed': None}
 
     def __init__(self, failures: list[tuple[str, str]]):
@@ -3822,7 +3822,7 @@ class FocusKeptNotice(Notice, Exception):  # noqa: N818 -- a notice, not an erro
     failed partway. Each step whose autofocus found a focus keeps it; a step
     not reached, or whose autofocus found nothing, keeps its Z. A scan whose
     write was refused because the protocol's steps changed is told that
-    refusal instead ('Focus Not Saved').
+    refusal instead ('Focus Not Written').
 
     Attributes:
         focused: The steps that keep a focus the scan found, a z-stack's
@@ -4045,7 +4045,7 @@ class AutoGainNotSettledError(Fault, CaptureError):
     exposure check.
     """
 
-    title = 'Auto-gain did not settle'
+    title = 'Auto-Gain Did Not Settle'
     causes: ClassVar[dict[str, RefusalCause | None]] = {'auto_gain_not_settled': None}
 
     def __init__(self):
@@ -4297,25 +4297,27 @@ class FileWriterReplacedError(Fault, CaptureError):
         )
 
 
-class FrameHandlerRemovedError(Refusal, Exception):
+class FrameHandlerRemovedNotice(Notice, Exception):  # noqa: N818 -- a notice, not an error
     """The API stopped calling a frame handler that kept failing or kept running too long.
 
     Nothing raises it: the frame thread that removes the handler has no
-    caller to raise to, so it is built to be reported. A refusal -- the API
-    declining to go on calling the handler, which the plugin's author can fix
-    -- so it is shown as a warning and logged without a traceback.
+    caller to raise to, so it is built to be reported. A notice -- something
+    the API did that nobody asked for, not a request it declined -- so it is
+    shown as a notice, its words naming what the plugin's author can fix.
 
     Attributes:
         name: The handler's display name.
-        reason: ``'over_budget'`` -- it ran past the per-frame budget for the
-            drop count of frames in a row; ``'raised'`` -- it raised for the
-            drop count of frames in a row, the first of them named in the words.
+        reason: ``'handler_over_budget'`` -- it ran past the per-frame budget
+            for the drop count of frames in a row; ``'handler_raised'`` -- it
+            raised for the drop count of frames in a row, the first of them
+            named in the words.
     """
 
     title = 'Plugin Removed'
+    # Only reported, never an answer, so no reason maps to a cause.
     causes: ClassVar[dict[str, RefusalCause | None]] = {
-        'over_budget': RefusalCause.STATE,
-        'raised': RefusalCause.STATE,
+        'handler_over_budget': None,
+        'handler_raised': None,
     }
 
     def __init__(
@@ -4328,10 +4330,10 @@ class FrameHandlerRemovedError(Refusal, Exception):
         last_ms: float = 0.0,
         first_error: str | None = None,
     ) -> None:
-        """*first_error* is the first of the run of errors, its type and text, for ``'raised'``."""
-        if (first_error is None) != (reason != 'raised'):
-            raise TypeError(f'first_error goes with raised, not {reason!r}')
-        if reason == 'over_budget':
+        """*first_error* is the first of the run of errors, its type and text, for ``'handler_raised'``."""
+        if (first_error is None) != (reason != 'handler_raised'):
+            raise TypeError(f'first_error goes with handler_raised, not {reason!r}')
+        if reason == 'handler_over_budget':
             cause = (
                 f'exceeded the {budget_ms}ms budget for {drop_k} consecutive frames '
                 f'(last: {last_ms:.0f}ms)'
@@ -4350,14 +4352,17 @@ class FrameHandlerRemovedError(Refusal, Exception):
 
 
 class PluginError(_Umbrella, Exception):
-    """A plugin failed: it did not load, or it failed after loading.
+    """A plugin failed or was refused: it did not load, or it failed after loading.
 
-    Nothing raises these: the plugin host catches the plugin's own failure
-    and has no caller to raise to, so each is built to be reported, chained
-    from the plugin's exception when there is one so the log record carries
-    that traceback. A plugin is separately versioned and may not be ours,
-    so its failure is a fault for the person to hear about while the rest
-    of the application carries on.
+    The faults are never raised: the plugin host catches the plugin's own
+    failure and has no caller to raise to, so each is built to be reported,
+    chained from the plugin's exception when there is one so the log record
+    carries that traceback. A plugin is separately versioned and may not be
+    ours, so its failure is a fault for the person to hear about while the
+    rest of the application carries on. The one refusal,
+    ``PluginRegistrationError``, is raised to the plugin's ``register(ctx)``
+    by a namespace it asked for what this release does not give, and the
+    loader reports it as that plugin's load failure.
 
     Each kind's title is its class's; the words name the plugin.
     """
@@ -5918,7 +5923,7 @@ class DisconnectFailure:
 
 
 @api_fields('failures')
-class ScopeDisconnectError(Fault, Exception):
+class ScopeDisconnectFailedError(Fault, Exception):
     """One or more parts of the microscope did not shut down cleanly.
 
     Raised by the scope's shutdown (``ScopeSession.shutdown``) only after every teardown step has
@@ -6098,7 +6103,7 @@ class AutofocusLedsHeldError(Refusal, AutofocusAborted):
         holder: The purpose of the lease that holds the LEDs.
     """
 
-    title = 'LEDs In Use'
+    title = 'LEDs in Use'
     causes: ClassVar[dict[str, RefusalCause | None]] = {'leds_held': RefusalCause.STATE}
 
     def __init__(self, holder: str):
@@ -6318,7 +6323,7 @@ class SupportReportNotSavedError(Fault, Exception):
     report.
 
     Attributes:
-        report: Which ZIP was not saved.
+        kind: Which ZIP was not saved.
     """
 
     causes: ClassVar[dict[str, RefusalCause | None]] = {'support_report_not_saved': None}
@@ -6326,12 +6331,12 @@ class SupportReportNotSavedError(Fault, Exception):
     words_for_person = True
     title = 'Support Report Not Saved'
 
-    def __init__(self, report: 'SupportReportKind', cause: BaseException):
+    def __init__(self, kind: 'SupportReportKind', cause: BaseException):
         words = str(cause) or type(cause).__name__
         super().__init__(
-            f'The {report.phrase} was not saved: {words}\n\nContact {SUPPORT_ADDRESS} directly.'
+            f'The {kind.phrase} was not saved: {words}\n\nContact {SUPPORT_ADDRESS} directly.'
         )
-        self.report = report
+        self.kind = kind
 
 
 class AlreadyStartedError(Refusal, RuntimeError):

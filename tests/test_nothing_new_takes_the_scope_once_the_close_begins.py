@@ -104,7 +104,7 @@ def _built(message, folder):
 
     return BuildResult(
         message=message,
-        output_root=pathlib.Path(folder),
+        output_folder=pathlib.Path(folder),
         artifact_paths=(),
         degraded_outputs=(),
         excluded_inputs=(),

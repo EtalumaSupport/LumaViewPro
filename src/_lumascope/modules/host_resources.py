@@ -414,7 +414,7 @@ class HostReading:
             a process the OS would not let LumaViewPro read is not either.
         unread_processes: How many processes the OS would not let
             LumaViewPro read.
-        window_s: The window's length.
+        window_s: The window's length, in seconds.
         drawing_gpu: The GPU LumaViewPro's window draws on; None when
             nothing draws (no window: the REST server, a script).
         gpus: This PC's GPUs, each typed (``GpuAdapter.hybrid``), in the
@@ -424,7 +424,7 @@ class HostReading:
     """
 
     ram_available_bytes: int
-    live_folder: str
+    live_folder: pathlib.Path
     disk_free_bytes: int | None
     cpu_pct: float | None
     programs: tuple[ProgramCpu, ...]
@@ -437,7 +437,7 @@ class HostReading:
 def reading_between(
     opened: HostSnapshot,
     settled: HostSnapshot,
-    live_folder: str,
+    live_folder: pathlib.Path,
     drawing_gpu: DrawingGpu | None,
 ) -> HostReading:
     """The reading of the window from ``opened`` to ``settled``.
