@@ -14259,7 +14259,9 @@ for one, since the place it would go just refused the frames.
 starting it; no manifest is written for one, since nothing was
 recorded. `DISCARDED` -- its frames were given up before they were
 written. `LANE_EXITED` -- a writer lane ended abnormally.
-`ABORTED` -- a writer failed, and its backlog was dropped.
+`WRITE_RAISED` -- a frame's write raised what is neither the save
+location's nor the encoder's refusal (a defect), and its backlog was
+dropped.
 
 - `stopped`
 - `duration_elapsed`
@@ -14272,7 +14274,7 @@ written. `LANE_EXITED` -- a writer lane ended abnormally.
 - `start_failed`
 - `discarded`
 - `lane_exited`
-- `aborted`
+- `write_raised`
 
 <a id="RefusalCause"></a>
 ### `lumascope.RefusalCause`

@@ -325,6 +325,11 @@ RENAMED_CLASSES = [
     ('LiveFolderPathRefusedError', 'PathRefusedError'),
 ]
 
+# (published closed set, old value, new value): what a stored or wire value now says.
+RENAMED_VALUES = [
+    (lumascope.RecordingEndReason, 'aborted', 'write_raised'),
+]
+
 
 @pytest.fixture
 def client(tmp_path):
@@ -398,5 +403,14 @@ def test_each_renamed_class_is_published_under_its_new_name_only():
         f'{old} -> {new}'
         for old, new in RENAMED_CLASSES
         if hasattr(lumascope, old) or old in defined or not hasattr(lumascope, new)
+    ]
+    assert not wrong, wrong
+
+
+def test_each_renamed_value_is_its_closed_sets_under_its_new_string_only():
+    wrong = [
+        f'{closed.__name__}: {old} -> {new}'
+        for closed, old, new in RENAMED_VALUES
+        if old in {*closed} or new not in {*closed}
     ]
     assert not wrong, wrong
