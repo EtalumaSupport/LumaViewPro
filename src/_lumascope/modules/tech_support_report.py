@@ -991,12 +991,12 @@ class FirmwareDiagnostics:
     def motor_board_presence(self) -> MotorBoardPresence:
         """Whether this scope's motor board is connected, missing, or never fitted.
 
-        The scope's ``motion_expected`` tells a manual scope from one whose
+        The scope's ``has_motor_board`` tells a manual scope from one whose
         board did not come up.
         """
         if self._scope.motor_connected:
             return MotorBoardPresence.CONNECTED
-        if not self._scope.motion_expected:
+        if not self._scope.has_motor_board:
             return MotorBoardPresence.NOT_ON_THIS_MODEL
         return MotorBoardPresence.MISSING
 

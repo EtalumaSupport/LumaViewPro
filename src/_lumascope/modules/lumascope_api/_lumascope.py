@@ -646,7 +646,7 @@ class Lumascope:
         # reads the model's catalogue entry, a missing board counts as
         # disconnected: holding an unconfigured scope to every board is the
         # answer that cannot admit a run on a board that fell off.
-        self._motion_expected = True
+        self._has_motor_board = True
 
         # Driver slot defaults -- __init__ overrides _camera_driver with
         # the driver bring-up connects.
@@ -1733,7 +1733,7 @@ class Lumascope:
                 anything is written.
         """
         self._refuse_after_bring_up('initialize')
-        self._motion_expected = config.expects_motion
+        self._has_motor_board = config.expects_motion
         self._report_bring_up(config)
         if self.camera_connected:
             self._log_camera_uptime()
@@ -2550,7 +2550,7 @@ class Lumascope:
 
     @api
     @property
-    def motion_expected(self) -> bool:
+    def has_motor_board(self) -> bool:
         """Whether this scope's model has a motor board at all.
 
         False for a manual scope (an LS620, LS560 or LS460): it is complete
@@ -2560,7 +2560,7 @@ class Lumascope:
         Raises:
             Nothing.
         """
-        return self._motion_expected
+        return self._has_motor_board
 
     @property
     def led_connected(self) -> bool:
@@ -2980,7 +2980,7 @@ class Lumascope:
         # A read logs nothing: it is polled, and each caller that acts on a
         # missing part names it in its own refusal or ending.
         led = self.led_connected
-        motion = self.motor_connected or not self._motion_expected
+        motion = self.motor_connected or not self._has_motor_board
         camera = self.camera_connected
         return tuple(
             part

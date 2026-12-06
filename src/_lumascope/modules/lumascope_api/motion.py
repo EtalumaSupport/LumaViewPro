@@ -921,7 +921,7 @@ class MotionAPI:
         """The refusal ``refuse_controller_not_connected`` raises, or None when it raises none."""
         if self._scope._lane_for(Board.MOTOR).pending_shutdown:
             return HardwareCommandRefusedError('scope_disconnected', member)
-        if self._scope.motion_expected and not self._scope.motor_connected:
+        if self._scope.has_motor_board and not self._scope.motor_connected:
             return self._controller_not_connected(member)
         return None
 

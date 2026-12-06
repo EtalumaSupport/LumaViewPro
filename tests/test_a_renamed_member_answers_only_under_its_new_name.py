@@ -300,6 +300,13 @@ RENAMED = [
         {'method': _cell_count_method(*METHOD_FIELDS), 'file_path': 'cells.json'},
     ),
     (
+        'GET',
+        'scope/motion_expected',
+        {},
+        'scope/has_motor_board',
+        {},
+    ),
+    (
         'POST',
         'rename_step',
         {'protocol': STEPPED, 'step_index': 0, 'name': 'first'},

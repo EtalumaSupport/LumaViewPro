@@ -3526,7 +3526,7 @@ known slot -- positioning it without a home would be an absolute
 move against a reference the caller asked not to establish. The
 skip is logged, and no outcome is told.
 
-A scope whose model has no motor board (`scope.motion_expected`
+A scope whose model has no motor board (`scope.has_motor_board`
 False) has nothing to home, so it issues no startup motion either;
 nor does one whose motor board bring-up recorded as missing, which
 bring-up's own report has already named. A skip takes nothing.
@@ -4748,8 +4748,8 @@ The microscope: its boards and camera, reached through its sub-APIs.
 | [`all_labware`](#Lumascope.all_labware) | Every plate of the installation, read once at bring-up, in the catalog's order. |
 | [`all_objectives`](#Lumascope.all_objectives) | Every objective of the installation, read once at bring-up, in the order they are offered. |
 | [`all_scope_models`](#Lumascope.all_scope_models) | Every scope model of the installation, read once at bring-up, in the catalog's order. |
+| [`has_motor_board`](#Lumascope.has_motor_board) | Whether this scope's model has a motor board at all. |
 | [`labware`](#Lumascope.labware) | The installation's plate `labware_id` names, by its catalog key or a retired one. |
-| [`motion_expected`](#Lumascope.motion_expected) | Whether this scope's model has a motor board at all. |
 | [`objective`](#Lumascope.objective) | The installation's objective `objective_id` names, by its catalog key. |
 | [`simulation`](#Lumascope.simulation) | The faults a simulated scope presents, switched on by name. |
 | [`unconnected_parts`](#Lumascope.unconnected_parts) | The parts this scope needs that are not connected. |
@@ -4815,6 +4815,23 @@ Every scope model of the installation, read once at bring-up, in the catalog's o
 Each record is read-only and carries its `id`, its name in the
 catalog, the name `ScopeSession.select_model` takes.
 
+<a id="Lumascope.has_motor_board"></a>
+### `Lumascope.has_motor_board`
+
+```python
+has_motor_board: bool  # property
+```
+
+Marks: reads (changes nothing).  
+Route: `GET /api/v1/scope/has_motor_board`.  
+Raises nothing.
+
+Whether this scope's model has a motor board at all.
+
+False for a manual scope (an LS620, LS560 or LS460): it is complete
+without one, so its absence is not a disconnection. Set from the
+model's catalog entry when the scope is brought up; True before that.
+
 <a id="Lumascope.labware"></a>
 ### `Lumascope.labware`
 
@@ -4841,23 +4858,6 @@ carries the old name; the plate it now lives under is answered.
 **Outcomes by REST status**
 
 - 422: [`CatalogNameRefusedError`](#CatalogNameRefusedError): [`labware_unknown`](#reason-labware_unknown)
-
-<a id="Lumascope.motion_expected"></a>
-### `Lumascope.motion_expected`
-
-```python
-motion_expected: bool  # property
-```
-
-Marks: reads (changes nothing).  
-Route: `GET /api/v1/scope/motion_expected`.  
-Raises nothing.
-
-Whether this scope's model has a motor board at all.
-
-False for a manual scope (an LS620, LS560 or LS460): it is complete
-without one, so its absence is not a disconnection. Set from the
-model's catalog entry when the scope is brought up; True before that.
 
 <a id="Lumascope.objective"></a>
 ### `Lumascope.objective`
@@ -17030,6 +17030,7 @@ Each member's route. The server's own (jobs, handles, events, the live view, fil
 | `GET` | `/api/v1/scope/diagnostics/read_camera_link` | [`DiagnosticsAPI.read_camera_link`](#DiagnosticsAPI.read_camera_link) |
 | `GET` | `/api/v1/scope/diagnostics/read_camera_temperatures_degc` | [`DiagnosticsAPI.read_camera_temperatures_degc`](#DiagnosticsAPI.read_camera_temperatures_degc) |
 | `GET` | `/api/v1/scope/diagnostics/read_usb_census` | [`DiagnosticsAPI.read_usb_census`](#DiagnosticsAPI.read_usb_census) |
+| `GET` | `/api/v1/scope/has_motor_board` | [`Lumascope.has_motor_board`](#Lumascope.has_motor_board) |
 | `POST` | `/api/v1/scope/illumination/led_off` | [`IlluminationAPI.led_off`](#IlluminationAPI.led_off) |
 | `POST` | `/api/v1/scope/illumination/led_on` | [`IlluminationAPI.led_on`](#IlluminationAPI.led_on) |
 | `GET` | `/api/v1/scope/illumination/led_states` | [`IlluminationAPI.led_states`](#IlluminationAPI.led_states) |
@@ -17065,7 +17066,6 @@ Each member's route. The server's own (jobs, handles, events, the live view, fil
 | `POST` | `/api/v1/scope/motion/stop_motion` | [`MotionAPI.stop_motion`](#MotionAPI.stop_motion) |
 | `GET` | `/api/v1/scope/motion/target_positions` | [`MotionAPI.target_positions`](#MotionAPI.target_positions) |
 | `GET` | `/api/v1/scope/motion/turret_status` | [`MotionAPI.turret_status`](#MotionAPI.turret_status) |
-| `GET` | `/api/v1/scope/motion_expected` | [`Lumascope.motion_expected`](#Lumascope.motion_expected) |
 | `GET` | `/api/v1/scope/objective` | [`Lumascope.objective`](#Lumascope.objective) |
 | `GET` | `/api/v1/scope/runtime_state/frame_point_distance` | [`RuntimeState.frame_point_distance`](#RuntimeState.frame_point_distance) |
 | `GET` | `/api/v1/scope/runtime_state/frame_point_plate` | [`RuntimeState.frame_point_plate`](#RuntimeState.frame_point_plate) |

@@ -7764,7 +7764,7 @@ class ScopeSession:
         move against a reference the caller asked not to establish. The
         skip is logged, and no outcome is told.
 
-        A scope whose model has no motor board (``scope.motion_expected``
+        A scope whose model has no motor board (``scope.has_motor_board``
         False) has nothing to home, so it issues no startup motion either;
         nor does one whose motor board bring-up recorded as missing, which
         bring-up's own report has already named. A skip takes nothing.
@@ -7798,7 +7798,7 @@ class ScopeSession:
 
         if disable_homing:
             return skipped('homing disabled; the turret is left where it is')
-        if not self.scope.motion_expected:
+        if not self.scope.has_motor_board:
             return skipped('this scope model has no motor board')
 
         # Bring-up has already reported the missing board once, in its own

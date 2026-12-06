@@ -81,7 +81,7 @@ def test_a_manual_scope_starts_without_a_home_and_is_admitted(
     session = _session(model, tier)
     try:
         scope = session.scope
-        assert scope.motion_expected is False
+        assert scope.has_motor_board is False
         assert not scope.motor_connected
         assert scope.are_all_connected()
 
@@ -106,7 +106,7 @@ def test_a_motorized_scope_without_its_board_is_still_disconnected(tier):
     session = _session('LS850T', tier)
     try:
         scope = session.scope
-        assert scope.motion_expected is True
+        assert scope.has_motor_board is True
         scope._motion_driver = NullMotionBoard()
         assert not scope.are_all_connected()
     finally:
