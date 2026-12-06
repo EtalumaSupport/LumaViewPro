@@ -6,7 +6,7 @@ it), as the Kivy window's protocol panel does; the protocol is the API's
 object, and every change to it is a Session member (``new_protocol``,
 ``open_protocol``, ``save_protocol``, ``add_step``, ``update_step``,
 ``delete_step``, ``rename_step``, ``set_protocol_schedule``,
-``set_protocol_capture_root``, ``set_protocol_labware``, ``apply_tiling``,
+``set_protocol_file_name_prefix``, ``set_protocol_labware``, ``apply_tiling``,
 ``apply_zstacking``, ``point_steps_at_turret_slot``), run on the UI thread
 through ``gui_request.run_reported`` as Kivy's are; an open and a go-to wait on
 the lanes and are sent to the worker pool. Every refusal is the member's,
@@ -672,7 +672,9 @@ class ProtocolPanel(Panel):
     def _capture_root_typed(self, text: str) -> None:
         gui_logger.text_input('CAPTURE_ROOT', text)
         protocol = self.protocol
-        self._edit('CAPTURE_ROOT', lambda: self.session.set_protocol_capture_root(protocol, text))
+        self._edit(
+            'CAPTURE_ROOT', lambda: self.session.set_protocol_file_name_prefix(protocol, text)
+        )
 
     def _schedule_typed(self, key: str, text: str, label: str) -> None:
         gui_logger.text_input(label, text)
@@ -846,7 +848,7 @@ class ProtocolPanel(Panel):
         if self.file_name.text() != name:
             self.file_name.setText(name)
             gui_logger.display('PROTOCOL_FILE', name)
-        self.capture_root.show_text(protocol.capture_root)
+        self.capture_root.show_text(protocol.file_name_prefix)
         for box, seconds, unit in (
             (self.period, protocol.period_s, 60),
             (self.duration, protocol.duration_s, 3600),
