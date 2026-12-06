@@ -1,7 +1,8 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""What the post-processing panels share: the folder a build reads, and a build's run and progress.
+"""What the post-processing panels share: asking for a build's folder, and a build's run and progress.
 
-``FolderField`` is the folder a person enters or chooses. ``BuildWork`` sends
+``ask_folder`` asks the person for a build's folder at its press, as Kivy's
+folder buttons do. ``BuildWork`` sends
 one ``session.post_processing`` member to the post-processing lane, where
 its member runs inline (as the Kivy window runs it), so a build that takes
 minutes holds neither the worker pool a Stop goes through nor a device
@@ -20,15 +21,15 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QFileDialog,
     QGroupBox,
-    QHBoxLayout,
     QLabel,
-    QLineEdit,
     QProgressBar,
     QPushButton,
     QVBoxLayout,
+    QWidget,
 )
 
 from _lumascope.modules import gui_logger, gui_request
+from _lumascope.modules.exceptions import PostProcessingOperation
 from _lumascope.modules.post_processing_api import BuildResult
 from _lumascope.modules.ui_queue import schedule_ui_latest
 
@@ -79,49 +80,27 @@ def _answer_words(words: str, result: object) -> str:
     return '\n'.join(lines)
 
 
-class FolderField(QGroupBox):
-    """The folder a panel's builds read: typed, chosen, or the last save's."""
+def ask_folder(
+    parent: QWidget, session: ScopeSession, context: str, operation: PostProcessingOperation
+) -> pathlib.Path | None:
+    """Ask the person for the folder ``operation`` is to build from, as Kivy's folder button asks.
 
-    def __init__(self, session: ScopeSession, *, title: str, log_name: str, tip: str) -> None:
-        super().__init__(title)
-        self._session = session
-        self._log_name = log_name
-        self._path = QLineEdit()
-        self._path.setPlaceholderText('A folder of captures')
-        self._path.editingFinished.connect(
-            lambda: gui_logger.text_input(log_name, self._path.text())
-        )
-        row = QHBoxLayout(self)
-        row.addWidget(self._path, 1)
-        row.addWidget(button('Choose...', tip, self._choose))
-        row.addWidget(
-            button('Last saved', 'Take the folder the last save landed in', self._take_last_saved)
-        )
-
-    def folder(self) -> pathlib.Path:
-        """The folder as entered."""
-        return pathlib.Path(self._path.text().strip())
-
-    def set_folder(self, path: str | pathlib.Path) -> None:
-        """Enter ``path`` as the folder, as a person choosing it does."""
-        self._path.setText(str(path))
-        gui_logger.select(self._log_name, path)
-
-    def _choose(self) -> None:
-        gui_logger.button('FOLDER_CHOOSE_OPEN', f'context={self._log_name}')
-        chosen = QFileDialog.getExistingDirectory(
-            self, 'Select a folder of captures', dialog_start(self._session)
-        )
-        if not chosen:
-            gui_logger.select('FOLDER_CHOOSE', f'context={self._log_name} canceled')
-            return
-        self.set_folder(chosen)
-
-    def _take_last_saved(self) -> None:
-        gui_logger.button(f'{self._log_name}_LAST_SAVED')
-        last = self._session.last_save_folder
-        if last is not None:
-            self.set_folder(last)
+    The question opens where the session says that build's captures are
+    (``folder_to_choose_from``), titled and logged under Kivy's ``context``
+    for the button. Answers the folder chosen, or None when the person
+    cancels, which starts nothing.
+    """
+    gui_logger.button('FOLDER_CHOOSE_OPEN', f'context={context}')
+    chosen = QFileDialog.getExistingDirectory(
+        parent,
+        f'Select folder ({context})',
+        str(session.post_processing.folder_to_choose_from(operation)),
+    )
+    if not chosen:
+        gui_logger.select('FOLDER_CHOOSE', f'context={context} canceled')
+        return None
+    gui_logger.select('FOLDER_CHOOSE', f'context={context} path={chosen}')
+    return pathlib.Path(chosen)
 
 
 class BuildWork(QGroupBox):

@@ -28,9 +28,9 @@ sometimes loses 1-2 frames.**
 6. **Protocol**: Add a step at two wells, set Tiling 2x2 and Apply, then Run
    One Scan. Run Full Protocol counts down between scans and stops on a
    press.
-7. **Post-processing / Object Analysis**: Last saved, then Z-Project,
-   Quality Stitch or Create Composites, then Count folder. Each one lists
-   the files it made.
+7. **Post-processing / Object Analysis**: Z-Project Folder..., Quality
+   Stitch or Create Composites..., each asking for its folder; then Analyze
+   and Apply Method to Folder. Each one lists the files it made.
 8. **Settings**: binning, frame size, Advanced Settings. Close and reopen:
    your values come back.
 9. **Session** tab: the live view's own figures (paint ms, frame to swap)

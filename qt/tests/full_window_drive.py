@@ -139,10 +139,15 @@ def _scenario(host, report: dict):
     # ---- Post-processing ----
     post = panels['Post Processing']
     window.select_panel('Post Processing')
-    press(post, 'Last saved')
-    press(post, 'Z-Project')
+    from PySide6.QtWidgets import QFileDialog
+
+    # a stand-in by design: the native folder dialog, which no drive can press;
+    # each build's question is answered with the folder the z-stack landed in.
+    QFileDialog.getExistingDirectory = lambda parent, title, start: str(session.last_save_folder)
+    folder = str(session.last_save_folder)
+    press(post, 'Z-Project Folder...')
     yield (lambda: bool(post.work.said()), 120)
-    note('zproject', said=post.work.said(), folder=str(post.folder.folder()))
+    note('zproject', said=post.work.said(), folder=folder)
     shot('post_processing', 'Post Processing')
 
     # ---- Object Analysis ----
@@ -152,8 +157,7 @@ def _scenario(host, report: dict):
     # Set as a person lets go of it: the slider's write signal.
     counting._threshold.setValue(35)
     counting._threshold.set_by_hand.emit()
-    press(counting, 'Last saved')
-    press(counting, 'Count folder')
+    press(counting, 'Apply Method to Folder')
     yield (lambda: bool(counting.work.said()), 120)
     note('count', said=counting.work.said())
     shot('object_analysis')

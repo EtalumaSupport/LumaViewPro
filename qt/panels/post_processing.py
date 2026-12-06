@@ -20,8 +20,11 @@ worker pool a Stop goes through nor a device lane. The lane's executor
 reports a refusal or a failure; the panel shows the build's progress while
 it runs and, when it answers, the build's own words for what it made.
 
+Each build asks for its folder at the press, as Kivy's folder buttons do,
+and a cancel starts nothing.
+
 The panel holds only what a person has entered and not yet sent: the
-folder, the projection method, the playback rate, the overlay switch. The
+projection method, the playback rate, the overlay switch. The
 Quick Enhance switches are settings, read from the session at each redraw
 and written through ``update_settings``.
 """
@@ -48,6 +51,7 @@ from PySide6.QtWidgets import (
 
 from _lumascope.modules import gui_logger, gui_request
 from _lumascope.modules.image_utils import IMAGE_SUFFIXES
+from _lumascope.modules.exceptions import PostProcessingOperation
 from _lumascope.modules.post_processing_api import ZProject
 from _lumascope.modules.stitch_mode import StitchMode
 from _lumascope.modules.ui_queue import schedule_ui, schedule_ui_latest
@@ -55,7 +59,7 @@ from qt.commit_box import CommitBox
 from qt.logged_sections import LoggedSections
 from qt.panels import Panel, PanelContext, Section
 from qt.panels.post_processing_cell_count import CellCountPanel
-from qt.panels.post_processing_work import BuildWork, FolderField, button
+from qt.panels.post_processing_work import BuildWork, ask_folder, button
 from qt.panels.rows import narrow
 
 if TYPE_CHECKING:
@@ -157,12 +161,6 @@ class PostProcessingPanel(Panel):
     def __init__(self, context: PanelContext) -> None:
         super().__init__(context)
         post = self.session.post_processing
-        self.folder = FolderField(
-            self.session,
-            title='Folder',
-            log_name='POST_PROCESSING_FOLDER',
-            tip='Choose the folder the builds read and write into',
-        )
         self.work = BuildWork(self.session)
 
         self._method = QComboBox()
@@ -174,7 +172,9 @@ class PostProcessingPanel(Panel):
             lambda index: gui_logger.select('ZPROJECTION_METHOD', self._method.currentData())
         )
         zproject_page = _page(
-            narrow(button('Z-Project', 'Creates single image from Z-stacks', self._zproject)),
+            narrow(
+                button('Z-Project Folder...', 'Creates single image from Z-stacks', self._zproject)
+            ),
             _labelled('Method', self._method, 'Select projection type'),
         )
 
@@ -194,7 +194,7 @@ class PostProcessingPanel(Panel):
         composite_page = _page(
             narrow(
                 button(
-                    'Create Composites',
+                    'Create Composites...',
                     'Combine fluorescence images and one transmitted image in Protocol data folder',
                     self._composite,
                 )
@@ -219,7 +219,9 @@ class PostProcessingPanel(Panel):
         )
         video_page = _page(
             narrow(
-                button('Create Video', 'Combines sequential images into a video file', self._video)
+                button(
+                    'Create Video...', 'Combines sequential images into a video file', self._video
+                )
             ),
             _labelled('Frames/Second', self._fps, fps_tip),
             _labelled('Overlay Timestamp', self._overlay, overlay_tip),
@@ -236,7 +238,7 @@ class PostProcessingPanel(Panel):
             switch_rows.append(narrow(_switch_row(words, switch, tip)))
         enhance_page = _page(
             narrow(button('Enhance image...', '', self._enhance_image)),
-            narrow(button('Enhance folder', '', self._enhance_folder)),
+            narrow(button('Enhance folder...', '', self._enhance_folder)),
             *switch_rows,
         )
         self._enhance_page = enhance_page
@@ -264,7 +266,6 @@ class PostProcessingPanel(Panel):
         self.tools.setMinimumHeight(TOOLS_MIN_HEIGHT)
         # What a person works, greyed together while the session locks it.
         self._locked = (
-            self.folder,
             video_page,
             stitch_page,
             composite_page,
@@ -273,7 +274,6 @@ class PostProcessingPanel(Panel):
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(self.folder)
         layout.addWidget(self.tools, 1)
         layout.addWidget(self.work)
 
@@ -300,36 +300,51 @@ class PostProcessingPanel(Panel):
         self._analysis_dialog.show()
         return self._analysis_dialog
 
+    def _ask(self, context: str, operation: PostProcessingOperation) -> pathlib.Path | None:
+        return ask_folder(self, self.session, context, operation)
+
     def _zproject(self) -> None:
+        folder = self._ask('apply_zprojection_to_folder', PostProcessingOperation.Z_PROJECTION)
+        if folder is None:
+            return
         method = self._method.currentData()
         post = self.session.post_processing
         self.work.run(
             'RUN_ZPROJECTION',
             f'Z-Projection ({method})',
-            self.folder.folder(),
+            folder,
             lambda path, progress: post.zproject(path, method=method, on_progress=progress),
         )
 
     def _stitch(self, mode: StitchMode) -> None:
+        folder = self._ask('apply_stitching_to_folder', PostProcessingOperation.STITCH)
+        if folder is None:
+            return
         post = self.session.post_processing
         self.work.run(
             'RUN_STITCHER',
             _STITCH_WORDS.get(mode, str(mode)),
-            self.folder.folder(),
+            folder,
             lambda path, progress: post.stitch(path, mode=mode, on_progress=progress),
             detail=f'mode={mode}',
         )
 
     def _composite(self) -> None:
+        folder = self._ask('apply_composite_gen_to_folder', PostProcessingOperation.COMPOSITE)
+        if folder is None:
+            return
         post = self.session.post_processing
         self.work.run(
             'RUN_COMPOSITE_GEN',
             'Composite generation',
-            self.folder.folder(),
+            folder,
             lambda path, progress: post.composite(path, on_progress=progress),
         )
 
     def _video(self) -> None:
+        folder = self._ask('apply_video_gen_to_folder', PostProcessingOperation.VIDEO)
+        if folder is None:
+            return
         # Blank, or 'auto' as the hint reads, is the recording's own timing;
         # any other text is the person's playback rate, which the build judges.
         typed = self._fps.text().strip()
@@ -339,7 +354,7 @@ class PostProcessingPanel(Panel):
         self.work.run(
             'RUN_VIDEO_GEN',
             'Video',
-            self.folder.folder(),
+            folder,
             lambda path, progress: post.video(
                 path, frame_rate_fps=fps, timestamp_overlay=overlay, on_progress=progress
             ),
@@ -357,7 +372,9 @@ class PostProcessingPanel(Panel):
         self.enhance(pathlib.Path(chosen))
 
     def _enhance_folder(self) -> None:
-        self.enhance(self.folder.folder())
+        folder = self._ask('apply_quick_enhance_to_folder', PostProcessingOperation.QUICK_ENHANCE)
+        if folder is not None:
+            self.enhance(folder)
 
     def enhance(self, target: pathlib.Path) -> None:
         """Quick Enhance ``target``, an image or a folder; each image is shown briefly as it is saved."""

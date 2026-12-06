@@ -3,8 +3,8 @@
 
 The Kivy window's Object Analysis popup, in part: the method a count keeps
 (load it from a file, save it to one, set its fluorescent mode and its
-threshold), the channel to count, and the count of a folder, which writes
-``results.csv`` and the method beside it. The count runs on the
+threshold), the channel to count, and the count of a folder asked for at
+the press, which writes ``results.csv`` and the method beside it. The count runs on the
 post-processing lane through ``BuildWork``, as the builds do.
 
 The method is the panel's form: a ``CellCountMethod`` replaced whole at each
@@ -40,12 +40,13 @@ from PySide6.QtWidgets import (
 
 from _lumascope.modules import gui_logger, gui_request
 from _lumascope.modules.cell_count_method import CellCountMethod, FilterBounds
+from _lumascope.modules.exceptions import PostProcessingOperation
 from _lumascope.modules.ui_queue import schedule_ui_latest
 from qt.armed_slider import ArmedSlider
 from qt.panels.rows import narrow
 from qt.range_slider import RangeSlider
 from qt.panels import Panel, PanelContext
-from qt.panels.post_processing_work import BuildWork, FolderField, button, dialog_start
+from qt.panels.post_processing_work import BuildWork, ask_folder, button, dialog_start
 
 # The channel choice that counts every channel: no channel asked.
 ALL_CHANNELS = 'All channels'
@@ -237,13 +238,6 @@ class CellCountPanel(Panel):
             lambda index: gui_logger.select('CELL_COUNT_CHANNEL', self._channel.currentText())
         )
         column.addWidget(narrow(self._channel))
-        self.folder = FolderField(
-            self.session,
-            title='Folder to count',
-            log_name='CELL_COUNT_FOLDER',
-            tip='Choose the folder whose images are counted',
-        )
-        column.addWidget(self.folder)
         column.addWidget(
             narrow(
                 button(
@@ -410,14 +404,22 @@ class CellCountPanel(Panel):
         )
 
     def count_folder(self) -> None:
-        """Count the folder's images by the method, in the chosen channel."""
+        """Ask for a folder, then count its images by the method, in the chosen channel."""
+        folder = ask_folder(
+            self,
+            self.session,
+            'apply_cell_count_method_to_folder',
+            PostProcessingOperation.CELL_COUNT,
+        )
+        if folder is None:
+            return
         method = self._method
         channel = self._channel.currentData()
         post = self.session.post_processing
         self.work.run(
             'APPLY_CELL_COUNT_TO_FOLDER',
             'Cell count',
-            self.folder.folder(),
+            folder,
             lambda path, progress: post.count_cells(
                 path, method=method, channel=channel, on_progress=progress
             ),

@@ -11,6 +11,7 @@ runs the panel in the real window on the native platform.
 
 import json
 import os
+import pathlib
 import subprocess
 import sys
 
@@ -42,7 +43,7 @@ def _drive(installation) -> dict:
 
 
 def test_the_panels_build_count_and_report_on_a_saved_z_stack():
-    """Z-Project, Quick Enhance, a Quick Enhance switch, a refused folder, a method round trip and a count.
+    """Each build's folder asked at the press, Z-Project, Quick Enhance, a switch, a refused folder, a method round trip and a count.
 
     - Z-Project on the stack's folder makes the one maximum projection and
       shows the build's own words for it.
@@ -74,7 +75,7 @@ def test_the_panels_build_count_and_report_on_a_saved_z_stack():
         )
         overlay_tip = 'Add real time values to lower left corner of video'
         assert shown['pages']['Create Video'] == [
-            ['QPushButton', 'Create Video', 'Combines sequential images into a video file'],
+            ['QPushButton', 'Create Video...', 'Combines sequential images into a video file'],
             ['QLabel', 'Frames/Second', fps_tip],
             ['CommitBox', '', fps_tip],
             ['QLabel', 'Overlay Timestamp', overlay_tip],
@@ -87,19 +88,19 @@ def test_the_panels_build_count_and_report_on_a_saved_z_stack():
         assert shown['pages']['Composite Generation'] == [
             [
                 'QPushButton',
-                'Create Composites',
+                'Create Composites...',
                 'Combine fluorescence images and one transmitted image in Protocol data folder',
             ],
         ]
         assert shown['pages']['Z-Projection'] == [
-            ['QPushButton', 'Z-Project', 'Creates single image from Z-stacks'],
+            ['QPushButton', 'Z-Project Folder...', 'Creates single image from Z-stacks'],
             ['QLabel', 'Method', 'Select projection type'],
             ['QComboBox', '', 'Select projection type'],
         ]
         enhance = shown['pages']['Quick Enhance']
         assert enhance[:2] == [
             ['QPushButton', 'Enhance image...', ''],
-            ['QPushButton', 'Enhance folder', ''],
+            ['QPushButton', 'Enhance folder...', ''],
         ]
         assert [row[:2] for row in enhance[2:]] == [
             ['QLabel', 'Auto-levels'],
@@ -164,6 +165,22 @@ def test_the_panels_build_count_and_report_on_a_saved_z_stack():
         assert shown['area_words'] == 'any \u03bcm\u00b2'
         assert shown['counted'] and shown['results_rows'] == 5
         assert shown['last_save_folder'] == shown['run_dir']
+        # Each build asks for its folder at the press, as Kivy's buttons do, titled
+        # by Kivy's context and opened where the session says its captures are
+        # (PP9, PP11, PP36, PP56); a cancel starts nothing. The stack is a
+        # manual one, and no protocol has run, so there is no ProtocolData.
+        live = shown['live_folder']
+        stacks = str(pathlib.Path(live) / 'Manual' / 'Z-Stacks')
+        assert shown['folders_asked'] == [
+            ['Select folder (apply_video_gen_to_folder)', live],
+            ['Select folder (apply_zprojection_to_folder)', stacks],
+            ['Select folder (apply_zprojection_to_folder)', stacks],
+            ['Select folder (apply_cell_count_method_to_folder)', live],
+        ]
+        assert shown['cancelled_idle']
+        interactions = (installation.log_dir / 'gui_interactions.log').read_text()
+        assert 'FOLDER_CHOOSE context=apply_video_gen_to_folder canceled' in interactions
+        assert 'RUN_VIDEO_GEN' not in interactions
         log = (installation.log_dir / 'lumaviewpro.log').read_text(errors='replace')
         assert '(path_not_found)' in log
         errors = [

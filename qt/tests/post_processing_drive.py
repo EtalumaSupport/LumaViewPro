@@ -5,7 +5,8 @@ Run as ``python qt/tests/post_processing_drive.py <installation root> <screensho
 from the installation's folder (``test_post_processing_panel.py`` does). It
 brings a simulated session up in this process, saves a five-slice z-stack on
 brightfield, builds the panel on the offscreen platform, and presses its
-buttons as a person would: Z-Project on the stack's folder, then Quick
+buttons as a person would, answering each folder question: a cancelled
+Create Video, Z-Project on the stack's folder, then Quick
 Enhance of one slice through ``enhance``; then the Object Analysis panel's
 threshold, a method saved and loaded back, and a count of the folder. Each build runs through the panel's
 own path (the post-processing lane, the executor's reporting, the redraw).
@@ -77,8 +78,25 @@ def _press(panel, text: str) -> None:
     button.click()
 
 
+class _FolderAnswers:
+    """Stands in for the native folder dialog, which no drive can press: records each question, answers the next."""
+
+    def __init__(self) -> None:
+        self.asked: list[list[str]] = []
+        self.next: list[str] = []
+
+    def __call__(self, parent, title: str, start: str) -> str:
+        self.asked.append([title, start])
+        return self.next.pop(0)
+
+
 def main() -> None:
     app = QApplication(['post_processing_drive', '-platform', 'offscreen'])
+    from PySide6.QtWidgets import QFileDialog
+
+    folders = _FolderAnswers()
+    # a stand-in by design: the native folder dialog, which no drive can press.
+    QFileDialog.getExistingDirectory = folders
     installation = Installation(ROOT)
     with isolated_session(installation) as session:
         from qt.dispatch import QtScheduler, install_ui_dispatcher
@@ -132,10 +150,14 @@ def main() -> None:
             for index, section in enumerate(tools.sections)
         }
 
-        panel.folder.set_folder(run_dir)
+        # A cancelled question starts nothing.
+        folders.next.append('')
+        _press(panel, 'Create Video...')
+        cancelled_idle = panel.work._detail is None and not session.post_processing.work()
         # Each build as a person reaches it: its section opened, then its button.
         tools.setCurrentIndex(3)
-        _press(panel, 'Z-Project')
+        folders.next.append(str(run_dir))
+        _press(panel, 'Z-Project Folder...')
         projected = _wait_for(app, lambda: bool(panel.work.said()), 120)
         projection_said = panel.work.said()
         projections = sorted(str(p.relative_to(run_dir)) for p in run_dir.rglob('*zproj*'))
@@ -164,8 +186,8 @@ def main() -> None:
 
         # A folder that is not there: the API refuses, the executor reports it,
         # and the panel shows no answer and nothing running.
-        panel.folder.set_folder(ROOT / 'no_such_folder')
-        _press(panel, 'Z-Project')
+        folders.next.append(str(ROOT / 'no_such_folder'))
+        _press(panel, 'Z-Project Folder...')
         refused_cleared = _wait_for(app, lambda: panel.work._detail is None, 30)
         refused_said = panel.work.said()
 
@@ -242,7 +264,7 @@ def main() -> None:
                 'Max Intensity',
             )
         ]
-        counting.folder.set_folder(run_dir)
+        folders.next.append(str(run_dir))
         _press(counting, 'Apply Method to Folder')
         counted = _wait_for(app, lambda: bool(counting.work.said()), 120)
         count_said = counting.work.said()
@@ -286,6 +308,9 @@ def main() -> None:
                     if results.exists()
                     else None,
                     'last_save_folder': str(session.last_save_folder),
+                    'live_folder': session.setting('live_folder'),
+                    'cancelled_idle': cancelled_idle,
+                    'folders_asked': folders.asked,
                 }
             )
         )
