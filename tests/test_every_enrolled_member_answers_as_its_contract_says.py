@@ -356,8 +356,8 @@ def run_folders(tmp_path_factory):
         _over_a_well(session)
         zstack = _saved(live, lambda: runner.start_zstack(channel='BF', sequence_name='zstack'))
         # Minutes and hours, as the protocol settings hold them: three scans a second apart.
-        session.update_settings('protocol.period', 1 / 60)
-        session.update_settings('protocol.duration', 3 / 3600)
+        session.update_settings('protocol.period_min', 1 / 60)
+        session.update_settings('protocol.duration_h', 3 / 3600)
         timelapse = _saved(
             live,
             lambda: runner.start_protocol(

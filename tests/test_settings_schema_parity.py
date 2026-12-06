@@ -92,9 +92,11 @@ for _path in settings_init._RETIRED_PATHS:
     if _parent and '*' not in _parent:
         RETIRED_PER_LAYER.setdefault(_parent, set()).add(_leaf)
 
-# Nested keys a load renames, under the same terms:
-# - video.max_duration_seconds: renamed max_duration_s, for its unit.
-RENAMED_PER_LAYER = {'video': {'max_duration_seconds'}}
+# Nested keys a load renames for their units, under the same terms: every
+# old name of ``settings_init._RENAMED_BLOCK_KEYS``, keyed by its block.
+RENAMED_PER_LAYER = {
+    block: set(mapping) for block, mapping in settings_init._RENAMED_BLOCK_KEYS.items()
+}
 
 
 requires_current_json = pytest.mark.skipif(

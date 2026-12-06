@@ -40,9 +40,9 @@ the window, so scroll to reach its top and bottom.
 Under [Time Settings]{.guilabel}:
 
 - [Interval]{.guilabel}: the time from the start of one scan to the start
-  of the next, in minutes. Default: [20]{.default setting="protocol.period"} minutes.
+  of the next, in minutes. Default: [20]{.default setting="protocol.period_min"} minutes.
 - [Duration]{.guilabel}: the length of the whole protocol, in hours.
-  Default: [48]{.default setting="protocol.duration"} hours.
+  Default: [48]{.default setting="protocol.duration_h"} hours.
 
 A full run takes Duration divided by Interval scans, rounded down: 48 hours
 at 20 minutes is 144 scans.

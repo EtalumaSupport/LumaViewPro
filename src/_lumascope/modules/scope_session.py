@@ -5211,8 +5211,8 @@ class ScopeSession:
                 only by the installation; ``'not_a_setting'``, it is not a
                 setting; ``'block'``, it names a block; ``'wrong_kind'``,
                 ``value`` is not the setting's kind; ``'out_of_range'``, it
-                is outside its range (a ``protocol.period`` or
-                ``protocol.duration`` no protocol can run among them).
+                is outside its range (a ``protocol.period_min`` or
+                ``protocol.duration_h`` no protocol can run among them).
                 Nothing is written.
             ConfigurationDefectError: ``'channels_unresolved'``, the write is
                 an auto-gain bound the shown channel's camera takes and this

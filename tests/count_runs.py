@@ -89,8 +89,8 @@ def count_scope(tmp_path_factory):
         )
         session.update_settings('image_output_format.sequenced', OutputFormat.TIFF)
         # Minutes and hours, as the protocol settings hold them: two scans a second apart.
-        session.update_settings('protocol.period', 1 / 60)
-        session.update_settings('protocol.duration', 2 / 3600)
+        session.update_settings('protocol.period_min', 1 / 60)
+        session.update_settings('protocol.duration_h', 2 / 3600)
         runs['plate'] = _saved(
             live,
             lambda: runner.start_protocol(

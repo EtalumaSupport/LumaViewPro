@@ -79,7 +79,7 @@ class TestGetFrameDimensions:
 
 class TestGetProtocolTimeParams:
     def test_reads_params(self):
-        settings = {'protocol': {'period': 5, 'duration': 2}}
+        settings = {'protocol': {'period_min': 5, 'duration_h': 2}}
         result = get_protocol_time_params_from_settings(settings)
         assert result['period'] == datetime.timedelta(minutes=5)
         assert result['duration'] == datetime.timedelta(hours=2)
@@ -92,7 +92,7 @@ class TestGetProtocolTimeParams:
 
         with pytest.raises(ProtocolScheduleRefusedError) as err:
             get_protocol_time_params_from_settings(
-                {'protocol': {'period': 'not-a-number', 'duration': '1'}}
+                {'protocol': {'period_min': 'not-a-number', 'duration_h': '1'}}
             )
         assert 'period' in str(err.value)
 
@@ -101,7 +101,7 @@ class TestGetProtocolTimeParams:
 
         with pytest.raises(ProtocolScheduleRefusedError) as err:
             get_protocol_time_params_from_settings(
-                {'protocol': {'period': '1', 'duration': 'not-a-number'}}
+                {'protocol': {'period_min': '1', 'duration_h': 'not-a-number'}}
             )
         assert 'duration' in str(err.value)
 

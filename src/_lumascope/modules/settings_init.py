@@ -72,9 +72,10 @@ _RENAMED_CHANNEL_KEYS = {
 _RENAMED_STIM_KEYS = {
     'illumination': 'illumination_ma',
 }
-# The recording's duration cap, named for its unit.
-_RENAMED_VIDEO_KEYS = {
-    'max_duration_seconds': 'max_duration_s',
+# Keys of one settings block renamed for their units, by block. Old name -> new name.
+_RENAMED_BLOCK_KEYS = {
+    'video': {'max_duration_seconds': 'max_duration_s'},
+    'protocol': {'period': 'period_min', 'duration': 'duration_h'},
 }
 
 
@@ -357,19 +358,24 @@ def migrate_video_settings_dict(settings_dict: dict) -> bool:
     return True
 
 
-def migrate_video_key_names_dict(settings_dict: dict) -> bool:
-    """Carry the video section's keys to their unit-suffixed names.
+def migrate_block_key_names_dict(settings_dict: dict) -> bool:
+    """Carry each block's renamed keys to their unit-suffixed names.
 
     Must run after `migrate_video_settings_dict`, so a key folded from
     manual_video is renamed with the rest, and before the settings.json
-    default-merge, which would otherwise merge the shipped
-    max_duration_s = 300 in beside a stored max_duration_seconds.
+    default-merge, which would otherwise merge the shipped value in beside
+    the stored one under the old name (max_duration_s = 300 beside a stored
+    max_duration_seconds, period_min = 20 beside a stored period).
 
     Returns:
         True when at least one key was moved.
     """
-    video = settings_dict.get('video')
-    return isinstance(video, dict) and _migrate_renamed_keys(video, _RENAMED_VIDEO_KEYS)
+    moved = False
+    for block_name, mapping in _RENAMED_BLOCK_KEYS.items():
+        block = settings_dict.get(block_name)
+        if isinstance(block, dict) and _migrate_renamed_keys(block, mapping):
+            moved = True
+    return moved
 
 
 # Set when current.json could not be used and the app came up on the shipped
@@ -680,8 +686,8 @@ def _apply_load_migrations(logger, settings_dict: dict) -> None:
         logger.info('[Settings ] Consolidated capture/save toggles into image_mode')
     if migrate_video_settings_dict(settings_dict):
         logger.info('[Settings ] Renamed manual_video settings section to video')
-    if migrate_video_key_names_dict(settings_dict):
-        logger.info('[Settings ] Renamed video.max_duration_seconds to video.max_duration_s')
+    if migrate_block_key_names_dict(settings_dict):
+        logger.info('[Settings ] Renamed stored keys to their unit-suffixed names')
     if normalize_loaded_settings(settings_dict):
         logger.info('[Settings ] Repaired stored values the running version cannot use')
 

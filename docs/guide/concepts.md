@@ -554,9 +554,7 @@ each is read from its owner.
 An argument's or field's unit is the last part of its name: `z_um`,
 `exposure_ms`, `gain_db`, `illumination_ma`, `period_s`, `arrived_ns`. A time
 whose name says no unit, a `timeout`, is seconds. A setting path may name no
-unit: `protocol.period` is minutes and `protocol.duration` hours, as
-LumaViewPro's window shows them, and `zstack.range` and `zstack.step_size`
-micrometers.
+unit: `zstack.range` and `zstack.step_size` are micrometers.
 
 ### Two frames
 

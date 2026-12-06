@@ -239,10 +239,10 @@ SETTING_MEANINGS: typing.Final[dict[str, str]] = {
         'stacking is refused.'
     ),
     'zstack.position': "Where a step's Z sits in its z-stack: at the stack's top, center or bottom.",
-    'protocol.period': (
+    'protocol.period_min': (
         "The time between a new protocol's scans, in minutes; a protocol loaded keeps its own."
     ),
-    'protocol.duration': (
+    'protocol.duration_h': (
         "How long a new protocol's run lasts, in hours; a protocol loaded keeps its own."
     ),
     'protocol.autogain.target_brightness': (
@@ -601,13 +601,13 @@ _RANGES: typing.Final[dict[str, typing.Callable[[str, typing.Any], None]]] = {
         takes=f'a whole number between {ACCELERATION_PCT_MIN} and {ACCELERATION_PCT_MAX}',
         limits=(ACCELERATION_PCT_MIN, ACCELERATION_PCT_MAX),
     ),
-    'protocol.period': functools.partial(
+    'protocol.period_min': functools.partial(
         _judged,
         functools.partial(schedule_from_units, 'period'),
         ProtocolScheduleRefusedError,
-        takes='0 (one scan) or at least one second',
+        takes='0 (one scan) or at least 1/60 (one second)',
     ),
-    'protocol.duration': functools.partial(
+    'protocol.duration_h': functools.partial(
         _judged,
         functools.partial(schedule_from_units, 'duration'),
         ProtocolScheduleRefusedError,

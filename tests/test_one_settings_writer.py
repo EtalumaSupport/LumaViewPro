@@ -301,21 +301,21 @@ def test_a_live_folder_the_os_will_not_create_is_refused(session, tmp_path):
 
 def test_a_protocol_schedule_no_protocol_can_run_is_refused(session):
     # The protocol's own range, refused in the writer's one vocabulary.
-    before = session.settings['protocol']['period']
+    before = session.settings['protocol']['period_min']
     with pytest.raises(SettingRefusedError) as refused:
-        session.update_settings('protocol.period', 0.001)
-    assert (refused.value.reason, refused.value.path) == ('out_of_range', 'protocol.period')
-    assert session.settings['protocol']['period'] == before
+        session.update_settings('protocol.period_min', 0.001)
+    assert (refused.value.reason, refused.value.path) == ('out_of_range', 'protocol.period_min')
+    assert session.settings['protocol']['period_min'] == before
 
 
 def test_a_refusal_whose_judge_says_no_numbers_says_what_the_setting_takes(session):
     # Another owner's judge, and a rule with logic of its own: neither row
     # carries numbers, so each says what it takes, and its refusal says it.
     with pytest.raises(SettingRefusedError) as judged:
-        session.update_settings('protocol.period', 0.001)
+        session.update_settings('protocol.period_min', 0.001)
     with pytest.raises(SettingRefusedError) as ruled:
         session.update_settings('logging.default.level', 'LOUD')
-    assert judged.value.takes == '0 (one scan) or at least one second'
+    assert judged.value.takes == '0 (one scan) or at least 1/60 (one second)'
     assert ruled.value.takes.startswith('a log level, in any case: ')
     assert 'DEBUG' in ruled.value.takes.split(': ')[1].split(', ')
 
