@@ -371,7 +371,7 @@ class ManualCaptureController:
                 channel,
                 _MEMBER,
                 force_to_8bit=capture_config.capture_depth == 8,
-                all_ones_check=True,
+                measure_saturation=True,
                 timeout_s=_CAPTURE_RETRY_BUDGET_S,
                 sum_count=sum_count,
                 sum_iteration_callback=self._record_sum_progress,

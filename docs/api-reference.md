@@ -442,7 +442,7 @@ Session things are its members; hardware is `scope`
 | [`remove_settings_listener`](#ScopeSession.remove_settings_listener) | Stop telling `listener`; a listener never added is a no-op. |
 | [`remove_shown_channel_listener`](#ScopeSession.remove_shown_channel_listener) | Stop telling `listener`; a listener never added is a no-op. |
 | [`remove_status_listener`](#ScopeSession.remove_status_listener) | Stop telling `listener` of run-state transitions; a listener never added is a no-op. |
-| [`rename_step`](#ScopeSession.rename_step) | Give step `step_index` of `protocol` the label `name`; returns its new name. |
+| [`rename_step`](#ScopeSession.rename_step) | Give step `step_index` of `protocol` the label `label`; returns its new name. |
 | [`renew_control`](#ScopeSession.renew_control) | Renew the control session named by its id, so it does not go silent (`take_control`). |
 | [`retire_set_aside_settings`](#ScopeSession.retire_set_aside_settings) | Resolve the provisional-settings state: retire the file set aside. |
 | [`run_application_session`](#ScopeSession.run_application_session) | Run the standard startup motion, and wait for it. |
@@ -935,7 +935,7 @@ def capture_still(
     *,
     force_to_8bit: bool = True,
     accept_dark: bool = False,
-    all_ones_check: bool = False,
+    measure_saturation: bool = False,
     timeout_s: float = 0.0,
     frames_summed: int = 1,
     sum_delay_s: float = 0.0,
@@ -957,7 +957,7 @@ image's bytes; a Python caller is handed the array.
 - `channel`: Must name the shown channel (else `'channel_not_shown'`): the camera takes that channel's stored exposure, gain and auto-gain for the frame, and keeps them. After a raw camera write (`CameraAPI.set_gain_db`, `set_exposure_ms`, `set_auto_gain`) the camera holds no channel's settings, and none are written: the raw values stand, and the record's `held_channel` is None. None (the default) takes the camera as it is set.
 - `force_to_8bit`: Convert the image to 8 bits; False keeps the camera's depth (`CapturedStill.significant_bits`).
 - `accept_dark`: Skip the dark-frame judgment: a frame with essentially no lit pixel while a channel is lit is kept at once, its record's `dark` None. False (the default) retries such a frame until `timeout_s` and then keeps it, its record's `dark` True.
-- `all_ones_check`: Measure the frame's saturation: a blown frame is grabbed again once and, blown again, kept; the record carries the fraction either way. False leaves both None.
+- `measure_saturation`: Measure the frame's saturation: a blown frame is grabbed again once and, blown again, kept; the record carries the fraction either way. False leaves both None.
 - `timeout_s`: Seconds each grab keeps taking frames for one that passes its checks, once the stale frames are passed over, from 0 to 30 days; 0, the default, gives each grab one try.
 - `frames_summed`: How many frames are summed into the image; above 100, 100 are, the record's `frames_summed` says 100, and the capture, once taken, reports one `'value_clamped'` notice.
 - `sum_delay_s`: The wait, in seconds, between summed frames.
@@ -2544,24 +2544,24 @@ Stop telling `listener` of run-state transitions; a listener never added is a no
 ### `ScopeSession.rename_step`
 
 ```python
-def rename_step(self, protocol: Protocol, step_index: int, name: str) -> str
+def rename_step(self, protocol: Protocol, step_index: int, label: str) -> str
 ```
 
 Marks: enters: `guarded_write`.  
 Route: `POST /api/v1/rename_step`.
 
-Give step `step_index` of `protocol` the label `name`; returns its new name.
+Give step `step_index` of `protocol` the label `label`; returns its new name.
 
 **Args**
 
 - `protocol`: The protocol whose step is renamed.
 - `step_index`: The step renamed, counted from 0.
-- `name`: The step's new label; it holds at least one letter, digit, dash or underscore.
+- `label`: The step's new label; it holds at least one letter, digit, dash or underscore.
 
 **Raises**
 
 - `StepNotFoundError`: `'no_such_step'`, `step_index` is not a step of `protocol`. The step keeps its name.
-- `StepEditRefusedError`: `'step_value_refused'`, `name` has no letter, digit, dash or underscore. The step keeps its name.
+- `StepEditRefusedError`: `'step_value_refused'`, `label` has no letter, digit, dash or underscore. The step keeps its name.
 
 **Outcomes by REST status**
 
@@ -10200,7 +10200,7 @@ recorded frame's are built the same way.
 - <a id="FrameRecord.illumination_by_address_ma"></a>`illumination_by_address_ma`: `Mapping[int, float]` -- Drive current of each LED address lit for the frame, by address. An address that was off is absent.
 - <a id="FrameRecord.illumination_timing"></a>`illumination_timing`: `LightTiming` -- When those currents were read (`LightTiming`).
 - <a id="FrameRecord.judgments"></a>`judgments`: `tuple[Judgment, ...] | None` -- The frame judged against each source's last change, as `ImagingAPI.judge_frame` judges one: for a summed capture, the first frame summed. Empty when no change has been recorded; None for a recorded frame, which is never judged.
-- <a id="FrameRecord.saturated_fraction"></a>`saturated_fraction`: `float | None` -- The fraction of the frame's pixels at or near full scale, measured when the capture asked for the check (`all_ones_check`); for a summed capture, its most saturated frame. None when it did not ask.
+- <a id="FrameRecord.saturated_fraction"></a>`saturated_fraction`: `float | None` -- The fraction of the frame's pixels at or near full scale, measured when the capture asked for the check (`measure_saturation`); for a summed capture, its most saturated frame. None when it did not ask.
 
 <a id="FrameRule"></a>
 ## `lumascope.FrameRule`
@@ -10419,7 +10419,7 @@ Plate positions are in mm from the plate's top-left corner.
 | Member | Summary |
 |---|---|
 | [`well_index`](#Labware.well_index) | The (column, row) of the well center nearest a plate position, each counted from 0. |
-| [`well_position`](#Labware.well_position) | The center of the well in column `i` and row `j`, in mm from the plate's top-left. |
+| [`well_position`](#Labware.well_position) | The center of the well in `column` and `row`, in mm from the plate's top-left. |
 | [`well_size_mm`](#Labware.well_size_mm) | A well's width and height in mm. |
 
 **Fields**
@@ -10471,21 +10471,21 @@ diameter.
 ### `Labware.well_position`
 
 ```python
-def well_position(self, i: int, j: int) -> tuple[float, float]
+def well_position(self, column: int, row: int) -> tuple[float, float]
 ```
 
 Marks: in-process; reads (changes nothing).
 
-The center of the well in column `i` and row `j`, in mm from the plate's top-left.
+The center of the well in `column` and `row`, in mm from the plate's top-left.
 
 **Args**
 
-- `i`: The well's column, counted from 0 at the left.
-- `j`: The well's row, counted from 0 at the top.
+- `column`: The well's column, counted from 0 at the left.
+- `row`: The well's row, counted from 0 at the top.
 
 **Raises**
 
-- `ArgumentRefusedError`: `'well_unknown'`, `i` is not a column or `j` not a row of this plate (every index on a plate with no wells, the Blank labware): a center computed past the grid is a place no well is.
+- `ArgumentRefusedError`: `'well_unknown'`, `column` is not a column or `row` not a row of this plate (every index on a plate with no wells, the Blank labware): a center computed past the grid is a place no well is.
 
 **Outcomes**
 

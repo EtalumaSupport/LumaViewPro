@@ -246,7 +246,7 @@ def test_a_sum_of_blown_frames_reads_saturated(sim_camera, pixel_format, frames)
     scope = sim_camera(pixel_format)
     record = scope.imaging.capture_still(
         frames_summed=frames,
-        all_ones_check=True,
+        measure_saturation=True,
         force_to_8bit=False,
         accept_dark=True,
         timeout_s=2.0,

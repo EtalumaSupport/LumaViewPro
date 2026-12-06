@@ -147,7 +147,7 @@ def test_a_capture_records_the_frame_it_returns_when_a_newer_one_arrives_during_
         staticmethod(measure_then_wait_for_a_newer_frame),
     )
 
-    still = sim_scope.imaging.capture_still(force_to_8bit=False, all_ones_check=True)
+    still = sim_scope.imaging.capture_still(force_to_8bit=False, measure_saturation=True)
 
     assert newer.is_set(), 'no newer frame arrived during the capture; this proves nothing'
     image, record = still.image, still.record

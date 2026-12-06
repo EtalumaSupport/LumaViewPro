@@ -3325,7 +3325,7 @@ class ScopeSession:
         *,
         force_to_8bit: bool = True,
         accept_dark: bool = False,
-        all_ones_check: bool = False,
+        measure_saturation: bool = False,
         timeout_s: float = 0.0,
         frames_summed: int = 1,
         sum_delay_s: float = 0.0,
@@ -3354,7 +3354,7 @@ class ScopeSession:
                 once, its record's ``dark`` None. False (the default) retries
                 such a frame until ``timeout_s`` and then keeps it, its
                 record's ``dark`` True.
-            all_ones_check: Measure the frame's saturation: a blown frame is
+            measure_saturation: Measure the frame's saturation: a blown frame is
                 grabbed again once and, blown again, kept; the record carries
                 the fraction either way. False leaves both None.
             timeout_s: Seconds each grab keeps taking frames for one that
@@ -3425,7 +3425,7 @@ class ScopeSession:
             channel,
             force_to_8bit=force_to_8bit,
             accept_dark=accept_dark,
-            all_ones_check=all_ones_check,
+            measure_saturation=measure_saturation,
             timeout_s=timeout_s,
             frames_summed=frames_summed,
             sum_delay_s=sum_delay_s,
@@ -4048,22 +4048,22 @@ class ScopeSession:
 
     @api(admitted_by=(Admission.GUARDED_WRITE,))
     @_guarded_write
-    def rename_step(self, protocol: 'Protocol', step_index: int, name: str) -> str:
-        """Give step ``step_index`` of ``protocol`` the label ``name``; returns its new name.
+    def rename_step(self, protocol: 'Protocol', step_index: int, label: str) -> str:
+        """Give step ``step_index`` of ``protocol`` the label ``label``; returns its new name.
 
         Args:
             protocol: The protocol whose step is renamed.
             step_index: The step renamed, counted from 0.
-            name: The step's new label; it holds at least one letter, digit,
+            label: The step's new label; it holds at least one letter, digit,
                 dash or underscore.
 
         Raises:
             StepNotFoundError: ``'no_such_step'``, ``step_index`` is not a
                 step of ``protocol``. The step keeps its name.
-            StepEditRefusedError: ``'step_value_refused'``, ``name`` has no
+            StepEditRefusedError: ``'step_value_refused'``, ``label`` has no
                 letter, digit, dash or underscore. The step keeps its name.
         """
-        return self.scope.protocols.rename_step(protocol, step_index, name)
+        return self.scope.protocols.rename_step(protocol, step_index, label)
 
     @api(admitted_by=(Admission.GUARDED_WRITE,))
     @_guarded_write

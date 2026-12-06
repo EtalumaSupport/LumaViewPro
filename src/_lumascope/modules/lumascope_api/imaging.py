@@ -742,7 +742,7 @@ class ImagingAPI:
         member: str,
         accept_dark: bool = False,
         exclude_sources: tuple[FrameValiditySource, ...] = (),
-        all_ones_check: bool = False,
+        measure_saturation: bool = False,
         timeout_s: float = 0.0,
         sum_count: int = 1,
         sum_delay_s: float = 0.0,
@@ -767,7 +767,7 @@ class ImagingAPI:
             exclude_sources: Sources to ignore for validity, e.g. ``(FrameValiditySource.Z_MOVE,)``.
                 The frame returned can predate an excluded change, so a
                 frame that is measured or recorded never excludes one.
-            all_ones_check: Measure the frame's saturation. A blown frame
+            measure_saturation: Measure the frame's saturation. A blown frame
                 is grabbed again once and, blown again, kept; the record
                 carries the fraction either way (``FrameRecord``
                 ``saturated_fraction``, ``blown``). Without it both are None.
@@ -1022,7 +1022,7 @@ class ImagingAPI:
             judged = _Judged(exclude_sources=exclude_sources)
             grabbed = self._get_image_impl(
                 force_to_8bit=force_to_8bit,
-                all_ones_check=all_ones_check,
+                measure_saturation=measure_saturation,
                 dark_floor_check=expected_lit and not accept_dark,
                 timeout_s=timeout_s,
                 sum_count=sum_count,
@@ -1395,7 +1395,7 @@ class ImagingAPI:
         force_to_8bit: bool = True,
         accept_dark: bool = False,
         exclude_sources: tuple[FrameValiditySource, ...] = (),
-        all_ones_check: bool = False,
+        measure_saturation: bool = False,
         timeout_s: float = 0.0,
         frames_summed: int = 1,
         sum_delay_s: float = 0.0,
@@ -1440,7 +1440,7 @@ class ImagingAPI:
                 ``(FrameValiditySource.Z_MOVE,)``. The frame can then predate
                 such a change, so a frame that is measured or saved never
                 excludes one.
-            all_ones_check: Measure the frame's saturation: a blown frame is
+            measure_saturation: Measure the frame's saturation: a blown frame is
                 grabbed again once and, blown again, kept.
             timeout_s: Seconds the grab, and each summed frame, keeps taking
                 frames for one that passes its checks, once the stale ones are
@@ -1515,7 +1515,7 @@ class ImagingAPI:
             'force_to_8bit': force_to_8bit,
             'accept_dark': accept_dark,
             'exclude_sources': exclude_sources,
-            'all_ones_check': all_ones_check,
+            'measure_saturation': measure_saturation,
             'timeout_s': timeout_s,
             'sum_count': sum_count,
             'sum_delay_s': sum_delay_s,
@@ -1685,7 +1685,7 @@ class ImagingAPI:
         self,
         force_to_8bit: bool = True,
         timeout_s: float = 5.0,
-        all_ones_check: bool = False,
+        measure_saturation: bool = False,
         dark_floor_check: bool = False,
         sum_count: int = 1,
         sum_delay_s: float = 0.0,
@@ -1708,7 +1708,7 @@ class ImagingAPI:
         Args:
             force_to_8bit: Convert 12-bit images to 8-bit output.
             timeout_s: Max seconds to wait for a valid frame.
-            all_ones_check: Measure each kept frame's saturation; a blown one
+            measure_saturation: Measure each kept frame's saturation; a blown one
                 is grabbed again once, then kept (``_Grabbed.saturated_fraction``).
             dark_floor_check: Pass over frames with essentially no pixel
                 above the dark floor until a lit frame arrives, and when
@@ -1774,7 +1774,7 @@ class ImagingAPI:
         # What the kept frames were found to be, for the capture's record:
         # the most saturated of them, and whether any was kept dark. None
         # where the check was not asked.
-        kept_saturation = 0.0 if all_ones_check else None
+        kept_saturation = 0.0 if measure_saturation else None
         kept_dark = False if dark_floor_check else None
         # Arrival ordinal of the frame most recently taken into the sum; None
         # until the first one lands. Local by construction: a bound that
@@ -1838,7 +1838,7 @@ class ImagingAPI:
                 # container is blown at 4095, not 65535.
                 frame_saturation = (
                     self.saturated_fraction(frame.image, frame.significant_bits)
-                    if all_ones_check
+                    if measure_saturation
                     else None
                 )
                 frame_dark = False
@@ -2133,7 +2133,7 @@ class ImagingAPI:
         self,
         force_to_8bit: bool = True,
         timeout_s: float = 5.0,
-        all_ones_check: bool = False,
+        measure_saturation: bool = False,
         frames_summed: int = 1,
         sum_delay_s: float = 0.0,
         sum_iteration_callback: Callable[[SumProgress], None] | None = None,
@@ -2165,7 +2165,7 @@ class ImagingAPI:
             force_to_8bit: True for an 8-bit image; False for the camera's
                 own depth, in a uint16 array for a 12- or 16-bit camera.
             timeout_s: Seconds to wait for a frame.
-            all_ones_check: Measure each frame's saturation: a blown frame is
+            measure_saturation: Measure each frame's saturation: a blown frame is
                 grabbed again once, then kept.
             frames_summed: Frames summed into the image, for noise reduction; a
                 sum's array is uint16.
@@ -2216,7 +2216,7 @@ class ImagingAPI:
             kwargs={
                 'force_to_8bit': force_to_8bit,
                 'timeout_s': timeout_s,
-                'all_ones_check': all_ones_check,
+                'measure_saturation': measure_saturation,
                 'sum_count': sum_count,
                 'sum_delay_s': sum_delay_s,
                 'sum_iteration_callback': sum_iteration_callback,

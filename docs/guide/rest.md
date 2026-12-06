@@ -446,7 +446,7 @@ the top of the picture, as LumaViewPro's window and its saved files have it.
   written values stand, and the record's `held_channel` is null. With no body
   it takes the camera as set.
   `{"frames_summed": 4, "sum_delay_s": 0.1}` sums four frames. `accept_dark`,
-  `all_ones_check` and `timeout_s` are the member's.
+  `measure_saturation` and `timeout_s` are the member's.
   `{"exposed_after_call": true}` keeps only a frame exposed after the call, for
   a light or shutter LumaViewPro did not switch. It answers when the still is
   taken, never as a job. In Python, with NumPy:

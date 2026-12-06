@@ -83,27 +83,27 @@ class Labware:
                 positions.append((x, y, self.get_well_label(x=x, y=y)))
         return positions
 
-    # Get center position of well on plate in mm given its index (i, j)
+    # Get center position of well on plate in mm given its index (column, row)
     @api(in_process=True, reads=True)
-    def well_position(self, i: int, j: int) -> tuple[float, float]:
-        """The center of the well in column ``i`` and row ``j``, in mm from the plate's top-left.
+    def well_position(self, column: int, row: int) -> tuple[float, float]:
+        """The center of the well in ``column`` and ``row``, in mm from the plate's top-left.
 
         Args:
-            i: The well's column, counted from 0 at the left.
-            j: The well's row, counted from 0 at the top.
+            column: The well's column, counted from 0 at the left.
+            row: The well's row, counted from 0 at the top.
 
         Raises:
-            ArgumentRefusedError: ``'well_unknown'``, ``i`` is not a column
-                or ``j`` not a row of this plate (every index on a plate with
-                no wells, the Blank labware): a center computed past the grid
-                is a place no well is.
+            ArgumentRefusedError: ``'well_unknown'``, ``column`` is not a
+                column or ``row`` not a row of this plate (every index on a
+                plate with no wells, the Blank labware): a center computed
+                past the grid is a place no well is.
         """
-        if not (0 <= i < self.columns and 0 <= j < self.rows):
+        if not (0 <= column < self.columns and 0 <= row < self.rows):
             raise ArgumentRefusedError(
-                'well_unknown', argument='(i, j)', value=(i, j), labware_id=self.id
+                'well_unknown', argument='(column, row)', value=(column, row), labware_id=self.id
             )
-        x = self.offset_x_mm + i * self.spacing_x_mm
-        y = self.offset_y_mm + j * self.spacing_y_mm
+        x = self.offset_x_mm + column * self.spacing_x_mm
+        y = self.offset_y_mm + row * self.spacing_y_mm
         return x, y
 
     @api(in_process=True, reads=True)

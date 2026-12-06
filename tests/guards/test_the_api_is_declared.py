@@ -1284,7 +1284,7 @@ OPEN_STRINGS: dict[str, str] = {
     'ScopeSession.point_steps_at_turret_slot parameter objective_id': _OBJECTIVE,
     'ScopeSession.put_live_folder_file parameter name': _PATH,
     'ScopeSession.rename_step return': _STEP,
-    'ScopeSession.rename_step parameter name': _STEP,
+    'ScopeSession.rename_step parameter label': _STEP,
     'ScopeSession.renew_control parameter session_id': _CONTROL,
     'ScopeSession.select_labware parameter labware_id': _LABWARE,
     'ScopeSession.select_model parameter model': _MODEL,

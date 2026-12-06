@@ -567,7 +567,7 @@ def _add_upload_route(
 _STILL_SENT = (
     'channel',
     'accept_dark',
-    'all_ones_check',
+    'measure_saturation',
     'timeout_s',
     'frames_summed',
     'sum_delay_s',

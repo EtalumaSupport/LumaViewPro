@@ -614,7 +614,7 @@ def _capture_evidence(still: CapturedStill, capture_info: dict) -> str:
     ``image_utils.image_statistics`` would cost 2.8 ms more per capture to
     print the one number), and the saturation the frame record's,
     measured by the capture against each frame's own full scale, which a
-    run's capture always asks for (``all_ones_check``). Exposure
+    run's capture always asks for (``measure_saturation``). Exposure
     and gain are the frame record's, the values the saved file carries: the
     frame's own chunk values where the camera stamps them, otherwise the
     applied settings read beside the grab, marked ``(applied)`` so a reader
@@ -1721,7 +1721,7 @@ class ProtocolImageWriter:
                         still = self._scope.imaging.capture_still(
                             None,
                             force_to_8bit=capture_depth == 8,
-                            all_ones_check=True,
+                            measure_saturation=True,
                             timeout_s=1.0,
                             frames_summed=sum_count,
                             sum_iteration_callback=sum_iteration_callback,

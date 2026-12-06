@@ -26,6 +26,8 @@ from tests.stock_channels import LED0
 
 # Stands for a new empty protocol's handle, made for each request that names it.
 PROTOCOL = '<protocol>'
+# Stands for a new protocol with steps, for a member that edits a step.
+STEPPED = '<protocol with steps>'
 
 
 def _cell_count_method(threshold: str, area: str, perimeter: str, intensity: str) -> dict:
@@ -297,6 +299,20 @@ RENAMED = [
         'post_processing/save_cell_count_method',
         {'method': _cell_count_method(*METHOD_FIELDS), 'file_path': 'cells.json'},
     ),
+    (
+        'POST',
+        'rename_step',
+        {'protocol': STEPPED, 'step_index': 0, 'name': 'first'},
+        'rename_step',
+        {'protocol': STEPPED, 'step_index': 0, 'label': 'first'},
+    ),
+    (
+        'POST',
+        'still',
+        {'accept_dark': True, 'all_ones_check': True},
+        'still',
+        {'accept_dark': True, 'measure_saturation': True},
+    ),
 ]
 
 # (route, its query, the keys from the answer's top to the record, old
@@ -377,10 +393,11 @@ def client(tmp_path):
 
 
 def _send(client, method: str, route: str, arguments: dict):
-    if PROTOCOL in route or PROTOCOL in arguments.values():
-        handle = client.post('/api/v1/create_empty_protocol').json()['handle']
-        route = route.replace(PROTOCOL, handle)
-        arguments = {k: handle if v == PROTOCOL else v for k, v in arguments.items()}
+    for sentinel, maker in ((PROTOCOL, 'create_empty_protocol'), (STEPPED, 'new_protocol')):
+        if sentinel in route or sentinel in arguments.values():
+            handle = client.post(f'/api/v1/{maker}', json={}).json()['handle']
+            route = route.replace(sentinel, handle)
+            arguments = {k: handle if v == sentinel else v for k, v in arguments.items()}
     if method == 'GET':
         return client.get(f'/api/v1/{route}', params=arguments)
     return client.request(method, f'/api/v1/{route}', json=arguments)
@@ -392,10 +409,14 @@ def test_each_renamed_name_answers_and_its_old_name_is_refused(client):
         answer = _send(client, method, new_route, new)
         # A start route answers its operation's job, 202, as it starts.
         if answer.status_code not in (200, 202):
-            wrong[f'{method} {new_route} {sorted(new)}'] = (answer.status_code, answer.json())
+            wrong[f'{method} {new_route} {sorted(new)}'] = (answer.status_code, answer.text[:300])
         answer = _send(client, method, old_route, old)
         if answer.status_code not in (404, 422):
-            wrong[f'{method} {old_route} {sorted(old)} (old)'] = (answer.status_code, answer.json())
+            # The still answers pixels, so the body is shown as text, cut short.
+            wrong[f'{method} {old_route} {sorted(old)} (old)'] = (
+                answer.status_code,
+                answer.text[:300],
+            )
     assert not wrong, wrong
 
 

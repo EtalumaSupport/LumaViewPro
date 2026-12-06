@@ -715,10 +715,10 @@ class ProtocolsAPI:
         self._report_invalid_steps(protocol, solicited=True)
 
     @_guarded_write
-    def rename_step(self, protocol: Protocol, step_index: int, name: str) -> str:
-        """Give step ``step_index`` the label ``name``, kept through later channel changes.
+    def rename_step(self, protocol: Protocol, step_index: int, label: str) -> str:
+        """Give step ``step_index`` the label ``label``, kept through later channel changes.
 
-        Characters a filename cannot carry are removed from ``name``.
+        Characters a filename cannot carry are removed from ``label``.
         Returns the step's name after the rename. A rename to the label the
         step already holds as its own changes nothing, so it gives no
         invalid-step notice: a name field sends the name it shows when Enter
@@ -727,11 +727,11 @@ class ProtocolsAPI:
         Raises:
             StepNotFoundError: ``'no_such_step'``, ``step_index`` is not a
                 step of ``protocol`` (raised by the protocol).
-            StepEditRefusedError: ``'step_value_refused'``, ``name`` has no
+            StepEditRefusedError: ``'step_value_refused'``, ``label`` has no
                 letter, digit, dash or underscore. The step keeps its name.
         """
         before = protocol.step_row(step_index=step_index)[['Label', 'Auto_Named']].tolist()
-        protocol.modify_name(step_index=step_index, step_name=name)
+        protocol.modify_name(step_index=step_index, step_name=label)
         after = protocol.step_row(step_index=step_index)
         if after[['Label', 'Auto_Named']].tolist() != before:
             self._report_invalid_steps(protocol, solicited=True)
