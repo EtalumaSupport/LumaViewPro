@@ -42,12 +42,6 @@ def button(text: str, tip: str, pressed: Callable[[], None]) -> QPushButton:
     return made
 
 
-def dialog_start(session: ScopeSession) -> str:
-    """Where a file or folder dialog opens: the folder the last save landed in, else the live folder."""
-    last = session.last_save_folder
-    return str(last if last is not None else session.setting('live_folder'))
-
-
 def ask_folder(
     parent: QWidget, session: ScopeSession, context: str, operation: PostProcessingOperation
 ) -> pathlib.Path | None:

@@ -56,8 +56,9 @@ def test_the_panels_build_count_and_report_on_a_saved_z_stack():
     - A switch click writes its setting, and the switch shows the store.
     - A folder that is not there is the API's refusal: the popup goes with
       no outcome shown.
-    - A method saved at 35 % and loaded back is the method the panel holds,
-      and the count of the folder by it writes one results row per slice.
+    - A method saved at 35 % and loaded back, each through its button and a
+      dialog opened in the live folder, is the method the panel holds, and
+      the count of the folder by it writes one results row per slice.
     """
     installation = make_installation(prefix='lvp_qt_pp_test_')
     try:
@@ -202,6 +203,12 @@ def test_the_panels_build_count_and_report_on_a_saved_z_stack():
             ['Select folder (apply_cell_count_method_to_folder)', live],
         ]
         assert shown['cancelled_idle']
+        # The method's save and load dialogs open in the live folder, as Kivy's
+        # file dialogs do, though a save has since landed in the stack's folder (PP12).
+        assert shown['files_asked'] == [
+            ['Save the cell-count method', live, 'Method (*.json)'],
+            ['Load a cell-count method', live, 'Method (*.json)'],
+        ]
         interactions = (installation.log_dir / 'gui_interactions.log').read_text()
         assert 'FOLDER_CHOOSE context=apply_video_gen_to_folder canceled' in interactions
         assert 'RUN_VIDEO_GEN' not in interactions

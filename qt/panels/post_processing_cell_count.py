@@ -46,7 +46,7 @@ from qt.armed_slider import ArmedSlider
 from qt.panels.rows import narrow
 from qt.range_slider import RangeSlider
 from qt.panels import Panel, PanelContext
-from qt.panels.post_processing_work import ask_folder, button, dialog_start, run_build
+from qt.panels.post_processing_work import ask_folder, button, run_build
 
 # The channel choice that counts every channel: no channel asked.
 ALL_CHANNELS = 'All channels'
@@ -358,7 +358,10 @@ class CellCountPanel(Panel):
     def _load_method(self) -> None:
         gui_logger.button('FILE_CHOOSE_OPEN', 'context=load_cell_count_method')
         chosen, _filter = QFileDialog.getOpenFileName(
-            self, 'Load a cell-count method', dialog_start(self.session), 'Method (*.json)'
+            self,
+            'Load a cell-count method',
+            str(self.session.setting('live_folder')),
+            'Method (*.json)',
         )
         if not chosen:
             gui_logger.select('FILE_CHOOSE', 'context=load_cell_count_method canceled')
@@ -387,7 +390,10 @@ class CellCountPanel(Panel):
     def _save_method(self) -> None:
         gui_logger.button('FILE_SAVE_OPEN', 'context=saveas_cell_count_method')
         chosen, _filter = QFileDialog.getSaveFileName(
-            self, 'Save the cell-count method', dialog_start(self.session), 'Method (*.json)'
+            self,
+            'Save the cell-count method',
+            str(self.session.setting('live_folder')),
+            'Method (*.json)',
         )
         if not chosen:
             gui_logger.select('FILE_SAVE', 'context=saveas_cell_count_method canceled')

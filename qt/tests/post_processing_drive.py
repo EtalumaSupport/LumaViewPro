@@ -96,6 +96,18 @@ class _FolderAnswers:
         return self.next.pop(0)
 
 
+class _FileAnswers:
+    """Stands in for the native open and save dialogs, which no drive can press: records each question, answers the next."""
+
+    def __init__(self) -> None:
+        self.asked: list[list[str]] = []
+        self.next: list[str] = []
+
+    def __call__(self, parent, title: str, start: str, kinds: str) -> tuple[str, str]:
+        self.asked.append([title, start, kinds])
+        return self.next.pop(0), kinds
+
+
 def main() -> None:
     app = QApplication(['post_processing_drive', '-platform', 'offscreen'])
     from PySide6.QtWidgets import QFileDialog
@@ -103,6 +115,10 @@ def main() -> None:
     folders = _FolderAnswers()
     # a stand-in by design: the native folder dialog, which no drive can press.
     QFileDialog.getExistingDirectory = folders
+    files = _FileAnswers()
+    # a stand-in by design: the native open and save dialogs, which no drive can press.
+    QFileDialog.getOpenFileName = files
+    QFileDialog.getSaveFileName = files
     installation = Installation(ROOT)
     with isolated_session(installation) as session:
         from qt.dispatch import QtScheduler, install_ui_dispatcher
@@ -231,19 +247,13 @@ def main() -> None:
         counting._threshold.setValue(35)
         counting._threshold.set_by_hand.emit()  # as a person lets go of it
         method_file = ROOT / 'method_35.json'
-        from _lumascope.modules import gui_request
-
-        saved = []
-        gui_request.submit_reported(
-            lambda: session.post_processing.save_cell_count_method(counting.method, method_file),
-            lambda: saved.append(True),
-            'SAVE_CELL_COUNT_METHOD',
-            lane=session.executor_bundle.worker_pool,
-        )
-        _wait_for(app, lambda: bool(saved), 30)
+        files.next.append(str(method_file))
+        _press(counting, 'Save Method As...')
+        _wait_for(app, method_file.exists, 30)
         counting._threshold.setValue(10)
         counting._threshold.set_by_hand.emit()  # as a person lets go of it
-        counting.load_method(method_file)
+        files.next.append(str(method_file))
+        _press(counting, 'Load Method')
         loaded = _wait_for(app, lambda: counting.method.threshold_pct == 35, 30)
 
         # A filter set by hand on its range slider, as Kivy's: sphericity's low
@@ -332,6 +342,7 @@ def main() -> None:
                     'live_folder': session.setting('live_folder'),
                     'cancelled_idle': cancelled_idle,
                     'folders_asked': folders.asked,
+                    'files_asked': files.asked,
                 }
             )
         )
