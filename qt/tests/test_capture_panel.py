@@ -85,8 +85,9 @@ def test_the_capture_panels_buttons_save_record_focus_and_compose_through_the_se
         assert held[2]['channel'] is None and held[2]['shape'][2] == 3 and held[2]['seconds'] == 2.0
         assert any('/Composite/' in f for f in report['composite_files'])
 
-        # The refused folder: reported, and the stored folder kept.
-        assert report['outcomes'][-1]['title'] == 'Value Out of Range'
+        # The refused folder, a path no file system can name: reported as the
+        # wrong kind of value, and the stored folder kept.
+        assert report['outcomes'][-1]['title'] == 'Wrong Kind of Value'
         assert report['folder_stored'] == str(installation.live_folder)
 
         # Kivy's camera row: its order, its words, a 30 dp gap before STOP; Autofocus is not on it.
