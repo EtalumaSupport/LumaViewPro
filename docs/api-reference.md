@@ -6397,7 +6397,7 @@ Call `listener(frame)` with every frame the camera delivers.
 camera's delivery thread and must not block: hand heavy work to a
 thread of your own. Each call has 24 ms. A listener that overruns
 it 30 calls in a row, or raises 30 calls in a row, is removed and
-reported once (`'over_budget'` or `'raised'`).
+reported once (`'handler_over_budget'` or `'handler_raised'`).
 
 The record is shared across all listeners, the preview and a
 capture, and is read-only: `frame.image` refuses a write
@@ -16651,6 +16651,8 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-gain_range_inverted"></a>`gain_range_inverted` | refusal | request | REST 422 | Auto-Gain Range Inverted | [`ArgumentRefusedError`](#ArgumentRefusedError) |
 | <a id="reason-graph_incomplete"></a>`graph_incomplete` | refusal | request | REST 422 | Graph Not Set Up | [`PostProcessingRefusedError`](#PostProcessingRefusedError) |
 | <a id="reason-handle_shared"></a>`handle_shared` | refusal | request | REST 422, the server | Handle Shared | -- |
+| <a id="reason-handler_over_budget"></a>`handler_over_budget` | notice | -- | reported, never an answer | Plugin Removed | -- |
+| <a id="reason-handler_raised"></a>`handler_raised` | notice | -- | reported, never an answer | Plugin Removed | -- |
 | <a id="reason-hardware_disconnected"></a>`hardware_disconnected` | fault | -- | reported, never an answer | Protocol Failed | -- |
 | <a id="reason-has_member"></a>`has_member` | refusal | request | REST 422 | Setting Has Its Own Member | [`ArgumentRefusedError`](#ArgumentRefusedError), [`SettingRefusedError`](#SettingRefusedError) |
 | <a id="reason-high_conversion_gain_unsupported"></a>`high_conversion_gain_unsupported` | refusal | request | REST 422 | Not Available on This Camera | [`CameraSettingUnsupportedError`](#CameraSettingUnsupportedError) |
@@ -16759,7 +16761,6 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-out_of_travel"></a>`out_of_travel` | refusal | state | reported, never an answer | Autofocus Not Started | -- |
 | <a id="reason-output_outside_folder"></a>`output_outside_folder` | refusal | request | REST 422 | Output Outside Folder | [`PostProcessingRefusedError`](#PostProcessingRefusedError) |
 | <a id="reason-outside_live_folder"></a>`outside_live_folder` | refusal | request | REST 422 | Path Not Available | [`PathRefusedError`](#PathRefusedError) |
-| <a id="reason-over_budget"></a>`over_budget` | refusal | state | reported, never an answer | Plugin Removed | -- |
 | <a id="reason-overlap_out_of_range"></a>`overlap_out_of_range` | refusal | request | REST 422 | Tile Overlap Out of Range | [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
 | <a id="reason-overloaded"></a>`overloaded` | refusal | state | REST 503, the server | Overloaded | -- |
 | <a id="reason-packages_not_as_pinned"></a>`packages_not_as_pinned` | fault | -- | refuses `import lumascope` | Python Packages Not as Pinned | -- |
@@ -16789,7 +16790,6 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-protocol_not_saved"></a>`protocol_not_saved` | fault | -- | REST 500 | Protocol Not Saved | [`ProtocolNotSavedError`](#ProtocolNotSavedError) |
 | <a id="reason-protocol_source_ambiguous"></a>`protocol_source_ambiguous` | refusal | request | REST 422 | Protocol Source Ambiguous | [`ArgumentRefusedError`](#ArgumentRefusedError) |
 | <a id="reason-protocol_steps_invalid"></a>`protocol_steps_invalid` | notice | -- | reported, never an answer | Protocol has steps that cannot run | -- |
-| <a id="reason-raised"></a>`raised` | refusal | state | reported, never an answer | Plugin Removed | -- |
 | <a id="reason-record_incomplete"></a>`record_incomplete` | fault | -- | reported, never an answer | Protocol Record Incomplete | -- |
 | <a id="reason-record_read_failed"></a>`record_read_failed` | fault | -- | REST 500 | Capture Failed | [`CaptureFailedError`](#CaptureFailedError) |
 | <a id="reason-record_schemas_differ"></a>`record_schemas_differ` | fault | -- | REST 500 | Configuration Fault | [`ConfigurationDefectError`](#ConfigurationDefectError) |

@@ -11,7 +11,7 @@ and each registrant unwinds before letting it go on.
 
 Beside it, the rest of the listener surface: a handler that raises on every
 frame is bounded like a slow one (it logged a traceback per frame, 80 in
-2 s on the simulator), a removal is reported once as a warning, and a
+2 s on the simulator), a removal is reported once as a notice, and a
 removal stops new calls whatever the driver does.
 """
 
@@ -172,7 +172,7 @@ class TestAFailingHandlerIsBounded:
         assert len(_tracebacks(caplog)) == 1, 'the first failure is logged; the rest counted'
         imaging._remove_wrapper.assert_called_once_with(w)
         assert [(n.kind, n.title, n.reason) for n in centre_posts] == [
-            (OutcomeKind.REFUSAL, 'Plugin Removed', 'raised')
+            (OutcomeKind.NOTICE, 'Plugin Removed', 'handler_raised')
         ]
 
     def test_a_handler_that_recovers_before_k_is_kept(self, centre_posts):
@@ -227,12 +227,12 @@ class TestAFailingHandlerIsBounded:
         assert len(logged) == 1, f'one traceback, not one per frame: {len(logged)}'
         assert bad not in sim_scope.imaging._frame_listener_wrappers
         assert [(n.severity, n.title) for n in centre_posts] == [
-            (Severity.WARNING, 'Plugin Removed')
+            (Severity.NOTICE, 'Plugin Removed')
         ]
 
 
 class TestARemovalIsReportedAndStopsCalls:
-    def test_an_over_budget_removal_is_one_warning_and_no_traceback(self, centre_posts, caplog):
+    def test_an_over_budget_removal_is_one_notice_and_no_traceback(self, centre_posts, caplog):
         imaging = MagicMock()
         calls = []
 
@@ -246,7 +246,7 @@ class TestARemovalIsReportedAndStopsCalls:
 
         assert len(calls) == HANDLER_DROP_K
         assert [(n.severity, n.title) for n in centre_posts] == [
-            (Severity.WARNING, 'Plugin Removed')
+            (Severity.NOTICE, 'Plugin Removed')
         ]
         assert 'slow_plugin' in centre_posts[0].message
         errors = [
@@ -254,7 +254,7 @@ class TestARemovalIsReportedAndStopsCalls:
             for r in caplog.records
             if r.name == notification_center._outcome_logger.name and r.levelno == logging.ERROR
         ]
-        assert errors == [], 'a removal is a refusal: no ERROR, no traceback'
+        assert errors == [], 'a removal is a notice: no ERROR, no traceback'
 
     def test_a_removal_the_driver_fails_to_unregister_still_stops_calls(
         self, sim_scope, monkeypatch, caplog

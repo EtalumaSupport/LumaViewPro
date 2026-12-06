@@ -43,7 +43,7 @@ from _lumascope.modules.exceptions import (
     CameraStopStalledNotice,
     CameraStreamStalledError,
     CaptureFailedError,
-    FrameHandlerRemovedError,
+    FrameHandlerRemovedNotice,
     HardwareCommandRefusedError,
     ValueClampedNotice,
 )
@@ -370,7 +370,7 @@ class _BudgetedHandler:
                     f'{type(e).__name__}: {e}', width=200, placeholder=' ...'
                 )
             if self._consecutive_raised >= HANDLER_DROP_K:
-                self._auto_remove('raised')
+                self._auto_remove('handler_raised')
             return
         self._consecutive_raised = 0
         elapsed_ms = (time.perf_counter() - t0) * 1000.0
@@ -393,7 +393,7 @@ class _BudgetedHandler:
                 f'-- consecutive {self._consecutive_over}/{HANDLER_DROP_K}'
             )
             if self._consecutive_over >= HANDLER_DROP_K:
-                self._auto_remove('over_budget', elapsed_ms)
+                self._auto_remove('handler_over_budget', elapsed_ms)
         else:
             self._consecutive_over = 0
 
@@ -408,13 +408,13 @@ class _BudgetedHandler:
         self._removed = True
         self._imaging._remove_wrapper(self)
         notifications.report_outcome(
-            FrameHandlerRemovedError(
+            FrameHandlerRemovedNotice(
                 self._name,
                 reason,
                 budget_ms=HANDLER_BUDGET_MS,
                 drop_k=HANDLER_DROP_K,
                 last_ms=last_elapsed_ms,
-                first_error=self._first_error if reason == 'raised' else None,
+                first_error=self._first_error if reason == 'handler_raised' else None,
             ),
             solicited=False,
             category='Live Processing',
@@ -2897,7 +2897,7 @@ class ImagingAPI:
         camera's delivery thread and must not block: hand heavy work to a
         thread of your own. Each call has 24 ms. A listener that overruns
         it 30 calls in a row, or raises 30 calls in a row, is removed and
-        reported once (``'over_budget'`` or ``'raised'``).
+        reported once (``'handler_over_budget'`` or ``'handler_raised'``).
 
         The record is shared across all listeners, the preview and a
         capture, and is read-only: ``frame.image`` refuses a write

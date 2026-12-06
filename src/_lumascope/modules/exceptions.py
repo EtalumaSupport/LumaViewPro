@@ -4297,25 +4297,27 @@ class FileWriterReplacedError(Fault, CaptureError):
         )
 
 
-class FrameHandlerRemovedError(Refusal, Exception):
+class FrameHandlerRemovedNotice(Notice, Exception):  # noqa: N818 -- a notice, not an error
     """The API stopped calling a frame handler that kept failing or kept running too long.
 
     Nothing raises it: the frame thread that removes the handler has no
-    caller to raise to, so it is built to be reported. A refusal -- the API
-    declining to go on calling the handler, which the plugin's author can fix
-    -- so it is shown as a warning and logged without a traceback.
+    caller to raise to, so it is built to be reported. A notice -- something
+    the API did that nobody asked for, not a request it declined -- so it is
+    shown as a notice, its words naming what the plugin's author can fix.
 
     Attributes:
         name: The handler's display name.
-        reason: ``'over_budget'`` -- it ran past the per-frame budget for the
-            drop count of frames in a row; ``'raised'`` -- it raised for the
-            drop count of frames in a row, the first of them named in the words.
+        reason: ``'handler_over_budget'`` -- it ran past the per-frame budget
+            for the drop count of frames in a row; ``'handler_raised'`` -- it
+            raised for the drop count of frames in a row, the first of them
+            named in the words.
     """
 
     title = 'Plugin Removed'
+    # Only reported, never an answer, so no reason maps to a cause.
     causes: ClassVar[dict[str, RefusalCause | None]] = {
-        'over_budget': RefusalCause.STATE,
-        'raised': RefusalCause.STATE,
+        'handler_over_budget': None,
+        'handler_raised': None,
     }
 
     def __init__(
@@ -4328,10 +4330,10 @@ class FrameHandlerRemovedError(Refusal, Exception):
         last_ms: float = 0.0,
         first_error: str | None = None,
     ) -> None:
-        """*first_error* is the first of the run of errors, its type and text, for ``'raised'``."""
-        if (first_error is None) != (reason != 'raised'):
-            raise TypeError(f'first_error goes with raised, not {reason!r}')
-        if reason == 'over_budget':
+        """*first_error* is the first of the run of errors, its type and text, for ``'handler_raised'``."""
+        if (first_error is None) != (reason != 'handler_raised'):
+            raise TypeError(f'first_error goes with handler_raised, not {reason!r}')
+        if reason == 'handler_over_budget':
             cause = (
                 f'exceeded the {budget_ms}ms budget for {drop_k} consecutive frames '
                 f'(last: {last_ms:.0f}ms)'

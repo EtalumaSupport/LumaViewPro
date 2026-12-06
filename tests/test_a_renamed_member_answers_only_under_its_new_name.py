@@ -314,6 +314,8 @@ RENAMED_REASONS = [
     ('unreadable', 'image_unreadable', exceptions.InputFramesUnusableError),
     ('unreadable', 'image_unreadable', exceptions.PostProcessingRefusedError),
     ('focus_not_saved', 'no_saved_focus', exceptions.NoSavedFocusError),
+    ('over_budget', 'handler_over_budget', exceptions.FrameHandlerRemovedNotice),
+    ('raised', 'handler_raised', exceptions.FrameHandlerRemovedNotice),
 ]
 
 # (old class name, new class name): a published outcome named for what it is.
