@@ -16,15 +16,15 @@ from _lumascope.modules import gui_logger
 from _lumascope.modules.acquire_mode import AcquireMode
 from _lumascope.modules.protocol import CHANNEL_SETTING_KEYS
 from _lumascope.modules.gui_request import run_reported, submit_reported
-from ui.ui_helpers import show_on_slider, typed_number
+from ui.ui_helpers import show_on_slider, slider_value, typed_number
 
 logger = logging.getLogger('LVP.ui.channel_control')
 
 # The channel-settings field each stored key is written as.
 _FIELD_OF_KEY = {key: field for field, key in CHANNEL_SETTING_KEYS}
 
-# Every channel's slider maxima, brightfield's included, are the session's
-# answer (ScopeSession.channel_slider_maxima), set in image_settings.
+# Every channel's slider spans, brightfield's included, are the session's
+# answer (ScopeSession.channel_sliders), set in image_settings.
 INIT_MAX_RETRIES = 50
 
 # The three settings a channel shows twice -- once on a slider, once in a text
@@ -329,7 +329,7 @@ class ChannelControl(BoxLayout):
         if self._initializing:
             return
         logger.info('[LVP Main  ] ChannelControl.ill_slider()')
-        illumination = round(self.ids['ill_slider'].value)  # Round to integer (step=1)
+        illumination = slider_value(self.ids['ill_slider'])
         gui_logger.slider(f'ILLUMINATION_{self.channel}', illumination)
         self._write_on_lane(
             'illumination_ma', illumination, 'ILLUMINATION', _app_ctx.ctx.io_executor
@@ -363,7 +363,7 @@ class ChannelControl(BoxLayout):
 
     def video_duration_slider(self):
         logger.info('[LVP Main  ] ChannelControl.video_duration_slider()')
-        duration = self.ids['video_duration_slider'].value
+        duration = slider_value(self.ids['video_duration_slider'])
         gui_logger.slider(f'VIDEO_DURATION_{self.channel}', duration)
         _app_ctx.ctx.session.set_channel_settings(self.channel, video_duration_s=duration)
 
@@ -373,7 +373,6 @@ class ChannelControl(BoxLayout):
             'video_duration_text',
             'video_duration_slider',
             'duration',
-            cast=int,
             settings_path='video_config.duration',
         )
 
@@ -406,7 +405,7 @@ class ChannelControl(BoxLayout):
         if self._initializing:
             return
         logger.info('[LVP Main  ] ChannelControl.gain_slider()')
-        gain = round(self.ids['gain_slider'].value, 1)  # Round to 1 decimal (step=0.1)
+        gain = slider_value(self.ids['gain_slider'])
         gui_logger.slider(f'GAIN_{self.channel}', gain)
         self._write_on_lane('gain_db', gain, 'GAIN', _app_ctx.ctx.camera_executor)
         # Update text only if changed to reduce ScrollView recalculations
@@ -441,7 +440,7 @@ class ChannelControl(BoxLayout):
         if self._initializing:
             return
         logger.info('[LVP Main  ] ChannelControl.exp_slider()')
-        exposure = round(self.ids['exp_slider'].value, 2)  # Round to 2 decimals (step=0.01)
+        exposure = slider_value(self.ids['exp_slider'])
         gui_logger.slider(f'EXPOSURE_{self.channel}', exposure)
         self._write_on_lane('exposure_ms', exposure, 'EXPOSURE', _app_ctx.ctx.camera_executor)
         # Update text only if changed to reduce ScrollView recalculations

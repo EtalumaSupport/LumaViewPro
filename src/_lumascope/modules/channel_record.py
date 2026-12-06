@@ -212,33 +212,60 @@ class ChannelRecord:
     label: str
 
 
-@api_fields('exposure_ms', 'illumination_ma', 'gain_db')
+@api_fields('min', 'max', 'step')
 @dataclass(frozen=True)
-class ChannelSliderMaxima:
-    """Where one channel's manual sliders stop: display hints, never a bound.
+class SliderSpan:
+    """Where one slider starts and stops, and the step it moves by: display, never a bound.
 
-    Each is the connected part's cap narrowed to the channel's manual ceiling,
-    so a slider stops at a useful range while a typed value still reaches
-    past it, up to what the camera or the LED board can be
-    asked for. A value above that limit is refused by its writer
+    A value stored off the step's grid or outside the span is shown as
+    stored; a drag moves it onto the grid. What a writer accepts is the
+    writer's (``ScopeSession.set_channel_settings``), never this record's.
+
+    Attributes:
+        min: The slider's lowest value; None while it is not known.
+        max: The slider's highest value; None while it is not known.
+        step: The amount one step of the slider moves the value.
+    """
+
+    min: float | None
+    max: float | None
+    step: float
+
+
+@api_fields('exposure_ms', 'gain_db', 'illumination_ma', 'video_duration_s')
+@dataclass(frozen=True)
+class ChannelSliders:
+    """The spans of one channel's manual sliders: display hints, never a bound.
+
+    Each maximum is the connected part's cap narrowed to the channel's manual
+    ceiling, so a slider stops at a useful range while a typed value still
+    reaches past it, up to what the camera or the LED board can be asked
+    for. A value above that limit is refused by its writer
     (``CameraAPI.set_exposure_ms``, the illumination and settings writers),
     never by this record.
 
     Attributes:
-        exposure_ms: The exposure slider's maximum, in
-            milliseconds; None with no camera connected, or while its range
-            is not known (``CameraAPI.setting_limits`` raises).
-        illumination_ma: The illumination slider's maximum, in
-            mA; None with no LED board, or for a channel with no LED on this
-            scope (luminescence).
-        gain_db: The gain slider's maximum, in dB: the camera's
-            gain maximum now (``CameraAPI.setting_limits``); None with
-            no camera connected, or while its range is not known.
+        exposure_ms: The exposure slider, in milliseconds. Its minimum is
+            the larger of the camera's shortest exposure and the channel's
+            usable floor (0.1 ms for transmitted light, 1 ms for
+            fluorescence and luminescence), rounded up onto its step; its
+            step is 1 ms on a 1 ms floor, else 0.01 ms. Its ends are None
+            with no camera connected, or while its range is not known
+            (``CameraAPI.setting_limits`` raises).
+        gain_db: The gain slider, in dB: the camera's gain range now
+            (``CameraAPI.setting_limits``), at 0.1 dB steps; its ends are
+            None with no camera connected, or while its range is not known.
+        illumination_ma: The illumination slider, in mA, from 0 at 1 mA
+            steps; its maximum is None with no LED board, or for a channel
+            with no LED on this scope (luminescence).
+        video_duration_s: The video duration slider, in seconds, 0.1 s to
+            60 s at 0.1 s steps.
     """
 
-    exposure_ms: float | None
-    illumination_ma: int | None
-    gain_db: float | None
+    exposure_ms: SliderSpan
+    gain_db: SliderSpan
+    illumination_ma: SliderSpan
+    video_duration_s: SliderSpan
 
 
 class IdentitySource(enum.StrEnum):

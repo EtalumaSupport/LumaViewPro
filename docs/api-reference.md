@@ -99,7 +99,7 @@ NaN stays a NaN, and a key keeps its type.
 - [`ChannelIdentity`](#ChannelIdentity)
 - [`ChannelRecord`](#ChannelRecord)
 - [`ChannelSettings`](#ChannelSettings)
-- [`ChannelSliderMaxima`](#ChannelSliderMaxima)
+- [`ChannelSliders`](#ChannelSliders)
 - [`ClockMapping`](#ClockMapping)
 - [`ControlSession`](#ControlSession)
 - [`ControlsLock`](#ControlsLock)
@@ -181,6 +181,7 @@ NaN stays a NaN, and a key keeps its type.
 - [`SimulatedUsbBinding`](#SimulatedUsbBinding)
 - [`SizeSliderStops`](#SizeSliderStops)
 - [`SkippedBuild`](#SkippedBuild)
+- [`SliderSpan`](#SliderSpan)
 - [`SlowCameraStop`](#SlowCameraStop)
 - [`StageDistance`](#StageDistance)
 - [`StageOffset`](#StageOffset)
@@ -393,7 +394,7 @@ Session things are its members; hardware is `scope`
 | [`channel_auto_gain_lock`](#ScopeSession.channel_auto_gain_lock) | What the camera reached the last time `channel`'s auto-gain was turned off. |
 | [`channel_colors`](#ScopeSession.channel_colors) | Every channel of the release and the color it is shown and written in, as red, green and blue weights, each 0 to 1. |
 | [`channel_settings`](#ScopeSession.channel_settings) | `channel`'s settings, every one, as `set_channel_settings` writes them. |
-| [`channel_slider_maxima`](#ScopeSession.channel_slider_maxima) | Where `channel`'s manual exposure and illumination sliders stop. |
+| [`channel_sliders`](#ScopeSession.channel_sliders) | Where `channel`'s manual sliders start and stop, and their steps. |
 | [`clear_turret_objective`](#ScopeSession.clear_turret_objective) | Leave the turret's `slot` unassigned. |
 | [`confirm_objective`](#ScopeSession.confirm_objective) | Answer the objective question: this objective is in the light path. |
 | [`control`](#ScopeSession.control) | The control session held now, None when none is. |
@@ -1077,26 +1078,26 @@ not changed.
 
 - 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`channel_unknown`](#reason-channel_unknown)
 
-<a id="ScopeSession.channel_slider_maxima"></a>
-### `ScopeSession.channel_slider_maxima`
+<a id="ScopeSession.channel_sliders"></a>
+### `ScopeSession.channel_sliders`
 
 ```python
-def channel_slider_maxima(self, channel: str) -> ChannelSliderMaxima
+def channel_sliders(self, channel: str) -> ChannelSliders
 ```
 
 Marks: in-process; reads (changes nothing).
 
-Where `channel`'s manual exposure and illumination sliders stop.
+Where `channel`'s manual sliders start and stop, and their steps.
 
-Display hints for a control, never a bound: a typed value may exceed
-either, up to the camera's or the LED board's limit; past it the
-write sets the limit and tells it, `'value_clamped'`. In-process
-only: a wire client reads the bounds in
-`scope.camera.setting_limits` and `scope.capabilities.max_led_ma`.
+Display hints for a control, never a bound: a typed value may lie
+outside a span or off its step, up to the camera's or the LED
+board's limit; past it the write sets the limit and tells it,
+`'value_clamped'`. In-process only: a wire client reads the bounds
+in `scope.camera.setting_limits` and `scope.capabilities.max_led_ma`.
 The illumination maximum is None for a channel with no LED on this
-scope; the camera's maxima are None while its range is not known
-(`CameraAPI.setting_limits` raises), and the illumination maximum
-is answered whatever the camera's.
+scope; the camera's ends are None while its range is not known
+(`CameraAPI.setting_limits` raises), and the illumination and
+video spans are answered whatever the camera's.
 
 **Args**
 
@@ -9777,26 +9778,27 @@ outside it is refused where it is written.
 - <a id="ChannelSettings.stim_pulse_width_ms"></a>`stim_pulse_width_ms`: `float | None = None` -- Each stimulation pulse's length, in ms.
 - <a id="ChannelSettings.video_duration_s"></a>`video_duration_s`: `float | None = None` -- How long a video step of the channel records, in s.
 
-<a id="ChannelSliderMaxima"></a>
-## `lumascope.ChannelSliderMaxima`
+<a id="ChannelSliders"></a>
+## `lumascope.ChannelSliders`
 
 A record ([`to_dict()`](#to_dict)).  
-Returned by: [`ScopeSession.channel_slider_maxima`](#ScopeSession.channel_slider_maxima).
+Returned by: [`ScopeSession.channel_sliders`](#ScopeSession.channel_sliders).
 
-Where one channel's manual sliders stop: display hints, never a bound.
+The spans of one channel's manual sliders: display hints, never a bound.
 
-Each is the connected part's cap narrowed to the channel's manual ceiling,
-so a slider stops at a useful range while a typed value still reaches
-past it, up to what the camera or the LED board can be
-asked for. A value above that limit is refused by its writer
+Each maximum is the connected part's cap narrowed to the channel's manual
+ceiling, so a slider stops at a useful range while a typed value still
+reaches past it, up to what the camera or the LED board can be asked
+for. A value above that limit is refused by its writer
 (`CameraAPI.set_exposure_ms`, the illumination and settings writers),
 never by this record.
 
 **Fields**
 
-- <a id="ChannelSliderMaxima.exposure_ms"></a>`exposure_ms`: `float | None` -- The exposure slider's maximum, in milliseconds; None with no camera connected, or while its range is not known (`CameraAPI.setting_limits` raises).
-- <a id="ChannelSliderMaxima.gain_db"></a>`gain_db`: `float | None` -- The gain slider's maximum, in dB: the camera's gain maximum now (`CameraAPI.setting_limits`); None with no camera connected, or while its range is not known.
-- <a id="ChannelSliderMaxima.illumination_ma"></a>`illumination_ma`: `int | None` -- The illumination slider's maximum, in mA; None with no LED board, or for a channel with no LED on this scope (luminescence).
+- <a id="ChannelSliders.exposure_ms"></a>`exposure_ms`: `SliderSpan` -- The exposure slider, in milliseconds. Its minimum is the larger of the camera's shortest exposure and the channel's usable floor (0.1 ms for transmitted light, 1 ms for fluorescence and luminescence), rounded up onto its step; its step is 1 ms on a 1 ms floor, else 0.01 ms. Its ends are None with no camera connected, or while its range is not known (`CameraAPI.setting_limits` raises).
+- <a id="ChannelSliders.gain_db"></a>`gain_db`: `SliderSpan` -- The gain slider, in dB: the camera's gain range now (`CameraAPI.setting_limits`), at 0.1 dB steps; its ends are None with no camera connected, or while its range is not known.
+- <a id="ChannelSliders.illumination_ma"></a>`illumination_ma`: `SliderSpan` -- The illumination slider, in mA, from 0 at 1 mA steps; its maximum is None with no LED board, or for a channel with no LED on this scope (luminescence).
+- <a id="ChannelSliders.video_duration_s"></a>`video_duration_s`: `SliderSpan` -- The video duration slider, in seconds, 0.1 s to 60 s at 0.1 s steps.
 
 <a id="ClockMapping"></a>
 ## `lumascope.ClockMapping`
@@ -12955,6 +12957,24 @@ A build `build` was asked for that had nothing to do in the folder.
 
 - <a id="SkippedBuild.message"></a>`message`: `str` -- Why, in the build's own words.
 - <a id="SkippedBuild.operation"></a>`operation`: `PostProcessingOperation` -- The build.
+
+<a id="SliderSpan"></a>
+## `lumascope.SliderSpan`
+
+A record ([`to_dict()`](#to_dict)).  
+Held in: [`ChannelSliders.exposure_ms`](#ChannelSliders.exposure_ms), [`ChannelSliders.gain_db`](#ChannelSliders.gain_db), [`ChannelSliders.illumination_ma`](#ChannelSliders.illumination_ma), [`ChannelSliders.video_duration_s`](#ChannelSliders.video_duration_s).
+
+Where one slider starts and stops, and the step it moves by: display, never a bound.
+
+A value stored off the step's grid or outside the span is shown as
+stored; a drag moves it onto the grid. What a writer accepts is the
+writer's (`ScopeSession.set_channel_settings`), never this record's.
+
+**Fields**
+
+- <a id="SliderSpan.max"></a>`max`: `float | None` -- The slider's highest value; None while it is not known.
+- <a id="SliderSpan.min"></a>`min`: `float | None` -- The slider's lowest value; None while it is not known.
+- <a id="SliderSpan.step"></a>`step`: `float` -- The amount one step of the slider moves the value.
 
 <a id="SlowCameraStop"></a>
 ## `lumascope.SlowCameraStop`

@@ -12,13 +12,13 @@ a drifting subset. Two confirmed gaps this pins:
     the prior camera's auto-gain was on) were never refreshed.
 
 The fix:
-  - The gain and exposure sliders' maxima are the session's answer
-    (ScopeSession.channel_slider_maxima, its gain maximum resolved by
+  - The gain and exposure sliders' spans are the session's answer
+    (ScopeSession.channel_sliders, its gain maximum resolved by
     config_helpers.camera_max_gain_for_ui: the camera's cap, or None with
     none known, where the slider keeps its own), read through
-    set_channel_gain_ranges and set_channel_exposure_ranges.
+    set_channel_slider_spans.
   - ImageSettings.sync_camera_capability_ranges groups the per-layer setters
-    (exposure, gain and illumination ranges, the LED, camera and autogain
+    (the slider spans, the LED, camera and autogain
     gates) AND reconcile_channels_to_camera_caps, which re-renders each layer
     the attached camera cannot fully reach. The blackout fix lives on the
     APPLY -- the API caps what it writes to hardware -- so the stored value is
@@ -40,8 +40,9 @@ from types import SimpleNamespace
 
 from _lumascope.modules.config_helpers import (
     camera_max_gain_for_ui,
-    channel_slider_maxima,
+    channel_sliders,
 )
+from _lumascope.modules.lumascope_api.camera import CameraSettingLimits
 from _lumascope.modules.channel_record import release_catalog
 from tests.stock_channels import LED0, LED1, LED2
 
@@ -83,7 +84,7 @@ class TestCapResolvers:
         assert camera_max_gain_for_ui(imaging) == 24.0
 
     def test_with_no_camera_there_is_no_gain_maximum(self):
-        # No stand-in: the slider keeps its own (set_channel_gain_ranges).
+        # No stand-in: the slider keeps its own (set_channel_slider_spans).
         assert camera_max_gain_for_ui(None) is None
 
 
@@ -93,9 +94,7 @@ class TestSyncGrouping:
     def test_grouping_calls_all_setters_and_reconcile(self):
         method = _method_node(IMAGE_SETTINGS_PATH, 'sync_camera_capability_ranges')
         for setter in (
-            'set_channel_exposure_ranges',
-            'set_channel_gain_ranges',
-            'set_channel_illumination_ranges',
+            'set_channel_slider_spans',
             'set_channel_led_controller_support',
             'set_camera_controls_support',
             'set_channel_autogain_support',
@@ -140,9 +139,7 @@ class TestTheStartSetsTheControlsOnce:
     _START_SETTERS = frozenset(
         {
             'sync_camera_capability_ranges',
-            'set_channel_exposure_ranges',
-            'set_channel_gain_ranges',
-            'set_channel_illumination_ranges',
+            'set_channel_slider_spans',
             'set_channel_led_controller_support',
             'set_camera_controls_support',
             'set_channel_autogain_support',
@@ -223,9 +220,7 @@ class TestCapabilitySyncDoesNotImpersonateTheUser:
             and n.func.attr.startswith('set_')
         }
         for setter in (
-            'set_channel_exposure_ranges',
-            'set_channel_gain_ranges',
-            'set_channel_illumination_ranges',
+            'set_channel_slider_spans',
             'set_channel_autogain_support',
         ):
             assert setter in guarded, (
@@ -276,9 +271,9 @@ class TestCapabilitySyncDoesNotImpersonateTheUser:
 def layer_max_exposure_ms(camera_max_ms: float, layer: str) -> float:
     """The exposure slider maximum the session publishes for ``layer`` under a
     camera capped at ``camera_max_ms``."""
-    return channel_slider_maxima(
-        layer, exposure_cap_ms=camera_max_ms, illumination_cap_ma=None, gain_limits=None
-    ).exposure_ms
+    # Only the exposure maximum is read, so the camera's other limits are left undeclared.
+    limits = CameraSettingLimits(None, None, None, None, camera_max_ms)
+    return channel_sliders(layer, camera_limits=limits, illumination_cap_ma=None).exposure_ms.max
 
 
 class TestManualExposurePolicy:
@@ -334,8 +329,8 @@ class TestManualExposurePolicy:
         # and is overridable per install; reusing it here would let auto-exposure
         # tuning silently resize the manual slider. The resolver takes no settings
         # argument, so no install override can reach it.
-        assert 'settings' not in inspect.signature(channel_slider_maxima).parameters
-        assert 'overrides' not in inspect.signature(channel_slider_maxima).parameters
+        assert 'settings' not in inspect.signature(channel_sliders).parameters
+        assert 'overrides' not in inspect.signature(channel_sliders).parameters
 
 
 class TestTheTypedExposureHasNoWidgetCeiling:

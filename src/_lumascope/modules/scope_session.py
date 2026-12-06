@@ -48,7 +48,7 @@ from _lumascope.modules import (
     wall_time,
     windows_update,
 )
-from _lumascope.modules.channel_record import ChannelSliderMaxima, refuse_unknown_channel
+from _lumascope.modules.channel_record import ChannelSliders, refuse_unknown_channel
 from _lumascope.modules.composition import COMPOSED_BY_CREATE, refuse_unless_composed
 from _lumascope.modules.activity_claim import (
     SCOPE_HOLDING_KINDS,
@@ -2738,18 +2738,18 @@ class ScopeSession:
         return colors
 
     @api(in_process=True, reads=True)
-    def channel_slider_maxima(self, channel: str) -> ChannelSliderMaxima:
-        """Where ``channel``'s manual exposure and illumination sliders stop.
+    def channel_sliders(self, channel: str) -> ChannelSliders:
+        """Where ``channel``'s manual sliders start and stop, and their steps.
 
-        Display hints for a control, never a bound: a typed value may exceed
-        either, up to the camera's or the LED board's limit; past it the
-        write sets the limit and tells it, ``'value_clamped'``. In-process
-        only: a wire client reads the bounds in
-        ``scope.camera.setting_limits`` and ``scope.capabilities.max_led_ma``.
+        Display hints for a control, never a bound: a typed value may lie
+        outside a span or off its step, up to the camera's or the LED
+        board's limit; past it the write sets the limit and tells it,
+        ``'value_clamped'``. In-process only: a wire client reads the bounds
+        in ``scope.camera.setting_limits`` and ``scope.capabilities.max_led_ma``.
         The illumination maximum is None for a channel with no LED on this
-        scope; the camera's maxima are None while its range is not known
-        (``CameraAPI.setting_limits`` raises), and the illumination maximum
-        is answered whatever the camera's.
+        scope; the camera's ends are None while its range is not known
+        (``CameraAPI.setting_limits`` raises), and the illumination and
+        video spans are answered whatever the camera's.
 
         Args:
             channel: The channel read.
@@ -2764,11 +2764,10 @@ class ScopeSession:
         limits = self.scope.camera.known_setting_limits
         record = self.scope.channel_identity.find(channel)
         lit = record is not None and bool(record.led_addresses)
-        return config_helpers.channel_slider_maxima(
+        return config_helpers.channel_sliders(
             channel,
-            exposure_cap_ms=None if limits is None else limits.max_exposure_ms,
+            camera_limits=limits,
             illumination_cap_ma=capabilities.max_led_ma if lit else None,
-            gain_limits=limits,
         )
 
     def get_auto_gain_settings(self) -> 'AutoGainSettings':

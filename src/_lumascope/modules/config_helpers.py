@@ -10,6 +10,7 @@ used by LumaViewPro, the REST API, or standalone scripts.
 import collections
 import copy
 import dataclasses
+import decimal
 import gc
 import sys
 import threading
@@ -26,7 +27,12 @@ from _lumascope.lib.real_numbers import is_finite_number
 from _lumascope.lvp_logger import logger, metrics_logger
 from _lumascope.modules.acquire_mode import AcquireMode
 from _lumascope.modules.coord_transformations import PlateLocation
-from _lumascope.modules.channel_record import ChannelSliderMaxima, Modality, release_channel
+from _lumascope.modules.channel_record import (
+    ChannelSliders,
+    Modality,
+    SliderSpan,
+    release_channel,
+)
 from _lumascope.modules.labware_loader import WellPlateLoader
 from _lumascope.modules.objectives_loader import ObjectiveLoader
 from _lumascope.modules.protocol_state_machine import SequencedCaptureRunMode
@@ -1096,27 +1102,68 @@ def _narrowed(cap: float | None, ceiling: float | None) -> float | None:
     return min(ceiling, cap)
 
 
-def channel_slider_maxima(
+GAIN_SLIDER_STEP_DB = 0.1
+ILLUMINATION_SLIDER_STEP_MA = 1.0
+# The video duration slider's span. Its top is a useful drag range, not the
+# writer's bound: a typed duration reaches VIDEO_STEP_DURATION_S_MAX.
+VIDEO_DURATION_SLIDER_S = SliderSpan(min=0.1, max=60.0, step=0.1)
+
+
+def _up_onto_grid(value: float, step: float) -> float:
+    """``value`` rounded up to the next multiple of ``step``, ``value`` itself
+    when it lies on one. Decimal, so a floor already on the grid (0.1 at
+    0.01) is not pushed a step up by a binary float's tail."""
+    grid = decimal.Decimal(repr(step))
+    steps = (decimal.Decimal(repr(value)) / grid).to_integral_value(decimal.ROUND_CEILING)
+    return float(steps * grid)
+
+
+def _exposure_slider(channel: str, limits: 'CameraSettingLimits | None', top: float | None):
+    """The exposure slider's span: from the larger of the camera's shortest
+    exposure and the channel's usable floor (``get_ag_ae_min_exposure_ms``),
+    rounded up onto the step so a drag from the floor lands on round values;
+    1 ms steps on a 1 ms floor, where sub-millisecond values are never used,
+    else 0.01 ms. The floor is None while the camera's is not known."""
+    usable_floor = get_ag_ae_min_exposure_ms(channel)
+    step = 1.0 if usable_floor >= 1.0 else 0.01
+    camera_floor = None if limits is None else limits.min_exposure_ms
+    floor = None if camera_floor is None else _up_onto_grid(max(camera_floor, usable_floor), step)
+    return SliderSpan(min=floor, max=top, step=step)
+
+
+def channel_sliders(
     channel: str,
     *,
-    exposure_cap_ms: float | None,
+    camera_limits: 'CameraSettingLimits | None',
     illumination_cap_ma: int | None,
-    gain_limits: 'CameraSettingLimits | None',
-) -> ChannelSliderMaxima:
-    """One channel's manual slider maxima: the connected camera's exposure cap
-    and the current cap of the channel's LED, each narrowed to the channel's
-    manual ceiling where it has one; None where there is no cap (no camera,
-    or its range not known; no LED board, or no LED for the channel). The
-    gain slider's is the camera's gain maximum (``camera_max_gain_for_ui``).
+) -> ChannelSliders:
+    """One channel's manual slider spans. Each maximum is the connected
+    part's cap, the camera's exposure cap and the channel's LED cap narrowed
+    to the channel's manual ceiling where it has one; None where there is no
+    cap (no camera, or its range not known; no LED board, or no LED for the
+    channel). The gain slider's is the camera's gain maximum
+    (``camera_max_gain_for_ui``).
 
     Raises:
         ArgumentRefusedError: ``channel`` is not a channel of this release.
     """
     catalog = release_channel(channel)
-    return ChannelSliderMaxima(
-        exposure_ms=_narrowed(exposure_cap_ms, catalog.manual_max_exposure_ms),
-        illumination_ma=_narrowed(illumination_cap_ma, catalog.manual_max_illumination_ma),
-        gain_db=camera_max_gain_for_ui(gain_limits),
+    exposure_cap_ms = None if camera_limits is None else camera_limits.max_exposure_ms
+    return ChannelSliders(
+        exposure_ms=_exposure_slider(
+            channel, camera_limits, _narrowed(exposure_cap_ms, catalog.manual_max_exposure_ms)
+        ),
+        gain_db=SliderSpan(
+            min=None if camera_limits is None else camera_limits.min_gain_db,
+            max=camera_max_gain_for_ui(camera_limits),
+            step=GAIN_SLIDER_STEP_DB,
+        ),
+        illumination_ma=SliderSpan(
+            min=0.0,
+            max=_narrowed(illumination_cap_ma, catalog.manual_max_illumination_ma),
+            step=ILLUMINATION_SLIDER_STEP_MA,
+        ),
+        video_duration_s=VIDEO_DURATION_SLIDER_S,
     )
 
 
