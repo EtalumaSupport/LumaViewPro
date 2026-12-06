@@ -86,7 +86,7 @@ upper back wall.
 - Leave enough slack in the cables inside the incubator for the shelf to
   slide out.
 
-## When something goes wrong {#sec-troubleshooting}
+## Troubleshooting tips {#sec-troubleshooting}
 
 ### LumaViewPro can't find the microscope {#sec-not-found}
 
