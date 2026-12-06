@@ -121,14 +121,16 @@ jobs:
     # scripts, and lumaviewpro.py's startup gate; a dependency floor that
     # outruns these is what made this job unable to install anything at all.
     # fail-fast off: a red on one interpreter must not cancel the other's
-    # answer. A trunk push runs 3.13 alone (the header), its test files
-    # split across four jobs, shard 0 to 3, so the answer comes in minutes;
-    # a full run is one job per interpreter, shard `all`.
+    # answer. A trunk push runs 3.13 alone (the header). Every run splits
+    # its test files across four jobs per interpreter, shard 0 to 3, so the
+    # answer comes in minutes: the full suite as one job per interpreter
+    # took about an hour (2026-11-28 to 12-06), the trunk push's fast check
+    # in four about 15 minutes.
     strategy:
       fail-fast: false
       matrix:
         python-version: ${{ fromJSON(github.event_name == 'push' && github.ref == 'refs/heads/dev/4.0.0' && '["3.13"]' || '["3.12", "3.13"]') }}
-        shard: ${{ fromJSON(github.event_name == 'push' && github.ref == 'refs/heads/dev/4.0.0' && '["0", "1", "2", "3"]' || '["all"]') }}
+        shard: ["0", "1", "2", "3"]
     env:
       # The fast check's selection; empty selects every test.
       MARKS: ${{ github.event_name == 'push' && github.ref == 'refs/heads/dev/4.0.0' && 'not slow' || '' }}
@@ -163,21 +165,20 @@ jobs:
       # No extra -q: pyproject addopts already carries `-q --tb=short`, and a
       # second one makes -qq, which suppresses the failure summary and leaves
       # a red run with nothing to read. -rfE restores the short summary of
-      # failures and errors. -n auto runs the suite across the runner's cores
-      # under pytest-xdist, as every local run does; serially it took 12 min
-      # on 2026-09-14, before the suite reached 11,000 tests.
+      # failures and errors. -n logical runs the suite under pytest-xdist on
+      # every logical CPU of the runner: -n auto counts physical cores through
+      # psutil, two on the four-vCPU runner, so it ran two workers (only gw0
+      # and gw1 in the 2026-12-04 to 12-06 nightlies). Serially the suite took
+      # 12 min on 2026-09-14, before it reached 11,000 tests.
       # A shard takes every fourth test file in git's order, so the four
-      # together run each file exactly once; `all` runs the whole tree.
+      # together run each file exactly once: the files pytest collects from
+      # `tests` (testpaths, its default test_*.py and *_test.py).
       - name: Tests
         run: |
-          if [ "${{ matrix.shard }}" = all ]; then
-            python -m pytest -n auto -rfE -m "$MARKS"
-          else
-            git ls-files tests | grep -E '/test_[^/]*\.py$|_test\.py$' \
-              | awk -v n="$SHARDS" -v i="${{ matrix.shard }}" 'NR % n == i' > "$RUNNER_TEMP/shard_files.txt"
-            echo "shard ${{ matrix.shard }} of $SHARDS: $(wc -l < "$RUNNER_TEMP/shard_files.txt") test files"
-            python -m pytest -n auto -rfE -m "$MARKS" $(cat "$RUNNER_TEMP/shard_files.txt")
-          fi
+          git ls-files tests | grep -E '/test_[^/]*\.py$|_test\.py$' \
+            | awk -v n="$SHARDS" -v i="${{ matrix.shard }}" 'NR % n == i' > "$RUNNER_TEMP/shard_files.txt"
+          echo "shard ${{ matrix.shard }} of $SHARDS: $(wc -l < "$RUNNER_TEMP/shard_files.txt") test files"
+          python -m pytest -n logical -rfE -m "$MARKS" $(cat "$RUNNER_TEMP/shard_files.txt")
 
       # A red probe's logs are written under pytest's temporary folder, which
       # the runner discards with the job; kept here, a red is read from its
