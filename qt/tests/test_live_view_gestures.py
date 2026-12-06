@@ -1,5 +1,6 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""The live image's motion gestures are Kivy's: Ctrl+wheel focuses, a right click centres, neither while locked.
+"""The live image's motion gestures are Kivy's: Ctrl+wheel focuses, a right click centres, neither while locked;
+and its Freeze is Kivy's.
 
 Driven by ``live_view_gestures_drive`` in a process of its own, from an
 installation of its own, in a native window: the GL live view does not draw
@@ -20,7 +21,8 @@ pytestmark = [pytest.mark.slow, pytest.mark.native_windows]
 REPORT_MARK = 'LIVE_VIEW_GESTURES_REPORT '
 
 
-def _drive() -> dict:
+@pytest.fixture(scope='module')
+def report() -> dict:
     installation = make_installation(prefix='lvp_qt_live_gestures_')
     try:
         environment = dict(os.environ)
@@ -40,8 +42,7 @@ def _drive() -> dict:
         installation.remove()
 
 
-def test_ctrl_wheel_focuses_a_right_click_centres_and_neither_moves_while_locked():
-    report = _drive()
+def test_ctrl_wheel_focuses_a_right_click_centres_and_neither_moves_while_locked(report):
     free = report['free']
     z0, z_up, z_down = free['z']
     # A notch away jogs Z up, a notch back jogs it down again.
@@ -72,3 +73,22 @@ def test_ctrl_wheel_focuses_a_right_click_centres_and_neither_moves_while_locked
         ['SCOPE_CLICK_TO_CENTER', 'unavailable: no XY stage or controls locked']
     ]
     assert report['outcomes'] == []
+
+
+def test_a_frozen_picture_draws_no_new_frame_and_keeps_a_held_still_until_let_go(report):
+    """Kivy's Freeze is the display's: frames go on arriving and none is drawn; a still held while
+    frozen stays past its time, as nothing live replaces it; let go, frames are drawn again (W19)."""
+    freeze = report['freeze']
+    assert freeze['heard'] > 5
+    assert freeze['drawn'] == 0
+    assert freeze['held_past_its_time'] is True
+    assert freeze['drawn_again'] is True
+    assert freeze['live_after'] is True
+    # The shown channel switched while frozen: the frozen brightfield picture stays gray.
+    frozen_rgb, switched_rgb = freeze['color_through_switch']
+    assert frozen_rgb[0] == frozen_rgb[1] == frozen_rgb[2] > 0
+    assert switched_rgb == frozen_rgb
+    # Let go, the newest frame is drawn, not one heard before the freeze, and the
+    # freeze is not counted as one long frame: nothing near its 3 s.
+    assert freeze['longest_arrival_to_swap_ms'] < 2000
+    assert freeze['longest_interval_ms'] < 2000

@@ -22,6 +22,11 @@ class LiveViewStandIn:
     def set_crosshairs(self, shown: bool) -> None:
         pass
 
+    frozen = False
+
+    def set_frozen(self, frozen: bool) -> None:
+        self.frozen = frozen
+
 
 def panel_context(session):
     """The context a panel is built with, its live view the stand-in and its objective question windowless."""

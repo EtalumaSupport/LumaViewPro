@@ -88,6 +88,13 @@ def test_the_led_button_lights_the_shown_channel_and_the_histogram_draws(driven)
     assert results['histogram_drawn'] is True
 
 
+def test_the_histogram_reads_no_frame_while_the_picture_is_frozen(driven):
+    """Kivy's histogram skips while the live picture is frozen; its bars stay those it drew."""
+    results, _errors = driven
+    assert results['histogram_frozen_kept'] is True
+    assert results['histogram_redrawn_after'] is True
+
+
 def test_auto_gain_greys_gain_and_exposure_while_it_runs(driven):
     results, _errors = driven
     assert results['auto_gain_offered'] is results['camera_supports_auto_gain'] is True

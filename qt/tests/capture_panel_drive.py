@@ -46,6 +46,10 @@ class RecordingLiveView:
     def __init__(self) -> None:
         self.held: list[dict] = []
         self.fits = 0
+        self.frozen = False
+
+    def set_frozen(self, frozen: bool) -> None:
+        self.frozen = frozen
 
     def show_held(self, image, significant_bits, *, seconds, channel) -> None:
         self.held.append(held_record(image, significant_bits, seconds, channel))
@@ -182,6 +186,24 @@ def main() -> None:
         panel._fit.click()
         report['fits'] = live_view.fits
 
+        # Freeze holds the live picture and lets it go, the button drawn from the view's freeze.
+        from _lumascope.modules import gui_logger
+
+        toggles: list[list] = []
+        real_toggle = gui_logger.toggle
+
+        def toggle(name, value) -> None:
+            toggles.append([name, value])
+            real_toggle(name, value)
+
+        gui_logger.toggle = toggle
+        report['freeze'] = []
+        for _press in range(2):
+            panel._freeze.click()
+            report['freeze'].append([live_view.frozen, panel._freeze.isChecked()])
+        gui_logger.toggle = real_toggle
+        report['freeze_records'] = toggles
+
         # A recording: Record, the button turns to its Stop, then Stop ends it.
         panel._record.click()
         report['recording_started'] = pump_until(lambda: session.manual_recording.is_recording, 20)
@@ -267,6 +289,7 @@ def main() -> None:
             for name, candidate in (
                 ('open_folder', panel._open_folder),
                 ('choose_folder', panel._choose_folder),
+                ('freeze', panel._freeze),
                 ('capture', panel._capture),
                 ('composite', panel._composite),
                 ('record', panel._record),
@@ -284,6 +307,7 @@ def main() -> None:
             for name, button in (
                 ('open_folder', panel._open_folder),
                 ('choose_folder', panel._choose_folder),
+                ('freeze', panel._freeze),
                 ('capture', panel._capture),
                 ('composite', panel._composite),
                 ('record', panel._record),

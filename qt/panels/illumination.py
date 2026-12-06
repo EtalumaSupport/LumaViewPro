@@ -460,7 +460,7 @@ class IlluminationPanel(Panel):
         )
 
         # The newest frame's histogram, then Display Properties.
-        self._histogram = Histogram(session)
+        self._histogram = Histogram(session, context.live_view)
         self._histogram.setFixedHeight(_HISTOGRAM_HEIGHT)
         self._false_color = QCheckBox('False Color')
         self._false_color.setToolTip('Apply false emission color to image')

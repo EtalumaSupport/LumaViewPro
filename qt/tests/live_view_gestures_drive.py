@@ -146,6 +146,56 @@ def main() -> None:
         pump_until(lambda: session.controls_lock.controls_locked, 10)
         gestures('locked')
         session.take_back_control()
+
+        # Freeze: frames go on arriving and none is drawn; a still held while
+        # frozen stays past its time; let go, frames are drawn again.
+        import numpy as np
+
+        def center_is_black() -> bool:
+            picture = live_view.grabFramebuffer()
+            return picture.pixelColor(picture.width() // 2, picture.height() // 2).value() == 0
+
+        live_view.fit()
+        pump_until(lambda: False, 0.5)
+        live_view.set_frozen(True)
+        pump_until(lambda: False, 0.2)
+        before = live_view.stats()
+        pump_until(lambda: False, 1.0)
+        during = live_view.stats()
+
+        def center_rgb() -> list[int]:
+            picture = live_view.grabFramebuffer()
+            color = picture.pixelColor(picture.width() // 2, picture.height() // 2)
+            return [color.red(), color.green(), color.blue()]
+
+        # A channel switch while frozen leaves the frozen picture's color, as Kivy's.
+        frozen_rgb = center_rgb()
+        with calling(Caller.GUI):
+            session.show_channel('Ex488')
+        pump_until(lambda: False, 0.3)
+        switched_rgb = center_rgb()
+        with calling(Caller.GUI):
+            session.show_channel('BF')
+        pump_until(lambda: False, 0.3)
+        live_view.show_held(np.zeros((64, 64), np.uint8), 8, seconds=0.2, channel=None)
+        pump_until(lambda: False, 0.8)
+        held_past_its_time = center_is_black()
+        # Frozen for 3 s in all: longer than any wait the drive's gestures make.
+        pump_until(lambda: False, 1.0)
+        live_view.set_frozen(False)
+        drawn_again = pump_until(lambda: live_view.stats().frames_drawn > during.frames_drawn, 10)
+        pump_until(lambda: False, 0.5)
+        after = live_view.stats()
+        report['freeze'] = {
+            'heard': during.frames_heard - before.frames_heard,
+            'drawn': during.frames_drawn - before.frames_drawn,
+            'held_past_its_time': held_past_its_time,
+            'drawn_again': drawn_again,
+            'live_after': not center_is_black(),
+            'color_through_switch': [frozen_rgb, switched_rgb],
+            'longest_interval_ms': live_view.frame_interval_percentiles_ms()['max'],
+            'longest_arrival_to_swap_ms': after.arrival_to_swap_ms[2],
+        }
         live_view.stop()
         live_view.close()
     print(REPORT_MARK + json.dumps(report, default=str), flush=True)

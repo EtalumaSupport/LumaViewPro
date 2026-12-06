@@ -254,6 +254,11 @@ class LiveView(QOpenGLWidget):
 
         # The UI thread's own state.
         self._held: _Held | None = None
+        # The person's Freeze, as Kivy's display pause: read by the camera's
+        # thread, written here. The color the frozen picture keeps, as
+        # Kivy's paused shader does through a channel switch.
+        self._frozen = False
+        self._frozen_color = channel_record.GRAY
         self._uploaded_key: object = None
         self._texture: QOpenGLTexture | None = None
         self._texture_shape: tuple = ()
@@ -295,10 +300,16 @@ class LiveView(QOpenGLWidget):
     # ---- the camera's side ----
 
     def _on_frame(self, frame: Frame) -> None:
-        """The frame listener, on the camera's delivery thread: keep the record, ask for one repaint."""
+        """The frame listener, on the camera's delivery thread: keep the record, ask for one repaint.
+
+        Frozen, the record is kept and no repaint asked, so the picture
+        stays the last one drawn and the one drawn when let go is the newest.
+        """
         self._latest = frame
         self._latest_heard_ns = time.perf_counter_ns()
         self._frames_heard += 1
+        if self._frozen:
+            return
         if not self._repaint_asked:
             self._repaint_asked = True
             self._repaint.emit()
@@ -386,6 +397,28 @@ class LiveView(QOpenGLWidget):
         self._held = _Held(
             np.ascontiguousarray(image), significant_bits, channel, time.monotonic() + seconds
         )
+        self.update()
+
+    @property
+    def frozen(self) -> bool:
+        """Whether the person froze the live picture (Freeze)."""
+        return self._frozen
+
+    def set_frozen(self, frozen: bool) -> None:
+        """Freeze the live picture on the frame drawn last, or let new frames be drawn again.
+
+        The display's alone, as Kivy's Freeze: the LEDs, captures,
+        recordings and runs carry on as they were. A frame held while
+        frozen (a run's saved still) is drawn, and stays until the picture
+        is let go, as nothing live replaces it. Let go, the newest frame is
+        drawn, and the draw timing starts over, so the freeze is not counted
+        as a slow frame.
+        """
+        if frozen:
+            self._frozen_color = self._colour
+        else:
+            self._draw_times.clear()
+        self._frozen = frozen
         self.update()
 
     def set_crosshairs(self, shown: bool) -> None:
@@ -627,7 +660,7 @@ class LiveView(QOpenGLWidget):
         heard_ns = self._latest_heard_ns
 
         held = self._held
-        if held is not None and time.monotonic() >= held.until:
+        if held is not None and not self._frozen and time.monotonic() >= held.until:
             self._held = held = None
         drew_live = False
         if held is not None:
@@ -637,6 +670,9 @@ class LiveView(QOpenGLWidget):
                 self._uploaded_key = key
                 self._layout_kind = 1 if held.image.ndim == 3 else 0
             colour = self._colour_of(held.channel) if held.channel is not None else self._colour
+        elif frame is not None and self._frozen:
+            # The texture holds the frame drawn last; nothing new is uploaded.
+            colour = self._frozen_color
         elif frame is not None:
             key = ('live', frame.seq)
             if key != self._uploaded_key:

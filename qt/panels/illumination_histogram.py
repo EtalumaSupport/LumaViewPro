@@ -6,7 +6,8 @@ The sample is the API's (``scope.imaging.buffered_image`` with a stride of
 frame is binned as the Kivy histogram bins it. No frame is read while a run
 holds the scope or while the histogram is not on screen; with no frame the
 bars are taken off, since bars left from an earlier frame would describe one
-no longer shown.
+no longer shown. While the live picture is frozen nothing is read, and the
+bars stay those of the frame frozen on, as Kivy's.
 """
 
 from __future__ import annotations
@@ -20,6 +21,7 @@ from PySide6.QtWidgets import QWidget
 
 if TYPE_CHECKING:
     from _lumascope.modules.scope_session import ScopeSession
+    from qt.live_view import LiveView
 
 BINS = 128
 # The sample's stride: every fourth pixel of every fourth row.
@@ -29,9 +31,12 @@ _STRIDE = 4
 class Histogram(QWidget):
     """Bars of the newest frame's values, in the shown channel's colour, linear or log."""
 
-    def __init__(self, session: ScopeSession, parent: QWidget | None = None) -> None:
+    def __init__(
+        self, session: ScopeSession, live_view: LiveView, parent: QWidget | None = None
+    ) -> None:
         super().__init__(parent)
         self._session = session
+        self._live_view = live_view
         self._heights: np.ndarray | None = None
         self._colour = QColor(200, 200, 200)
         self.logarithmic = False
@@ -47,7 +52,9 @@ class Histogram(QWidget):
             self.update()
 
     def refresh(self, colour: tuple[float, float, float]) -> None:
-        """Bin the newest buffered frame and draw it, if the histogram is on screen and no run holds the scope."""
+        """Bin the newest buffered frame and draw it, if the picture is live, the histogram on screen and no run holds the scope."""
+        if self._live_view.frozen:
+            return
         if not self.isVisible():
             return
         if self._session.controls_lock.run_named is not None:

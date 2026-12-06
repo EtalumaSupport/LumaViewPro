@@ -43,6 +43,7 @@ from qt.panels import PanelContext  # noqa: E402
 from qt.objective_question import ObjectiveAsker  # noqa: E402
 from qt.panels.motion_stage_map import StageMap  # noqa: E402
 from qt.panels.illumination import IlluminationPanel  # noqa: E402
+from qt.tests.in_process import LiveViewStandIn  # noqa: E402
 
 
 def pump_until(done: Callable[[], bool], timeout_s: float = 30.0) -> bool:
@@ -135,9 +136,11 @@ def main() -> None:
     from qt.panels.protocol import ProtocolPanel
 
     editors: list[ProtocolPanel] = []
+    # a stand-in by design: the histogram reads only whether the picture is frozen.
+    live_view = LiveViewStandIn()
     context = PanelContext(
         session=session,
-        live_view=None,
+        live_view=live_view,
         scheduler=scheduler,
         objective=ObjectiveAsker(session, None),
         stage_map=StageMap(session, protocol=lambda: None),
@@ -278,6 +281,15 @@ def main() -> None:
     settle(1.5)
     histogram = panel._histogram
     results['histogram_drawn'] = histogram._heights is not None
+    # Frozen, the histogram reads no frame: its bars stay those it drew,
+    # through three of its ticks; let go, it draws again.
+    live_view.set_frozen(True)
+    bars = histogram._heights
+    settle(1.5)
+    results['histogram_frozen_kept'] = histogram._heights is bars
+    live_view.set_frozen(False)
+    settle(1.5)
+    results['histogram_redrawn_after'] = histogram._heights is not bars
 
     # Auto gain on greys gain and exposure; off frees them. A checkbox is
     # pressed with click(): the box stretches across the panel, and its hit

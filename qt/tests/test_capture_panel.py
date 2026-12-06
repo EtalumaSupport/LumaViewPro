@@ -47,8 +47,8 @@ def _drive(installation) -> dict:
 def test_the_capture_panels_buttons_save_record_focus_and_compose_through_the_session():
     """Capture saves a still of the shown channel and holds it; Record starts and its Stop ends a recording;
     Objective Control's Autofocus runs once and is drawn back; Composite is refused by the engine with too
-    few channels and runs with two; a refused save folder is reported and the stored folder kept; the row
-    is Kivy's icons in Kivy's order, with Kivy's tooltips.
+    few channels and runs with two; a refused save folder is reported and the stored folder kept; Freeze
+    holds the picture and lets it go; the row is Kivy's icons in Kivy's order, with Kivy's tooltips.
     """
     installation = make_installation(prefix='lvp_qt_capture_test_')
     try:
@@ -94,6 +94,7 @@ def test_the_capture_panels_buttons_save_record_focus_and_compose_through_the_se
         assert report['row'] == [
             'open_folder',
             'choose_folder',
+            'freeze',
             'capture',
             'composite',
             'record',
@@ -103,11 +104,16 @@ def test_the_capture_panels_buttons_save_record_focus_and_compose_through_the_se
         tooltips = {name: b['tooltip'] for name, b in report['buttons'].items()}
         assert tooltips['open_folder'] == 'Open Last Save Folder'
         assert tooltips['choose_folder'] == 'Set destination folder for image & video files'
+        assert tooltips['freeze'] == 'Freeze live image'
         assert tooltips['capture'] == 'Snap live image'
         assert tooltips['fit'] == 'Fit live image to window'
         assert tooltips['record'].endswith('(time limit set in Advanced Settings)')
 
         assert report['fits'] == 1
+        # Freeze, pressed twice: the picture frozen then let go, the button shown so,
+        # each press recorded as Kivy's, with whether it was frozen as pressed (W19).
+        assert report['freeze'] == [[True, True], [False, False]]
+        assert report['freeze_records'] == [['CAM_PLAY', False], ['CAM_PLAY', True]]
         errors = [
             line
             for line in installation.errors_log().splitlines()

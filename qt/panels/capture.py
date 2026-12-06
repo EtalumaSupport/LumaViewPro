@@ -12,6 +12,8 @@ What it offers, each a request to the API and nothing decided here:
 - Record: a manual recording (``session.manual_recording``), or its Stop.
 - The save folder: chosen (``session.set_live_folder``), and the last
   save's folder opened in the system's file browser.
+- Freeze: the live picture held on its last frame, or let go
+  (``LiveView.set_frozen``); the display's alone, so never locked.
 - Fit: the whole frame in the live view.
 - STOP: ``stop_motion``, lit while the session says a press has something
   to stop, shown on a scope with a motorised axis.
@@ -86,6 +88,8 @@ class CapturePanel(Panel):
             'folder', 'Set destination folder for image & video files'
         )
         self._choose_folder.clicked.connect(self._choose_save_folder)
+        self._freeze = icon_button('pause', 'Freeze live image', toggle=True, down='play')
+        self._freeze.clicked.connect(self._freeze_pressed)
         self._capture = icon_button('capture', 'Snap live image')
         self._capture.clicked.connect(self._capture_still)
         self._composite = icon_button(
@@ -119,6 +123,7 @@ class CapturePanel(Panel):
         for widget in (
             self._open_folder,
             self._choose_folder,
+            self._freeze,
             self._capture,
             self._composite,
             self._record,
@@ -264,6 +269,14 @@ class CapturePanel(Panel):
             start, self.redraw, 'RECORD', lane=session.executor_bundle.worker_pool
         )
 
+    def _freeze_pressed(self) -> None:
+        logger.info('[LVP Main  ] MainDisplay.cam_toggle()')
+        live_view = self.context.live_view
+        # Recorded as Kivy's: whether the picture was frozen as it was pressed.
+        gui_logger.toggle('CAM_PLAY', live_view.frozen)
+        live_view.set_frozen(not live_view.frozen)
+        self.redraw()
+
     def _fit_image(self) -> None:
         gui_logger.button('FIT_IMAGE')
         self.context.live_view.fit()
@@ -313,6 +326,8 @@ class CapturePanel(Panel):
         lock = session.controls_lock
         locked = lock.controls_locked
 
+        # Qt flips a toggle on the click: drawn from the live view's freeze.
+        self._freeze.setChecked(self.context.live_view.frozen)
         self._capture.setEnabled(not locked)
         self._choose_folder.setEnabled(not locked)
 
