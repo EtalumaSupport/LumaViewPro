@@ -4148,11 +4148,11 @@ The post-processing builds, each run on the post-processing lane.
 | [`enhance`](#PostProcessingAPI.enhance) | Quick Enhance `target` -- one image, or every image in a folder -- each to its own derived file beside its source. |
 | [`start_enhance`](#PostProcessingAPI.start_enhance) | Start `enhance` without waiting for it; returns its `Operation`. |
 | [`folder_to_choose_from`](#PostProcessingAPI.folder_to_choose_from) | Where a window opens its question for the folder `operation` is to build from. |
-| [`graph`](#PostProcessingAPI.graph) | Save the graph of column `y` against column `x` of the cell-count `results` file to `path` as a PNG. |
+| [`graph`](#PostProcessingAPI.graph) | Save the graph of column `y` against column `x` of the cell-count `results` file to `file_path` as a PNG. |
 | [`graph_options`](#PostProcessingAPI.graph_options) | The columns of the cell-count `results` file a graph can take, and the trendlines the axes given so far take. |
-| [`load_cell_count_method`](#PostProcessingAPI.load_cell_count_method) | The cell-count method saved in the file at `path`. |
+| [`load_cell_count_method`](#PostProcessingAPI.load_cell_count_method) | The cell-count method saved in the file at `file_path`. |
 | [`preview_cell_count`](#PostProcessingAPI.preview_cell_count) | Count the cells in `image` by `method`, as `count_cells` counts each image of a folder, and answer the outlines and the counts. |
-| [`save_cell_count_method`](#PostProcessingAPI.save_cell_count_method) | Write `method` to `path` as a cell-count method file, which `load_cell_count_method` reads back. |
+| [`save_cell_count_method`](#PostProcessingAPI.save_cell_count_method) | Write `method` to `file_path` as a cell-count method file, which `load_cell_count_method` reads back. |
 
 <a id="PostProcessingAPI.build"></a>
 ### `PostProcessingAPI.build`
@@ -4543,7 +4543,7 @@ Every other build, and a folder not there yet, at the live folder.
 def graph(
     self,
     results: FilePath | None,
-    path: FilePath,
+    file_path: FilePath,
     *,
     x: str | None,
     y: str | None,
@@ -4558,12 +4558,12 @@ Marks: enters: `post_processing`.
 Route: `POST /api/v1/post_processing/graph`.
 
 Save the graph of column `y` against column `x` of the cell-count
-`results` file to `path` as a PNG.
+`results` file to `file_path` as a PNG.
 
 **Args**
 
 - `results`: The cell-count results file, as `count_cells` writes it; None is refused.
-- `path`: The PNG to write, its name ending in `.png`; a missing folder is made where it sends it.
+- `file_path`: The PNG to write, its name ending in `.png`; a missing folder is made where it sends it.
 - `x`: The column on the X axis; None is refused.
 - `y`: The column on the Y axis; None is refused.
 - `trendline`: One of the kinds `graph_options` names for `x` and `y`, or None for none.
@@ -4577,7 +4577,7 @@ The PNG written and the outcome in words.
 
 **Raises**
 
-- `PathRefusedError`: `'path_not_found'`, nothing is at `results`; `'not_a_file'`, a folder is there or at `path`; `'wrong_extension'`, `path` does not end in `.png` (in any case), which is not added; `'not_a_folder'`, a file is where its folder would be. Nothing is written.
+- `PathRefusedError`: `'path_not_found'`, nothing is at `results`; `'not_a_file'`, a folder is there or at `file_path`; `'wrong_extension'`, `file_path` does not end in `.png` (in any case), which is not added; `'not_a_folder'`, a file is where its folder would be. Nothing is written.
 - `PostProcessingRefusedError`: `'graph_incomplete'`, no `results` file or no `x` or `y` is given; `'results_unreadable'`, the file cannot be graphed; `'axis_not_plottable'`, `x` or `y` is not a column that axis can take; `'fit_impossible'`, the values cannot give the `trendline`. Nothing is written.
 - `ArgumentRefusedError`: `'not_offered'`, the `trendline` is not one `x` and `y` take, offering those they take. Nothing is written.
 - `PostProcessingFailedError`: `'post_processing_failed'`, the folder or the file could not be written; the message names the file and the system's reason, and a graph saved there before is left as it was.
@@ -4629,13 +4629,13 @@ filling its choices does not wait behind a build.
 ### `PostProcessingAPI.load_cell_count_method`
 
 ```python
-def load_cell_count_method(self, path: FilePath) -> CellCountMethod
+def load_cell_count_method(self, file_path: FilePath) -> CellCountMethod
 ```
 
 Marks: reads (changes nothing).  
 Route: `GET /api/v1/post_processing/load_cell_count_method`.
 
-The cell-count method saved in the file at `path`.
+The cell-count method saved in the file at `file_path`.
 
 Read on the caller's thread, not the post-processing lane, so a
 form taking a method does not wait behind a build. A file saved
@@ -4645,7 +4645,7 @@ once.
 
 **Args**
 
-- `path`: The method file to read, as `save_cell_count_method` writes it.
+- `file_path`: The method file to read, as `save_cell_count_method` writes it.
 
 **Raises**
 
@@ -4707,12 +4707,12 @@ the image's color, brightened to full, and orange on gray.
 ### `PostProcessingAPI.save_cell_count_method`
 
 ```python
-def save_cell_count_method(self, method: CellCountMethod, path: FilePath) -> None
+def save_cell_count_method(self, method: CellCountMethod, file_path: FilePath) -> None
 ```
 
 Route: `POST /api/v1/post_processing/save_cell_count_method`.
 
-Write `method` to `path` as a cell-count method file, which
+Write `method` to `file_path` as a cell-count method file, which
 `load_cell_count_method` reads back.
 
 Written on the caller's thread, as the load is read, and written
@@ -4722,11 +4722,11 @@ was.
 **Args**
 
 - `method`: The cell-count method to write.
-- `path`: The file to write, its name ending in `.json`; a missing folder is made where it sends it.
+- `file_path`: The file to write, its name ending in `.json`; a missing folder is made where it sends it.
 
 **Raises**
 
-- `PathRefusedError`: `'not_a_file'`, a folder is at `path`; `'wrong_extension'`, its name does not end in `.json` (in any case), which is not added; `'not_a_folder'`, a file is where its folder would be. Nothing is written.
+- `PathRefusedError`: `'not_a_file'`, a folder is at `file_path`; `'wrong_extension'`, its name does not end in `.json` (in any case), which is not added; `'not_a_folder'`, a file is where its folder would be. Nothing is written.
 - `PostProcessingRefusedError`: `'method_invalid'`, a `method` sent as its fields holds what `CellCountMethod` refuses. Nothing is written.
 - `PostProcessingFailedError`: `'post_processing_failed'`, the disk refused the folder or the write; chained from its `OSError`, and the words give the system's reason. A method saved there before is kept.
 

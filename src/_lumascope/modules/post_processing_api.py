@@ -1455,8 +1455,8 @@ class PostProcessingAPI:
         return CellCountMethod()
 
     @api(reads=True)
-    def load_cell_count_method(self, path: FilePath) -> CellCountMethod:
-        """The cell-count method saved in the file at ``path``.
+    def load_cell_count_method(self, file_path: FilePath) -> CellCountMethod:
+        """The cell-count method saved in the file at ``file_path``.
 
         Read on the caller's thread, not the post-processing lane, so a
         form taking a method does not wait behind a build. A file saved
@@ -1465,7 +1465,7 @@ class PostProcessingAPI:
         once.
 
         Args:
-            path: The method file to read, as ``save_cell_count_method``
+            file_path: The method file to read, as ``save_cell_count_method``
                 writes it.
 
         Raises:
@@ -1476,11 +1476,11 @@ class PostProcessingAPI:
         """
         from _lumascope.modules.post_processing import load_cell_count_method
 
-        return load_cell_count_method(path)
+        return load_cell_count_method(file_path)
 
     @api
-    def save_cell_count_method(self, method: CellCountMethod, path: FilePath) -> None:
-        """Write ``method`` to ``path`` as a cell-count method file, which
+    def save_cell_count_method(self, method: CellCountMethod, file_path: FilePath) -> None:
+        """Write ``method`` to ``file_path`` as a cell-count method file, which
         ``load_cell_count_method`` reads back.
 
         Written on the caller's thread, as the load is read, and written
@@ -1489,12 +1489,12 @@ class PostProcessingAPI:
 
         Args:
             method: The cell-count method to write.
-            path: The file to write, its name ending in ``.json``; a missing
+            file_path: The file to write, its name ending in ``.json``; a missing
                 folder is made where it sends it.
 
         Raises:
             PathRefusedError: ``'not_a_file'``, a folder is at
-                ``path``; ``'wrong_extension'``, its name does not end in
+                ``file_path``; ``'wrong_extension'``, its name does not end in
                 ``.json`` (in any case), which is not added; ``'not_a_folder'``,
                 a file is where its folder would be. Nothing is written.
             PostProcessingRefusedError: ``'method_invalid'``, a
@@ -1507,7 +1507,7 @@ class PostProcessingAPI:
         """
         from _lumascope.modules.post_processing import save_cell_count_method
 
-        save_cell_count_method(method, path)
+        save_cell_count_method(method, file_path)
 
     @api
     def cell_count_size_scale(
@@ -1840,7 +1840,7 @@ class PostProcessingAPI:
     def graph(
         self,
         results: FilePath | None,
-        path: FilePath,
+        file_path: FilePath,
         *,
         x: str | None,
         y: str | None,
@@ -1850,12 +1850,12 @@ class PostProcessingAPI:
         title: str = '',
     ) -> GraphResult:
         """Save the graph of column ``y`` against column ``x`` of the cell-count
-        ``results`` file to ``path`` as a PNG.
+        ``results`` file to ``file_path`` as a PNG.
 
         Args:
             results: The cell-count results file, as ``count_cells`` writes
                 it; None is refused.
-            path: The PNG to write, its name ending in ``.png``; a missing
+            file_path: The PNG to write, its name ending in ``.png``; a missing
                 folder is made where it sends it.
             x: The column on the X axis; None is refused.
             y: The column on the Y axis; None is refused.
@@ -1870,8 +1870,8 @@ class PostProcessingAPI:
 
         Raises:
             PathRefusedError: ``'path_not_found'``, nothing is at
-                ``results``; ``'not_a_file'``, a folder is there or at ``path``;
-                ``'wrong_extension'``, ``path`` does not end in ``.png`` (in
+                ``results``; ``'not_a_file'``, a folder is there or at ``file_path``;
+                ``'wrong_extension'``, ``file_path`` does not end in ``.png`` (in
                 any case), which is not added; ``'not_a_folder'``, a file is
                 where its folder would be. Nothing is written.
             PostProcessingRefusedError: ``'graph_incomplete'``, no ``results``
@@ -1894,14 +1894,14 @@ class PostProcessingAPI:
                 message='There is nothing to graph yet: choose a results file and an X and a Y '
                 'axis first.',
             )
-        path = path_utils.file_to_write(path, extension='.png')
+        file_path = path_utils.file_to_write(file_path, extension='.png')
         return self._run(
             _save_graph,
             'graph',
             results,
-            path,
+            file_path,
             operation=PostProcessingOperation.GRAPHING,
-            # The image goes to *path*, which may be on another drive than
+            # The image goes to *file_path*, which may be on another drive than
             # the results it reads.
             writes_beside=False,
             saved_in=lambda result: result.path.parent,

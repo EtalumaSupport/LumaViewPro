@@ -44,6 +44,9 @@ def _cell_count_method(threshold: str, area: str, perimeter: str, intensity: str
     return {'pixels_per_um': None, 'fluorescent_mode': True, threshold: 20, 'filters': filters}
 
 
+# The cell-count method's fields under their current names.
+METHOD_FIELDS = ('threshold_pct', 'area_um2', 'perimeter_um', '{}_intensity_pct')
+
 # (method, old route, old arguments, new route, new arguments): a GET's
 # arguments are its query, any other method's its JSON body. PROTOCOL in a
 # route or an argument is the new protocol's id.
@@ -216,7 +219,7 @@ RENAMED = [
             'method': _cell_count_method(
                 'threshold_pct', 'area_um2', 'perimeter_um', '{}_intensity_pct'
             ),
-            'path': 'cells.json',
+            'file_path': 'cells.json',
         },
     ),
     (
@@ -233,7 +236,7 @@ RENAMED = [
             'method': _cell_count_method(
                 'threshold_pct', 'area_um2', 'perimeter_um', '{}_intensity_pct'
             ),
-            'path': 'cells.json',
+            'file_path': 'cells.json',
         },
     ),
     (
@@ -286,6 +289,13 @@ RENAMED = [
         {},
         f'handles/Protocol/{PROTOCOL}/file_name_prefix',
         {},
+    ),
+    (
+        'POST',
+        'post_processing/save_cell_count_method',
+        {'method': _cell_count_method(*METHOD_FIELDS), 'path': 'cells.json'},
+        'post_processing/save_cell_count_method',
+        {'method': _cell_count_method(*METHOD_FIELDS), 'file_path': 'cells.json'},
     ),
 ]
 

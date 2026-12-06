@@ -568,7 +568,7 @@ def _valid_rows() -> list[Valid]:
                 '/api/v1/post_processing/graph',
                 lambda s: {
                     'results': 'results.csv',
-                    'path': 'wire_graphs/g.png',
+                    'file_path': 'wire_graphs/g.png',
                     'x': 'count',
                     'y': 'mean_area',
                 },
@@ -816,7 +816,7 @@ def _bad_rows() -> list[Bad]:
                 '/api/v1/post_processing/graph',
                 lambda s: {
                     'results': 'results.csv',
-                    'path': 'g.v2',
+                    'file_path': 'g.v2',
                     'x': 'count',
                     'y': 'mean_area',
                 },
@@ -834,7 +834,7 @@ def _bad_rows() -> list[Bad]:
                 '/api/v1/post_processing/graph',
                 lambda s: {
                     'results': 'nothing_here.csv',
-                    'path': 'g.png',
+                    'file_path': 'g.png',
                     'x': 'count',
                     'y': 'mean_area',
                 },
@@ -848,7 +848,12 @@ def _bad_rows() -> list[Bad]:
             'graph_incomplete',
             (
                 '/api/v1/post_processing/graph',
-                lambda s: {'results': 'results.csv', 'path': 'g.png', 'x': None, 'y': 'mean_area'},
+                lambda s: {
+                    'results': 'results.csv',
+                    'file_path': 'g.png',
+                    'x': None,
+                    'y': 'mean_area',
+                },
             ),
         ),
         Bad(
@@ -859,7 +864,12 @@ def _bad_rows() -> list[Bad]:
             'axis_not_plottable',
             (
                 '/api/v1/post_processing/graph',
-                lambda s: {'results': 'results.csv', 'path': 'g.png', 'x': 'file', 'y': 'count'},
+                lambda s: {
+                    'results': 'results.csv',
+                    'file_path': 'g.png',
+                    'x': 'file',
+                    'y': 'count',
+                },
             ),
         ),
         Bad(
@@ -1178,7 +1188,7 @@ def test_a_build_asked_while_the_scope_is_held_answers_as_its_contract_says(scop
             ),
             (
                 '/api/v1/post_processing/graph',
-                {'results': 'results.csv', 'path': 'g.png', 'x': 'count', 'y': 'mean_area'},
+                {'results': 'results.csv', 'file_path': 'g.png', 'x': 'count', 'y': 'mean_area'},
             ),
         ),
     )
