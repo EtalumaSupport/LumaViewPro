@@ -59,6 +59,9 @@ def test_the_panels_build_count_and_report_on_a_saved_z_stack():
     - A method saved at 35 % and loaded back, each through its button and a
       dialog opened in the live folder, is the method the panel holds, and
       the count of the folder by it writes one results row per slice.
+    - Plot opens Object Plotting: the count's results loaded, an axis
+      picked on each picker and a trendline, a title typed, and the graph
+      saved as a PNG by the session, each dialog opened in the live folder.
     """
     installation = make_installation(prefix='lvp_qt_pp_test_')
     try:
@@ -119,9 +122,10 @@ def test_the_panels_build_count_and_report_on_a_saved_z_stack():
             ['QLabel', 'Sharpen'],
             ['QCheckBox', ''],
         ]
-        # Object Analysis holds Analyze, which opens Kivy's popup over the window (PP4, PP41).
+        # Object Analysis holds Analyze and Plot, each opening Kivy's popup over the window (PP4, PP41).
         assert shown['pages']['Object Analysis'] == [
             ['QPushButton', 'Analyze', 'Count and measure objects in images'],
+            ['QPushButton', 'Plot', ''],
         ]
         assert shown['analysis_dialog'] == {
             'title': 'Post Processing - Object Analysis',
@@ -203,11 +207,64 @@ def test_the_panels_build_count_and_report_on_a_saved_z_stack():
             ['Select folder (apply_cell_count_method_to_folder)', live],
         ]
         assert shown['cancelled_idle']
+        # Plot opens Object Plotting over the window, its form in Kivy's order
+        # and words, the empty frame drawn at the open (PP60, PP61, PP63-PP67).
+        assert shown['plotting_dialog'] == {
+            'title': 'Post Processing - Object Plotting',
+            'modal': 'ApplicationModal',
+            'shown': True,
+            'share': [0.85, 0.85],
+        }
+        assert shown['plotting_rows'] == [
+            ['QPushButton', 'Load Object-Analysis Data'],
+            ['QLabel', 'Graph Title'],
+            ['CommitBox', ''],
+            ['QLabel', 'X-Axis Label'],
+            ['CommitBox', 'X-Axis'],
+            ['QLabel', 'X-Axis Data'],
+            ['QComboBox', ''],
+            ['QLabel', 'Y-Axis Label'],
+            ['CommitBox', 'Y-Axis'],
+            ['QLabel', 'Y-Axis Data'],
+            ['QComboBox', ''],
+            ['QLabel', 'Trendline'],
+            ['QComboBox', ''],
+            ['QPushButton', 'Save Graph as PNG'],
+        ]
+        assert shown['empty_frame']
+        # The loaded file's columns are the session's answer for it (PP62, PP65).
+        assert shown['loaded_axes'] == shown['offered_axes']
+        assert all(shown['offered_axes'])
+        # A picked column is shown, and its axis's label takes its name (PP64, PP66).
+        x_axis, y_axis = shown['axes_chosen']
+        assert shown['picked'] == [x_axis, x_axis, y_axis, y_axis]
+        # The trendlines are None and the kinds the session says the axes take (PP67).
+        assert shown['trendlines'] == ['None', *shown['offered_trendlines']]
+        # A kind picked before the axes, which a time X does not take, is still
+        # shown, as Kivy's, and the draw a Y asks for is the session's refusal.
+        kinds_on_time, shown_on_time = shown['kept_on_time']
+        assert 'Power' not in shown['offered_trendlines_on_time']
+        assert kinds_on_time == ['None', *shown['offered_trendlines_on_time'], 'Power']
+        assert shown_on_time == 'Power'
+        assert shown['refused_on_time'] == 'None'
+        # Greyed while another client holds the scope, and back after.
+        assert shown['plot_lock'] == [True, True]
+        # A fit the session refuses (one distinct scan) leaves None, and the next
+        # axis change does not ask for it again, as Kivy's (PP67).
+        assert shown['refused_trendline'] == 'None'
+        assert shown['after_axis_change'] == 'None'
+        # A fit it draws (against z) is shown, and the graph redrawn with it (PP68).
+        assert shown['trendline_shown'] == 'Linear'
+        assert shown['redrawn']
+        # The graph is saved as the PNG chosen, by the session (PP69).
+        assert shown['graph_saved']
         # The method's save and load dialogs open in the live folder, as Kivy's
         # file dialogs do, though a save has since landed in the stack's folder (PP12).
         assert shown['files_asked'] == [
             ['Save the cell-count method', live, 'Method (*.json)'],
             ['Load a cell-count method', live, 'Method (*.json)'],
+            ['Load Object-Analysis Data', live, 'CSV (*.csv)'],
+            ['Save Graph as PNG', live, 'PNG (*.png)'],
         ]
         interactions = (installation.log_dir / 'gui_interactions.log').read_text()
         assert 'FOLDER_CHOOSE context=apply_video_gen_to_folder canceled' in interactions
@@ -218,8 +275,17 @@ def test_the_panels_build_count_and_report_on_a_saved_z_stack():
         assert 'DIALOG_CLOSED | Z-Projection' in interactions
         assert 'BUTTON QUICK_ENHANCE' not in interactions
         assert 'BUTTON APPLY_CELL_COUNT_TO_FOLDER' not in interactions
+        # Plot's open, each pick, and the title once as committed, not per keystroke.
+        assert 'BUTTON OPEN_GRAPHING' in interactions
+        assert f'SELECT GRAPHING_X_AXIS {x_axis}' in interactions
+        assert f'SELECT GRAPHING_Y_AXIS {y_axis}' in interactions
+        assert interactions.count('SELECT TRENDLINE Linear') == 2
+        assert interactions.count('TEXT_INPUT GRAPH_TITLE') == 1
+        assert 'TEXT_INPUT GRAPH_TITLE Counts' in interactions
         log = (installation.log_dir / 'lumaviewpro.log').read_text(errors='replace')
         assert '(path_not_found)' in log
+        assert '[UI:TRENDLINE] Fit Not Possible (fit_impossible)' in log
+        assert '[UI:GRAPHING_Y_AXIS]' in log and '(not_offered)' in log
         errors = [
             line
             for line in installation.errors_log().splitlines()

@@ -79,6 +79,26 @@ def _controls(widget) -> list[list[str]]:
     return found
 
 
+def _popup_shown(window, title: str) -> dict:
+    """The open popup titled ``title``: its modality and its share of ``window``."""
+    from PySide6.QtWidgets import QDialog
+
+    dialog = next(
+        widget
+        for widget in QApplication.topLevelWidgets()
+        if isinstance(widget, QDialog) and widget.windowTitle() == title and widget.isVisible()
+    )
+    return {
+        'title': dialog.windowTitle(),
+        'modal': dialog.windowModality().name,
+        'shown': dialog.isVisible(),
+        'share': [
+            round(dialog.width() / window.width(), 2),
+            round(dialog.height() / window.height(), 2),
+        ],
+    }
+
+
 def _press(panel, text: str) -> None:
     button = next(b for b in panel.findChildren(QPushButton) if b.text() == text)
     button.click()
@@ -232,16 +252,7 @@ def main() -> None:
         # folder counted by it.
         tools.setCurrentIndex(5)
         _press(panel, 'Analyze')
-        dialog = panel._analysis_dialog
-        analysis_dialog = {
-            'title': dialog.windowTitle(),
-            'modal': dialog.windowModality().name,
-            'shown': dialog.isVisible(),
-            'share': [
-                round(dialog.width() / panel.window().width(), 2),
-                round(dialog.height() / panel.window().height(), 2),
-            ],
-        }
+        analysis_dialog = _popup_shown(window, 'Post Processing - Object Analysis')
         counting = panel.object_analysis
         analysis_rows = [row[:2] for row in _controls(counting._controls)]
         counting._threshold.setValue(35)
@@ -301,6 +312,76 @@ def main() -> None:
         _wait_for(app, lambda: False, 0.3)
         counting.grab().save(str(SHOT.with_name(SHOT.stem + '_cell_count.png')))
         results = run_dir / 'results.csv'
+        last_save_after_count = str(session.last_save_folder)
+
+        # Object Plotting, opened by Plot: the count's results loaded through
+        # its button, an axis picked on each picker, a trendline, a title
+        # typed and committed, then the graph saved as a PNG.
+        _press(panel, 'Plot')
+        plotting_dialog = _popup_shown(window, 'Post Processing - Object Plotting')
+        plotting = panel.object_plotting
+        plotting_rows = [row[:2] for row in _controls(plotting._controls)]
+        empty_frame = plotting.view.image is not None
+        files.next.append(str(results))
+        _press(plotting, 'Load Object-Analysis Data')
+        offered = session.post_processing.graph_options(results)
+        offered_on_time = [
+            str(kind)
+            for kind in session.post_processing.graph_options(results, x='time').trendlines
+        ]
+
+        def items(picker) -> list[str]:
+            return [picker.itemText(index) for index in range(picker.count())]
+
+        loaded_axes = [items(plotting._x_picker), items(plotting._y_picker)]
+        # Power picked before any axis, then a time X, which takes no Power:
+        # the pick is still shown, and the draw a Y asks for is refused.
+        plotting._trendline_picker.activated.emit(items(plotting._trendline_picker).index('Power'))
+        plotting._x_picker.activated.emit(offered.x_axes.index('time'))
+        kept_on_time = [items(plotting._trendline_picker), plotting._trendline_picker.currentText()]
+        plotting._y_picker.activated.emit(offered.y_axes.index('total_object_intensity'))
+        refused_on_time = plotting._trendline_picker.currentText()
+        # A z-stack's slices share one scan and differ in z: no curve fits
+        # against scan, and a line fits against z.
+        x_axis, y_axis = 'scan', 'total_object_intensity'
+        plotting._x_picker.activated.emit(offered.x_axes.index(x_axis))
+        plotting._y_picker.activated.emit(offered.y_axes.index(y_axis))
+        picked = [
+            plotting._x_picker.currentText(),
+            plotting._x_label_box.text(),
+            plotting._y_picker.currentText(),
+            plotting._y_label_box.text(),
+        ]
+        trendlines = items(plotting._trendline_picker)
+        offered_trendlines = [
+            str(kind)
+            for kind in session.post_processing.graph_options(
+                results, x=x_axis, y=y_axis
+            ).trendlines
+        ]
+        plotting._trendline_picker.activated.emit(trendlines.index('Linear'))
+        refused_trendline = plotting._trendline_picker.currentText()
+        plotting._x_picker.activated.emit(offered.x_axes.index('z'))
+        after_axis_change = plotting._trendline_picker.currentText()
+        image_before = plotting.view.image
+        trendlines_on_z = items(plotting._trendline_picker)
+        plotting._trendline_picker.activated.emit(trendlines_on_z.index('Linear'))
+        trendline_shown = plotting._trendline_picker.currentText()
+        redrawn = plotting.view.image is not image_before
+        plotting._title_box.setFocus()
+        QTest.keyClicks(plotting._title_box, 'Counts')
+        QTest.keyClick(plotting._title_box, Qt.Key.Key_Return)
+        # Greyed while another client holds the scope, as Kivy's run lockout.
+        client = session.take_control('a test client')
+        locked = _wait_for(app, lambda: not plotting._controls.isEnabled(), 10)
+        session.end_control(client)
+        unlocked = _wait_for(app, plotting._controls.isEnabled, 10)
+        graph_file = ROOT / 'graph.png'
+        files.next.append(str(graph_file))
+        _press(plotting, 'Save Graph as PNG')
+        graph_saved = _wait_for(app, graph_file.exists, 30)
+        _wait_for(app, lambda: False, 0.3)
+        plotting.grab().save(str(SHOT.with_name(SHOT.stem + '_plotting.png')))
         panel.close_panel()
         scheduler.shutdown()
         print(
@@ -311,6 +392,24 @@ def main() -> None:
                     'pages': pages,
                     'analysis_dialog': analysis_dialog,
                     'analysis_rows': analysis_rows,
+                    'plotting_dialog': plotting_dialog,
+                    'plotting_rows': plotting_rows,
+                    'empty_frame': empty_frame,
+                    'loaded_axes': loaded_axes,
+                    'offered_axes': [list(offered.x_axes), list(offered.y_axes)],
+                    'picked': picked,
+                    'axes_chosen': [x_axis, y_axis],
+                    'trendlines': trendlines,
+                    'offered_trendlines': offered_trendlines,
+                    'kept_on_time': kept_on_time,
+                    'offered_trendlines_on_time': offered_on_time,
+                    'refused_on_time': refused_on_time,
+                    'plot_lock': [locked, unlocked],
+                    'refused_trendline': refused_trendline,
+                    'after_axis_change': after_axis_change,
+                    'trendline_shown': trendline_shown,
+                    'redrawn': redrawn,
+                    'graph_saved': graph_saved,
                     'enhance_greyed': enhance_greyed,
                     'enhance_back': enhance_back,
                     'open_at_start': open_at_start,
@@ -338,7 +437,7 @@ def main() -> None:
                     'results_rows': len(results.read_text().splitlines()) - 1
                     if results.exists()
                     else None,
-                    'last_save_folder': str(session.last_save_folder),
+                    'last_save_folder': last_save_after_count,
                     'live_folder': session.setting('live_folder'),
                     'cancelled_idle': cancelled_idle,
                     'folders_asked': folders.asked,

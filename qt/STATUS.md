@@ -195,8 +195,8 @@ a day at the bench, a protocol night, and still-then-record.
 5. **Protocol step locations on the stage map** (its toggle exists but does
    nothing).
 6. **The "System Homing..." banner.**
-7. **Object Analysis:** no one-image preview, no typed pixels-per-um, no
-   filter editing, no graphs.
+7. **Object Analysis:** no one-image preview, no typed pixels-per-um (each
+   waits on an API member, section 5).
 8. **Bullseye, engineering overlays, and the engineering plugin** (its tabs
    are Kivy only).
 9. Keyboard jog shortcuts, the ROI on the map, tooltips' full system.

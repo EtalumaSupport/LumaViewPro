@@ -7,8 +7,9 @@ as Kivy's (``POST_PROCESSING_TOOL``, the section's item): Create Video,
 Stitch (quality and fast preview), Composite Generation, Z-Projection,
 Quick Enhance of an image or a folder, each one call to
 ``session.post_processing``, and Object Analysis, whose Analyze opens
-``qt.panels.post_processing_cell_count`` in a popup over the window, as
-Kivy's. Opening the last save folder is
+``qt.panels.post_processing_cell_count`` and whose Plot opens
+``qt.panels.post_processing_graphing``, each in a popup over the window,
+as Kivy's. Opening the last save folder is
 the camera row's, as it is the Kivy window's.
 
 The builds are greyed while the session locks the controls; Object Analysis
@@ -60,6 +61,7 @@ from qt.commit_box import CommitBox
 from qt.logged_sections import LoggedSections
 from qt.panels import Panel, PanelContext, Section
 from qt.panels.post_processing_cell_count import CellCountPanel
+from qt.panels.post_processing_graphing import GraphingPanel
 from qt.panels.post_processing_work import ask_folder, button, run_build
 from qt.panels.rows import narrow
 
@@ -70,6 +72,7 @@ if TYPE_CHECKING:
 _IMAGES = f'Images ({" ".join(f"*{suffix}" for suffix in sorted(IMAGE_SUFFIXES))})'
 
 _ANALYSIS_TITLE = 'Post Processing - Object Analysis'
+_PLOTTING_TITLE = 'Post Processing - Object Plotting'
 
 # How long an enhanced image stays in the live view as it is saved.
 _HELD_S = 1.0
@@ -245,11 +248,15 @@ class PostProcessingPanel(Panel):
         # True from a Quick Enhance's send to its answer: Kivy greys the section meanwhile.
         self._enhancing = False
 
-        # Object Analysis is a popup over the window, as Kivy's, opened by Analyze.
+        # Object Analysis's two popups over the window, as Kivy's: Analyze
+        # counts, Plot graphs a count's results.
         self.object_analysis = CellCountPanel(context)
-        self._analysis_dialog: QDialog | None = None
+        self.object_plotting = GraphingPanel(self.session)
+        # Each popup, by its title, made at its first open.
+        self._popups: dict[str, QDialog] = {}
         analysis_page = _page(
-            narrow(button('Analyze', 'Count and measure objects in images', self.open_cell_count))
+            narrow(button('Analyze', 'Count and measure objects in images', self.open_cell_count)),
+            narrow(button('Plot', '', self.open_graphing)),
         )
         sections = [
             Section('Create Video', 'VIDEO', video_page),
@@ -283,21 +290,33 @@ class PostProcessingPanel(Panel):
     # -- what a person does ------------------------------------------------
 
     def open_cell_count(self) -> QDialog:
-        """Open Object Analysis over the window, 85% of it, as Kivy's popup; the one dialog, made at the first open."""
+        """Open Object Analysis over the window, as Kivy's popup."""
         gui_logger.button('OPEN_CELL_COUNT')
-        if self._analysis_dialog is None:
+        return self._popup(_ANALYSIS_TITLE, self.object_analysis)
+
+    def open_graphing(self) -> QDialog:
+        """Open Object Plotting over the window, as Kivy's popup; its graph is first drawn before its first open."""
+        gui_logger.button('OPEN_GRAPHING')
+        if _PLOTTING_TITLE not in self._popups:
+            self.object_plotting.show_graph()
+        return self._popup(_PLOTTING_TITLE, self.object_plotting)
+
+    def _popup(self, title: str, content: QWidget) -> QDialog:
+        """Show the popup titled ``title`` over the window, 85% of it, as Kivy's; made, holding ``content``, at its first open."""
+        dialog = self._popups.get(title)
+        if dialog is None:
             dialog = QDialog(self.window())
-            dialog.setWindowTitle(_ANALYSIS_TITLE)
+            dialog.setWindowTitle(title)
             dialog.setWindowModality(Qt.WindowModality.ApplicationModal)
             layout = QVBoxLayout(dialog)
-            layout.addWidget(self.object_analysis)
-            dialog.finished.connect(lambda _result: gui_logger.dialog_closed(_ANALYSIS_TITLE))
-            self._analysis_dialog = dialog
+            layout.addWidget(content)
+            dialog.finished.connect(lambda _result: gui_logger.dialog_closed(title))
+            self._popups[title] = dialog
         window = self.window()
-        self._analysis_dialog.resize(round(window.width() * 0.85), round(window.height() * 0.85))
-        gui_logger.dialog(_ANALYSIS_TITLE, '')
-        self._analysis_dialog.show()
-        return self._analysis_dialog
+        dialog.resize(round(window.width() * 0.85), round(window.height() * 0.85))
+        gui_logger.dialog(title, '')
+        dialog.show()
+        return dialog
 
     def _ask(self, context: str, operation: PostProcessingOperation) -> pathlib.Path | None:
         return ask_folder(self, self.session, context, operation)
@@ -455,8 +474,9 @@ class PostProcessingPanel(Panel):
             switch.setChecked(bool(session.setting(f'quick_enhance.{step}')))
 
     def close_panel(self) -> None:
-        if self._analysis_dialog is not None:
-            self._analysis_dialog.close()
+        for dialog in self._popups.values():
+            dialog.close()
         self.object_analysis.close_panel()
+        self.object_plotting.close_panel()
         self.session.remove_status_listener(self._status_edge)
         self.session.remove_settings_listener(self._settings_stored)
