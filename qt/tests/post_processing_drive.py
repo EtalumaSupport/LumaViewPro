@@ -40,9 +40,15 @@ class _HeldImages:
 
 
 def _wait_for(app: QApplication, done, timeout_s: float) -> bool:
+    from PySide6.QtCore import QEvent
+
     deadline = time.monotonic() + timeout_s
     while time.monotonic() < deadline:
         app.processEvents()
+        # The deletes Qt defers to the event loop, which processEvents alone
+        # never runs: a widget deleted while its work goes on is deleted here
+        # as it is in the window.
+        app.sendPostedEvents(None, QEvent.Type.DeferredDelete.value)
         if done():
             return True
         time.sleep(0.02)
@@ -153,22 +159,24 @@ def main() -> None:
         # A cancelled question starts nothing.
         folders.next.append('')
         _press(panel, 'Create Video...')
-        cancelled_idle = panel.work._detail is None and not session.post_processing.work()
+        from qt.tests.progress_popup_watch import PopupWatch, open_popup
+
+        cancelled_idle = open_popup() is None and not session.post_processing.work()
         # Each build as a person reaches it: its section opened, then its button.
         tools.setCurrentIndex(3)
         folders.next.append(str(run_dir))
+        projection_popup = PopupWatch()
         _press(panel, 'Z-Project Folder...')
-        projected = _wait_for(app, lambda: bool(panel.work.said()), 120)
-        projection_said = panel.work.said()
+        projected = _wait_for(app, projection_popup.sample, 120)
         projections = sorted(str(p.relative_to(run_dir)) for p in run_dir.rglob('*zproj*'))
 
+        enhance_popup = PopupWatch()
         panel.enhance(slices[0])
         # Kivy greys Quick Enhance while its build runs, and gives it back at the answer.
         enhance_page = tools.widget(4)
         enhance_greyed = not enhance_page.isEnabled()
-        enhanced = _wait_for(app, lambda: bool(panel.work.said()), 120)
+        enhanced = _wait_for(app, enhance_popup.sample, 120)
         enhance_back = enhance_page.isEnabled()
-        enhance_said = panel.work.said()
         _wait_for(app, lambda: False, 0.3)
         panel.grab().save(str(SHOT))
         enhanced_files = sorted(p.name for p in run_dir.rglob('*_enhanced*'))
@@ -184,12 +192,24 @@ def main() -> None:
         denoise_after = session.setting('quick_enhance.denoise_enabled')
         denoise_shown = denoise.isChecked()
 
-        # A folder that is not there: the API refuses, the executor reports it,
-        # and the panel shows no answer and nothing running.
+        # A folder that is not there: the API refuses, the boundary reports it,
+        # and the popup goes with no outcome shown.
+        refused_popup = PopupWatch()
         folders.next.append(str(ROOT / 'no_such_folder'))
         _press(panel, 'Z-Project Folder...')
-        refused_cleared = _wait_for(app, lambda: panel.work._detail is None, 30)
-        refused_said = panel.work.said()
+        refused_cleared = _wait_for(app, refused_popup.sample, 30)
+
+        # Cancel takes the popup off the screen at once; the build runs on to
+        # its end, and the panel still has its end (Quick Enhance comes back).
+        panel.enhance(slices[1])
+        cancelled_title = open_popup().windowTitle()
+        open_popup().findChild(QPushButton).click()
+        cancel_left = open_popup() is None
+        cancelled_built = _wait_for(
+            app,
+            lambda: enhance_page.isEnabled() and any(run_dir.rglob(f'{slices[1].stem}_enhanced*')),
+            120,
+        )
 
         # Object Analysis, Post Processing's sixth section: a threshold set on
         # the slider, the method saved and loaded back, then the stack's
@@ -265,9 +285,9 @@ def main() -> None:
             )
         ]
         folders.next.append(str(run_dir))
+        count_popup = PopupWatch()
         _press(counting, 'Apply Method to Folder')
-        counted = _wait_for(app, lambda: bool(counting.work.said()), 120)
-        count_said = counting.work.said()
+        counted = _wait_for(app, count_popup.sample, 120)
         _wait_for(app, lambda: False, 0.3)
         counting.grab().save(str(SHOT.with_name(SHOT.stem + '_cell_count.png')))
         results = run_dir / 'results.csv'
@@ -286,15 +306,16 @@ def main() -> None:
                     'open_at_start': open_at_start,
                     'slices': [p.name for p in slices],
                     'projected': projected,
-                    'projection_said': projection_said,
+                    'projection_popup': projection_popup.seen(),
                     'projections': projections,
                     'enhanced': enhanced,
-                    'enhance_said': enhance_said,
+                    'enhance_popup': enhance_popup.seen(),
                     'enhanced_files': enhanced_files,
                     'held': live_view.held,
                     'denoise': [denoise_before, denoise_after, denoise_shown],
                     'refused_cleared': refused_cleared,
-                    'refused_said': refused_said,
+                    'refused_popup': refused_popup.seen(),
+                    'cancel': [cancelled_title, cancel_left, cancelled_built],
                     'method_loaded_threshold': loaded,
                     'sphericity_set': [sphericity_set.min, sphericity_set.max],
                     'sphericity_words': sphericity_words,
@@ -303,7 +324,7 @@ def main() -> None:
                     'area_words': area_words,
                     'filter_rows': filter_rows,
                     'counted': counted,
-                    'count_said': count_said,
+                    'count_popup': count_popup.seen(),
                     'results_rows': len(results.read_text().splitlines()) - 1
                     if results.exists()
                     else None,

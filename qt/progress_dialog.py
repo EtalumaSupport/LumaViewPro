@@ -1,0 +1,147 @@
+# Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
+"""The window's progress popup, as Kivy's ``CustomPopup`` (``ui/progress_popup.py``).
+
+Modal over the whole application while the work runs, so no second piece
+of work can be pressed behind it: a title, the words, a bar and a Cancel.
+Cancel only takes the popup off the screen; the work runs on to its end,
+and what it says after is never shown. As Kivy's, the Cancel button is
+its one way out: it has no title-bar close, and Escape does nothing. It
+is logged as a dialog opening and closing, as the window's questions
+are. The record follows the popup's time
+on the screen in Kivy's words: ``PROGRESS_POPUP`` names it as it opens,
+``PROGRESS_POPUP_WORDS`` carries each change of its words while open,
+staged ``<title> | done`` once they are the outcome, and both are cleared
+as it leaves.
+"""
+
+from __future__ import annotations
+
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtGui import QCloseEvent
+from PySide6.QtWidgets import (
+    QDialog,
+    QLabel,
+    QProgressBar,
+    QPushButton,
+    QSizePolicy,
+    QVBoxLayout,
+    QWidget,
+)
+
+from _lumascope.lvp_logger import logger
+from _lumascope.modules import gui_logger
+
+# Kivy's popup is 0.6 by 0.3 of the window, its words, bar and button
+# 0.6, 0.2 and 0.2 of its height.
+_WIDTH_OF_WINDOW = 0.6
+_HEIGHT_OF_WINDOW = 0.3
+_STRETCHES = (3, 1, 1)
+
+
+def _main_window(widget: QWidget) -> QWidget:
+    # The popup is sized by the main window, as Kivy's by its one window,
+    # also when it opens over a dialog such as Object Analysis's.
+    window = widget.window()
+    while window.parentWidget() is not None:
+        window = window.parentWidget().window()
+    return window
+
+
+class ProgressDialog(QDialog):
+    """One piece of work's progress, then its outcome; every write is on the UI thread."""
+
+    def __init__(self, parent: QWidget, title: str, words: str) -> None:
+        super().__init__(parent)
+        self._title = title
+        self._showing_outcome = False
+        self.setWindowTitle(title)
+        self.setWindowModality(Qt.WindowModality.ApplicationModal)
+        self.setWindowFlag(Qt.WindowType.WindowCloseButtonHint, False)
+        # Whether it is on the screen. A plain attribute, read safely after
+        # Qt has deleted the popup, since the work may write to it later.
+        self._open = True
+        self._words = QLabel(words)
+        # A build's words are shown as written, never read as markup.
+        self._words.setTextFormat(Qt.TextFormat.PlainText)
+        self._words.setWordWrap(True)
+        self._words.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._bar = QProgressBar()
+        self._bar.setRange(0, 100)
+        self._bar.setValue(0)
+        cancel = QPushButton('Cancel')
+        cancel.clicked.connect(lambda checked=False: self._cancel())
+        layout = QVBoxLayout(self)
+        for widget, stretch in zip((self._words, self._bar, cancel), _STRETCHES, strict=True):
+            widget.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Ignored)
+            layout.addWidget(widget, stretch)
+        window = _main_window(parent)
+        self.resize(
+            round(window.width() * _WIDTH_OF_WINDOW), round(window.height() * _HEIGHT_OF_WINDOW)
+        )
+        self.finished.connect(self._left)
+        logger.info(f'[Popup    ] progress popup opened for {title}')
+        gui_logger.dialog(title, words)
+        gui_logger.display('PROGRESS_POPUP', title)
+        self._record_words()
+        self.show()
+
+    def progress(self, percent: float) -> None:
+        """Move the bar to ``percent``."""
+        if self._open:
+            self._bar.setValue(int(percent))
+
+    def say(self, text: str) -> None:
+        """Show the work's newest words."""
+        if self._open and text != self._words.text():
+            self._words.setText(text)
+            self._record_words()
+
+    def show_outcome(self, message: str) -> None:
+        """Show the work's own words for what it made, recorded as its outcome."""
+        if not self._open:
+            return
+        self._showing_outcome = True
+        self._bar.setValue(100)
+        self._words.setText(message)
+        self._record_words()
+
+    def dismiss(self) -> None:
+        """Take the popup off the screen, unless it has gone already."""
+        if self._open:
+            self.accept()
+
+    def dismiss_after(self, seconds: float) -> None:
+        """Take the popup off the screen ``seconds`` from now, unless it has gone already."""
+        # A popup the person cancelled may be deleted already, and a timer
+        # cannot be given a deleted popup.
+        if self._open:
+            QTimer.singleShot(round(seconds * 1000), self, self.dismiss)
+
+    def reject(self) -> None:
+        # Escape: Kivy's popup does not close on it.
+        pass
+
+    def closeEvent(self, event: QCloseEvent) -> None:
+        # A close the window system sends: only Cancel and the work's end close it.
+        event.ignore()
+
+    def _cancel(self) -> None:
+        # The popup goes; the work runs on.
+        logger.info('[Popup    ] progress popup canceled by user')
+        gui_logger.popup_response(self._title, 'CANCEL')
+        self.done(QDialog.DialogCode.Rejected)
+
+    def _record_words(self) -> None:
+        text = self._words.text()
+        if not text:
+            return
+        stage = f'{self._title} | done' if self._showing_outcome else self._title
+        gui_logger.display('PROGRESS_POPUP_WORDS', f'{self._title} | {text}', stage=stage)
+
+    def _left(self, _result: int) -> None:
+        self._open = False
+        logger.info(f'[Popup    ] progress popup dismissed for {self._title}')
+        gui_logger.dialog_closed(self._title)
+        gui_logger.display('PROGRESS_POPUP', None)
+        gui_logger.display('PROGRESS_POPUP_WORDS', None)
+        self.deleteLater()

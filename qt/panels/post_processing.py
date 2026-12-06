@@ -16,9 +16,10 @@ draws its own lock, as Kivy's stays live through a recording.
 
 Every build runs on the post-processing lane, where its member runs inline,
 as the Kivy window runs it, so a build that takes minutes holds neither the
-worker pool a Stop goes through nor a device lane. The lane's executor
-reports a refusal or a failure; the panel shows the build's progress while
-it runs and, when it answers, the build's own words for what it made.
+worker pool a Stop goes through nor a device lane. The boundary reports a
+refusal or a failure; a progress popup, modal over the window as Kivy's,
+shows the build's progress while it runs and, when it answers, the build's
+own words for what it made.
 
 Each build asks for its folder at the press, as Kivy's folder buttons do,
 and a cancel starts nothing.
@@ -59,7 +60,7 @@ from qt.commit_box import CommitBox
 from qt.logged_sections import LoggedSections
 from qt.panels import Panel, PanelContext, Section
 from qt.panels.post_processing_cell_count import CellCountPanel
-from qt.panels.post_processing_work import BuildWork, ask_folder, button
+from qt.panels.post_processing_work import ask_folder, button, run_build
 from qt.panels.rows import narrow
 
 if TYPE_CHECKING:
@@ -161,7 +162,6 @@ class PostProcessingPanel(Panel):
     def __init__(self, context: PanelContext) -> None:
         super().__init__(context)
         post = self.session.post_processing
-        self.work = BuildWork(self.session)
 
         self._method = QComboBox()
         self._method.setToolTip('Select projection type')
@@ -275,7 +275,6 @@ class PostProcessingPanel(Panel):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self.tools, 1)
-        layout.addWidget(self.work)
 
         self.session.add_status_listener(self._status_edge)
         self.session.add_settings_listener(self._settings_stored)
@@ -309,11 +308,15 @@ class PostProcessingPanel(Panel):
             return
         method = self._method.currentData()
         post = self.session.post_processing
-        self.work.run(
-            'RUN_ZPROJECTION',
-            f'Z-Projection ({method})',
-            folder,
-            lambda path, progress: post.zproject(path, method=method, on_progress=progress),
+        gui_logger.button('RUN_ZPROJECTION', f'path={folder}')
+        run_build(
+            self,
+            self.session,
+            label='RUN_ZPROJECTION',
+            title='Z-Projection',
+            words='Generating Z-Projection images...',
+            target=folder,
+            build=lambda path, progress: post.zproject(path, method=method, on_progress=progress),
         )
 
     def _stitch(self, mode: StitchMode) -> None:
@@ -321,12 +324,20 @@ class PostProcessingPanel(Panel):
         if folder is None:
             return
         post = self.session.post_processing
-        self.work.run(
-            'RUN_STITCHER',
-            _STITCH_WORDS.get(mode, str(mode)),
-            folder,
-            lambda path, progress: post.stitch(path, mode=mode, on_progress=progress),
-            detail=f'mode={mode}',
+        title = _STITCH_WORDS.get(mode, str(mode))
+        gui_logger.button('RUN_STITCHER', f'path={folder} mode={mode}')
+        run_build(
+            self,
+            self.session,
+            label='RUN_STITCHER',
+            title=title,
+            words=(
+                f'Running {title}.\n'
+                'Estimating remaining time after the first tile group.\n'
+                'Source pixels and channel colors are preserved.'
+            ),
+            target=folder,
+            build=lambda path, progress: post.stitch(path, mode=mode, on_progress=progress),
         )
 
     def _composite(self) -> None:
@@ -334,11 +345,15 @@ class PostProcessingPanel(Panel):
         if folder is None:
             return
         post = self.session.post_processing
-        self.work.run(
-            'RUN_COMPOSITE_GEN',
-            'Composite generation',
-            folder,
-            lambda path, progress: post.composite(path, on_progress=progress),
+        gui_logger.button('RUN_COMPOSITE_GEN', f'path={folder}')
+        run_build(
+            self,
+            self.session,
+            label='RUN_COMPOSITE_GEN',
+            title='Composite Image Generation',
+            words='Generating composite images...',
+            target=folder,
+            build=lambda path, progress: post.composite(path, on_progress=progress),
         )
 
     def _video(self) -> None:
@@ -351,11 +366,15 @@ class PostProcessingPanel(Panel):
         fps = None if typed.lower() in ('', 'auto') else typed
         overlay = self._overlay.isChecked()
         post = self.session.post_processing
-        self.work.run(
-            'RUN_VIDEO_GEN',
-            'Video',
-            folder,
-            lambda path, progress: post.video(
+        gui_logger.button('RUN_VIDEO_GEN', f'path={folder}')
+        run_build(
+            self,
+            self.session,
+            label='RUN_VIDEO_GEN',
+            title='Video Builder',
+            words='Generating video(s)...',
+            target=folder,
+            build=lambda path, progress: post.video(
                 path, frame_rate_fps=fps, timestamp_overlay=overlay, on_progress=progress
             ),
         )
@@ -383,19 +402,22 @@ class PostProcessingPanel(Panel):
         gui_logger.display('QUICK_ENHANCE', 'busy')
         self.redraw()
 
-        def answered() -> None:
+        def done(_result: object) -> None:
             self._enhancing = False
             gui_logger.display('QUICK_ENHANCE', 'idle')
             self.redraw()
 
-        self.work.run(
-            'QUICK_ENHANCE',
-            'Quick Enhance',
-            target,
-            lambda path, progress: post.enhance(
+        run_build(
+            self,
+            self.session,
+            label='ENHANCE',
+            title='Enhance',
+            words='',
+            target=target,
+            build=lambda path, progress: post.enhance(
                 path, on_progress=progress, on_derived_image=self._derived
             ),
-            answered=answered,
+            on_done=done,
         )
 
     def _derived(self, image: np.ndarray, significant_bits: int) -> None:
@@ -431,8 +453,6 @@ class PostProcessingPanel(Panel):
         self._enhance_page.setEnabled(not locked and not self._enhancing)
         for step, switch in self._switches.items():
             switch.setChecked(bool(session.setting(f'quick_enhance.{step}')))
-
-        self.work.redraw()
 
     def close_panel(self) -> None:
         if self._analysis_dialog is not None:

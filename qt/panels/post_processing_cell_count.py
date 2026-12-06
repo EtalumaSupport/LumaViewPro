@@ -5,7 +5,7 @@ The Kivy window's Object Analysis popup, in part: the method a count keeps
 (load it from a file, save it to one, set its fluorescent mode and its
 threshold), the channel to count, and the count of a folder asked for at
 the press, which writes ``results.csv`` and the method beside it. The count runs on the
-post-processing lane through ``BuildWork``, as the builds do.
+post-processing lane under the builds' progress popup (``run_build``).
 
 The method is the panel's form: a ``CellCountMethod`` replaced whole at each
 change, which refuses what a count cannot use, and handed to
@@ -46,7 +46,7 @@ from qt.armed_slider import ArmedSlider
 from qt.panels.rows import narrow
 from qt.range_slider import RangeSlider
 from qt.panels import Panel, PanelContext
-from qt.panels.post_processing_work import BuildWork, ask_folder, button, dialog_start
+from qt.panels.post_processing_work import ask_folder, button, dialog_start, run_build
 
 # The channel choice that counts every channel: no channel asked.
 ALL_CHANNELS = 'All channels'
@@ -247,8 +247,6 @@ class CellCountPanel(Panel):
                 )
             )
         )
-        self.work = BuildWork(self.session)
-        column.addWidget(self.work)
         column.addStretch(1)
 
         self._controls = QWidget()
@@ -416,14 +414,16 @@ class CellCountPanel(Panel):
         method = self._method
         channel = self._channel.currentData()
         post = self.session.post_processing
-        self.work.run(
-            'APPLY_CELL_COUNT_TO_FOLDER',
-            'Cell count',
-            folder,
-            lambda path, progress: post.count_cells(
+        run_build(
+            self,
+            self.session,
+            label='APPLY_CELL_COUNT_TO_FOLDER',
+            title='Processing Cell Count Method',
+            words=f'Applying method to folder: {folder}',
+            target=folder,
+            build=lambda path, progress: post.count_cells(
                 path, method=method, channel=channel, on_progress=progress
             ),
-            detail=f'channel={channel}',
         )
 
     # -- what the panel shows ---------------------------------------------
@@ -451,7 +451,6 @@ class CellCountPanel(Panel):
             else:
                 text = self._filter_text(row, *self._bounds_of(row, *slider.values()))
             self._slider_words[row.name].setText(text)
-        self.work.redraw()
 
     def close_panel(self) -> None:
         self.session.remove_status_listener(self._status_edge)

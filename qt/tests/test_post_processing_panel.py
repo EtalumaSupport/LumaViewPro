@@ -45,13 +45,17 @@ def _drive(installation) -> dict:
 def test_the_panels_build_count_and_report_on_a_saved_z_stack():
     """Each build's folder asked at the press, Z-Project, Quick Enhance, a switch, a refused folder, a method round trip and a count.
 
-    - Z-Project on the stack's folder makes the one maximum projection and
-      shows the build's own words for it.
+    - Each build runs under Kivy's progress popup, modal over the window,
+      titled and worded as Kivy's, which shows the build's own words for what
+      it made and then goes (PP14-PP16, PP57, PP24-PP40's titles).
+    - Z-Project on the stack's folder makes the one maximum projection.
     - Quick Enhance of one slice writes the enhanced file and its recipe
       beside it, and holds the enhanced image in the live view.
+    - Cancel takes the popup off the screen at once; the build runs on, and
+      the panel still has its end, with nothing reported when it answers.
     - A switch click writes its setting, and the switch shows the store.
-    - A folder that is not there is the API's refusal: the panel shows no
-      answer and nothing left running.
+    - A folder that is not there is the API's refusal: the popup goes with
+      no outcome shown.
     - A method saved at 35 % and loaded back is the method the panel holds,
       and the count of the folder by it writes one results row per slice.
     """
@@ -136,17 +140,29 @@ def test_the_panels_build_count_and_report_on_a_saved_z_stack():
         # Quick Enhance greys while its build runs and comes back at the answer (PP8).
         assert shown['enhance_greyed'] and shown['enhance_back']
         assert len(shown['slices']) == 5
-        assert shown['projected'] and shown['projection_said']
+        assert shown['projected']
+        projection_popup = shown['projection_popup']
+        assert projection_popup['title'] == 'Z-Projection' and projection_popup['gone']
+        assert projection_popup['modal'] == 'ApplicationModal'
+        assert projection_popup['words'] == ['Generating Z-Projection images...', 'Success.']
+        # The outcome is up 2 s, as Kivy's (PP14).
+        assert 1.8 <= projection_popup['last_held_s'] < 3.5
         assert shown['projections'] == ['ZProject/ZStack_BF_0000_zproj_max.tiff']
-        assert shown['enhanced'] and shown['enhance_said']
+        assert shown['enhanced']
+        enhance_popup = shown['enhance_popup']
+        assert enhance_popup['title'] == 'Enhance' and enhance_popup['gone']
+        assert enhance_popup['words'][-1] == 'Enhance complete.'
+        assert shown['cancel'] == ['Enhance', True, True]
         assert shown['enhanced_files'] == [
             'ZStack_BF_Z0_0000_enhanced.recipe.json',
             'ZStack_BF_Z0_0000_enhanced.tiff',
         ]
-        assert [shape[:2] for shape, _bits, _s in shown['held']] == [[1900, 1900]]
+        # One held image per enhance: the cancelled one's popup went, its build ran on.
+        assert [shape[:2] for shape, _bits, _s in shown['held']] == [[1900, 1900]] * 2
         before, after, switch_shows = shown['denoise']
         assert after is (not before) and switch_shows is after
-        assert shown['refused_cleared'] and shown['refused_said'] == ''
+        assert shown['refused_cleared']
+        assert shown['refused_popup']['words'] == ['Generating Z-Projection images...']
         assert shown['method_loaded_threshold']
         # Each filter is a range slider set by hand, as Kivy's (PP49-PP52).
         assert shown['filter_rows'] == [
@@ -164,6 +180,14 @@ def test_the_panels_build_count_and_report_on_a_saved_z_stack():
         assert shown['area_open'] == [None, None]
         assert shown['area_words'] == 'any \u03bcm\u00b2'
         assert shown['counted'] and shown['results_rows'] == 5
+        count_popup = shown['count_popup']
+        assert count_popup['title'] == 'Processing Cell Count Method' and count_popup['gone']
+        assert count_popup['words'][0].startswith('Applying method to folder: ')
+        assert count_popup['words'][0].endswith(pathlib.Path(shown['run_dir']).name)
+        assert count_popup['words'][-1].startswith('Counted cells in 5 image(s).')
+        # Files left out of the count hold the outcome 5 s, as Kivy's (PP57).
+        assert 'Left out:' in count_popup['words'][-1]
+        assert 4.8 <= count_popup['last_held_s'] < 7
         assert shown['last_save_folder'] == shown['run_dir']
         # Each build asks for its folder at the press, as Kivy's buttons do, titled
         # by Kivy's context and opened where the session says its captures are
@@ -181,6 +205,12 @@ def test_the_panels_build_count_and_report_on_a_saved_z_stack():
         interactions = (installation.log_dir / 'gui_interactions.log').read_text()
         assert 'FOLDER_CHOOSE context=apply_video_gen_to_folder canceled' in interactions
         assert 'RUN_VIDEO_GEN' not in interactions
+        # Cancel is the person's answer to the popup; Kivy logs no press of its
+        # own for a Quick Enhance or a count, only their file questions.
+        assert 'POPUP_RESPONSE CANCEL | Enhance' in interactions
+        assert 'DIALOG_CLOSED | Z-Projection' in interactions
+        assert 'BUTTON QUICK_ENHANCE' not in interactions
+        assert 'BUTTON APPLY_CELL_COUNT_TO_FOLDER' not in interactions
         log = (installation.log_dir / 'lumaviewpro.log').read_text(errors='replace')
         assert '(path_not_found)' in log
         errors = [

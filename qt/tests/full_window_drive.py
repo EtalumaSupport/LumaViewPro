@@ -145,9 +145,12 @@ def _scenario(host, report: dict):
     # each build's question is answered with the folder the z-stack landed in.
     QFileDialog.getExistingDirectory = lambda parent, title, start: str(session.last_save_folder)
     folder = str(session.last_save_folder)
+    from qt.tests.progress_popup_watch import PopupWatch
+
+    popup = PopupWatch()
     press(post, 'Z-Project Folder...')
-    yield (lambda: bool(post.work.said()), 120)
-    note('zproject', said=post.work.said(), folder=folder)
+    yield (popup.sample, 120)
+    note('zproject', popup=popup.seen(), folder=folder)
     shot('post_processing', 'Post Processing')
 
     # ---- Object Analysis ----
@@ -157,9 +160,10 @@ def _scenario(host, report: dict):
     # Set as a person lets go of it: the slider's write signal.
     counting._threshold.setValue(35)
     counting._threshold.set_by_hand.emit()
+    popup = PopupWatch()
     press(counting, 'Apply Method to Folder')
-    yield (lambda: bool(counting.work.said()), 120)
-    note('count', said=counting.work.said())
+    yield (popup.sample, 120)
+    note('count', popup=popup.seen())
     shot('object_analysis')
 
     # ---- Protocol: two steps, one scan ----
