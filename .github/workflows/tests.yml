@@ -9,18 +9,18 @@
 # exist on `main` yet, so a `main` job today would fail for the wrong reason
 # and teach everyone to ignore it. Add `main` when 4.0.0 promotes.
 #
-# Two depths. A push to the trunk gets the FAST check: one Python, 3.13,
-# every test not marked slow -- a clean Linux checkout that installs, imports
-# and passes, in minutes. The local push suite already ran every test on the
-# other interpreter (its summary names which). The FULL suite, every test on
-# both Pythons, runs on a push to 4.0.0-beta, on a pull request, and nightly
-# on the trunk: `nightly.yml` on main calls this file with `full`, because
-# GitHub schedules only from the default branch. A slow, shared runner is
-# where timing races show (a z-stack's autofocus centred on the floor,
-# 2026-11-02, was found only here), so the full depth still runs every day;
-# on every push it cost 45-50 minutes a run, and the next push cancelled most
-# of them. A failed run emails the pusher. Only the newest push's run is
-# wanted, so a newer push on the same branch cancels the run in progress.
+# Two depths. A push to the trunk gets the FAST check: one Python, 3.13, every
+# test not marked slow -- a clean Linux checkout that installs, imports and
+# passes, in minutes. The local push suite already ran every test on the other
+# interpreter (its summary names which). The FULL suite, every test on each
+# Python from 3.12 to 3.14, runs on a push to 4.0.0-beta, on a pull request,
+# and nightly on the trunk: `nightly.yml` on main calls this file with `full`,
+# because GitHub schedules only from the default branch. A slow, shared runner
+# is where timing races show (a z-stack's autofocus centred on the floor,
+# 2026-11-02, was found only here), so the full depth still runs every day; on
+# every push it cost 45-50 minutes a run, and the next push cancelled most of
+# them. A failed run emails the pusher. Only the newest push's run is wanted,
+# so a newer push on the same branch cancels the run in progress.
 #
 # FIRST-RUN RISK, named in advance so a red first run is diagnosed rather than
 # guessed at. It cannot be settled without executing this on a real runner,
@@ -115,13 +115,15 @@ jobs:
     # both jobs reached 99% in 53 minutes and then sat silent for four hours.
     timeout-minutes: 90
     # 3.12 is the FLOOR: the oldest interpreter we promise to work on, so it
-    # fails first. 3.13 is the newest the installers accept and what
-    # development runs.
+    # fails first. 3.13 is the newest the installers accept, what the
+    # Windows installer is built on and what development runs. 3.14 runs
+    # here ahead of the install scripts accepting it, so the code keeps
+    # running on it while it is tried on hardware.
     # Keep the floor in step with scripts/_find_python.py, both install
     # scripts, and lumaviewpro.py's startup gate; a dependency floor that
     # outruns these is what made this job unable to install anything at all.
-    # fail-fast off: a red on one interpreter must not cancel the other's
-    # answer. A trunk push runs 3.13 alone (the header). Every run splits
+    # fail-fast off: a red on one interpreter must not cancel the others'
+    # answers. A trunk push runs 3.13 alone (the header). Every run splits
     # its test files across four jobs per interpreter, shard 0 to 3, so the
     # answer comes in minutes: the full suite as one job per interpreter
     # took about an hour (2026-11-28 to 12-06), the trunk push's fast check
@@ -129,7 +131,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ${{ fromJSON(github.event_name == 'push' && github.ref == 'refs/heads/dev/4.0.0' && '["3.13"]' || '["3.12", "3.13"]') }}
+        python-version: ${{ fromJSON(github.event_name == 'push' && github.ref == 'refs/heads/dev/4.0.0' && '["3.13"]' || '["3.12", "3.13", "3.14"]') }}
         shard: ["0", "1", "2", "3"]
     env:
       # The fast check's selection; empty selects every test.
