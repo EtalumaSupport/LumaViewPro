@@ -11,6 +11,8 @@ Covers the public API contract:
     a Future that resolves immediately to RuntimeError.
   - is_running flips True during a run, False after the Future resolves.
   - start() / stop() are idempotent and process-exit-safe (daemon).
+  - The Future resolves with the camera already at the settings the
+    autofocus leaves it at, on the simulated scope.
 """
 
 from __future__ import annotations
@@ -22,10 +24,14 @@ import weakref
 
 import pytest
 
+from _lumascope.modules.autofocus_runner import AutofocusRunner
 from _lumascope.modules.autofocus_thread import AutofocusThread
 from _lumascope.modules.exceptions import AutofocusAborted, AutofocusStopped
 from _lumascope.modules.protocol_state_machine import SequencedCaptureRunMode
-from tests.protocol_drives import run_identity
+from _lumascope.modules.run_outcome import EndingLatch
+from tests.af_drives import FOCUS_TARGET_BF_MA, park_z
+from tests.protocol_drives import held_run_claim, run_identity
+from tests.scope_fakes import home_sim_scope
 
 
 class _Tile:
@@ -310,3 +316,44 @@ class TestKeyErrorRaceRegression:
                 future.result(timeout=2.0)
         finally:
             thread.stop(timeout=2.0)
+
+
+def test_the_future_resolves_with_the_camera_at_the_committed_targets(sim_scope):
+    """An autofocus's Future resolves with the camera already at the settings it leaves (#610).
+
+    A protocol captures as soon as the Future resolves, so the camera's
+    settings must be final by then: an autofocus given explicit targets
+    keeps them (1.0 dB, 2.0 ms here), never the settings the camera held
+    before it (20.0 dB, 100.0 ms). The read follows the Future at once,
+    with nothing to wait on, so a restore still running when it resolved
+    would be read mid-way.
+    """
+    scope = sim_scope
+    home_sim_scope(scope)
+    scope._camera_driver.set_test_pattern(True, 'focus_target')
+    scope._camera_driver.set_focal_z(5000.0)
+    park_z(scope, 5000.0)
+    scope.camera.set_gain_db(20.0)
+    scope.camera.set_exposure_ms(100.0)
+
+    thread = AutofocusThread(afe=AutofocusRunner(scope=scope))
+    thread.start()
+    try:
+        future = thread.run_autofocus(
+            run=run_identity(),
+            objective_id='10x Oly',
+            center_um=scope.motion.get_current_position('Z'),
+            from_the_floor=False,
+            led_color='BF',
+            led_illumination=FOCUS_TARGET_BF_MA,
+            camera_gain=1.0,
+            camera_exposure=2.0,
+            run_ending=EndingLatch(),
+            led_lease=scope.illumination.acquire_led_lease('protocol', claim=held_run_claim()),
+        )
+        future.result(timeout=15.0)
+    finally:
+        thread.stop(timeout=2.0)
+
+    assert scope.camera.read_gain_db() == pytest.approx(1.0, abs=0.1)
+    assert scope.camera.read_exposure_ms() == pytest.approx(2.0, abs=0.1)

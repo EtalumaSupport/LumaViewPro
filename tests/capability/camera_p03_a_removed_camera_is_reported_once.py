@@ -39,6 +39,7 @@ An autofocus moves only Z, at the stage's home position.
 """
 
 import contextlib
+import logging
 import random
 import sys
 import threading
@@ -68,9 +69,40 @@ AT_ENTRY_S = 0.005
 OUTCOME_TIMES: list[tuple[float, str]] = []
 
 
+class _FaultCauses(logging.Handler):
+    """What each fault reported while the block runs was raised from.
+
+    A notification carries an outcome's words, not its chain; the one log
+    record a reported fault writes carries the exception, and so its cause.
+    An autofocus whose Z restore is refused reports what refused it only
+    there, so the report names it beside the outcomes it judges.
+    """
+
+    def __init__(self):
+        super().__init__(level=logging.ERROR)
+        self.causes = []
+
+    def emit(self, record):
+        fault = record.exc_info[1] if record.exc_info else None
+        cause = getattr(fault, '__cause__', None)
+        if cause is None:
+            return
+        frames = traceback.extract_tb(cause.__traceback__)
+        where = (
+            f' at {frames[-1].filename.rsplit("/", 1)[-1]}:{frames[-1].lineno}' if frames else ''
+        )
+        self.causes.append(
+            f'{getattr(fault, "reason", type(fault).__name__)} from '
+            f'{type(cause).__name__}: {cause}{where}'
+        )
+
+
 @contextlib.contextmanager
 def _told(session):
-    """Every notification posted and every outcome reported while the block runs."""
+    """Every notification posted and every outcome reported while the block runs.
+
+    The causes of the faults among them are figured when the block ends.
+    """
     from _lumascope.modules.notification_center import Severity, notifications
 
     posted, outcomes = [], []
@@ -85,12 +117,17 @@ def _told(session):
             outcomes.append(f'{notification.reason} shown={notification.shown}')
             OUTCOME_TIMES.append((time.monotonic(), notification.reason))
 
+    causes = _FaultCauses()
+    outcome_log = logging.getLogger('LVP.outcomes')
+    outcome_log.addHandler(causes)
     notifications.add_listener(post, min_severity=Severity.DEBUG)
     session.add_outcome_listener(outcome)
     try:
         yield posted, outcomes
     finally:
         notifications.remove_listener(post)
+        outcome_log.removeHandler(causes)
+        figure('the reported faults were raised from', causes.causes)
 
 
 # How far into an autofocus run the simulator removes the camera: inside

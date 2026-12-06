@@ -33,7 +33,7 @@ from tests.protocol_drives import a_claim_its_scope_asks
 from _lumascope.modules.run_outcome import EndingLatch
 from _lumascope.modules.image_mode import ImageCaptureConfig
 from _lumascope.modules.lumascope_api.illumination import LedState
-from tests.af_drives import FOCUS_TARGET_BF_MA, park_z
+from tests.af_drives import park_z
 from tests.scope_fakes import build_scope, channel_reading, home_sim_scope, swap_lanes
 from _lumascope.modules.lumascope_api._lumascope import scope_lane_closed
 from _lumascope.modules.sequential_io_executor import SequentialIOExecutor
@@ -546,76 +546,6 @@ class TestIntegrationAutofocus:
         )
         completed, _ = _run_and_wait(af_executor, protocol, tmp_path, write_focus_to=protocol)
         assert completed, 'Autofocus protocol did not complete'
-
-    def test_camera_state_restored_before_af_signals_done(self, scope, executors):
-        """Regression test for #610: AF must restore camera state before
-        clearing _af_in_progress, otherwise capture() on the protocol
-        thread races ahead and reads stale cached gain.
-
-        The bug: _iterate() cleared _af_in_progress before the finally
-        block in _autofocus_loop() restored camera state. The protocol
-        worker saw AF as done, entered capture(), and set_gain_db() was a
-        no-op (cache still showed AF scanning gain). Then the finally
-        block restored the previous channel's gain, and the frame was
-        grabbed with wrong settings.
-        """
-        # Set up focus simulation
-        scope._camera_driver.set_test_pattern(True, 'focus_target')
-        scope._camera_driver.set_focal_z(5000.0)
-        park_z(scope, 5000.0)
-
-        af = AutofocusRunner(
-            scope=scope,
-        )
-
-        # Simulate the multi-channel scenario: camera is at LED 1's settings
-        # when BF AF starts with its own explicit targets.
-        scope.camera.set_gain_db(20.0)
-        scope.camera.set_exposure_ms(100.0)
-
-        # Drive AF through AutofocusThread so the abort_event contract
-        # is satisfied and the Future resolves when AFE.run()'s finally
-        # block has fully restored camera state.
-        from _lumascope.modules.autofocus_thread import AutofocusThread
-
-        thread = AutofocusThread(afe=af)
-        thread.start()
-        try:
-            future = thread.run_autofocus(
-                run=run_identity(),
-                objective_id='10x Oly',
-                center_um=scope.motion.get_current_position('Z'),
-                from_the_floor=False,
-                led_color='BF',
-                led_illumination=FOCUS_TARGET_BF_MA,
-                camera_gain=1.0,
-                camera_exposure=2.0,
-                run_ending=EndingLatch(),
-                led_lease=scope.illumination.acquire_led_lease('protocol', claim=held_run_claim()),
-            )
-            future.result(timeout=15.0)
-        finally:
-            thread.stop(timeout=2.0)
-
-        # The moment the Future resolves, camera state must already be
-        # FINAL -- AFE.run()'s finally block settles camera state BEFORE
-        # clearing _af_in_progress; the Future resolves AFTER AFE.run()
-        # returns, so the read below cannot race the settling. (That
-        # ordering is the #610 regression contract this test guards.)
-        # WHICH values are final changed with the #695 retention
-        # contract: explicit AF targets (the committed layer/step
-        # values, 1.0 dB / 2.0 ms here) are KEPT after AF rather than
-        # reverted to the pre-AF snapshot (20.0 / 100.0).
-        actual_gain = scope.camera.read_gain_db()
-        actual_exp = scope.camera.read_exposure_ms()
-        assert abs(actual_gain - 1.0) < 0.1, (
-            f'Camera gain should remain at the committed AF target 1.0 '
-            f'when the AF Future resolves, but got {actual_gain}'
-        )
-        assert abs(actual_exp - 2.0) < 0.1, (
-            f'Camera exposure should remain at the committed AF target '
-            f'2.0ms when the AF Future resolves, but got {actual_exp}'
-        )
 
 
 # ===========================================================================
