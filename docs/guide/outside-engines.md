@@ -46,7 +46,7 @@ from lumascope import FrameValiditySource
 scope.illumination.leds_off()
 scope.camera.set_exposure_ms(10.0)                 # the engine's exposure
 scope.simulation.light_outside(40)                 # a light LumaViewPro does not switch
-still = session.capture_still(exposed_after_call=True, force_to_8bit=False)
+still = session.capture_still(exposed_after_call=True)
 record = still.record
 assert FrameValiditySource.CALLER in {j.change.source for j in record.judgments}
 assert record.held_channel is None                 # the camera as the engine set it

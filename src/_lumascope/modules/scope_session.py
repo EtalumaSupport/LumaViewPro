@@ -3330,7 +3330,7 @@ class ScopeSession:
         self,
         channel: str | None = None,
         *,
-        force_to_8bit: bool = True,
+        force_to_8bit: bool = False,
         accept_dark: bool = False,
         measure_saturation: bool = False,
         timeout_s: float = 0.0,
@@ -3354,8 +3354,8 @@ class ScopeSession:
                 settings, and none are written: the raw values stand, and the record's
                 ``held_channel`` is None. None (the default) takes the camera
                 as it is set.
-            force_to_8bit: Convert the image to 8 bits; False keeps the
-                camera's depth (``CapturedStill.significant_bits``).
+            force_to_8bit: Convert the image to 8 bits; False (the default)
+                keeps the camera's depth (``CapturedStill.significant_bits``).
             accept_dark: Skip the dark-frame judgment: a frame with
                 essentially no lit pixel while a channel is lit is kept at
                 once, its record's ``dark`` None. False (the default) retries

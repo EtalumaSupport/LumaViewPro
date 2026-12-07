@@ -938,7 +938,7 @@ def capture_still(
     self,
     channel: str | None = None,
     *,
-    force_to_8bit: bool = True,
+    force_to_8bit: bool = False,
     accept_dark: bool = False,
     measure_saturation: bool = False,
     timeout_s: float = 0.0,
@@ -960,7 +960,7 @@ image's bytes; a Python caller is handed the array.
 **Args**
 
 - `channel`: Must name the shown channel (else `'channel_not_shown'`): the camera takes that channel's stored exposure, gain and auto-gain for the frame, and keeps them. After a raw camera write (`CameraAPI.set_gain_db`, `set_exposure_ms`, `set_auto_gain`) the camera holds no channel's settings, and none are written: the raw values stand, and the record's `held_channel` is None. None (the default) takes the camera as it is set.
-- `force_to_8bit`: Convert the image to 8 bits; False keeps the camera's depth (`CapturedStill.significant_bits`).
+- `force_to_8bit`: Convert the image to 8 bits; False (the default) keeps the camera's depth (`CapturedStill.significant_bits`).
 - `accept_dark`: Skip the dark-frame judgment: a frame with essentially no lit pixel while a channel is lit is kept at once, its record's `dark` None. False (the default) retries such a frame until `timeout_s` and then keeps it, its record's `dark` True.
 - `measure_saturation`: Measure the frame's saturation: a blown frame is grabbed again once and, blown again, kept; the record carries the fraction either way. False leaves both None.
 - `timeout_s`: Seconds each grab keeps taking frames for one that passes its checks, once the stale frames are passed over, from 0 to 30 days; 0, the default, gives each grab one try.
