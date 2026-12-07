@@ -14,8 +14,8 @@ and each test reads its case from that run. A person's keys arrive as
 Kivy's keyboard handlers receive them (``keyboard_on_textinput``,
 ``_key_down`` for Enter), the box built from a kv rule as the app's are.
 
-A window needs a display. Linux CI has none, so there the tests are
-skipped; the suite run before every push runs on a desktop and runs them.
+A window needs a display. CI runs the tests under a virtual display; a
+Linux host with no display skips them.
 """
 
 import json

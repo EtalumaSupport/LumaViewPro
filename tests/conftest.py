@@ -1186,7 +1186,7 @@ def pytest_configure(config):
     config.addinivalue_line(
         'markers',
         'needs_display: opens a real Kivy window (skipped on a Linux host '
-        'with no display, such as the GitHub runner)',
+        'with no display; CI runs it under a virtual display)',
     )
     config.addinivalue_line(
         'markers',

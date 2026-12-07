@@ -164,6 +164,18 @@ jobs:
       - name: Simulator runtime
         run: src/_lumascope/drivers/sim_wire/runtime/build_sim_runtime.sh
 
+      # The window tests need a display: the real-Kivy tests marked
+      # needs_display, which conftest skips on a Linux host with no DISPLAY,
+      # and the Tk root of the startup window's tests, skipped where Tk
+      # cannot start. The runner has no display, so until this they never ran
+      # here, only in the local push suite on a desktop. Xvfb is the display
+      # and Mesa the OpenGL a Kivy window needs; the Tests step runs pytest
+      # under it, so every xdist worker inherits its DISPLAY.
+      - name: Virtual display
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb libgl1 libegl1 libgl1-mesa-dri
+
       # No extra -q: pyproject addopts already carries `-q --tb=short`, and a
       # second one makes -qq, which suppresses the failure summary and leaves
       # a red run with nothing to read. -rfE restores the short summary of
@@ -180,7 +192,8 @@ jobs:
           git ls-files tests | grep -E '/test_[^/]*\.py$|_test\.py$' \
             | awk -v n="$SHARDS" -v i="${{ matrix.shard }}" 'NR % n == i' > "$RUNNER_TEMP/shard_files.txt"
           echo "shard ${{ matrix.shard }} of $SHARDS: $(wc -l < "$RUNNER_TEMP/shard_files.txt") test files"
-          python -m pytest -n logical -rfE -m "$MARKS" $(cat "$RUNNER_TEMP/shard_files.txt")
+          xvfb-run -a -s '-screen 0 1920x1080x24' \
+            python -m pytest -n logical -rfE -m "$MARKS" $(cat "$RUNNER_TEMP/shard_files.txt")
 
       # A red probe's logs are written under pytest's temporary folder, which
       # the runner discards with the job; kept here, a red is read from its
