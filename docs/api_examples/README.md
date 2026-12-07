@@ -13,8 +13,11 @@ and four of them in a third:
 | Task | Python | REST | MATLAB |
 |---|---|---|---|
 | A first saved still | [`first_still.py`](first_still.py) | [`first_still.sh`](first_still.sh) | [`first_still.m`](first_still.m) |
+| Moving the focus, the stage and the turret; stopping a move | [`motion.py`](motion.py) | [`motion.sh`](motion.sh) | |
+| A still as an array, saved nowhere: its pixels, depth and record | [`still_as_array.py`](still_as_array.py) | [`still_as_array.sh`](still_as_array.sh) | |
 | Channels with their own current, exposure and gain | [`channel_settings.py`](channel_settings.py) | [`channel_settings.sh`](channel_settings.sh) | |
 | A scan of two wells, its images kept | [`scan.py`](scan.py) | [`scan.sh`](scan.sh) | [`scan.m`](scan.m) |
+| Hearing outcomes, the stage's positions and a run's events; polling a run's progress | [`listen.py`](listen.py) | [`listen.sh`](listen.sh) | |
 | Stopping a run | [`stop_a_run.py`](stop_a_run.py) | [`stop_a_run.sh`](stop_a_run.sh) | [`stop_a_run.m`](stop_a_run.m) |
 | A saved z-stack and its maximum projection | [`z_stack_saved.py`](z_stack_saved.py) | [`z_stack_saved.sh`](z_stack_saved.sh) | |
 | Refusals, one of each cause | [`refusals_and_faults.py`](refusals_and_faults.py) | [`refusals_and_faults.sh`](refusals_and_faults.sh) | [`refusals_and_faults.m`](refusals_and_faults.m) |

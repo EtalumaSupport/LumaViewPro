@@ -26,15 +26,16 @@ from dataclasses import dataclass
 from serial.serialutil import SerialException
 from serial.tools.list_ports_common import ListPortInfo
 
+from _lumascope.drivers.serial_backend import EL0940_LED_USB_ID, EL0940_MOTOR_USB_ID
 from _lumascope.drivers.sim_wire.mp.tmc5072 import AXES, FAULTS
 from _lumascope.drivers.sim_wire.port import BoardImage, EmulatedBoard, EmulatedPort
 from _lumascope.lib.build_files import build_root
 
 _PACKAGE = pathlib.Path(__file__).resolve().parent
 
-MOTOR_VID, MOTOR_PID = 0x2E8A, 0x0005
+MOTOR_VID, MOTOR_PID = EL0940_MOTOR_USB_ID
 MOTOR_DEVICE = 'simwire:motor'
-LED_VID, LED_PID = 0x0424, 0x704C
+LED_VID, LED_PID = EL0940_LED_USB_ID
 LED_DEVICE = 'simwire:led'
 
 TIMINGS = ('instant', 'realistic')

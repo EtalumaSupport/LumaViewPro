@@ -50,14 +50,11 @@ from _lumascope.drivers.motorconfig import (
     read_only_axes_config,
 )
 from _lumascope.drivers.registry import motor_registry
-from _lumascope.drivers.serial_backend import PYSERIAL, SerialBackend
+from _lumascope.drivers.serial_backend import EL0940_MOTOR_USB_ID, PYSERIAL, SerialBackend
 
 logger = logging.getLogger('LVP.drivers.el0940_motorboard')
 
 _LABEL = '[Motor 5.0 ]'
-
-# The USB identity of the Pico the motor board carries, on either firmware.
-USB_ID = (0x2E8A, 0x0005)
 
 # The versions of the language this driver speaks (``INFO``'s ``proto``).
 PROTOCOL_VERSIONS = frozenset({'1'})
@@ -250,7 +247,7 @@ class El0940MotorBoard:
         """Open the first port with the motor board's USB identity whose
         ``INFO`` is a 5.0 motor board's; whether one was found."""
         for info in self._backend.comports():
-            if (info.vid, info.pid) != USB_ID:
+            if (info.vid, info.pid) != EL0940_MOTOR_USB_ID:
                 continue
             try:
                 port = self._backend.open(

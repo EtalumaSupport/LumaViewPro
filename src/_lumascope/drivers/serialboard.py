@@ -72,6 +72,10 @@ class SerialBoard:
     # Whether the diagnostic door may send it text commands.
     takes_text_commands: ClassVar[bool] = True
 
+    # What this driver's board is called where it is named as another
+    # driver's. Each driver states its own: 'a motor board'.
+    _board_word: ClassVar[str] = 'a board'
+
     def __init__(
         self,
         vid,
@@ -551,6 +555,8 @@ class SerialBoard:
             try:
                 self._open_serial()
                 self._reset_firmware()
+                if self._passed_on_a_5_0_board():
+                    return
                 if self.firmware_version is not None:
                     logger.info(f'{self._label} Connected (firmware v{self.firmware_version})')
                 elif self.firmware_date is not None:
@@ -571,6 +577,35 @@ class SerialBoard:
                     logger.info(f'{self._label} Connected (legacy firmware, no version info)')
             except CONNECT_FAILURES as e:
                 self._connect_failed(e)
+
+    @property
+    def another_drivers_board(self) -> str | None:
+        """What the board is when it works and is not this driver's, else None.
+
+        The registry reads it: such a board is passed on to the next driver
+        and counted as no failure of this one.
+        """
+        return f'{self._board_word} on the 5.0 firmware' if self.speaks_5_0 else None
+
+    def _passed_on_a_5_0_board(self) -> bool:
+        """Close the port after the detect when the board speaks 5.0.
+
+        A board on the 5.0 firmware answers INFO and none of this driver's
+        other commands, so it is sent no more. Called under ``self._lock``
+        by each connect, straight after ``_reset_firmware``.
+
+        Returns:
+            True when the board was closed for the 5.0 driver, False for a
+            board that is this driver's to go on with.
+        """
+        if not self.speaks_5_0:
+            return False
+        self._close_driver()
+        logger.info(
+            f'{self._label} {self.port} answered INFO in the 5.0 language; '
+            f'closed for the 5.0 driver'
+        )
+        return True
 
     def _connect_failed(self, exc: Exception) -> None:
         """The one failure path of every board's connect: close and log."""

@@ -1107,7 +1107,7 @@ class ScopeSession:
     @api(in_process=True)
     @property
     def source_path(self) -> pathlib.Path:
-        """The data folder this session runs on: its scope's, never a copy.
+        """The installation folder this session runs on, the one holding ``data/``: its scope's, never a copy.
 
         Raises:
             Nothing.
@@ -2045,8 +2045,11 @@ class ScopeSession:
                 (``set_setting`` does). The copy is completed from the
                 shipped template as a stored file is, and every value in it
                 is held to the ranges a write is.
-            source_path: The data folder the factory builds the scope on;
-                None (the default) is the installation's own folder.
+            source_path: The installation folder the factory builds the
+                scope on, the one holding ``data/``; None (the default) is
+                the installation LumaViewPro runs from: for a program run
+                from the source, the checkout it imports ``lumascope`` from,
+                whatever folder it runs in.
             simulate: Build a simulated scope (the model from
                 ``settings['microscope']``, the motor board's tier from
                 ``settings['simulator_tier']``, the firmware it runs there

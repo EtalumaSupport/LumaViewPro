@@ -10,7 +10,7 @@ from _lumascope.lib.log_helpers import logger
 from _lumascope.lib.real_numbers import whole_number_in
 
 from _lumascope.drivers.serialboard import CONNECT_FAILURES, SerialBoard
-from _lumascope.drivers.serial_backend import PYSERIAL, SerialBackend
+from _lumascope.drivers.serial_backend import EL0940_MOTOR_USB_ID, PYSERIAL, SerialBackend
 from _lumascope.drivers.registry import motor_registry
 from _lumascope.drivers.exceptions import (
     BoardNoReplyError,
@@ -124,6 +124,8 @@ def _parse_fullinfo(resp: str) -> dict:
 
 @motor_registry.register('rp2040', priority=100)
 class MotorBoard(SerialBoard):
+    _board_word = 'a motor board'
+
     # ----------------------------------------------------------
     # Initialize connection through microcontroller
     # ----------------------------------------------------------
@@ -147,8 +149,8 @@ class MotorBoard(SerialBoard):
         # Default timeout 5s for regular commands. Long-running commands
         # (HOME, CALIBRATE) pass explicit timeout overrides (H15).
         super().__init__(
-            vid=0x2E8A,
-            pid=0x0005,
+            vid=EL0940_MOTOR_USB_ID[0],
+            pid=EL0940_MOTOR_USB_ID[1],
             label='[XYZ Class ]',
             timeout=5,
             write_timeout=5,
@@ -170,15 +172,6 @@ class MotorBoard(SerialBoard):
             return
         # 3. Load per-unit config from board, rebuild cache with real values
         self._load_board_config()
-
-    @property
-    def another_drivers_board(self) -> str | None:
-        """What the board is when it works and is not this driver's, else None.
-
-        The registry reads it: such a board is passed on to the next driver
-        and counted as no failure of this one.
-        """
-        return 'a motor board on the 5.0 firmware' if self.speaks_5_0 else None
 
     def _rebuild_cached_values(self):
         """Recompute cached values from motorconfig.
@@ -292,14 +285,7 @@ class MotorBoard(SerialBoard):
                 logger.debug('[XYZ Class ] connect() port reopened after reset')
 
                 self._reset_firmware()
-                if self.speaks_5_0:
-                    # A board on the 5.0 firmware answers INFO and none of
-                    # this driver's other commands: it is sent no more.
-                    self._close_driver()
-                    logger.info(
-                        f'[XYZ Class ] {self.port} answered INFO in the 5.0 language; '
-                        f'closed for the 5.0 driver'
-                    )
+                if self._passed_on_a_5_0_board():
                     return
                 info = self.fullinfo()
                 with self._state_lock:

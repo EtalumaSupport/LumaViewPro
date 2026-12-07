@@ -25,6 +25,7 @@ sys.path.insert(0, str(_LVP_ROOT / 'src'))
 
 from _lumascope.drivers.exceptions import HardwareError
 from _lumascope.drivers.motorboard import MotorBoard
+from _lumascope.drivers.serial_backend import EL0940_MOTOR_USB_ID
 from _lumascope.drivers.serialboard import SerialBoard
 from _lumascope.modules.motor_defaults import read_motor_defaults
 from _lumascope.modules.path_utils import resolve_data_file
@@ -41,7 +42,8 @@ def _connect_motor_board():
         motorconfig_defaults=read_motor_defaults(resolve_data_file('motorconfig_defaults.json'))
     )
     if not board.found:
-        print('ERROR: Motor board not found (VID=0x2E8A, PID=0x0005)')
+        vid, pid = EL0940_MOTOR_USB_ID
+        print(f'ERROR: Motor board not found (VID=0x{vid:04X}, PID=0x{pid:04X})')
         sys.exit(1)
     board.connect()
     if not board.is_connected():
@@ -50,8 +52,9 @@ def _connect_motor_board():
     return board
 
 
-def _connect_serial_board(vid=0x2E8A, pid=0x0005, label='[Tool]', timeout=5, write_timeout=5):
+def _connect_serial_board(label='[Tool]', timeout=5, write_timeout=5):
     """Connect a raw SerialBoard (for raw REPL operations without MotorBoard overhead)."""
+    vid, pid = EL0940_MOTOR_USB_ID
     board = SerialBoard(vid, pid, label, timeout=timeout, write_timeout=write_timeout)
     if not board.found:
         print(f'ERROR: Board not found (VID=0x{vid:04X}, PID=0x{pid:04X})')

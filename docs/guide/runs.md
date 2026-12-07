@@ -206,8 +206,9 @@ A run's video steps record as a manual recording does
 ### A scan's folder
 
 A scan's folder holds, for each step and channel, its image
-`<step name>_<scan>.<ext>` (`custom0000_BF_0000.tiff`: step `custom0000_BF`,
-scan 0). An `add_step` step is a custom step (`custom<n>_<channel>`), even at a
+`<step name>_<scan>.<ext>` on a scope without a turret
+(`custom0000_BF_0000.tiff`: step `custom0000_BF`, scan 0; the whole pattern
+is below). An `add_step` step is a custom step (`custom<n>_<channel>`), even at a
 well's center; a `new_protocol` step is named for its well (`A1_BF`). It holds the protocol it ran, named for the protocol's file
 (`plate1.tsv` for a protocol loaded from or saved to `plate1.tsv`), or
 `unsaved_protocol.tsv` for one never saved. And it holds `protocol_record.tsv`, one row per
@@ -219,10 +220,20 @@ name, the protocol file's `Name` column, never its file's. `Step Index` is the
 step's row and `Scan Count` the scan, each from 0. `Timestamp` carries its UTC
 offset. `Frame Count` is 1 for a still, the frames written for a video step,
 and 0 for a capture that left no file. `Duration (s)` is a video step's. A
-capture taken with saving off is named `unsaved`. A tiled step's name carries
-its tile, `T<row><column>`: rows lettered from A, columns numbered from 1
-(`custom0000_BF_TA1_0000.tiff`). The tile is a place in the step's grid, not
-a well.
+capture taken with saving off is named `unsaved`.
+
+An image's name is built from its step, in this order:
+`[<file name prefix>_]<step name>[_T<tile>][_<objective>][_Z<slice>]_<scan>[_video]`.
+A tiled step's image carries its tile, `T<row><column>`: rows lettered from A,
+columns numbered from 1 (`custom0000_BF_TA1_0000.tiff`); the tile is a place
+in the step's grid, not a well. On a scope with a turret it carries the
+short name of the objective in the light path when it was taken
+(`custom0000_BF_20xCollar_0000.tiff`); without a turret, none. A z-stack's
+slice carries `Z<slice>`. A build from the folder appends what it made, as
+`_zproj_max` for a maximum projection or `_stitched` for a stitch
+([Post-processing](#post-processing)). So a client never builds a name: it
+takes them from the folder's listing (`live_folder_listing`) or from the
+record's `Filename` column, as [`scan.sh`](../api_examples/scan.sh) does.
 
 ### Where a run stands
 

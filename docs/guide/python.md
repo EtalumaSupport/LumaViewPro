@@ -12,14 +12,16 @@ events and listeners, and operations. A still as an image,
 The API is the `lumascope` package in LumaViewPro's
 source, not published to PyPI; the installed app keeps it inside its program file, where no other
 Python reaches it. Get the source and run its install script, as LumaViewPro's
-[README](https://github.com/EtalumaSupport/LumaViewPro#quick-install) says
+[README](../../README.md#quick-install) says
 (Python 3.12 or 3.13): the script makes `lumascope` importable by the Python
 it installed into, and that Python runs your program. On macOS and Linux the
 script installs into `venv/` in the source folder, so run your program with
 `venv/bin/python`; on Windows into `venv\`, so run it with
 `venv\Scripts\python`. A Python it did not
 install into fails at the import, `ModuleNotFoundError: No module named
-'lumascope'`. A Python whose installed packages are not the ones
+'lumascope'`. A Python older than 3.12 is refused at the import before
+anything else loads, `PythonBelowFloorError`, whose words name the version
+running and the one needed. A Python whose installed packages are not the ones
 `requirements.txt` pins is refused at the import, `'packages_not_as_pinned'`.
 The refusal names each package, the version installed, the version pinned and
 the install script. When that Python can install into itself, it also gives the
@@ -63,6 +65,12 @@ if question is not None:                     # until answered, a saved still and
     # On a real scope, name the objective mounted: one of question.choices.
     session.confirm_objective(question.proposed, slot=question.turret_slot)
 ```
+
+`root` is `'.'` here, so the program runs from the source folder, as the
+examples do. A script kept elsewhere names the source folder in full
+(`root = '/home/me/LumaViewPro'`). `create` may leave `source_path` out: None is
+the checkout `lumascope` is imported from, whatever folder the program runs
+in.
 
 `create` warns once (`FutureWarning`) that the API is pre-release until
 `4.0.0` ([the note](../api-guide.md)). Its other keywords are

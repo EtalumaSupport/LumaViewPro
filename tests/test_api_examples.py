@@ -368,6 +368,15 @@ def test_scan_over_rest_completes_and_keeps_its_images(served):
     )
 
 
+@pytest.mark.parametrize('microscope', ['LS850T'])
+def test_scan_over_rest_on_a_turret_scope_downloads_the_image_its_run_named(served, microscope):
+    """On a turret scope a run's image names carry the objective; the twin takes the name from the run's listing, not by hand."""
+    client, folder = served('scan')
+    [job] = _jobs_of(client, 'start_single_scan')
+    assert job['result']['status'] == 'completed', job
+    assert (folder / 'first.tiff').is_file()
+
+
 def _slice_steps_um(paths):
     from _lumascope.modules.image_utils import read_file_record
 
@@ -425,6 +434,95 @@ def test_stop_a_run_over_rest_ends_it_aborted_after_its_first_scan_with_its_imag
     assert outcome['captures']['captured'] == 3 < outcome['captures']['asked']
     files = _files_job(client, job)
     assert (files['result']['outcome'], files['result']['written']) == ('written', 3)
+
+
+@pytest.mark.parametrize('microscope', ['LS850T'])
+def test_motion_moves_each_axis_within_its_travel_stops_a_move_and_turns_the_turret(microscope):
+    """A scope with a stage and a turret: Z where it was sent, a started move ended by its stop or its arrival, the turret on slot 2."""
+    z_travel, positions, stop_ended, turret = _run_example('motion')
+    assert z_travel.min_um <= 4000.0 <= z_travel.max_um
+    # The turret's change puts Z back where it was.
+    assert positions['Z'].position_um == pytest.approx(4000.0, abs=1.0)
+    assert {p.state for p in positions.values()} == {'idle'}, positions
+    # The fast simulator can finish a short move before its stop lands.
+    assert stop_ended in ('stopped', 'arrived')
+    assert (turret.state, turret.slot) == ('idle', 2), turret
+
+
+@pytest.mark.parametrize('microscope', ['LS850T'])
+def test_motion_over_rest_moves_stops_and_turns_the_turret(served, microscope):
+    """The twin exits 0: every move's job completed, the stopped one ended stopped or arrived, the turret on slot 2."""
+    client, _ = served('motion')
+    stopped = _jobs_of(client, 'start_move_xy')[-1]
+    assert stopped['status'] == 'completed' or stopped['error']['reason'] == 'stopped', stopped
+    [turn] = _jobs_of(client, 'start_move_turret')
+    assert turn['status'] == 'completed', turn
+    assert client.get('/api/v1/scope/motion/turret_status').json()['slot'] == 2
+
+
+def test_still_as_array_takes_a_lit_unsaturated_still_at_the_cameras_depth():
+    still = _run_example('still_as_array')
+    assert still.image.ndim == 2
+    assert (still.record.held_channel, still.record.dark) == ('BF', False)
+    assert 0 < still.image.max() < _full_scale(still.significant_bits)
+
+
+def test_still_as_array_over_rest_downloads_the_record_and_pixels_the_headers_describe(served):
+    """The twin keeps the answer whole: its record, then exactly the pixels its headers shape."""
+    import numpy as np
+
+    _, folder = served('still_as_array')
+    headers = {
+        name.strip().lower(): value.strip()
+        for name, _, value in (
+            line.partition(':')
+            for line in (folder / 'still.headers').read_text().splitlines()
+            if ':' in line
+        )
+    }
+    body = (folder / 'still.bin').read_bytes()
+    size = int(headers['x-record-length'])
+    record = json.loads(body[:size])
+    rows, columns = (int(n) for n in headers['x-image-shape'].split(','))
+    pixels = np.frombuffer(body[size:], dtype=np.dtype(headers['x-image-dtype']).newbyteorder('<'))
+    assert pixels.size == rows * columns
+    assert (record['held_channel'], record['dark']) == ('BF', False)
+    assert 0 < pixels.max() < _full_scale(int(headers['x-significant-bits']))
+
+
+def test_listen_hears_the_clamp_the_stage_and_every_event_of_its_scan():
+    outcomes, positions, heard, steps_seen = _run_example('listen')
+    assert 'value_clamped' in [note.reason for note in outcomes]
+    assert {'X', 'Y'} <= set(positions)
+    # Up to the scan's end in order, a frame after each step's start; the
+    # run's end and its files' after it, in no fixed order.
+    assert heard[:6] == [
+        ('scan_started', 0),
+        ('step_started', 0),
+        ('frame_captured', 'BF'),
+        ('step_started', 1),
+        ('frame_captured', 'BF'),
+        ('scan_ended', 0),
+    ]
+    assert sorted(heard[6:]) == [('files_written', 'written'), ('run_ended', 'completed')]
+    # A poll sees only where the run is when it reads, so it may miss a step.
+    assert set(steps_seen) <= {0, 1} and steps_seen == sorted(steps_seen)
+
+
+def test_listen_over_rest_hears_the_clamp_the_stage_and_its_runs_events_on_the_stream(served):
+    """The stream sends the clamp as an outcome, the stage's moves, and the run's events but its frames."""
+    client, folder = served('listen')
+    [job] = _jobs_of(client, 'start_single_scan')
+    events = [json.loads(line) for line in (folder / 'events.jsonl').read_text().splitlines()]
+    assert 'value_clamped' in [e['data']['reason'] for e in events if e['event'] == 'outcome']
+    assert {'X', 'Y'} <= {e['data']['axis'] for e in events if e['event'] == 'position'}
+    run_events = [
+        e['event']
+        for e in events
+        if isinstance(e['data'], dict) and (e['data'].get('run') or {}).get('job') == job['id']
+    ]
+    assert run_events[:4] == ['scan_started', 'step_started', 'step_started', 'scan_ended']
+    assert sorted(run_events[4:]) == ['files_written', 'run_ended']
 
 
 def test_refusals_and_faults_meets_one_refusal_of_each_cause():
@@ -621,3 +719,58 @@ def test_a_planted_unmarked_read_and_import_are_reported(live_roots):
         'planted:3  scope.wellplate_loader.get_plate_list  -> Lumascope.wellplate_loader',
     ):
         assert expected in reported, reported
+
+
+HELLO_POSTPROC = EXAMPLES_DIR / 'hello_postproc'
+TUTORIAL = REPO_ROOT / 'docs' / 'plugin-tutorial.md'
+
+
+def test_the_plugin_tutorials_files_are_the_shipped_hello_postproc():
+    """The tutorial shows the two files api_examples/hello_postproc ships, byte for byte, so neither drifts."""
+    import re
+
+    page = TUTORIAL.read_text(encoding='utf-8')
+    shown = {
+        'hello_postproc/__init__.py': re.search(
+            r'### `hello_postproc/__init__.py`\n\n```python\n(.*?)```\n', page, re.S
+        ).group(1),
+        'pyproject.toml': re.search(
+            r'A minimum `pyproject.toml` for the `hello_postproc` package above:\n\n```toml\n(.*?)```\n',
+            page,
+            re.S,
+        ).group(1),
+    }
+    differ = [
+        name
+        for name, text in shown.items()
+        if (HELLO_POSTPROC / name).read_text(encoding='utf-8') != text
+    ]
+    assert not differ, f'the tutorial and api_examples/hello_postproc differ in: {differ}'
+
+
+def test_the_hello_postproc_plugin_writes_its_summary_into_a_full_protocols_folder(tmp_path):
+    """The tutorial's plugin, loaded as LumaViewPro loads it, runs after a Full Protocol with no call of its own."""
+    import importlib.util
+    from unittest.mock import patch
+
+    from tests.test_composite_run_e2e import headless_settings, open_composite_session
+    from tests.test_the_session_hosts_the_plugins import _drain_lane, _EntryPoint, _run_protocol
+
+    package = HELLO_POSTPROC / 'hello_postproc' / '__init__.py'
+    spec = importlib.util.spec_from_file_location('hello_postproc', package)
+    plugin = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(plugin)
+    with open_composite_session(headless_settings(tmp_path)) as (session, runner):
+        with patch('importlib.metadata.entry_points', return_value=[_EntryPoint(plugin)]):
+            session.load_plugins()
+        assert 'hello_postproc' in session.plugins.post_processing.names(), (
+            session.plugin_health.not_loaded
+        )
+        run, _files = _run_protocol(runner, tmp_path)
+        _drain_lane(session)
+        run_dir = run.progress().run_dir
+
+    summary = (run_dir / 'hello_postproc' / 'summary.txt').read_text(encoding='utf-8')
+    tiffs = sorted(p.name for p in run_dir.glob('*.tif*'))
+    assert tiffs, f'the run saved no TIFF: {sorted(p.name for p in run_dir.iterdir())}'
+    assert f'tiff_count: {len(tiffs)}' in summary, summary

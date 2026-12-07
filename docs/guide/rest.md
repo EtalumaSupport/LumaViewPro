@@ -4,7 +4,8 @@ The API over HTTP: serving it, routes, handles, jobs, limits, the control sessio
 
 A server is LumaViewPro's, beside its window, or `python -m lumascope.rest`
 from its source ([Serving it](#serving-it)). `GET /api` answers
-the versions served. The OpenAPI 3.1 description of every route is at
+the versions served, and `GET /api/v1/app_version` the LumaViewPro version
+behind them. The OpenAPI 3.1 description of every route is at
 `/api/v1/openapi.json`, with an interactive reference at `/docs`, served
 whole by the server, so it works with no internet. Each route's
 description lists the refusals and faults its member declares, under the
@@ -164,7 +165,11 @@ is a session route (`POST /api/v1/show_channel`) and the hardware is under
 - **Every other call is `POST`**, its arguments a JSON object by parameter
   name; `null` is None, and a parameter left out takes its default. A member
   that returns an operation is a `POST` even when it changes nothing
-  (`last_run`). The parameter names are the member's, in its
+  (`last_run`), and so is a setter that takes a protocol's handle, which has
+  no read to share a URL with (`set_protocol_labware`,
+  `set_protocol_schedule`, `set_protocol_file_name_prefix`,
+  `set_step_autofocus`), and `scope.motion.set_precision_mode`, which has no
+  read. The parameter names are the member's, in its
   [reference](../api-reference.md) entry and its route's body in `/docs`:
   `move_to_well(well)` is `{"well": "B2"}`.
 - **A body carries only the keys its record names.** A key it does not name,
@@ -485,6 +490,14 @@ names as its `instance`, and each request is one line of
 ## A walkthrough
 
 A session over REST with `curl`: the status, a move and a light, a one-step run and its files, and the control session.
+
+**Before the first capture.** A new server refuses every saved still and
+every run until it knows which objective is mounted: a run is refused `409`,
+and a saved still answers `202` with a job that fails, its problem
+`'objective_not_confirmed'`, or `'slot_unassigned'` on a scope with a turret.
+The walkthrough confirms the objective before its run, and so must any
+client's first capture ([Before the first saved
+still](captures-and-files.md#saved-files)).
 
 Against a simulated server on a copy of `data/`, the `--source-path` form in
 [Serving it](#serving-it): the walkthrough confirms an objective and writes a

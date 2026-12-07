@@ -6,7 +6,7 @@ hold for itself: the installation's tiling grids. They are a property of
 the running INSTALLATION, not of any protocol, so the constructors hand
 every protocol the scope's one copy and callers never pass it by hand.
 
-The data folder is the scope's own, given at its construction; the
+The installation folder is the scope's own, given at its construction; the
 tiling grids and the labware catalog a loaded protocol is judged
 against both come from it, so a protocol is never built against another
 installation's files.

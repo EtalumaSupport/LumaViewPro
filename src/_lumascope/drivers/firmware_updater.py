@@ -54,6 +54,7 @@ import serial.tools.list_ports as list_ports
 
 from _lumascope.lib.lumascope_error import Fault, RefusalCause
 from _lumascope.drivers.exceptions import BoardNoReplyError, BoardPortFailedError, HardwareError
+from _lumascope.drivers.serial_backend import EL0940_LED_USB_ID, EL0940_MOTOR_USB_ID
 from _lumascope.drivers.serialboard import SerialBoard
 
 # Under LVP, never ``__name__``: a session's logging hangs the bundle on
@@ -147,8 +148,8 @@ ProgressCallback = Callable[[UpdateStage, str, float], None]
 BOARD_CONFIGS = {
     BoardType.LED: BoardConfig(
         board_type=BoardType.LED,
-        vid=0x0424,
-        pid=0x704C,
+        vid=EL0940_LED_USB_ID[0],
+        pid=EL0940_LED_USB_ID[1],
         label='LED',
         line_ending=b'\r\n',
         config_files=['cal.json'],
@@ -159,8 +160,8 @@ BOARD_CONFIGS = {
     ),
     BoardType.MOTOR: BoardConfig(
         board_type=BoardType.MOTOR,
-        vid=0x2E8A,
-        pid=0x0005,
+        vid=EL0940_MOTOR_USB_ID[0],
+        pid=EL0940_MOTOR_USB_ID[1],
         label='Motor',
         line_ending=b'\n',
         config_files=[

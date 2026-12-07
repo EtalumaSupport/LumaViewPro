@@ -356,23 +356,6 @@ class TestFX2CameraABCConformance:
 class TestFX2LEDProtocolConformance:
     """FX2LEDController must satisfy LEDBoardProtocol via duck typing."""
 
-    def test_all_protocol_methods_present(self):
-        required = [
-            'connect',
-            'disconnect',
-            'is_connected',
-            'led_on',
-            'led_off',
-            'leds_off',
-            'leds_enable',
-            'leds_disable',
-            'available_channels',
-            'read_led_current',
-            'takes_text_commands',
-        ]
-        for name in required:
-            assert hasattr(fx2driver.FX2LEDController, name), f'missing: {name}'
-
     def test_isinstance_check(self, fake_fx2_conn):
         led = fx2driver.FX2LEDController()
         assert isinstance(led, LEDBoardProtocol)
