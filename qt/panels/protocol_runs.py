@@ -226,20 +226,17 @@ class ProtocolRuns(QWidget):
 
             return _start_autofocus
 
-        # The run's own copy: the panel's protocol is the person's, and is
-        # not the run's to change.
+        # The run's own copy, taken at the press: the run starts on a worker,
+        # so it runs what was shown when pressed; the panel's protocol is the
+        # person's, and is not the run's to change.
         protocol = panel.protocol.copy_for_execution()
         events = self._events(trigger, protocol)
         start = runner.start_single_scan if trigger == 'scan' else runner.start_protocol
-        # The panel's protocol's file names the run; the copy has none.
-        shown = panel.protocol.file_path
-        sequence_name = '' if shown is None else shown.name
         enable_image_saving = not panel.saving_disabled
 
         def _start_run() -> None:
             self._started[trigger] = start(
                 protocol,
-                sequence_name=sequence_name,
                 enable_image_saving=enable_image_saving,
                 events=events,
             )

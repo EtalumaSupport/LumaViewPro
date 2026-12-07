@@ -154,7 +154,7 @@ def main() -> None:
         session.set_setting('zstack.step_size', 5.0)
         session.set_setting('zstack.position', 'center')
         session.set_channel_settings('BF', illumination_ma=5)
-        stacking = session.protocol_runner().start_zstack('BF', sequence_name='qt_pp_stack')
+        stacking = session.protocol_runner().start_zstack('BF')
         stacking.result(timeout=120)
         stacking.files.result(timeout=60)
         run_dir = stacking.progress().run_dir
