@@ -919,9 +919,9 @@ class IDSCamera(Camera):
     def _entries_of(self, node) -> tuple[str, ...]:
         return tuple(entry.SymbolicValue() for entry in node.AvailableEntries())
 
-    # Node types that hold no value, by what they are. Every other node is
-    # one of the value types (IntegerNode, FloatNode, BooleanNode,
-    # StringNode, EnumerationNode).
+    # Node types that hold no value, by what they are. Every other node but
+    # the port (``_read_node_in``) is one of the value types (IntegerNode,
+    # FloatNode, BooleanNode, StringNode, EnumerationNode).
     _NO_VALUE_TYPES = (
         (ids_peak.CommandNode, CameraNodeHasNoValue.COMMAND),
         (ids_peak.CategoryNode, CameraNodeHasNoValue.CATEGORY),
@@ -939,6 +939,11 @@ class IDSCamera(Camera):
             for node_type, kind in cls._NO_VALUE_TYPES:
                 if isinstance(node, node_type):
                     return kind
+            # The binding has a class for every GenICam node type but the
+            # port (ids_peak 1.17: no PortNode, no NodeType_Port), which it
+            # hands back as its base Node: DevicePort, StreamPort.
+            if type(node) is ids_peak.Node:
+                return CameraNodeHasNoValue.PORT
             if not node.IsReadable():
                 return CameraNodeHasNoValue.NOT_READABLE_NOW
             if isinstance(node, ids_peak.EnumerationNode):
@@ -981,7 +986,7 @@ class IDSCamera(Camera):
         The value is the driver's one node reader's (``_read_node_in``): an
         enumeration records its entries and its ``current`` entry, any other
         value node its ``value``, and a node that holds no value (a command,
-        a category, a register, or a value node not readable now) records
+        a category, a register, a port, or a value node not readable now) records
         ``holds_no_value`` with why, so a dump of a whole node map reads
         every node.
         """

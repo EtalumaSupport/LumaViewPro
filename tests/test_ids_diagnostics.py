@@ -568,6 +568,16 @@ class TestFeatureNodeProbe:
         info = cam._diag_probe_node(nodemap, 'AcquisitionControl')
         assert info == {'present': True, 'access': 'ReadOnly', 'holds_no_value': 'category'}
 
+    def test_probe_names_a_port_for_what_it_is(self):
+        # The binding hands a port back as its base Node (StreamPort,
+        # DevicePort): recorded as holding no value, never raised out of the
+        # probe, which would end camera P11's dump of the whole map.
+        cam = bare_ids_camera()
+        nodemap = _Nodemap(special={'StreamPort': ids_peak_stub.Node()})
+        info = cam._diag_probe_node(nodemap, 'StreamPort')
+        assert info['holds_no_value'] == 'port'
+        assert 'value' not in info
+
     def test_snapshot_feature_nodes_self_reports_stream_access_error(self):
         cam = bare_ids_camera()
         cam.remote_nodemap = _Nodemap(missing=('TestPattern',))
