@@ -42,7 +42,7 @@ from _lumascope.modules.api_surface import api, api_fields
 from _lumascope.modules.exceptions import RestServerNotStartedError
 from _lumascope.modules.scope_session import ScopeSession
 from _lumascope.rest.app import Closing, build_app
-from _lumascope.rest.served import Reach, judged
+from _lumascope.rest.served import Reach, judged, turned_on
 
 _log = logging.getLogger('LVP.rest')
 
@@ -377,17 +377,24 @@ def build_server(session: ScopeSession, *, shut_down: Callable[[], None]) -> Ser
     return Server(config, session, app.state.closing, shut_down=shut_down, sockets=[sock])
 
 
-def serve_beside(session: ScopeSession, *, shut_down: Callable[[], None]) -> Server:
-    """Serve *session*'s API on a thread of its own, beside a host's own main loop.
+def serve_beside(session: ScopeSession, *, shut_down: Callable[[], None]) -> Server | None:
+    """Serve *session*'s API on a thread of its own, beside a host's own main loop, when ``rest_api.enabled`` is true.
 
-    For a host that keeps the main thread -- the GUI. Built by
+    For a host that keeps the main thread -- the GUI. Only true serves
+    (``served.turned_on``); false serves nothing and answers None. Built by
     ``build_server``, so a failure is raised here, on the caller's thread,
     and nothing serves. The server closes through *shut_down*, the host's
     close of the session, when the host calls ``close()``.
 
+    Returns:
+        The server, serving; None when ``rest_api.enabled`` is false.
+
     Raises:
-        RestServerNotStartedError: As ``build_server`` raises it.
+        RestServerNotStartedError: ``rest_api.enabled`` is neither true nor
+            false; or as ``build_server`` raises it.
     """
+    if not turned_on(session.setting('rest_api')):
+        return None
     server = build_server(session, shut_down=shut_down)
     threading.Thread(target=server.run, name='rest-server', daemon=True).start()
     return server

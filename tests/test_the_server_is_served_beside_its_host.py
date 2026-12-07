@@ -1,11 +1,14 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
 """REST served beside a host that keeps its own main loop -- the GUI (``_lumascope.rest.server.serve_beside``).
 
-The port, the session's ``rest_api.port``, is bound on the host's thread,
-so a port already taken is one ``RestServerNotStartedError`` raised where
-the start is, and the host runs on without a server; otherwise the server
-serves the host's own session, on ``127.0.0.1``, on a thread of its own,
-and closes through the host's shutdown.
+Off unless turned on: only ``rest_api.enabled`` true serves; false serves
+nothing and answers None, and any other value is refused, so a mistyped
+switch is told rather than read as on or off. The port, the session's
+``rest_api.port``, is bound on the host's thread, so a port already taken
+is one ``RestServerNotStartedError`` raised where the start is, and the
+host runs on without a server; otherwise the server serves the host's own
+session, on ``127.0.0.1``, on a thread of its own, and closes through the
+host's shutdown.
 """
 
 from __future__ import annotations
@@ -31,12 +34,43 @@ def _free_port() -> int:
         return sock.getsockname()[1]
 
 
-def _session_on(tmp_path, port: int) -> ScopeSession:
+def _session_on(tmp_path, port: int, *, enabled: object = True) -> ScopeSession:
     live = tmp_path / 'live'
-    live.mkdir()
+    live.mkdir(exist_ok=True)
     settings = complete_settings(live_folder=str(live))
     settings['rest_api']['port'] = port
+    settings['rest_api']['enabled'] = enabled
     return ScopeSession.create(settings, simulate=True)
+
+
+def _never_shut_down() -> None:
+    raise AssertionError('a server that was not started closed the session')
+
+
+def test_only_true_serves_false_serves_nothing_and_any_other_value_is_refused(tmp_path):
+    """Each ``rest_api.enabled`` and what ``serve_beside`` does with it; nothing is bound unless it serves."""
+    wrong = []
+    for enabled in (False, 'true', 'false', None, 1, 0, ''):
+        port = _free_port()
+        session = _session_on(tmp_path, port, enabled=enabled)
+        threads_before = set(threading.enumerate())
+        try:
+            try:
+                answered = serve_beside(session, shut_down=_never_shut_down)
+            except RestServerNotStartedError as e:
+                if enabled is False or 'rest_api.enabled' not in str(e):
+                    wrong.append((enabled, 'refused', str(e)))
+            else:
+                if enabled is not False or answered is not None:
+                    wrong.append((enabled, 'answered', answered))
+            # The port is free: nothing listens on it.
+            with socket.create_server((HOST, port)):
+                pass
+            if not set(threading.enumerate()) <= threads_before:
+                wrong.append((enabled, 'a thread started'))
+        finally:
+            session.shutdown()
+    assert wrong == []
 
 
 @pytest.fixture

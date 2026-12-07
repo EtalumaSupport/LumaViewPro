@@ -483,6 +483,8 @@ class LumaViewProApp(TooltipMixin, App):
     _rest_server = None
     # Why the server was not started (``RestServerNotStartedError``), or None.
     _rest_refused = None
+    # True once the start found REST turned off, so nothing serves.
+    _rest_off = False
 
     # The fit's 1 Hz labware and XY-readout schedules, each the one handle
     # that stops it; the close stops both before the scope is torn down.
@@ -1584,36 +1586,34 @@ class LumaViewProApp(TooltipMixin, App):
             logger.warning(f'[LVP Main  ] Failed to suppress notifications on shutdown: {e}')
 
     def _start_the_rest_server(self) -> None:
-        """Serve the API beside the window, on its own session, unless ``rest_api.enabled`` is false.
+        """Serve the API beside the window, on its own session, when ``rest_api.enabled`` is true.
 
         On ``rest_api.address`` and ``rest_api.port`` (shipped this computer
         only), on a thread and loop of its own; ``python -m lumascope.rest`` is the
         headless way. Where it serves is logged, and shown in Advanced
-        Settings.
-        Only false leaves it off: any other value is the server's to judge,
-        so a mistyped one is reported rather than read as off.
+        Settings. Whether it serves is ``serve_beside``'s to decide.
         """
-        if ctx.session.setting('rest_api.enabled') is False:
-            return
         from _lumascope.modules.exceptions import RestServerNotStartedError
         from _lumascope.rest.server import serve_beside
 
         session = ctx.session
         try:
-            self._rest_server = serve_beside(
-                session, shut_down=lambda: self._shut_the_session_down(session)
-            )
+            server = serve_beside(session, shut_down=lambda: self._shut_the_session_down(session))
         except RestServerNotStartedError as refused:
             # Kept for the window's label; reported where the start's raise stops.
             self._rest_refused = refused
             raise
-        logger.info(f'[LVP Main  ] REST server serving {self._rest_server.reach}')
+        if server is None:
+            self._rest_off = True
+            return
+        self._rest_server = server
+        logger.info(f'[LVP Main  ] REST server serving {server.reach}')
 
     def rest_reach(self) -> str:
         """What the window shows of the REST server: where it serves and whom it admits, or that it does not serve."""
         if self._rest_server is not None:
             return f'Serving {self._rest_server.reach}'
-        if ctx.session.setting('rest_api.enabled') is False:
+        if self._rest_off:
             return 'Off'
         # Its start was refused, and reported then.
         if self._rest_refused is not None:
