@@ -266,9 +266,6 @@ class PostProcessingPanel(Panel):
             Section('Quick Enhance', 'QUICK_ENHANCE', enhance_page),
             Section('Object Analysis', 'OBJECT_ANALYSIS', analysis_page),
         ]
-        if not self.session.scope.capabilities.has_xy_stage:
-            # A stitch needs tiles, which need a stage: Kivy hides the section.
-            sections = [section for section in sections if section.log_item != 'STITCH']
         self.tools = LoggedSections('POST_PROCESSING_TOOL', sections)
         self.tools.setMinimumHeight(TOOLS_MIN_HEIGHT)
         # What a person works, greyed together while the session locks it.
