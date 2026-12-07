@@ -125,7 +125,7 @@ def ctx(gui_ctx, monkeypatch):
 
 def _stored(ctx):
     """The settings store's period and duration."""
-    return (ctx.settings['protocol']['period'], ctx.settings['protocol']['duration'])
+    return (ctx.settings['protocol']['period_min'], ctx.settings['protocol']['duration_h'])
 
 
 @pytest.fixture
@@ -311,9 +311,9 @@ class TestAClickAfterARefusedEdit:
 
 
 class TestTheStoredScheduleHasTwoWriters:
-    """The stored default is written by the user's file and by update_settings, nothing else."""
+    """The stored default is written by the user's file and by set_setting, nothing else."""
 
-    WRITE = re.compile(r"\[\s*['\"](period|duration)['\"]\s*\]\s*=(?!=)")
+    WRITE = re.compile(r"\[\s*['\"](period_min|duration_h)['\"]\s*\]\s*=(?!=)")
 
     def test_no_gui_or_module_writes_a_stored_period_or_duration(self):
         writers = []
@@ -327,11 +327,11 @@ class TestTheStoredScheduleHasTwoWriters:
         assert writers == []
 
     def test_the_instrument_sees_a_write(self):
-        assert self.WRITE.search("settings['protocol']['period'] = raw_period")
+        assert self.WRITE.search("settings['protocol']['period_min'] = raw_period")
 
     # A read of the stored schedule in the GUI is a second store for what the
     # fields show: they show the protocol's.
-    READ = re.compile(r"\[\s*['\"]protocol['\"]\s*\]\s*\[\s*['\"](period|duration)['\"]\s*\]")
+    READ = re.compile(r"\[\s*['\"]protocol['\"]\s*\]\s*\[\s*['\"](period_min|duration_h)['\"]\s*\]")
 
     def test_no_gui_code_reads_the_stored_period_or_duration(self):
         readers = []
@@ -342,7 +342,7 @@ class TestTheStoredScheduleHasTwoWriters:
         assert readers == []
 
     def test_the_instrument_sees_a_read(self):
-        assert self.READ.search("str(settings['protocol']['period'])")
+        assert self.READ.search("str(settings['protocol']['period_min'])")
 
 
 class TestEveryProtocolThePanelTakesIsShown:

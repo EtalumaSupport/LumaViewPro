@@ -79,7 +79,7 @@ def sim_session(tmp_path):
 
 class TestTheSettings:
     def test_a_written_numpy_scalar_is_stored_as_python(self, sim_session):
-        sim_session.update_settings('video.max_fps', np.int64(25))
+        sim_session.set_setting('video.max_fps', np.int64(25))
 
         stored = sim_session.setting('video.max_fps')
         assert (type(stored), stored) == (int, 25)

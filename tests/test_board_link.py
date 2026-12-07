@@ -7,6 +7,7 @@ and 1.29.0 behind an emulated port: what the link reads is what the firmware
 wrote.
 """
 
+import logging
 import re
 import time
 
@@ -22,6 +23,7 @@ from _lumascope.drivers.exceptions import (
 )
 from _lumascope.drivers.sim_wire.backend import El0940BuildSpec
 from _lumascope.drivers.sim_wire.port import EmulatedBoard
+from _lumascope.lib.log_helpers import VERBOSE
 from tests.wire_boards import WatchedPort
 
 # How long a reply may take before a test fails: a bound on a failure, never a
@@ -84,7 +86,9 @@ def test_a_line_is_read_as_one_of_the_four_kinds_or_as_none():
 
 
 # parametrize-justified: each runtime is its own binary, running its own build
-@pytest.fixture(params=[('led-field', '1.19.1'), ('motor', '1.29.0')], ids=['mp1.19.1', 'mp1.29.0'])
+@pytest.fixture(
+    params=[('led-field', '1.19.1'), ('led-factory', '1.29.0')], ids=['mp1.19.1', 'mp1.29.0']
+)
 def wired(request):
     """A board running one build of the tree, a port open to it, and the
     link on that port: (link, board, port, the runtime's version)."""
@@ -101,7 +105,7 @@ def test_a_reply_is_read_to_its_status_line(wired):
     reply = link.ask('INFO', timeout_s=_PATIENCE_S)
     assert reply.data == ('HEAP INFO REPL',)
     assert re.fullmatch(
-        r'board=(led|motor) fw=5\.0\.0 build=[0-9a-f]{8} proto=1 '
+        r'board=led fw=5\.0\.0 build=[0-9a-f]{8} proto=1 '
         rf'mp={re.escape(micropython)} uid=e661410353494d01 reset=power',
         reply.values,
     ), reply.values
@@ -203,3 +207,52 @@ def test_a_board_that_goes_away_is_a_failed_port(wired):
     board.unplug()
     with pytest.raises(BoardPortFailedError):
         link.ask('HEAP', timeout_s=_PATIENCE_S)
+
+
+@pytest.mark.firmware_tier
+def test_every_exchange_is_in_the_serial_trace_with_what_it_ended_in(wired, caplog):
+    """The trace is the record of what crossed the wire: a request the board
+    answered with its reply, at the trace's verbose level, and one that
+    raised with what it raised, at INFO, since a caller may catch it unlogged."""
+    link, _board, _port, _ = wired
+    with caplog.at_level(VERBOSE, logger='LVP.serial'):
+        link.ask('INFO', timeout_s=_PATIENCE_S)
+        with pytest.raises(BoardReportedError):
+            link.ask('ON', '5', timeout_s=_PATIENCE_S)
+
+    traced = [
+        (record.levelno, record.getMessage())
+        for record in caplog.records
+        if record.name == 'LVP.serial'
+    ]
+    assert [level for level, _ in traced] == [VERBOSE, logging.INFO]
+    answered, refused = (message for _, message in traced)
+    assert re.search(r"b'>INFO#\w\w\\n' -> 'board=led .*' \('HEAP INFO REPL',\) \(\d", answered)
+    assert re.search(r"b'>ON 5#\w\w\\n' -> BoardReportedError \(\d", refused), refused
+
+
+def test_only_a_5_0_boards_status_line_reads_as_this_languages():
+    """The field driver asks ``INFO`` its own way and tells whose board
+    answered by this: an ``OK`` stating ``board=`` or an ``ERR`` with one of
+    the language's codes, and no line a field firmware or a prompt writes."""
+    expected = {
+        'OK board=motor fw=5.0.0 build=b7c223bb proto=1 mp=1.29.0': True,
+        'OK board=led fw=5.0.0 proto=1 #k3\r': True,
+        'ERR UNKNOWN_CMD': True,
+        'ERR SAFETY no motorconfig2.json #k3': True,
+        'OK': False,
+        'OK free=182304 alloc=9120': False,
+        '+ CONFIG DRV HEAP HOME INFO MOVE PARAM POS REPL STOP': False,
+        'ERR': False,
+        'ERR NOT_A_CODE': False,
+        'ERROR: unknown command': False,
+        'EL-0940-03 Firmware: 2024-02-01': False,
+        'Etaluma Motor Controller Board EL-0940 Firmware: v3.0.9 2026-01-10': False,
+        'Traceback (most recent call last):': False,
+        '>>> ': False,
+        '': False,
+    }
+
+    read = {line: board_link.is_a_status_line_of_this_language(line) for line in expected}
+
+    assert read == expected

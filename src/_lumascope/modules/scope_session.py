@@ -108,6 +108,7 @@ from _lumascope.modules.lumascope_api import AxisPosition, TurretStatus
 from _lumascope.modules.lumascope_api.diagnostics import UsbIdentityBindings
 from _lumascope.modules.lumascope_api.imaging import SlowCameraStop
 from _lumascope.modules.lumascope_api._constants import (
+    SimulatorFirmware,
     SimulatorTier,
     refuse_inverted_gain_range,
     refuse_unless_turret_slot,
@@ -707,7 +708,7 @@ class _ReadOnlySettings(Mapping):
 
     A block or a list it hands out is a view too, so a write at any depth
     raises rather than reaching the store past
-    ``update_settings``, which refuses a value out of range, a path that is
+    ``set_setting``, which refuses a value out of range, a path that is
     no setting and a write while another holds the control session.
     ``copy.deepcopy`` of a view answers plain dicts and lists, for a caller
     that edits its own copy.
@@ -836,7 +837,7 @@ class ScopeSession:
         refuse_unless_composed(_composition, 'A ScopeSession')
         self._settings = settings
         # The lock lives with the store it guards. Readers on other threads
-        # take a snapshot; every write is update_settings' or a member's.
+        # take a snapshot; every write is set_setting's or a member's.
         self._settings_listeners: list = []
         self.settings_lock = SettingsLock(self._tell_settings_changed)
         # The plugins this session hosts, or None until its host asks for
@@ -1511,7 +1512,7 @@ class ScopeSession:
         events go only to its starter.
 
         A POST, not a read: it hands out a running call. A finished job a
-        client deleted answers 404 on its id.
+        client forgot is held again when this names it, so its id is read.
 
         Raises:
             Nothing.
@@ -2034,14 +2035,15 @@ class ScopeSession:
                 scope from (``load_user_settings`` reads the installation's).
                 The session holds its own copy: the dict stays the caller's,
                 unchanged, and a write into it afterwards changes no setting
-                (``update_settings`` does). The copy is completed from the
+                (``set_setting`` does). The copy is completed from the
                 shipped template as a stored file is, and every value in it
                 is held to the ranges a write is.
             source_path: The data folder the factory builds the scope on;
                 None (the default) is the installation's own folder.
             simulate: Build a simulated scope (the model from
                 ``settings['microscope']``, the motor board's tier from
-                ``settings['simulator_tier']``).
+                ``settings['simulator_tier']``, the firmware it runs there
+                from ``settings['simulator_firmware']``).
             warn_pre_release: Whether this construction fires the
                 pre-release FutureWarning -- the factory's own call and the
                 scope constructor's. A host that ships with the API passes
@@ -2112,10 +2114,11 @@ class ScopeSession:
                 auto-gain range in ``settings`` with its minimum gain above
                 its maximum (``argument`` names ``protocol.autogain``).
                 ``'needs_simulated_firmware'``, the record's ``unit_config``
-                for a scope whose motor board is not the simulated motor
-                firmware: the ``fast`` simulator tier (chosen, or run where
-                this machine has no MicroPython runtime, which the words
-                then say), or a model with no EL-0940 motor board;
+                for a scope whose motor board is not the simulated field
+                motor firmware: the ``fast`` simulator tier (chosen, or run
+                where this machine has no MicroPython runtime, which the
+                words then say), a model with no EL-0940 motor board, or
+                the ``simulator_firmware`` setting ``5.0``;
                 ``'missing_key'`` or ``'wrong_kind'``, a ``unit_config``
                 without the ``Microscope``, ``Axis Present`` or ``IniFiles``
                 the simulator boots it by, or one marking no axis present;
@@ -2183,7 +2186,7 @@ class ScopeSession:
         # so nothing below hedges for a key it lacks, and is held to the
         # writer's ranges as a write is. On a copy: the store is the
         # session's alone, so a write into the caller's dict reaches no
-        # setting past update_settings' checks.
+        # setting past set_setting's checks.
         root = get_source_root(source_path)
         template = settings_init.load_template(
             logger, settings_init.handed_installation_template(source_path)
@@ -2242,6 +2245,11 @@ class ScopeSession:
                 sim_drift=simulated.drift,
                 sim_camera_supports_high_conversion_gain=simulated.camera_supports_high_conversion_gain,
                 sim_unit_config=simulated.unit_config,
+                sim_firmware=(
+                    SimulatorFirmware(settings['simulator_firmware'])
+                    if simulate
+                    else SimulatorFirmware.FIELD
+                ),
                 sim_camera_usb_bindings=simulated.camera_usb_bindings,
                 sim_classic_running_lumaview_firmware=simulated.classic_running_lumaview_firmware,
                 sim_unidentified_usb_devices=simulated.unidentified_usb_devices,
@@ -4290,6 +4298,31 @@ class ScopeSession:
             z_reference=stack['z_reference'],
         )
 
+    @api
+    @property
+    def zstack_slice_count(self) -> int:
+        """How many slices the stored z-stack takes at each position: 0 when it takes none.
+
+        The count ``start_zstack``, ``apply_zstacking`` and a step added with
+        ``use_zstacking`` lay down from ``zstack.range`` and
+        ``zstack.step_size``: a slice at each end and one every step between.
+        0 while either is not greater than zero (the shipped stack), which
+        those members refuse as ``'zstack_not_configured'``.
+
+        Raises:
+            Nothing.
+        """
+        import _lumascope.modules.config_helpers as config_helpers
+        from _lumascope.modules.zstack_config import ZStackConfig
+
+        with self.settings_lock:
+            stack = config_helpers.get_zstack_params_from_settings(self._settings)
+        return ZStackConfig(
+            range=stack['range'],
+            step_size=stack['step_size'],
+            current_z_reference=stack['z_reference'],
+        ).number_of_steps()
+
     @api(in_process=True, admitted_by=(Admission.LANE_CALL, Admission.GUARDED_WRITE))
     @_guarded_write
     def go_to_step(self, protocol: 'Protocol', step_index: int) -> None:
@@ -5081,7 +5114,7 @@ class ScopeSession:
         """The live settings, read where they are, for the host's own reads.
 
         Read-only at every depth: a write into it raises, and every write
-        is ``update_settings``' or a Session member's. A caller that edits a
+        is ``set_setting``'s or a Session member's. A caller that edits a
         copy takes ``copy.deepcopy`` of it, a plain dict.
         """
         return _ReadOnlySettings(self._settings)
@@ -5121,7 +5154,7 @@ class ScopeSession:
         """A copy of one setting, named by its dotted path: ``'jpg_quality'``, ``'video.max_fps'``.
 
         Never a value part-way through a write; a copy, so changing it
-        changes no setting (``update_settings`` and the Session's members
+        changes no setting (``set_setting`` and the Session's members
         do). The value is the stored one, in the
         store's own shape: ``setting('stage_offset')`` is ``{'x': x_um, 'y': y_um}``
         in um.
@@ -5166,8 +5199,8 @@ class ScopeSession:
                 value = value[segment]
             return copy.deepcopy(value)
 
-    @api(admitted_by=(Admission.LANE_CALL, Admission.GUARDED_WRITE))
-    def update_settings(self, path: str, value: 'SettingValue') -> None:
+    @api(sets='setting', admitted_by=(Admission.LANE_CALL, Admission.GUARDED_WRITE))
+    def set_setting(self, path: str, value: 'SettingValue') -> None:
         """Write one setting, named by its dotted path: ``'video.max_fps'``, ``'zstack.range'``.
 
         The one write to the live settings for any caller, on any thread;
@@ -5203,8 +5236,8 @@ class ScopeSession:
                 only by the installation; ``'not_a_setting'``, it is not a
                 setting; ``'block'``, it names a block; ``'wrong_kind'``,
                 ``value`` is not the setting's kind; ``'out_of_range'``, it
-                is outside its range (a ``protocol.period`` or
-                ``protocol.duration`` no protocol can run among them).
+                is outside its range (a ``protocol.period_min`` or
+                ``protocol.duration_h`` no protocol can run among them).
                 Nothing is written.
             ConfigurationDefectError: ``'channels_unresolved'``, the write is
                 an auto-gain bound the shown channel's camera takes and this
@@ -5266,7 +5299,7 @@ class ScopeSession:
         preference = path in settings_paths.PREFERENCES
         with contextlib.nullcontext() if preference else a_guarded_write(self._activity_claim):
             if self._a_bound_the_shown_camera_takes(path):
-                self._refuse_during_a_home('update_settings')
+                self._refuse_during_a_home('set_setting')
                 if not self._an_activity_holds_the_scope() and self.scope.camera_connected:
                     self.scope.camera.hold_channel_writing(self._shown_channel, {path: value})
             with self.settings_lock:
@@ -5844,7 +5877,7 @@ class ScopeSession:
         """Put each of ``updates`` (dotted path to value) in the live settings, under one ``settings_lock`` hold.
 
         The scope's writer (``Lumascope.bind_settings``): the camera saves
-        the settings it changes through it, past ``update_settings``'
+        the settings it changes through it, past ``set_setting``'s
         refusal of the settings it owns.
         """
         with self.settings_lock:
@@ -5855,7 +5888,7 @@ class ScopeSession:
         """Under ``settings_lock``: put ``value`` at ``path`` in the live settings.
 
         The Session's own members write their settings through this,
-        past ``update_settings``' refusal of the settings they own. The
+        past ``set_setting``'s refusal of the settings they own. The
         value is stored as plain data (``python_values``): a closed set's
         member as its string, a numpy scalar as its number. Every write
         wakes the saver, which saves a window later, outside the lock.

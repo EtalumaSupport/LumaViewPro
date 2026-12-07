@@ -66,9 +66,9 @@ try:
     _common.ok('acceleration stored', s.settings_snapshot['motion']['acceleration_max_pct'] == 50)
 
     # --- pure settings-store rows ----------------------------------------
-    s.update_settings('video.max_fps', 25)
-    s.update_settings('video.max_duration_s', 120)
-    s.update_settings('video.timestamp_overlay', False)
+    s.set_setting('video.max_fps', 25)
+    s.set_setting('video.max_duration_s', 120)
+    s.set_setting('video.timestamp_overlay', False)
     back = s.settings_snapshot['video']
     _common.ok(
         'video limits took effect',
@@ -78,14 +78,14 @@ try:
     # out of range: the writer owns 0..200 / 1..3600
     for path, bad in (('video.max_fps', 9999), ('video.max_duration_s', 999999)):
         try:
-            s.update_settings(path, bad)
+            s.set_setting(path, bad)
             _common.ok(f'{path} {bad} refused by the API', False, 'stored')
         except SettingRefusedError as e:
             _common.ok(f'{path} {bad} refused by the API', True, f'{e.reason}: {e}')
 
     def refused(key, bad):
         try:
-            s.update_settings(key, bad)
+            s.set_setting(key, bad)
         except SettingRefusedError as e:
             return True, f'{e.reason}: {e}'
         return False, f'stored {s.settings_snapshot[key]!r} unchecked'
@@ -101,7 +101,7 @@ try:
         ('separate_folder_per_channel', True, 3, True),
         ('stimulation_enabled', False, 'sure', True),
     ):
-        s.update_settings(key, good)
+        s.set_setting(key, good)
         got = s.settings_snapshot[key]
         _common.ok(f'{key} took effect', got == good, f'stored {got!r}')
         was_refused, detail = refused(key, bad)
@@ -109,7 +109,7 @@ try:
             _common.ok(f'{key} bad value {bad!r} refused', was_refused, detail)
         else:
             _common.void(f'{key} bad value {bad!r} refused', was_refused, detail)
-        s.update_settings(key, good)
+        s.set_setting(key, good)
 
     # tiling overlap: is there a validator a script can reach?
     from _lumascope.modules.tiling_config import TilingGrids

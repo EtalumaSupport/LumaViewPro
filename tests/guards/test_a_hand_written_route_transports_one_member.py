@@ -78,6 +78,7 @@ _TRANSPORTS = {
     '_add_handle_routes.<locals>.forget': _SERVER,
     '_add_job_routes.<locals>.listing': _SERVER,
     '_add_job_routes.<locals>.read': _SERVER,
+    '_add_job_routes.<locals>.stop': _SERVER,
     '_add_job_routes.<locals>.delete': _SERVER,
 }
 

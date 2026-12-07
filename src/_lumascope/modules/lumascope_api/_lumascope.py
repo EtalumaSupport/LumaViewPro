@@ -13,7 +13,7 @@ import warnings
 from _lumascope.lvp_logger import logger
 
 # Import Lumascope Hardware files
-from _lumascope.modules.lumascope_api._constants import SimulatorTier
+from _lumascope.modules.lumascope_api._constants import SimulatorFirmware, SimulatorTier
 import _lumascope.modules.common_utils as common_utils
 import _lumascope.modules.image_mode as image_mode
 
@@ -58,6 +58,7 @@ from _lumascope.lib.lumascope_error import Fault
 # finds no 'sim' drivers and startup aborts.
 from _lumascope.drivers.ledboard import LEDBoard  # noqa: F401
 from _lumascope.drivers.motorboard import MotorBoard  # noqa: F401
+from _lumascope.drivers.el0940_motorboard import El0940MotorBoard  # noqa: F401
 from _lumascope.drivers.tmcm6110 import Tmcm6110Board
 from _lumascope.drivers.pyloncamera import PylonCamera  # noqa: F401
 from _lumascope.drivers.simulated_camera import SimulatedCamera  # noqa: F401
@@ -127,7 +128,7 @@ from _lumascope.modules.scope_capabilities import ScopeCapabilities
 from _lumascope.modules.activity_claim import ActivityClaim
 from _lumascope.modules.sequential_io_executor import IOTask, SequentialIOExecutor
 from collections.abc import Callable, Mapping
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Final
 
 if TYPE_CHECKING:
     import os
@@ -227,6 +228,14 @@ def _camera_timing(sim_tier: str) -> str:
     return 'realistic' if sim_tier == 'realistic' else 'fast'
 
 
+# The registered name of the production driver of each firmware a simulated
+# EL-0940 motor board runs.
+_SIMULATED_FIRMWARE_DRIVER: Final[dict[SimulatorFirmware, str]] = {
+    SimulatorFirmware.FIELD: 'rp2040',
+    SimulatorFirmware.V5_0: 'el0940',
+}
+
+
 def _wire_timing(sim_tier: str) -> str:
     """How the firmware emulator's motors move on a firmware-backed tier: at
     the bench-fitted ramp on the realistic tier, at once on the firmware tier."""
@@ -234,16 +243,17 @@ def _wire_timing(sim_tier: str) -> str:
 
 
 def _refuse_an_unbootable_unit_config(
-    unit_config: object, sim_tier: str, motor_board: MotorBoardFamily | None
+    unit_config: object, sim_tier: str, sim_firmware: str, motor_board: MotorBoardFamily | None
 ) -> None:
     """Refuse a unit's motorconfig.json the simulated motor firmware cannot
     boot, before anything is started.
 
-    Only the firmware runs one: the fast tier's board answers a fixed config,
-    and a model with no EL-0940 motor board has no firmware of Etaluma's to
-    boot it. The keys checked are the ones the simulator itself boots the
-    board by; the rest of the file is the firmware's and bring-up's to read,
-    as on a bench.
+    Only the field firmware runs one: the fast tier's board answers a fixed
+    config, a model with no EL-0940 motor board has no firmware of Etaluma's
+    to boot it, and a board on the 5.0 firmware reads a unit file that names
+    its Z module, which no motorconfig.json states. The keys checked are the
+    ones the simulator itself boots the board by; the rest of the file is the
+    firmware's and bring-up's to read, as on a bench.
 
     Raises:
         ArgumentRefusedError: ``'needs_simulated_firmware'``,
@@ -275,6 +285,13 @@ def _refuse_an_unbootable_unit_config(
             board += f'; this machine has no MicroPython runtime for the others ({missing})'
         raise ArgumentRefusedError(
             'needs_simulated_firmware', argument=argument, value=unit_config, board=board
+        )
+    if sim_firmware != SimulatorFirmware.FIELD:
+        raise ArgumentRefusedError(
+            'needs_simulated_firmware',
+            argument=argument,
+            value=unit_config,
+            board=f'the simulated motor board on the {sim_firmware} firmware',
         )
     # A mapping: the SimulatedScope record it comes from refused any other type.
     for key, kind, takes in (
@@ -729,6 +746,7 @@ class Lumascope:
         axes: frozenset[str],
         motor_board: MotorBoardFamily | None,
         sim_tier: str,
+        sim_firmware: str,
         motorconfig_defaults: dict,
         unit_config: Mapping[str, object] | None,
     ) -> tuple[MotorBoardProtocol, object | None]:
@@ -738,8 +756,8 @@ class Lumascope:
         otherwise, None for the null driver.
 
         A ``unit_config`` (refused before this on every board but the
-        firmware tiers' EL-0940) is booted in place of the model's own
-        board, so the board's name and axes are the unit's.
+        firmware tiers' EL-0940 on the field firmware) is booted in place of
+        the model's own board, so the board's name and axes are the unit's.
 
         ``axes`` and ``motor_board`` are the ones the catalog gives the
         model: a model that names no motor board has none, so it gets the
@@ -748,13 +766,18 @@ class Lumascope:
         no firmware of Etaluma's to run, so the board's model is the one
         simulation, as the FX2's is. The fast tier goes through the
         registry's simulator selection with those axes. The firmware tier
-        builds the production driver by name against the emulator: a model
+        runs the firmware ``sim_firmware`` names and builds that firmware's
+        production driver by name against the emulator: a model
         with axes whose emulator does not come up raises, because the
         registry's auto path would fall back to the null driver and a dead
         emulator would then look exactly like a manual scope.
         """
         if sim_tier not in SimulatorTier:
             raise ValueError(f'sim_tier {sim_tier!r} is not one of {", ".join(SimulatorTier)}')
+        if sim_firmware not in SimulatorFirmware:
+            raise ValueError(
+                f'sim_firmware {sim_firmware!r} is not one of {", ".join(SimulatorFirmware)}'
+            )
         if motor_board is None:
             logger.info(f'[SCOPE API ] Model {model} has no motor axes: no motor board')
             return NullMotionBoard(), None
@@ -794,16 +817,18 @@ class Lumascope:
 
         timing = _wire_timing(sim_tier)
         spec = (
-            MotorBoardSpec(model, axes, timing=timing)
+            MotorBoardSpec(model, axes, dialect=str(sim_firmware), timing=timing)
             if unit_config is None
             else MotorBoardSpec.for_unit(unit_config, timing=timing)
         )
         backend = SimWireBackend(spec)
         board = motor_registry.create(
-            'rp2040', backend=backend, motorconfig_defaults=motorconfig_defaults
+            _SIMULATED_FIRMWARE_DRIVER[SimulatorFirmware(sim_firmware)],
+            backend=backend,
+            motorconfig_defaults=motorconfig_defaults,
         )
         logger.info(
-            f'[SCOPE API ] Using the motor FIRMWARE in simulation '
+            f'[SCOPE API ] Using the {sim_firmware} motor FIRMWARE in simulation '
             f'(model={spec.model}, axes={"".join(sorted(spec.axes))}'
             f'{", a unit config" if unit_config is not None else ""})'
         )
@@ -880,6 +905,7 @@ class Lumascope:
         sim_drift: bool = False,
         sim_camera_supports_high_conversion_gain: bool = False,
         sim_unit_config: Mapping[str, object] | None = None,
+        sim_firmware: str = SimulatorFirmware.FIELD,
         sim_camera_usb_bindings: 'tuple[SimulatedUsbBinding, ...]' = (),
         sim_classic_running_lumaview_firmware: bool = False,
         sim_unidentified_usb_devices: int = 0,
@@ -989,6 +1015,13 @@ class Lumascope:
                 LED board and the camera. Only the simulated motor firmware
                 runs it, so it is refused on real hardware, on the
                 ``'fast'`` tier and on a model with no EL-0940 motor board.
+            sim_firmware: Which firmware the simulated EL-0940 motor board
+                runs on the ``'firmware'`` and ``'realistic'`` tiers:
+                ``'field'`` (default) is the firmware in the field, behind
+                the ``MotorBoard`` driver; ``'5.0'`` is the 5.0 firmware's
+                motor build, behind ``El0940MotorBoard``. The ``'fast'``
+                tier and a model with another motor board run no firmware
+                and do not read it. Refused on real hardware.
             sim_camera_usb_bindings: The drivers Windows has the simulated
                 FX2's USB identities on when it connects, so bring-up meets
                 a Classic on no driver, on another package, or on
@@ -1016,7 +1049,8 @@ class Lumascope:
                 is not the simulated camera, or with ``sim_camera_present``
                 False, a camera that is not there;
                 ``'needs_simulated_firmware'``, ``sim_unit_config`` for a
-                scope whose motor board is not the simulated motor firmware;
+                scope whose motor board is not the simulated field motor
+                firmware;
                 ``'missing_key'`` or ``'wrong_kind'``, a ``sim_unit_config``
                 without the ``Microscope``, ``Axis Present`` or ``IniFiles``
                 the simulator boots it by, or marking no axis present;
@@ -1044,6 +1078,7 @@ class Lumascope:
                 sim_camera_supports_high_conversion_gain,
             ),
             ('sim_unit_config', sim_unit_config, sim_unit_config is not None),
+            ('sim_firmware', sim_firmware, sim_firmware != SimulatorFirmware.FIELD),
             ('sim_camera_usb_bindings', sim_camera_usb_bindings, bool(sim_camera_usb_bindings)),
             (
                 'sim_classic_running_lumaview_firmware',
@@ -1100,7 +1135,9 @@ class Lumascope:
                             'needs_simulated_camera', argument=argument, value=value
                         )
             if sim_unit_config is not None:
-                _refuse_an_unbootable_unit_config(sim_unit_config, sim_tier, sim_motor_board)
+                _refuse_an_unbootable_unit_config(
+                    sim_unit_config, sim_tier, sim_firmware, sim_motor_board
+                )
             for argument, given in (
                 ('sim_camera_usb_bindings', bool(sim_camera_usb_bindings)),
                 ('sim_classic_running_lumaview_firmware', sim_classic_running_lumaview_firmware),
@@ -1156,7 +1193,13 @@ class Lumascope:
         if simulate:
             self._motion_driver: MotorBoardProtocol
             self._motion_driver, simulated_motor = self._build_simulated_motor_board(
-                model, sim_axes, sim_motor_board, sim_tier, motorconfig_defaults, sim_unit_config
+                model,
+                sim_axes,
+                sim_motor_board,
+                sim_tier,
+                sim_firmware,
+                motorconfig_defaults,
+                sim_unit_config,
             )
             # A simulated manual scope gets the null board and its record, as
             # the bench finds none: not detected, and not missing once the

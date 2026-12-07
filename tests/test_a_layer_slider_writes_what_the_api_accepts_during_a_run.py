@@ -8,7 +8,7 @@ began snaps back.
 
 Before, the illumination, gain and exposure slider handlers returned
 without writing whenever ``session.run_lockout`` held, a decision the GUI
-made where the API accepts the write: ``update_settings`` takes a layer's
+made where the API accepts the write: ``set_setting`` takes a layer's
 gain while a run holds the scope. The GUI now decides nothing there. What
 keeps a run's per-step display from writing is the guard every
 programmatic slider write sets, ``_initializing`` (``set_step_state``), and
@@ -39,7 +39,7 @@ _HANDLERS = (
 _STORED = {'illumination_ma': 50.0, 'gain_db': 1.0, 'exposure_ms': 10.0}
 
 
-def _panel(monkeypatch, *, initializing, update_settings=None):
+def _panel(monkeypatch, *, initializing, set_setting=None):
     writes = []
 
     def _stored(path, value):
@@ -56,7 +56,7 @@ def _panel(monkeypatch, *, initializing, update_settings=None):
             settings_lock=threading.Lock(),
             session=SimpleNamespace(
                 run_lockout=True,
-                set_channel_settings=as_channel_writes(update_settings or _stored),
+                set_channel_settings=as_channel_writes(set_setting or _stored),
             ),
             camera_executor=object(),
             io_executor=object(),
@@ -100,7 +100,7 @@ def test_a_refused_slider_write_shows_the_stored_value_again(monkeypatch, centre
     def _refuse(path, value):
         raise ControlSessionRefusedError('control_session_held', control_session='a client')
 
-    panel, _writes = _panel(monkeypatch, initializing=False, update_settings=_refuse)
+    panel, _writes = _panel(monkeypatch, initializing=False, set_setting=_refuse)
     import ui.channel_control as channel_control
     from _lumascope.modules.gui_request import run_reported
 

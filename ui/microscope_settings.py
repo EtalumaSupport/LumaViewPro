@@ -362,7 +362,7 @@ class MicroscopeSettings(BoxLayout, SettingControls):
         # The slider set from the store fires this too; that is not a pick.
         if quality != _app_ctx.ctx.settings['jpg_quality']:
             run_reported(
-                lambda: _app_ctx.ctx.update_settings('jpg_quality', quality),
+                lambda: _app_ctx.ctx.set_setting('jpg_quality', quality),
                 self.show_capture_settings,
                 'JPG_QUALITY',
             )

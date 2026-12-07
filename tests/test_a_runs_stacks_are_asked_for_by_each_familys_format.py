@@ -70,8 +70,8 @@ def test_each_family_is_stacked_by_its_own_format(tmp_path):
     with open_composite_session(headless_settings(tmp_path)) as (session, runner):
 
         def check(sequenced, recording_format, steps, stacked):
-            session.update_settings('image_output_format.sequenced', sequenced)
-            session.update_settings('video_recording_format', recording_format)
+            session.set_setting('image_output_format.sequenced', sequenced)
+            session.set_setting('video_recording_format', recording_format)
             parent = tmp_path / f'{sequenced.name}-{recording_format}-{len(steps)}'
             pending = runner.start_protocol(
                 protocol=_two_scans([make() for make in steps]),

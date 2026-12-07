@@ -16,10 +16,12 @@ member's own report, or the operation's ``progress()`` -- and ``error`` is
 the problem the call ended in. Reading a failed job is 200: the read
 succeeded. A run's job also names ``files``, the job of its operation's
 ``files``: the run's job ends as the run lets go of the scope, and its
-files' job once its images are on disk. ``DELETE`` on a running job is its
-operation's stop, which only asks; a call adopted as a job holds no
-operation and cannot be stopped there. A finished job is kept until a
-client forgets it, or until a new job finds it past the count or age bound.
+files' job once its images are on disk. ``POST /api/v1/jobs/<id>/stop`` is
+its operation's stop, which only asks, and answers the job whether or not
+it has ended; a call adopted as a job holds no operation and cannot be
+stopped there. ``DELETE`` only forgets, and only an ended job. A finished
+job is kept until a client forgets it, or until a new job finds it past
+the count or age bound; an operation named again is its job held again.
 
 A job's end is the registry's record, set by the thread that ends the job;
 an event loop is handed only the wake of a client waiting on it, which
@@ -122,8 +124,8 @@ class Job:
     """A call running on a thread of its own, and the answer it ends in; listed, with an id, once a client is told it is still running.
 
     Attributes:
-        operation: The running call a member handed back, whose stop a
-            ``DELETE`` asks; None for a call adopted as a job, which holds
+        operation: The running call a member handed back, whose stop the
+            job's stop asks; None for a call adopted as a job, which holds
             none.
     """
 
@@ -433,11 +435,15 @@ class JobRegistry:
         wire form; ``files``, for an operation with files, names their job
         in wire form. The same operation is the same job, however many times
         it is named, and from however many threads at once: a run's files
-        are named each time its job is read.
+        are named each time its job is read. A job a client forgot, or the
+        bounds let go, is held again when its operation is named again (the
+        last run's, read after it ended), so the id it answers can be read.
         """
         with self._lock:
             known = self._of_future.get(future)
-            if known is None:
+            if known is not None:
+                self._jobs.setdefault(known.id, known)
+            else:
                 job = Job(member, wall_time.now(), progress, future, files)
                 self._list_locked(job)
                 self._of_future[future] = job
@@ -496,50 +502,61 @@ class JobRegistry:
             )
         return job.operation
 
-    def delete(
-        self, job_id: str, *, as_a_write: Callable[[Callable[[], None]], None]
-    ) -> Job | None:
-        """Forget a finished job, or ask a running one's operation to stop.
+    def stop(self, job_id: str) -> Job:
+        """Ask the job's operation to stop; the job, whether or not it has ended.
 
-        Blocks while the stop is sent. Returns None when the job was
-        forgotten; the job, still held, when its stop was asked -- the
-        operation ends on its own, and once ended the job is forgotten by
-        the next ``delete``. A stop asked once its operation's work has
-        ended, or of an operation with no stop (a still), does nothing.
+        Blocks while the stop is sent. The operation ends on its own, as the
+        stop leaves it; a stop asked once its operation's work has ended, or
+        of an operation with no stop (a still), does nothing, and an ended
+        job is kept with its answer.
+
+        Raises:
+            ServerRefusedError: ``not_found``; ``not_stoppable`` (409), the
+                job is a call adopted as one, which holds no operation to
+                stop.
+            Exception: what the operation's stop raised -- a refusal of the
+                stop (a home on a board that cannot stop one).
+        """
+        job = self.get(job_id)
+        if job.operation is None:
+            raise ServerRefusedError(
+                'not_stoppable',
+                f'Job {job_id} is a call held as a job when it outlived its wait: it '
+                'holds no operation to stop.',
+            )
+        with calling(Caller.REST):
+            job.operation.stop()
+        return job
+
+    def delete(self, job_id: str, *, as_a_write: Callable[[Callable[[], None]], None]) -> None:
+        """Forget an ended job.
 
         Args:
             job_id: The job's id.
             as_a_write: Runs the forget as the server's writes run, so a
                 client outside a held control session cannot take another's
-                result; a stop is not a write and passes it by.
+                result.
 
         Raises:
-            ServerRefusedError: ``not_found``; ``not_cancelable`` (409), the
-                job is a call adopted as one, which holds no operation to
-                stop.
+            ServerRefusedError: ``not_found``; ``job_running`` (409), the job
+                has not ended: its stop is ``stop``, and it is forgotten once
+                it has ended.
             Exception: what ``as_a_write`` raised, the job kept -- a
-                ``ControlSessionRefusedError``; what the operation's stop
-                raised -- a refusal of the stop (a home on a board that
-                cannot stop one).
+                ``ControlSessionRefusedError``.
         """
         job = self.get(job_id)
-        if job.finished:
-
-            def forget() -> None:
-                with self._lock:
-                    self._jobs.pop(job_id, None)
-
-            as_a_write(forget)
-            return None
-        if job.operation is None:
+        if not job.finished:
             raise ServerRefusedError(
-                'not_cancelable',
-                f'Job {job_id} is a call held as a job when it outlived its wait: it '
-                'holds no operation to stop, and is forgotten once it has ended.',
+                'job_running',
+                f'Job {job_id} is running: stop it with POST /api/v1/jobs/{job_id}/stop, '
+                'and forget it once it has ended.',
             )
-        with calling(Caller.REST):
-            job.operation.stop()
-        return job
+
+        def forget() -> None:
+            with self._lock:
+                self._jobs.pop(job_id, None)
+
+        as_a_write(forget)
 
     def listing(self) -> list[dict[str, object]]:
         """Every job held, newest first."""

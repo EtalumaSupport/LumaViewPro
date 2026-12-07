@@ -13,7 +13,7 @@ whose one step, added at the live position, records video
 (``runner.start_single_scan``). Each is checked
 by its manifest: 600 frames selected and written, budget 600, none failed,
 ended ``frame_budget_filled``. The settings are written on the session in
-memory (``update_settings``, ``set_channel_settings``), never saved: the
+memory (``set_setting``, ``set_channel_settings``), never saved: the
 installation's current.json is left as it was, which ``hardware_session()``
 checks.
 
@@ -94,8 +94,8 @@ def _report_recording(name, manifest, waited_s):
 
 
 def _manual(session, layer, live):
-    session.update_settings('video.max_fps', float(_FPS))
-    session.update_settings('video.max_duration_s', float(_DURATION_S))
+    session.set_setting('video.max_fps', float(_FPS))
+    session.set_setting('video.max_duration_s', float(_DURATION_S))
     session.show_channel(layer)
     before = _manifests(live)
     started = time.monotonic()
@@ -116,7 +116,7 @@ def _video_step(session, runner, layer, live):
             session.set_channel_settings(other, acquire=None)
     session.set_channel_settings(layer, acquire=AcquireMode.VIDEO)
     # A step records at the one global limit, as a manual recording does.
-    session.update_settings('video.max_fps', float(_FPS))
+    session.set_setting('video.max_fps', float(_FPS))
     session.set_channel_settings(layer, video_duration_s=float(_DURATION_S))
     # One step at the live position, as the GUI's Add then Run One Scan.
     protocol = session.create_empty_protocol()

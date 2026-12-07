@@ -88,6 +88,6 @@ def test_an_exposure_under_the_floor_is_raised_to_it_before_a_fluorescence_arm(s
 
 def test_a_ceiling_under_its_class_floor_is_refused(sim_session):
     with pytest.raises(SettingRefusedError) as refused:
-        sim_session.update_settings('ag_ae_max_exposure_ms.fluorescence', 0.5)
+        sim_session.set_setting('ag_ae_max_exposure_ms.fluorescence', 0.5)
     assert refused.value.reason == 'out_of_range'
     assert refused.value.takes == 'at least 1.0'

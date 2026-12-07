@@ -13,31 +13,22 @@ goes back to what settings hold.
 
 from __future__ import annotations
 
-import threading
 from types import SimpleNamespace
 
 import pytest
 
-import _lumascope.modules.app_context as _app_ctx
 import ui.zstack as zstack_module
 from _lumascope.modules.exceptions import SettingRefusedError
 from _lumascope.modules.notification_center import notifications
 from ui.zstack import ZStack
-from tests.settings_fixtures import settings_writer
 
 
 @pytest.fixture
-def panel(monkeypatch):
-    settings = {'zstack': {'step_size': 5.0, 'range': 50.0, 'position': 'center'}}
-    monkeypatch.setattr(
-        _app_ctx,
-        'ctx',
-        SimpleNamespace(
-            settings=settings,
-            settings_lock=threading.Lock(),
-            update_settings=settings_writer(settings),
-        ),
-    )
+def panel(gui_ctx, monkeypatch):
+    gui_ctx.set_setting('zstack.step_size', 5.0)
+    gui_ctx.set_setting('zstack.range', 50.0)
+    gui_ctx.set_setting('zstack.position', 'center')
+    settings = gui_ctx.settings
     monkeypatch.setattr(zstack_module.gui_logger, 'text_input', lambda *a: None)
     zstack = ZStack.__new__(ZStack)
     zstack.ids = {

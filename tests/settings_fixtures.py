@@ -119,17 +119,17 @@ def complete_settings(**overrides) -> dict:
 
 
 def settings_writer(settings: dict):
-    """An ``update_settings(path, value)`` for a fake context holding ``settings``.
+    """An ``set_setting(path, value)`` for a fake context holding ``settings``.
 
     A GUI unit test stands a ``SimpleNamespace`` in for the context; the
-    widget under test now writes through ``ctx.update_settings``. This does
-    to ``settings`` what ``ScopeSession.update_settings`` does to the live
+    widget under test now writes through ``ctx.set_setting``. This does
+    to ``settings`` what ``ScopeSession.set_setting`` does to the live
     dict -- the same check against the shipped template, then the store --
     so a widget that writes a path the Session would refuse fails here too.
     """
     template = shipped_template()
 
-    def update_settings(path: str, value: object) -> None:
+    def set_setting(path: str, value: object) -> None:
         # As the Session's: a closed set's member is written as its plain string.
         value = python_values(value)
         settings_paths.check_write(template, path, value)
@@ -139,7 +139,7 @@ def settings_writer(settings: dict):
             holder = holder[block]
         holder[leaf] = value
 
-    return update_settings
+    return set_setting
 
 
 def channel_settings_writer(settings: dict):
@@ -170,8 +170,8 @@ def channel_settings_writer(settings: dict):
     return set_channel_settings
 
 
-def as_channel_writes(update_settings):
-    """A ``set_channel_settings(channel, **fields)`` for a fake context: each field one ``update_settings`` of its path.
+def as_channel_writes(set_setting):
+    """A ``set_channel_settings(channel, **fields)`` for a fake context: each field one ``set_setting`` of its path.
 
     The widget under test writes a channel's settings through
     ``ScopeSession.set_channel_settings``; this hands each field to the fake
@@ -184,7 +184,7 @@ def as_channel_writes(update_settings):
 
     def set_channel_settings(channel: str, **fields: object) -> None:
         for field, value in fields.items():
-            update_settings(f'{channel}.{keys[field]}', value)
+            set_setting(f'{channel}.{keys[field]}', value)
 
     return set_channel_settings
 

@@ -36,18 +36,22 @@
   show raw: set text(font: "DejaVu Sans Mono", size: 0.92em)
 
   set heading(numbering: "1.1")
-  show heading: set text(weight: "bold")
-  show heading.where(level: 1): it => {
-    pagebreak(weak: true)
-    block(above: 0pt, below: 1.2em, text(size: 17pt)[
-      #if it.numbering != none { counter(heading).display(); h(0.9em) }#it.body
-    ])
+  // Every heading's number hangs in the left margin, right-aligned, and its
+  // title starts at the text's left edge, wrapped lines too: the titles line
+  // up with the text they head, and the numbers stand out to the left.
+  let hang = 0.8in
+  let gap = 0.14in
+  let heading-sizes = (17pt, 12pt, 11.5pt)
+  let heading-space = ((0pt, 1.2em), (1.6em, 0.8em), (1.4em, 0.7em))
+  show heading: it => {
+    let i = calc.min(it.level, 3) - 1
+    let size = if it.level <= 3 { heading-sizes.at(i) } else { 10.5pt }
+    let number = if it.numbering != none { counter(heading).display() }
+    if it.level == 1 { pagebreak(weak: true) }
+    block(above: heading-space.at(i).at(0), below: heading-space.at(i).at(1), sticky: true,
+      pad(left: -hang, text(size: size, weight: "bold",
+        grid(columns: (hang - gap, gap, 1fr), align(right, number), [], it.body))))
   }
-  show heading.where(level: 2): it => block(above: 1.6em, below: 0.8em, text(size: 12pt)[
-    #if it.numbering != none { counter(heading).display(); h(0.9em) }#it.body
-  ])
-  show heading.where(level: 3): set text(size: 10.5pt)
-
   // Figures and tables numbered within their chapter (Figure 2.1); captions small and centred.
   set figure(numbering: n => numbering("1.1", counter(heading).get().first(), n))
   show figure.caption: it => text(size: 9pt)[#it.supplement #context it.counter.display(it.numbering): #it.body]
@@ -56,9 +60,17 @@
   set table(stroke: none, inset: (x: 8pt, y: 5pt))
 
   set page(paper: "us-letter", margin: (x: 1in, top: 1in, bottom: 1.1in),
-    footer: context text(size: 9pt, fill: grey)[
-      LumaViewPro #version Manual #h(1fr) #text(fill: black)[#counter(page).display()]
-    ])
+    // The footer names the chapter the page is in, for a reader leafing
+    // through the printed manual; before the first chapter, the manual.
+    footer: context {
+      let chapters = query(heading.where(level: 1, outlined: true)).filter(h => h.location().page() <= here().page())
+      let name = if chapters.len() == 0 { [LumaViewPro #version Manual] } else {
+        let c = chapters.last()
+        if c.numbering != none { numbering(c.numbering, ..counter(heading).at(c.location())); h(0.6em) }
+        c.body
+      }
+      text(size: 9pt, fill: grey)[#name #h(1fr) #text(fill: black)[#counter(page).display()]]
+    })
 
   cover(title, subtitle, version, date)
 

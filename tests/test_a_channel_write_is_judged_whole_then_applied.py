@@ -90,8 +90,8 @@ def _bf_led_ma(session):
 
 
 def _invert_the_gain_range(session):
-    session.update_settings('protocol.autogain.max_gain_db', 1.0)
-    session.update_settings('protocol.autogain.min_gain_db', 5.0)
+    session.set_setting('protocol.autogain.max_gain_db', 1.0)
+    session.set_setting('protocol.autogain.min_gain_db', 5.0)
 
 
 class TestALoadedLayerIsAppliedLikeAnyWrite:
@@ -259,8 +259,8 @@ class TestAWriteHeldBackByAnActivityIsAppliedAtItsEnd:
     ):
         # OP-67: the run's end relit the LED at its pre-run current.
         _lit_shown_bf(session, illumination_ma=37.0)
-        session.update_settings('zstack.range', 20.0)
-        session.update_settings('zstack.step_size', 10.0)
+        session.set_setting('zstack.range', 20.0)
+        session.set_setting('zstack.step_size', 10.0)
         entered, release = threading.Event(), threading.Event()
         driver = session.scope._motion_driver
         real = driver.move_abs_pos
@@ -321,7 +321,7 @@ def test_an_auto_gain_bound_the_shown_camera_takes_during_a_home_is_refused(sess
     try:
         assert held.entered.wait(HOME_S)
         with pytest.raises(HardwareCommandRefusedError) as refused:
-            session.update_settings('protocol.autogain.max_gain_db', before - 1.0)
+            session.set_setting('protocol.autogain.max_gain_db', before - 1.0)
         assert refused.value.reason == 'exclusive_activity_running'
     finally:
         held.release.set()
@@ -396,7 +396,7 @@ class TestAValueTheCameraRefusesIsNotStored:
         session.scope.simulation.refuse_camera_write('auto_gain', 'raise')
 
         with pytest.raises(CameraSettingRejected):
-            session.update_settings(
+            session.set_setting(
                 'protocol.autogain.max_gain_db',
                 session.setting('protocol.autogain.max_gain_db') - 1.0,
             )

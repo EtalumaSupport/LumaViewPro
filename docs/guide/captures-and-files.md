@@ -133,7 +133,7 @@ print(finished.files)   # the frames or the MP4, then the manifest, then any hyp
 ```
 
 Over REST: `POST /api/v1/manual_recording/start`, answered `202` with its job.
-`DELETE /api/v1/jobs/<id>` stops it, as `stop()` does, and the job's `result`
+`POST /api/v1/jobs/<id>/stop` stops it, as `stop()` does, and the job's `result`
 is the `RecordingFinished` ([Jobs](rest.md#jobs)).
 
 A bare image carries no record. A file with the instrument's record in it is

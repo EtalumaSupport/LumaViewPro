@@ -341,9 +341,10 @@ class SimulatedScope:
             and turret positions, and the channels bring-up resolves for
             it (an OEM unit's own name has the stock optics module's,
             unless the config carries a ``Channels`` block). Only the
-            simulated motor firmware runs it: the ``firmware`` and
+            simulated field motor firmware runs it: the ``firmware`` and
             ``realistic`` simulator tiers, on a model with an EL-0940 motor
-            board. None boots the model's own board.
+            board, with the ``simulator_firmware`` setting ``field``. None
+            boots the model's own board.
         camera_usb_bindings: The drivers Windows has the simulated FX2's
             USB identities on at bring-up (``bind_camera_usb_driver``), so
             bring-up meets a Classic on no driver, on another package, or

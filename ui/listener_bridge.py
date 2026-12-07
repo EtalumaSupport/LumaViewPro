@@ -161,12 +161,13 @@ SHOWN_SETTINGS: tuple[tuple[str, Callable[[object, str], None]], ...] = (
 NOT_SHOWN: frozenset[str] = frozenset(
     {
         'simulator_tier',
+        'simulator_firmware',
         'stage_offset',
         'live_folder',
         'bookmark',
         'channel_defaults',
-        'protocol.period',
-        'protocol.duration',
+        'protocol.period_min',
+        'protocol.duration_h',
         'protocol.filepath',
         'protocol.autogain',
         'logging',

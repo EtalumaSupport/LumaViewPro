@@ -174,8 +174,17 @@ def _untyped(described: dict, events: dict) -> list[str]:
         for method, operation in operations.items():
             for status in ('200', '202'):
                 response = operation['responses'].get(status, {})
-                if 'application/json' in response.get('content', {}):
-                    walk(_json(response), f'{method.upper()} {path} {status}')
+                if 'application/json' not in response.get('content', {}):
+                    continue
+                answer = _json(response)
+                # A setting's PUT answers what its read does: one place,
+                # counted at the GET (each carries a title of its own).
+                read = operations.get('get', {}).get('responses', {}).get(status, {})
+                if method == 'put' and 'application/json' in read.get('content', {}):
+                    untitled = {k: v for k, v in answer.items() if k != 'title'}
+                    if {k: v for k, v in _json(read).items() if k != 'title'} == untitled:
+                        continue
+                walk(answer, f'{method.upper()} {path} {status}')
     for model in events.values():
         walk({'$ref': f'#/components/schemas/{model.__name__}'}, model.__name__)
     return found
@@ -199,14 +208,16 @@ def test_every_member_route_declares_its_answer_and_its_job(built):
             wrong.append(f'{_url(route)}: 200 is {{}}')
             continue
         top = answer.get('anyOf', [answer])
+        # A setter's PUT answers its read, not what the setter returns.
+        returns = (route.sets or route.member).returns
         said_nothing = [
             a
-            for a in route.member.returns
+            for a in returns
             if a.form in (wire_encoding.ARRAY, wire_encoding.OBJECT) and not (a.items or a.parts)
         ]
         bare = [s for s in top if _bare(s)]
         if len(bare) != len(said_nothing):
-            wrong.append(f'{_url(route)}: 200 {json.dumps(answer)} for {route.member.returns}')
+            wrong.append(f'{_url(route)}: 200 {json.dumps(answer)} for {returns}')
         # Any other call is the job of a call that outlived its wait.
         if _json(responses['202']) != {'$ref': '#/components/schemas/Job'}:
             wrong.append(f'{_url(route)}: 202 is not the job')

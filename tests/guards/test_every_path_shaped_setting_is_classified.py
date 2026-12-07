@@ -1,7 +1,7 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
 """Every setting that names a file, a folder, a port, a host or a key is classified.
 
-``update_settings`` is the one settings write for every caller, a REST
+``set_setting`` is the one settings write for every caller, a REST
 caller included. A setting that names where the scope reads or writes, or
 how it is reached, either changes through its own Session member, which
 checks it, or is read only from the installation's settings file; stored

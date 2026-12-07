@@ -70,7 +70,7 @@ def held(session, monkeypatch, centre_posts):
             session=session,
             settings=session.settings,
             scope=session.scope,
-            update_settings=session.update_settings,
+            set_setting=session.set_setting,
             initializing=False,
             camera_executor=None,
             stage=SimpleNamespace(full_redraw=lambda: redrawn.append('stage')),

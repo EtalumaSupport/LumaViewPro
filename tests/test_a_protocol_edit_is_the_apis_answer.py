@@ -319,7 +319,7 @@ class TestLoad:
         fn = find_def('ui/protocol_settings.py', '_adopt_protocol', class_name='ProtocolSettings')
         src = ast.unparse(fn)
 
-        for write in ('session.', 'set_protocol_filepath', 'select_labware(', 'update_settings'):
+        for write in ('session.', 'set_protocol_filepath', 'select_labware(', 'set_setting'):
             assert write not in src, f'the adoption calls {write!r}'
 
 

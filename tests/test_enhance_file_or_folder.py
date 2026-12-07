@@ -144,9 +144,9 @@ def test_an_enhance_runs_its_steps_as_the_stored_switches_say(tmp_path):
         complete_settings(live_folder=str(tmp_path / 'live')), simulate=True
     )
     try:
-        session.update_settings('quick_enhance.sharpen_enabled', False)
+        session.set_setting('quick_enhance.sharpen_enabled', False)
         with pytest.raises(SettingRefusedError) as caught:
-            session.update_settings('quick_enhance.denoise_enabled', 'yes')
+            session.set_setting('quick_enhance.denoise_enabled', 'yes')
         made = session.post_processing.enhance(source).created[0]
     finally:
         session.shutdown()

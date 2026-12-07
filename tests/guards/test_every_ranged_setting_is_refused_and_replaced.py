@@ -2,7 +2,7 @@
 """Every range the writer holds is refused at the write and replaced at the load.
 
 ``settings_paths._RANGES`` is the one place a setting's range lives. Its two
-halves are a write through ``ScopeSession.update_settings``, which refuses a
+halves are a write through ``ScopeSession.set_setting``, which refuses a
 value outside the range with ``SettingRefusedError`` (``out_of_range``;
 ``not_offered`` for a setting that holds a closed set; ``wrong_kind`` for a
 fraction where a whole number is held) and writes nothing, and the load, which replaces a stored value outside it with
@@ -37,12 +37,13 @@ TEMPLATE = REPO_ROOT / 'data' / 'settings.json'
 _OUT_OF_RANGE = {
     'binning.size': '2x4',
     'simulator_tier': 'warp',
+    'simulator_firmware': '6.0',
     'zstack.position': 'Current Position at Middle',
     'image_mode': '16bit',
     'logging.default.level': 'loud',
     'motion.acceleration_max_pct': 500,
-    'protocol.period': 0.001,
-    'protocol.duration': -1,
+    'protocol.period_min': 0.001,
+    'protocol.duration_h': -1,
     'tiling_overlap_percent': 75.0,
     'image_output_format.live': 'BMP',
     'image_output_format.sequenced': 'BMP',
@@ -82,6 +83,7 @@ _CLOSED_SETS = frozenset(
     {
         'zstack.position',
         'simulator_tier',
+        'simulator_firmware',
         'logging.default.level',
         'image_output_format.live',
         'image_output_format.sequenced',
@@ -126,18 +128,18 @@ def test_a_write_outside_the_range_is_refused_and_nothing_is_written(session):
             # first, as the host's when no wire carries the member; its range
             # is the load's half only.
             with pytest.raises(SettingRefusedError) as refused:
-                session.update_settings(path, value)
+                session.set_setting(path, value)
             writer = getattr(_owner_of(member), member.name)
             assert refused.value.reason == ('has_member' if mark_of(writer) == API else 'host_only')
         elif settings_paths.is_installation_only(path):
             # No write reaches it at all; its range is the load's half and a
             # handed dict's.
             with pytest.raises(SettingRefusedError) as refused:
-                session.update_settings(path, value)
+                session.set_setting(path, value)
             assert refused.value.reason == 'installation_only'
         else:
             with pytest.raises(SettingRefusedError) as refused:
-                session.update_settings(path, value)
+                session.set_setting(path, value)
             if path in _CLOSED_SETS:
                 expected = 'not_offered'
             elif _A_FRACTION.get(path) == value:

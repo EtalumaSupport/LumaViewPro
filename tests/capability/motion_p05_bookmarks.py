@@ -86,11 +86,11 @@ def body(s):
 
     # 6. the bookmark is not a plain setting: the writer names its members
     try:
-        s.update_settings('bookmark.x', 1.0)
-        check('update_settings refuses the bookmark, naming its member', False, 'written')
+        s.set_setting('bookmark.x', 1.0)
+        check('set_setting refuses the bookmark, naming its member', False, 'written')
     except SettingRefusedError as e:
         check(
-            'update_settings refuses the bookmark, naming its member',
+            'set_setting refuses the bookmark, naming its member',
             e.member == 'save_bookmark',
             str(e),
         )

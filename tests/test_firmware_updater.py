@@ -34,7 +34,7 @@ from _lumascope.drivers.firmware_updater import (
 )
 from _lumascope.drivers.exceptions import BoardReportedError
 from _lumascope.drivers.serialboard import SerialBoard
-from _lumascope.drivers.sim_wire.backend import MotorBoardSpec, SimWireBackend
+from _lumascope.drivers.sim_wire.backend import MOTOR_DEVICE, MotorBoardSpec, SimWireBackend
 
 
 def _motor_bus(dialect='field'):
@@ -206,13 +206,20 @@ class TestSendFwupdateCommand:
         _send_fwupdate_command(board, cfg)
 
         assert not board.is_connected()
-        # The board's firmware has stopped: a fresh connect reads no version.
-        after = SerialBoard(vid=cfg.vid, pid=cfg.pid, label='[FW-Motor]', backend=backend)
-        after.connect()
+        # The board's firmware has stopped: its port answers a command as
+        # MicroPython's prompt does, which is where the simulator leaves a
+        # board that has gone to its bootloader. Read on the port itself: a
+        # driver's connect resets a board at its prompt.
+        port = backend.open(port=MOTOR_DEVICE, timeout=0.1)
         try:
-            assert after.firmware_version is None
+            port.write(b'INFO\n')
+            answered = bytearray()
+            ends = time.monotonic() + 10.0
+            while b'NameError' not in answered:
+                assert time.monotonic() < ends, f'the board answered {bytes(answered)!r}'
+                answered.extend(port.read(4096))
         finally:
-            after.disconnect()
+            port.close()
 
     def test_led_sends_fwupdate(self):
         """LED board: exchange_command('FWUPDATE') is called."""

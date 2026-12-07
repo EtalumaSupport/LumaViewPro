@@ -287,7 +287,7 @@ def test_the_composite_the_button_started_is_shown_once_merged(homed, gui_ctx):
             (image, bits, held_s, label)
         ),
     )
-    gui_ctx.session.update_settings('capture_shown_s', 3)
+    gui_ctx.session.set_setting('capture_shown_s', 3)
     starter = _Starter()
 
     _click(starter)

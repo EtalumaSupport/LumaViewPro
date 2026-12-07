@@ -320,6 +320,15 @@ RENAMED = [
         'still',
         {'accept_dark': True, 'measure_saturation': True},
     ),
+    # The one write of a setting is a PUT on its read's URL, and the old
+    # update_settings path is gone.
+    (
+        'PUT',
+        'update_settings',
+        {'path': 'jpg_quality', 'value': 80},
+        'setting',
+        {'path': 'jpg_quality', 'value': 80},
+    ),
 ]
 
 # (route, its query, the keys from the answer's top to the record, old

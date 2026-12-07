@@ -6,8 +6,8 @@ The fold must run before the settings.json default-merge: the merge only
 adds missing keys, so without the fold an install carrying a configured
 manual_video.max_fps would get the shipped video.max_fps = 0 merged in
 and silently lose its cap. These tests pin the carry, the no-clobber
-rule, the no-op paths, and a stored duration cap reaching its new name
-through the whole load.
+rule, the no-op paths, and a stored duration cap, period and duration
+reaching their unit-suffixed names through the whole load.
 """
 
 import json
@@ -74,3 +74,26 @@ def test_a_stored_duration_cap_loads_under_its_unit_suffixed_name(tmp_path, edit
 
     assert settings['video']['max_duration_s'] == 120
     assert 'max_duration_seconds' not in settings['video']
+
+
+def test_a_stored_period_and_duration_load_under_their_unit_suffixed_names(tmp_path):
+    # A file an older build wrote holds protocol.period in minutes and
+    # protocol.duration in hours. Renamed before the default merge, each keeps
+    # its number: the shipped 20 and 48 are not merged in beside it, and the
+    # old names are not kept.
+    data_dir = tmp_path / 'data'
+    data_dir.mkdir()
+    shutil.copy(TEMPLATE, data_dir / 'settings.json')
+    current = json.loads(TEMPLATE.read_text())
+    protocol = current['protocol']
+    protocol.pop('period_min', None)
+    protocol.pop('duration_h', None)
+    protocol.update(period=600, duration=2)
+    (data_dir / 'current.json').write_text(json.dumps(current))
+
+    settings, _rejected = settings_init.prepare_settings(
+        logging.getLogger(__name__), str(tmp_path), fall_back_to_template=False
+    )
+
+    assert (settings['protocol']['period_min'], settings['protocol']['duration_h']) == (600, 2)
+    assert {'period', 'duration'}.isdisjoint(settings['protocol'])

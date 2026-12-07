@@ -149,6 +149,9 @@ is a session route (`POST /api/v1/show_channel`) and the hardware is under
 - **A setting is `PUT` on its read's URL**, with the setter's arguments as a
   JSON object; the answer is the read after the write, the value the scope took
   (`PUT /api/v1/scope/camera/binning` with `{"size": 2}` answers `2`). A
+  setting with no member of its own is written by its path
+  (`PUT /api/v1/setting` with `{"path": "video.max_fps", "value": 30}` answers
+  `30`, as `GET /api/v1/setting?path=video.max_fps` then does). A
   setting kept per channel takes the channel in the body and the query
   (`PUT /api/v1/channel_settings` with `{"channel": "BF", "acquire": "image"}`,
   then `GET /api/v1/channel_settings?channel=BF`). There a key left out is a
@@ -258,12 +261,16 @@ the run's images, its `result` the run's `RunFiles`
 `'files_writing'` until it ends. `GET /api/v1/jobs` lists every job held,
 newest first.
 
-`DELETE /api/v1/jobs/<id>` stops a running operation (`202`, the job) or
-forgets a finished job (`204`). A stop passes any control session. A forget is
-a write: under another's control session it is refused, and the job is kept.
-A still has no stop, and its job ends as it would have. A call that became a
-job only because it ran past its wait has no operation to stop: deleting it
-while it runs is refused `409` (`'not_cancelable'`). How many jobs are kept, how many calls run at once, and
+`POST /api/v1/jobs/<id>/stop` stops a job's operation and answers the job
+(`202`), whether or not it has ended: a stop that lands just after the run
+ended answers the ended job, its result kept. A stop passes any control
+session. A still has no stop, and its job ends as it would have. A call that
+became a job only because it ran past its wait has no operation to stop: its
+stop is refused `409` (`'not_stoppable'`). `DELETE /api/v1/jobs/<id>` forgets
+an ended job (`204`) and refuses a running one, `409` (`'job_running'`). A
+forget is a write: under another's control session it is refused, and the job
+is kept. A job forgotten is held again when a call names its operation again,
+`POST /api/v1/last_run` among them. How many jobs are kept, how many calls run at once, and
 how large and how slow a body may be are [Limits](#limits). Take a job's id from the answer that made it, never count it: every call held
 as a job takes the next id.
 
@@ -349,7 +356,7 @@ refusal's. Every reason and its status is in the reference's
 
 | Status | Means |
 |---|---|
-| `409` | A refusal the scope's state gave: the same request may succeed later. Also a move or home a stop ended (`kind` `notice`), and `'not_cancelable'`. |
+| `409` | A refusal the scope's state gave: the same request may succeed later. Also a move or home a stop ended (`kind` `notice`), `'not_stoppable'` and `'job_running'`. |
 | `422` | A refusal of the request as sent: change it. Also `'invalid_request'`, `'handle_shared'` and `'idempotency_key_reused'`. |
 | `403` | `'client_not_allowed'`: a client [`allowed_clients`](#serving-another-computer) does not list; its connection is closed. `'foreign_origin'`: a page from another site sent it ([Serving it](#serving-it)). |
 | `421` | `'wrong_host'`: a request addressed to another server than this one's address and port ([Serving it](#serving-it)). |
@@ -387,7 +394,7 @@ match a `job_ended` by its `id`. Every notice, and every outcome nobody asked
 for, is an `outcome` event (a model set for the next start among them). A
 refusal or fault that answered a call is not, its asker having had it, and
 neither is a notice that ended a REST client's job (a move stopped by its
-`DELETE /api/v1/jobs/<id>`, `'stopped'`): it reaches the stream as that job's
+`POST /api/v1/jobs/<id>/stop`, `'stopped'`): it reaches the stream as that job's
 `job_ended`, its error.
 
 A client that reconnects with `Last-Event-ID` is sent what it missed. When the

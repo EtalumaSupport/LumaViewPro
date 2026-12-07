@@ -35,7 +35,7 @@ def test_every_member_a_settings_refusal_names_is_published(sim_session):
         path = owned.replace('*', 'BF')
         for door, ask, args in (
             ('setting', sim_session.setting, (path,)),
-            ('update_settings', sim_session.update_settings, (path, 0)),
+            ('set_setting', sim_session.set_setting, (path, 0)),
         ):
             try:
                 ask(*args)
@@ -46,5 +46,5 @@ def test_every_member_a_settings_refusal_names_is_published(sim_session):
     unpublished = {where: member for where, member in named.items() if not _published(member)}
 
     # The instrument reports presence: the owned settings' members are named.
-    assert named["update_settings('binning'): has_member"] == 'scope.camera.set_binning'
+    assert named["set_setting('binning'): has_member"] == 'scope.camera.set_binning'
     assert not unpublished, f'a refusal names a member the API does not publish: {unpublished}'

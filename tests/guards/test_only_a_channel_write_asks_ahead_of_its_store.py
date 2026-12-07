@@ -7,7 +7,7 @@ caller that did not then store them would leave the record naming a channel
 at values it never had: a still of that channel would be taken, and named,
 at settings nobody stored. So its only callers are the two writes that store
 what they asked for once it returns, ``ScopeSession._write_channels`` and
-``ScopeSession.update_settings``. Every reference counts, a call, an alias, a
+``ScopeSession.set_setting``. Every reference counts, a call, an alias, a
 lambda or a ``functools.partial`` argument, under the outermost member it sits
 in. Not seen: a ``getattr`` by string, and the engineering plugin, which runs
 in process from the Firmware repo.
@@ -20,7 +20,7 @@ import ast
 from tests.ast_seams import REPO_ROOT, tracked_files
 
 _MEMBER = 'hold_channel_writing'
-_CALLERS = frozenset({'ScopeSession._write_channels', 'ScopeSession.update_settings'})
+_CALLERS = frozenset({'ScopeSession._write_channels', 'ScopeSession.set_setting'})
 _DEFS = (ast.FunctionDef, ast.AsyncFunctionDef)
 
 

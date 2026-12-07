@@ -21,7 +21,7 @@ try:
     from _lumascope.modules import config_helpers
 
     lay = LED0
-    s.update_settings('stimulation_enabled', True)
+    s.set_setting('stimulation_enabled', True)
     s.set_channel_settings(lay, acquire='image')
     s.set_channel_settings(lay, stim_enabled=True)  # the GUI forbids this pair
     s.set_channel_settings(LED1, acquire='image')

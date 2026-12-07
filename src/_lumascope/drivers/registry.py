@@ -186,10 +186,12 @@ class DriverFallback:
         cause: ``'not_detected'`` (every driver reported found=False),
             ``'port_in_use'`` (a port was found but could not be opened),
             ``'not_responding'`` (the port opened and the board answered
-            nothing), ``'connect_failed'`` (a driver raised), or
+            nothing), ``'connect_failed'`` (a driver raised, or every driver
+            that met a working board passed it on as another driver's), or
             ``'no_driver'`` (no real driver is registered for this kind).
         tried: The driver classes that were tried, by name.
         detail: The last error's type and message when a driver raised;
+            each driver and the board it passed on when none took it;
             empty otherwise.
         declined: Each driver that did not load on this installation, at
             import or when it was tried.
@@ -262,9 +264,13 @@ class DriverRegistry:
     def _liveness_failure(instance: Any) -> tuple[str, str] | None:
         """Why a constructed driver is not a live one, or None when it is.
 
-        Three ways a constructor returns without a working board, each a
+        Four ways a constructor returns without a board of its own, each a
         (verdict, reason) pair:
 
+        - ``another_drivers``: the driver met a working board that is not
+          its own and released it (``another_drivers_board`` says what it
+          is). No failure of the driver or of the board. Asked first: such
+          a driver has closed its port, or found no board of its own.
         - ``found``: the driver reports ``found=False`` instead of raising
           (the serial-board pattern: no port matched its VID/PID).
         - ``connected``: the port was discovered but ``open()`` failed
@@ -284,6 +290,9 @@ class DriverRegistry:
         not a verdict on the hardware: it propagates, and the caller files
         the candidate as one that raised.
         """
+        anothers = getattr(instance, 'another_drivers_board', None)
+        if anothers is not None:
+            return 'another_drivers', f"met {anothers}, which is another driver's"
         if getattr(instance, 'found', True) is False:
             return 'found', 'found=False'
         if hasattr(instance, 'is_responsive') and not instance.is_responsive():
@@ -411,6 +420,7 @@ class DriverRegistry:
         found_false_names: list[str] = []
         not_connected_names: list[str] = []
         not_responsive_names: list[str] = []
+        passed_on: list[str] = []
         declined_here: list[str] = []
         for entry in real_candidates:
             # Per candidate: an instance left from an earlier one would be
@@ -421,6 +431,16 @@ class DriverRegistry:
                 failure = self._liveness_failure(instance)
                 if failure is not None:
                     verdict, why = failure
+                    if verdict == 'another_drivers':
+                        # A working board, and the next candidate may be the
+                        # one it belongs to: no failure is counted.
+                        passed_on.append(f'{entry.cls.__name__} {why}')
+                        logger.info(
+                            f'[registry] {self._kind}: {entry.cls.__name__} {why}; '
+                            f'trying next candidate'
+                        )
+                        _disconnect_quietly(instance)
+                        continue
                     {
                         'found': found_false_names,
                         'connected': not_connected_names,
@@ -489,6 +509,11 @@ class DriverRegistry:
             cause = 'port_in_use'
         elif last_error is not None:
             cause = 'connect_failed'
+        elif passed_on:
+            # A working board every driver that met it passed on: it is
+            # there, so it outranks "none found", and no driver here took it.
+            cause = 'connect_failed'
+            detail = f'a working board no driver here takes: {"; ".join(passed_on)}'
         elif found_false_names:
             cause = 'not_detected'
         else:

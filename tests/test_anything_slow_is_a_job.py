@@ -10,12 +10,13 @@ carried or ``failed`` with the problem; reading it is 200 either way. A
 member's own progress report is the job's ``progress``. A running call a
 member hands back is a job too: the call is answered ``202`` with that
 job once it returns, whatever the client's wait, and makes no job of its
-own. ``DELETE`` on it while it runs is
-its operation's stop: ``202`` with the job, which ends as the stop leaves
+own. ``POST .../stop`` on it is its
+operation's stop: ``202`` with the job, which ends as the stop leaves
 it -- a stopped run ``aborted``, a still, which has no stop, as it would
-have -- and a stop the scope refuses is the answer. A call adopted as a
-job holds no operation, and ``DELETE`` on it while it runs is ``409``
-``not_cancelable``. A finished job is forgotten by ``DELETE``. Past the
+have -- and a stop the scope refuses is the answer; a stop after the job
+ended answers the job, its result kept. A call adopted as a job holds no
+operation, and its stop is ``409`` ``not_stoppable``. ``DELETE`` forgets
+an ended job and refuses a running one, ``409`` ``job_running``. Past the
 live limit a call is refused before it runs, and many clients waiting on
 jobs hold no thread a new call needs.
 """
@@ -382,7 +383,7 @@ def test_a_run_started_past_the_clients_wait_is_stopped_by_the_job_it_answered(
         (started,) = answers
         location = started.headers['Location']
 
-        stopping = client.delete(location)
+        stopping = client.post(f'{location}/stop')
 
         assert stopping.status_code == 202
         assert stopping.json()['progress']['is_stopping'] is True
@@ -422,18 +423,73 @@ def test_a_start_is_answered_on_return_whatever_the_clients_wait(client, session
     client.get(started.headers['Location'], headers={'Prefer': 'wait=30'})
 
 
-def test_a_finished_job_is_forgotten_and_a_running_adopted_call_is_not_stopped(client, held):
+def test_an_adopted_call_is_not_stoppable_and_is_forgotten_only_once_ended(client, held):
     accepted = client.post('/api/v1/scope/illumination/leds_off', headers={'Prefer': 'wait=0'})
     location = accepted.headers['Location']
 
-    running = client.delete(location)
-    assert (running.status_code, running.json()['reason']) == (409, 'not_cancelable')
+    stopped = client.post(f'{location}/stop')
+    forgotten = client.delete(location)
+    assert (stopped.status_code, stopped.json()['reason']) == (409, 'not_stoppable')
+    assert (forgotten.status_code, forgotten.json()['reason']) == (409, 'job_running')
     assert client.get(location).json()['status'] == 'running'
 
     held.set()
     client.get(location, headers={'Prefer': 'wait=10'})
     assert client.delete(location).status_code == 204
     assert client.get(location).status_code == 404
+
+
+def test_a_stop_after_the_run_ended_answers_the_job_with_its_result_kept(client, session):
+    """A client's stop that lands just after the run ended loses nothing.
+
+    It answers the ended job, its outcome in ``result``, and the job is
+    still read at its id.
+    """
+    home_sim_scope(session.scope)
+    session.set_channel_settings('BF', acquire='image')
+    protocol = client.post('/api/v1/create_empty_protocol').json()['handle']
+    assert client.post('/api/v1/add_step', json={'protocol': protocol}).status_code == 200
+    runner = client.post('/api/v1/protocol_runner').json()['handle']
+    job = client.post(
+        f'/api/v1/handles/ProtocolRunner/{runner}/start_single_scan',
+        json={'protocol': protocol, 'enable_image_saving': False},
+    ).json()
+    location = f'/api/v1/jobs/{job["id"]}'
+    ended = client.get(location, headers={'Prefer': 'wait=30'}).json()
+    assert ended['status'] == 'completed'
+
+    late = client.post(f'{location}/stop')
+
+    assert late.status_code == 202, late.text
+    assert (late.json()['id'], late.json()['result']) == (job['id'], ended['result'])
+    assert client.get(location).json()['result'] == ended['result']
+
+
+def test_a_running_job_is_not_forgotten(client, session, monkeypatch):
+    """``DELETE`` forgets only an ended job: a running run is refused and runs on."""
+    home_sim_scope(session.scope)
+    session.set_channel_settings('BF', acquire='image')
+    reached, release = _scans_held_at_their_first_step(session, monkeypatch)
+    protocol = client.post('/api/v1/create_empty_protocol').json()['handle']
+    assert client.post('/api/v1/add_step', json={'protocol': protocol}).status_code == 200
+    runner = client.post('/api/v1/protocol_runner').json()['handle']
+    try:
+        job = client.post(
+            f'/api/v1/handles/ProtocolRunner/{runner}/start_single_scan',
+            json={'protocol': protocol, 'enable_image_saving': False},
+        ).json()
+        assert reached.wait(30)
+        location = f'/api/v1/jobs/{job["id"]}'
+
+        refused = client.delete(location)
+
+        assert (refused.status_code, refused.json()['reason']) == (409, 'job_running')
+        running = client.get(location).json()
+        assert (running['status'], running['progress']['is_stopping']) == ('running', False)
+    finally:
+        release.set()
+    ended = client.get(location, headers={'Prefer': 'wait=30'}).json()
+    assert ended['result']['status'] == 'completed'
 
 
 def _scans_held_at_their_first_step(session, monkeypatch):
@@ -458,7 +514,7 @@ def _scans_held_at_their_first_step(session, monkeypatch):
     return reached, release
 
 
-def test_a_run_job_deleted_while_it_runs_is_stopped_and_ends_aborted(client, session, monkeypatch):
+def test_a_run_job_stopped_while_it_runs_ends_aborted(client, session, monkeypatch):
     home_sim_scope(session.scope)
     session.set_channel_settings('BF', acquire='image')
     reached, release = _scans_held_at_their_first_step(session, monkeypatch)
@@ -476,7 +532,7 @@ def test_a_run_job_deleted_while_it_runs_is_stopped_and_ends_aborted(client, ses
         assert running['status'] == 'running'
         assert (running['progress']['is_live'], running['progress']['is_stopping']) == (True, False)
 
-        stopping = client.delete(location)
+        stopping = client.post(f'{location}/stop')
 
         assert stopping.status_code == 202
         assert stopping.json()['id'] == job['id']
@@ -561,7 +617,7 @@ def test_a_job_is_passed_as_an_argument_by_its_id(client, session, monkeypatch):
         held.set()
 
 
-def test_a_still_job_deleted_while_it_runs_is_accepted_and_ends_as_it_would_have(
+def test_a_still_job_stopped_while_it_runs_is_accepted_and_ends_as_it_would_have(
     client, session, monkeypatch
 ):
     """A still has no stop, and asking it to stop is not refused (Eric, 2026-10-13)."""
@@ -572,14 +628,14 @@ def test_a_still_job_deleted_while_it_runs_is_accepted_and_ends_as_it_would_have
         assert release.wait(10)
         return real(request)
 
-    # a stand-in by design: holds the still on the camera lane so the DELETE
+    # a stand-in by design: holds the still on the camera lane so the stop
     # meets it running; the simulated camera captures at once.
     monkeypatch.setattr(session.manual_capture, '_capture_and_save', held)
     try:
         job = client.post('/api/v1/manual_capture/start_save_still', json={}).json()
         location = f'/api/v1/jobs/{job["id"]}'
 
-        asked = client.delete(location)
+        asked = client.post(f'{location}/stop')
 
         assert asked.status_code == 202
         assert asked.json()['status'] == 'running'
@@ -590,7 +646,7 @@ def test_a_still_job_deleted_while_it_runs_is_accepted_and_ends_as_it_would_have
     assert len(ended['result']) == 1
 
 
-def test_a_stop_the_scope_refuses_is_the_deletes_answer(tmp_path, monkeypatch):
+def test_a_stop_the_scope_refuses_is_the_stops_answer(tmp_path, monkeypatch):
     """A home on the EL-0940, whose board takes no stop while it homes."""
     session = ScopeSession.create(
         complete_settings(live_folder=str(tmp_path), microscope='LS850', simulator_tier='firmware'),
@@ -612,7 +668,7 @@ def test_a_stop_the_scope_refuses_is_the_deletes_answer(tmp_path, monkeypatch):
             job = client.post('/api/v1/scope/motion/start_home', json={'target': 'Z'}).json()
             assert homing.wait(30)
 
-            refused = client.delete(f'/api/v1/jobs/{job["id"]}')
+            refused = client.post(f'/api/v1/jobs/{job["id"]}/stop')
 
             assert (refused.status_code, refused.json()['reason']) == (409, 'home_not_stoppable')
             ended = client.get(f'/api/v1/jobs/{job["id"]}', headers={'Prefer': 'wait=60'})

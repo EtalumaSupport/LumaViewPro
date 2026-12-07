@@ -219,7 +219,7 @@ def _index_entries(manifest, delivered):
 
 def _manual(session, live, as_frames):
     name = 'manual_frames' if as_frames else 'manual_mp4'
-    session.update_settings('video_recording_format', 'frames' if as_frames else 'mp4')
+    session.set_setting('video_recording_format', 'frames' if as_frames else 'mp4')
     before = set(live.rglob('*'))
     delivered = _Delivered(session.scope.imaging)
     try:
@@ -281,7 +281,7 @@ def main():
         figure('live_folder', str(live))
         layer = args.layer
         session.set_channel_settings(layer, exposure_ms=_EXPOSURE_MS)
-        session.update_settings('video.max_fps', 0.0)
+        session.set_setting('video.max_fps', 0.0)
         for other in common_utils.get_channels():
             if other != layer:
                 session.set_channel_settings(other, acquire=None)

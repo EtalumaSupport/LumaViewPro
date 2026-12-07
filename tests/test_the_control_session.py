@@ -519,7 +519,7 @@ class TestTheSessionsWrites:
     def test_a_non_holders_setting_is_refused_and_nothing_is_stored(self, sim_session, held):
         before = sim_session.settings['jpg_quality']
         with pytest.raises(ControlSessionRefusedError) as refused:
-            sim_session.update_settings('jpg_quality', 50 if before != 50 else 60)
+            sim_session.set_setting('jpg_quality', 50 if before != 50 else 60)
         assert refused.value.reason == 'control_session_held'
         assert refused.value.control_session == 'plate reader'
         assert sim_session.settings['jpg_quality'] == before
@@ -527,22 +527,22 @@ class TestTheSessionsWrites:
     def test_the_holders_setting_is_stored(self, sim_session, held):
         wanted = 50 if sim_session.settings['jpg_quality'] != 50 else 60
         with sim_session.acting_in_control(held):
-            sim_session.update_settings('jpg_quality', wanted)
+            sim_session.set_setting('jpg_quality', wanted)
         assert sim_session.settings['jpg_quality'] == wanted
 
     def test_a_display_preference_is_written_by_anyone(self, sim_session, held):
         wanted = not sim_session.settings['show_tooltips']
-        sim_session.update_settings('show_tooltips', wanted)
+        sim_session.set_setting('show_tooltips', wanted)
         assert sim_session.settings['show_tooltips'] == wanted
 
     def test_how_long_a_capture_is_shown_is_written_by_anyone(self, sim_session, held):
         wanted = 5 if sim_session.settings['capture_shown_s'] != 5 else 6
-        sim_session.update_settings('capture_shown_s', wanted)
+        sim_session.set_setting('capture_shown_s', wanted)
         assert sim_session.settings['capture_shown_s'] == wanted
 
     def test_how_the_live_view_scales_its_frames_is_written_by_anyone(self, sim_session, held):
         wanted = not sim_session.settings['preview_host_downscale']
-        sim_session.update_settings('preview_host_downscale', wanted)
+        sim_session.set_setting('preview_host_downscale', wanted)
         assert sim_session.settings['preview_host_downscale'] == wanted
 
     def test_a_member_that_skips_its_admission_is_refused_where_it_stores(self, sim_session, held):
@@ -596,9 +596,9 @@ class TestTheSessionsMembers:
             session_id = sim_session.take_control('plate reader')
         wanted = 50 if sim_session.settings['jpg_quality'] != 50 else 60
         with pytest.raises(ControlSessionRefusedError):
-            sim_session.update_settings('jpg_quality', wanted)
+            sim_session.set_setting('jpg_quality', wanted)
         with sim_session.acting_in_control(session_id):
-            sim_session.update_settings('jpg_quality', wanted)
+            sim_session.set_setting('jpg_quality', wanted)
         assert sim_session.settings['jpg_quality'] == wanted
 
     def test_acting_in_an_ended_session_is_refused_before_the_block_runs(self, sim_session):
@@ -1090,7 +1090,7 @@ class TestTheRestDoor:
         with calling(Caller.GUI):
             sim_session.end_control(session_id)
 
-        cancelled = client.delete(f'/api/v1/jobs/{move["id"]}', headers=ended)
+        cancelled = client.post(f'/api/v1/jobs/{move["id"]}/stop', headers=ended)
         moved = client.get(f'/api/v1/jobs/{move["id"]}', headers={'Prefer': 'wait=30'})
         held = sim_session.scope.simulation.hold_axis('Z')
         second = client.post('/api/v1/scope/motion/start_move_z_by', json={'dz_um': 100.0}).json()
@@ -1181,7 +1181,7 @@ class TestTheRestDoor:
     def test_the_holders_finished_job_is_forgotten_by_the_holder_alone_and_any_client_stops_it(
         self, sim_session, client, monkeypatch
     ):
-        """A finished job's forget is a write; a running job's DELETE is its stop, and a stop passes.
+        """A finished job's forget is a write; a running job's stop passes whoever sends it.
 
         Without the guard a client outside the session learns the holder's job
         from the listing and forgets it, and the holder's next poll is 404.
@@ -1208,7 +1208,7 @@ class TestTheRestDoor:
             assert reached.wait(30)
             location = f'/api/v1/jobs/{started.json()["id"]}'
 
-            stopping = client.delete(location)
+            stopping = client.post(f'{location}/stop')
 
             assert stopping.status_code == 202, stopping.text
             assert stopping.json()['progress']['is_stopping'] is True
@@ -1408,7 +1408,7 @@ class TestASessionWhoseHolderGoesSilent:
             move = sim_session.scope.motion.start_move_z(3000.0, approach_from_below=False)
         silence.passes(10 * CONTROL_SILENCE_S)
         wanted = 50 if sim_session.settings['jpg_quality'] != 50 else 60
-        write = functools.partial(sim_session.update_settings, 'jpg_quality', wanted)
+        write = functools.partial(sim_session.set_setting, 'jpg_quality', wanted)
         assert _refused_reason(write) == 'control_session_held'
         move.stop()
         move.exception(timeout=_WAIT_S)

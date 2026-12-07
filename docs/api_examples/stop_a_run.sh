@@ -59,8 +59,8 @@ for _ in {1..60}; do
     sleep 1
 done
 
-# DELETE on a running job is its stop: it only asks, and the run ends on its own.
-call -X DELETE $API/jobs/$JOB                            # 202
+# The job's stop only asks, and the run ends on its own.
+call -X POST $API/jobs/$JOB/stop                         # 202
 # The run's images keep writing after it ends: wait on its files job too.
 FILES=$(call -H 'Prefer: wait=60' $API/jobs/$JOB | jq -r "$COMPLETED | .files.id")   # 200: the job completed, its "result" the run aborted, "reason" stopped
 call -H 'Prefer: wait=60' $API/jobs/$FILES | jq -c "$COMPLETED"   # 200: "result" the RunFiles, once the images are on disk

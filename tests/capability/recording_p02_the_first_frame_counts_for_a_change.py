@@ -175,8 +175,8 @@ def main():
         figure('live_folder', str(live))
         layer = args.layer
         # Every frame is kept as its own file, the step's one layer is this one.
-        session.update_settings('video_recording_format', 'frames')
-        session.update_settings('video.max_fps', 0.0)
+        session.set_setting('video_recording_format', 'frames')
+        session.set_setting('video.max_fps', 0.0)
         session.set_channel_settings(layer, video_duration_s=1.0)
         for other in common_utils.get_channels():
             if other != layer:

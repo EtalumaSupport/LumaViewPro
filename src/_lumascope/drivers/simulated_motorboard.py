@@ -95,6 +95,9 @@ class TravelHold:
 class SimulatedMotorBoard:
     # Whether the diagnostic door may send it text commands.
     takes_text_commands: ClassVar[bool] = True
+    # What the board is when it is another driver's (`MotorBoard`'s member,
+    # which the registry reads): the simulated board is always this driver's.
+    another_drivers_board: ClassVar[None] = None
     # Axis speeds in usteps/sec (realistic values for Etaluma hardware)
     AXIS_SPEEDS: ClassVar[dict] = {
         'X': 20157 * 50,  # ~50 mm/s

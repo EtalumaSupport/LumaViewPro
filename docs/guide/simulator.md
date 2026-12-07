@@ -42,6 +42,11 @@ as `'simulator_tier_fallback'`; `status.simulator_tier` names the tier that runs
 behind the production drivers, the same on every tier: the FX2 camera and LED
 board, and on the LS720 the TMCM-6110 motor board.
 
+`settings['simulator_firmware']` chooses the firmware the EL-0940 motor board
+runs on the `firmware` and `realistic` tiers: `field` (shipped), the firmware
+in the field, or `5.0`, the 5.0 firmware's motor build behind its own driver.
+The `fast` tier and a Classic model run no firmware and do not read it.
+
 A test of your program brings its session up on the `fast` tier and closes
 it after. The settings it hands `create` are only what the test changes;
 `create` completes them from the shipped settings, so the session starts as a
@@ -183,8 +188,9 @@ Its fields, each with its reference entry:
 - `unit_config` takes a unit's own `motorconfig.json`, an OEM unit's included,
   and brings the scope up as that unit: under the name its board reports, on
   the axes the file marks present, with its optics and travel. The simulated
-  motor firmware boots the file, so it runs on the `firmware` and `realistic`
-  tiers, on a model with an EL-0940 motor board, and is refused anywhere else.
+  field motor firmware boots the file, so it runs on the `firmware` and
+  `realistic` tiers, on a model with an EL-0940 motor board, with
+  `simulator_firmware` `field`, and is refused anywhere else.
 
 `python -m lumascope.rest --simulate` takes no `SimulatedScope`, so a REST
 client has none of them; the server reads the tier from its source folder's

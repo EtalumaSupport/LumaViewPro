@@ -39,9 +39,9 @@ def session():
         for layer, focus in (('BF', 5000.0), (LED0, 5020.0)):
             session.set_channel_settings(layer, acquire='image')
             session.set_channel_settings(layer, focus_z_um=focus)
-        session.update_settings('zstack.step_size', 50.0)
-        session.update_settings('zstack.position', 'center')
-        session.update_settings('zstack.range', 100.0)
+        session.set_setting('zstack.step_size', 50.0)
+        session.set_setting('zstack.position', 'center')
+        session.set_setting('zstack.range', 100.0)
         yield session
     finally:
         session.shutdown()

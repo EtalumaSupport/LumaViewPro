@@ -1734,9 +1734,11 @@ class ServerRefusedError(Refusal, Exception):
             first: it finishes what is under way, answers nothing new, and
             exits; ``SessionClosingError`` is the same fact at the session. ``'no_frame_yet'`` -- the live view has
             no frame to show, because the camera sent none in time; asking
-            again later may succeed. ``'not_cancelable'`` -- the job is a
+            again later may succeed. ``'not_stoppable'`` -- the job is a
             call held as a job when it outlived its wait, and holds no
-            operation to stop. ``'idempotency_key_reused'`` -- the
+            operation to stop. ``'job_running'`` -- the job asked to be
+            forgotten has not ended; it is stopped by its own route, and
+            forgotten once it has ended. ``'idempotency_key_reused'`` -- the
             ``Idempotency-Key`` was sent before with a different request; a
             key is sent again only to retry the same request.
             ``'client_not_allowed'`` -- the scope serves only the clients its
@@ -1766,7 +1768,8 @@ class ServerRefusedError(Refusal, Exception):
         'overloaded': RefusalCause.STATE,
         'session_closing': RefusalCause.RESTART,
         'no_frame_yet': RefusalCause.STATE,
-        'not_cancelable': RefusalCause.STATE,
+        'not_stoppable': RefusalCause.STATE,
+        'job_running': RefusalCause.STATE,
         'idempotency_key_reused': RefusalCause.REQUEST,
         'client_not_allowed': RefusalCause.REQUEST,
         'wrong_host': RefusalCause.REQUEST,
@@ -1784,7 +1787,8 @@ class ServerRefusedError(Refusal, Exception):
         'overloaded': 'Overloaded',
         'session_closing': 'Closing',
         'no_frame_yet': 'No Frame Yet',
-        'not_cancelable': 'Not Cancelable',
+        'not_stoppable': 'Not Stoppable',
+        'job_running': 'Job Running',
         'idempotency_key_reused': 'Idempotency Key Reused',
         'client_not_allowed': 'Client Not Allowed',
         'wrong_host': 'Wrong Host',
@@ -2161,7 +2165,7 @@ class CatalogNameRefusedError(Refusal, ConfigError):
 class SettingRefusedError(Refusal, ConfigError):
     """A settings write was refused; nothing was written.
 
-    Raised by ``ScopeSession.update_settings`` and ``set_live_folder``, by
+    Raised by ``ScopeSession.set_setting`` and ``set_live_folder``, by
     the members that own a ranged setting (``set_channel_settings``,
     ``set_image_mode``) and for a settings dict handed to a session, at
     ``create``'s door. A caller that maps refusals to
@@ -2512,8 +2516,8 @@ class ProtocolRunRefusedError(Refusal, ProtocolError):
         reason: Machine-readable refusal code for callers that map
             refusals to responses (REST status codes, UI branches).
             ``'already_running'`` -- a run already holds the scope; its
-            ``Operation.stop()`` ends it (over REST, ``DELETE
-            /api/v1/jobs/{id}``), or wait for it.
+            ``Operation.stop()`` ends it (over REST, ``POST
+            /api/v1/jobs/{id}/stop``), or wait for it.
             ``'exclusive_activity_running'`` -- another exclusive activity,
             such as a diagnostic, a home or a run, holds the scope, and the
             work asked for is not made under it.
@@ -5054,9 +5058,10 @@ class ArgumentRefusedError(Refusal, ValueError):
               on the simulated camera, given for a model simulated with
               an FX2.
             - ``'needs_simulated_firmware'`` -- an argument that exists only
-              on the simulated motor firmware (the ``firmware`` and
+              on the simulated field motor firmware (the ``firmware`` and
               ``realistic`` simulator tiers, on a model with an EL-0940
-              motor board), given for a simulated scope whose motor board,
+              motor board, with the ``simulator_firmware`` setting
+              ``field``), given for a simulated scope whose motor board,
               named in ``board``, does not run it.
             - ``'exposure_not_recorded'`` -- a frame the simulated camera
               holds no exposure record for: one it did not deliver, or one
@@ -5195,8 +5200,9 @@ class ArgumentRefusedError(Refusal, ValueError):
             '{argument} needs the simulated camera; this model is simulated with an FX2.',
         ),
         'needs_simulated_firmware': (
-            'Needs the Simulated Motor Firmware',
-            '{argument} runs only on the simulated motor firmware, which {board} does not run.',
+            'Needs the Simulated Field Motor Firmware',
+            '{argument} runs only on the simulated field motor firmware, which {board} does '
+            'not run.',
         ),
         'exposure_not_recorded': (
             'No Exposure Record',

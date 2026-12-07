@@ -87,7 +87,7 @@ def session(tmp_path, monkeypatch):
     monkeypatch.setattr(
         _app_ctx,
         'ctx',
-        SimpleNamespace(session=s, settings=s.settings, update_settings=s.update_settings),
+        SimpleNamespace(session=s, settings=s.settings, set_setting=s.set_setting),
     )
     stored = []
     s.add_settings_listener(stored.append)
@@ -170,7 +170,7 @@ def test_every_row_is_redrawn_when_its_setting_changes():
 
 def test_a_tiling_overlap_off_the_choices_is_shown_as_itself_and_kept(session):
     """A REST client's 12.5 survives Advanced Settings opening: shown 12.5%, still stored 12.5."""
-    session.update_settings('tiling_overlap_percent', 12.5)
+    session.set_setting('tiling_overlap_percent', 12.5)
     session.stored.clear()
     panel = _Panel(AdvancedSettings.setting_controls)
 

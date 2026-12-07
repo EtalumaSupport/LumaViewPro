@@ -166,7 +166,7 @@ class AppContext:
     # a lock guarding only one alias of the dict, and nothing would report
     # the mismatch. Forwarding makes both unconstructible. Worker threads
     # take settings_snapshot at task entry and read from that;
-    # writers off the host thread use update_settings().
+    # writers off the host thread use set_setting().
 
     @property
     def settings(self) -> Mapping:
@@ -183,9 +183,9 @@ class AppContext:
         """A deep copy of settings taken under the lock."""
         return self._require_session().settings_snapshot
 
-    def update_settings(self, path: str, value: object) -> None:
-        """Write one setting by its dotted path; ``ScopeSession.update_settings``."""
-        self._require_session().update_settings(path, value)
+    def set_setting(self, path: str, value: object) -> None:
+        """Write one setting by its dotted path; ``ScopeSession.set_setting``."""
+        self._require_session().set_setting(path, value)
 
     def set_live_folder(self, folder: 'FilePath') -> None:
         """Make ``folder`` the live folder; ``ScopeSession.set_live_folder``."""

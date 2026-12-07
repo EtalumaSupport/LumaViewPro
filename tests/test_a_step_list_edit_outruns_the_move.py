@@ -145,7 +145,7 @@ def env(gui_ctx, monkeypatch):
     session = gui_ctx.session
     home_sim_scope(session.scope)
     session.set_channel_settings('BF', acquire=AcquireMode.IMAGE)
-    session.update_settings('protocol_led_on', False)
+    session.set_setting('protocol_led_on', False)
     objective = session.scope.runtime_state.get_current_objective_id()
     held = []
 

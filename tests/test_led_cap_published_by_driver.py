@@ -126,7 +126,7 @@ def test_nothing_else_in_the_panel_writes_the_slider_bound():
 
 
 def test_the_text_box_carries_no_bound_of_its_own():
-    # The board's maximum is the writer's refusal (ScopeSession.update_settings
+    # The board's maximum is the writer's refusal (ScopeSession.set_setting
     # hands check_write capabilities.max_led_ma); the box neither clips to a
     # UI constant nor resolves a ceiling of its own.
     tree = parse_module('ui/channel_control.py')

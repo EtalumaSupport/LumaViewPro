@@ -227,11 +227,9 @@ def member_function(value: object) -> typing.Callable | None:
 
 
 def _field_annotation(cls: type, name: str) -> str | None:
-    for klass in cls.__mro__:
-        annotations = vars(klass).get('__annotations__', {})
-        if name in annotations:
-            return annotation_text(annotations[name])
-    return None
+    """A field's declared type, read as the wire reads it and written by this module's ``annotation_text``."""
+    annotation = wire_encoding.field_annotation(cls, name)
+    return None if annotation is inspect.Parameter.empty else annotation_text(annotation)
 
 
 def _parameter(parameter: inspect.Parameter) -> str:
@@ -1057,7 +1055,7 @@ def _setting_takes(path: str) -> str:
 def _written_by(path: str) -> str:
     member = settings_paths.member_for(path)
     if member is not None:
-        # As update_settings refuses it: a member no wire carries is the host's.
+        # As set_setting refuses it: a member no wire carries is the host's.
         owner = {'ScopeSession': ScopeSession, 'CameraAPI': CameraAPI}[member.owner]
         mark = mark_of(getattr(owner, member.name))
         key = f'{member.owner}.{member.name}'
@@ -1068,7 +1066,7 @@ def _written_by(path: str) -> str:
         return 'the application hosting the scope only'
     if settings_paths.is_installation_only(path):
         return "the installation's settings file only"
-    written = '[`update_settings`](#ScopeSession.update_settings)'
+    written = '[`set_setting`](#ScopeSession.set_setting)'
     return written + ', a preference' if path in settings_paths.PREFERENCES else written
 
 
@@ -1109,7 +1107,7 @@ def _settings_table() -> str:
         'Every setting a new install holds, by its path: its value on a new install, its kind, '
         'what a write of it takes, and how it is written. A setting a member writes means what '
         "its member's entry says; the others' meanings are in the last column. "
-        '[`update_settings`](#ScopeSession.update_settings) writes the rest, a preference by '
+        '[`set_setting`](#ScopeSession.set_setting) writes the rest, a preference by '
         'any client even while another holds the control session; one the installation sets '
         'is refused to every write. A camera or LED limit is not a range here: a value past '
         "the attached hardware's is clamped at the write and told. `<channel>` is any of "

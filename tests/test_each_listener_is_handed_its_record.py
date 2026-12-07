@@ -68,7 +68,7 @@ def test_each_listener_is_handed_its_events_record(sim_turreted_session):
     for (owner, name), listener in added.items():
         getattr(owner, name)(listener)
     try:
-        session.update_settings('jpg_quality', 80)
+        session.set_setting('jpg_quality', 80)
         session.show_channel(LED1 if session.shown_channel.channel == LED0 else LED0)
         scope.illumination.led_on(LED0, 10.0)
         scope.illumination.leds_off()

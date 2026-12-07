@@ -488,7 +488,7 @@ class TestTheLedPreview:
         }
 
     def test_going_to_a_step_lights_its_channel_when_the_preview_is_on(self, session):
-        session.update_settings('protocol_led_on', True)
+        session.set_setting('protocol_led_on', True)
         protocol = _protocol(_PLATE, _step(60.0, 40.0, 5000.0, _objective_of(session)))
 
         session.go_to_step(protocol, 0)
@@ -496,7 +496,7 @@ class TestTheLedPreview:
         assert self._lit(session) == {'BF'}
 
     def test_going_to_a_step_darkens_everything_when_the_preview_is_off(self, session):
-        session.update_settings('protocol_led_on', False)
+        session.set_setting('protocol_led_on', False)
         session.scope.illumination.led_on(LED0, 50.0)
         protocol = _protocol(_PLATE, _step(60.0, 40.0, 5000.0, _objective_of(session)))
 
@@ -505,7 +505,7 @@ class TestTheLedPreview:
         assert self._lit(session) == set()
 
     def test_re_selecting_the_same_step_leaves_a_user_lit_channel_lit(self, session):
-        session.update_settings('protocol_led_on', True)
+        session.set_setting('protocol_led_on', True)
         protocol = _protocol(_PLATE, _step(60.0, 40.0, 5000.0, _objective_of(session)))
         session.go_to_step(protocol, 0)
         session.scope.illumination.led_on(LED0, 50.0)
@@ -518,7 +518,7 @@ class TestTheLedPreview:
     def test_a_re_selected_step_after_a_raw_leds_off_is_shown_dark(self, session):
         """A re-click moves the shown channel back to the step's layer lit as the
         LEDs read: dark after a raw ``leds_off``, though the session lit it."""
-        session.update_settings('protocol_led_on', True)
+        session.set_setting('protocol_led_on', True)
         protocol = _protocol(_PLATE, _step(60.0, 40.0, 5000.0, _objective_of(session)))
         session.go_to_step(protocol, 0)
         session.show_channel(LED0)
@@ -529,7 +529,7 @@ class TestTheLedPreview:
         assert self._lit(session) == set()
 
     def test_a_different_step_previews_again(self, session):
-        session.update_settings('protocol_led_on', True)
+        session.set_setting('protocol_led_on', True)
         objective = _objective_of(session)
         protocol = _protocol(
             _PLATE, _step(60.0, 40.0, 5000.0, objective), _step(61.0, 40.0, 5000.0, objective)
@@ -542,7 +542,7 @@ class TestTheLedPreview:
         assert self._lit(session) == {'BF'}
 
     def test_a_run_transition_forgets_the_last_step(self, session):
-        session.update_settings('protocol_led_on', True)
+        session.set_setting('protocol_led_on', True)
         protocol = _protocol(_PLATE, _step(60.0, 40.0, 5000.0, _objective_of(session)))
         session.go_to_step(protocol, 0)
         session.scope.illumination.led_off('BF')
@@ -610,7 +610,7 @@ class TestTheLedsWhileTheTurretTurns:
         the go-to-step was asked.
         """
         built = turret_session
-        built.update_settings('protocol_led_on', False)
+        built.set_setting('protocol_led_on', False)
         built.scope.illumination.leds_off()
         protocol = self._a_step_in_another_slot(built)
         heard = self._shown_events(built)
@@ -636,7 +636,7 @@ class TestTheLedsWhileTheTurretTurns:
         light is decided: dark, since the person put it out mid-turn.
         """
         built = turret_session
-        built.update_settings('protocol_led_on', True)
+        built.set_setting('protocol_led_on', True)
         protocol = self._a_step_in_another_slot(built)
         built.go_to_step(protocol, 0)
         built.show_channel(LED0)
@@ -737,7 +737,7 @@ class TestEveryStepValueReachesTheLayer:
         assert layer['video_config']['duration'] == 30
 
     def test_a_scope_with_no_motor_previews_the_step(self, no_motor_session):
-        no_motor_session.update_settings('protocol_led_on', True)
+        no_motor_session.set_setting('protocol_led_on', True)
         protocol = _protocol(
             'Center Plate', _step(10.0, 10.0, 0.0, _objective_of(no_motor_session))
         )

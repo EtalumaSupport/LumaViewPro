@@ -462,6 +462,7 @@ Session things are its members; hardware is `scope`
 | [`set_protocol_labware`](#ScopeSession.set_protocol_labware) | Put `protocol` on the plate `labware_id`; returns the key it took. |
 | [`set_protocol_schedule`](#ScopeSession.set_protocol_schedule) | Set `protocol`'s period and duration, in seconds; 0 for both is one scan. |
 | [`set_scale_bar_enabled`](#ScopeSession.set_scale_bar_enabled) | Draw the scale bar on captured images, or stop, and store it. |
+| [`set_setting`](#ScopeSession.set_setting) | Write one setting, named by its dotted path: `'video.max_fps'`, `'zstack.range'`. |
 | [`set_step_autofocus`](#ScopeSession.set_step_autofocus) | Turn autofocus on or off for step `step_index` of `protocol`, or for every step. |
 | [`set_ui_dispatcher`](#ScopeSession.set_ui_dispatcher) | Set how the process hands a callback to its UI thread. |
 | [`setting`](#ScopeSession.setting) | A copy of one setting, named by its dotted path: `'jpg_quality'`, `'video.max_fps'`. |
@@ -481,9 +482,9 @@ Session things are its members; hardware is `scope`
 | [`turret_objective`](#ScopeSession.turret_objective) | The objective bound to the turret's `slot`, or None while it holds none. |
 | [`turret_slot_questions`](#ScopeSession.turret_slot_questions) | What to ask about `protocol`'s turret slots: one question per objective, or none. |
 | [`unload_plugins`](#ScopeSession.unload_plugins) | Unload each loaded plugin, last loaded first. |
-| [`update_settings`](#ScopeSession.update_settings) | Write one setting, named by its dotted path: `'video.max_fps'`, `'zstack.range'`. |
 | [`update_step`](#ScopeSession.update_step) | Rewrite a step of `protocol` from this session's settings and live position. |
 | [`user_settings_file`](#ScopeSession.user_settings_file) | The file the installation at `source_path` keeps its user configuration in. |
+| [`zstack_slice_count`](#ScopeSession.zstack_slice_count) | How many slices the stored z-stack takes at each position: 0 when it takes none. |
 
 **Fields**
 
@@ -1256,9 +1257,9 @@ settings, then the camera start gate released) and is torn down by
 
 **Args**
 
-- `settings`: The user configuration the session configures the scope from (`load_user_settings` reads the installation's). The session holds its own copy: the dict stays the caller's, unchanged, and a write into it afterwards changes no setting (`update_settings` does). The copy is completed from the shipped template as a stored file is, and every value in it is held to the ranges a write is.
+- `settings`: The user configuration the session configures the scope from (`load_user_settings` reads the installation's). The session holds its own copy: the dict stays the caller's, unchanged, and a write into it afterwards changes no setting (`set_setting` does). The copy is completed from the shipped template as a stored file is, and every value in it is held to the ranges a write is.
 - `source_path`: The data folder the factory builds the scope on; None (the default) is the installation's own folder.
-- `simulate`: Build a simulated scope (the model from `settings['microscope']`, the motor board's tier from `settings['simulator_tier']`).
+- `simulate`: Build a simulated scope (the model from `settings['microscope']`, the motor board's tier from `settings['simulator_tier']`, the firmware it runs there from `settings['simulator_firmware']`).
 - `warn_pre_release`: Whether this construction fires the pre-release FutureWarning -- the factory's own call and the scope constructor's. A host that ships with the API passes False; a separately shipped caller leaves the default.
 - `engineering_mode`: The session's engineering mode to begin with; a plugin may turn it on when the host loads plugins.
 - `no_engineering`: For Etaluma's own builds; a caller leaves it False. True makes `load_plugins` leave out the installed plugin named `etaluma_engineering`, as if it were not installed.
@@ -1270,7 +1271,7 @@ settings, then the camera start gate released) and is torn down by
 
 **Raises**
 
-- `ArgumentRefusedError`: `'not_an_installation'`, a `source_path` that holds no `data/settings.json` template. `'needs_simulated_scope'`, `simulated` without `simulate`: a real scope's file lane writes to a real drive, and only a simulated scope's boards and camera take a fault. `'needs_simulated_camera'`, the record's `camera_stall`, `focal_spread_um` or `camera_supports_high_conversion_gain` for a model simulated with an FX2 or with `camera_present` False (`argument` names the scope's `sim_camera_stall`, `sim_focal_spread_um` or `sim_camera_supports_high_conversion_gain`). `'not_injectable_on_board'`, its `model_answer`, `refused_stream_starts`, `refused_camera_writes`, `refused_camera_reads`, `camera_usb_bindings` or `classic_running_lumaview_firmware` for a scope whose board or camera cannot show it; `'fault_unknown'`, its `refused_stream_starts`, `refused_camera_writes` or `refused_camera_reads` with `camera_present` False, a camera the scope does not have; `'fault_bound'`, a negative `refused_stream_starts` or a refusal's count below 1; `'not_offered'`, a node or an answer the camera's write does not give. `'wrong_kind'`, a block of `settings` that is not the kind the shipped template holds (`argument` names it). `'gain_range_inverted'`, the auto-gain range in `settings` with its minimum gain above its maximum (`argument` names `protocol.autogain`). `'needs_simulated_firmware'`, the record's `unit_config` for a scope whose motor board is not the simulated motor firmware: the `fast` simulator tier (chosen, or run where this machine has no MicroPython runtime, which the words then say), or a model with no EL-0940 motor board; `'missing_key'` or `'wrong_kind'`, a `unit_config` without the `Microscope`, `Axis Present` or `IniFiles` the simulator boots it by, or one marking no axis present; `'not_offered'`, a register table its `IniFiles` names that the simulated firmware does not carry (`argument` names the scope's `sim_unit_config` throughout).
+- `ArgumentRefusedError`: `'not_an_installation'`, a `source_path` that holds no `data/settings.json` template. `'needs_simulated_scope'`, `simulated` without `simulate`: a real scope's file lane writes to a real drive, and only a simulated scope's boards and camera take a fault. `'needs_simulated_camera'`, the record's `camera_stall`, `focal_spread_um` or `camera_supports_high_conversion_gain` for a model simulated with an FX2 or with `camera_present` False (`argument` names the scope's `sim_camera_stall`, `sim_focal_spread_um` or `sim_camera_supports_high_conversion_gain`). `'not_injectable_on_board'`, its `model_answer`, `refused_stream_starts`, `refused_camera_writes`, `refused_camera_reads`, `camera_usb_bindings` or `classic_running_lumaview_firmware` for a scope whose board or camera cannot show it; `'fault_unknown'`, its `refused_stream_starts`, `refused_camera_writes` or `refused_camera_reads` with `camera_present` False, a camera the scope does not have; `'fault_bound'`, a negative `refused_stream_starts` or a refusal's count below 1; `'not_offered'`, a node or an answer the camera's write does not give. `'wrong_kind'`, a block of `settings` that is not the kind the shipped template holds (`argument` names it). `'gain_range_inverted'`, the auto-gain range in `settings` with its minimum gain above its maximum (`argument` names `protocol.autogain`). `'needs_simulated_firmware'`, the record's `unit_config` for a scope whose motor board is not the simulated field motor firmware: the `fast` simulator tier (chosen, or run where this machine has no MicroPython runtime, which the words then say), a model with no EL-0940 motor board, or the `simulator_firmware` setting `5.0`; `'missing_key'` or `'wrong_kind'`, a `unit_config` without the `Microscope`, `Axis Present` or `IniFiles` the simulator boots it by, or one marking no axis present; `'not_offered'`, a register table its `IniFiles` names that the simulated firmware does not carry (`argument` names the scope's `sim_unit_config` throughout).
 - `SettingRefusedError`: `'wrong_kind'` or `'out_of_range'`, a value in `settings` the writer refuses: a dict handed to a session is a write of every key at once, held to the same ranges.
 - `ScopeInUseError`: `'scope_in_use'`, a session with `simulate=False` asked for while another LumaViewPro, REST server or script drives the microscope, or while another real scope in this process is open. Nothing was opened.
 - `CatalogNameRefusedError`: `'model_unknown'`, the scope is to be built as a model the catalog does not list: the stored `microscope` with no motor board reporting a model to stand in its place, or, for a simulated scope, `simulated.model` (`argument` names the stored setting or `simulated`). Nothing it started is left running.
@@ -1732,7 +1733,7 @@ job with its outcome, so a short run is not missed. Its per-step
 events go only to its starter.
 
 A POST, not a read: it hands out a running call. A finished job a
-client deleted answers 404 on its id.
+client forgot is held again when this names it, so its id is read.
 
 <a id="ScopeSession.last_save_folder"></a>
 ### `ScopeSession.last_save_folder`
@@ -3205,6 +3206,71 @@ Stored in `scale_bar.enabled`, which each capture reads.
 - 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
+<a id="ScopeSession.set_setting"></a>
+### `ScopeSession.set_setting`
+
+```python
+def set_setting(self, path: str, value: SettingValue) -> None
+```
+
+Marks: sets [`setting`](#ScopeSession.setting); enters: `lane_call`, `guarded_write`.  
+Route: `PUT /api/v1/setting`; it answers [`setting`](#ScopeSession.setting) as read after the write, not what this member returns.
+
+Write one setting, named by its dotted path: `'video.max_fps'`, `'zstack.range'`.
+
+The one write to the live settings for any caller, on any thread;
+a setting is read by `setting`, or by its own member where it has
+one. A write that skips this can tear a read taken concurrently,
+and takes none of the checks below.
+
+A setting that has its own member -- the objective, the plate, the
+image mode, every setting of a channel (`set_channel_settings`),
+the live folder, ... -- is changed only through that member, which checks it against the
+scope or changes another setting with it; the refusal names the
+member. A setting that decides how the next start reaches the scope
+or the machine -- the REST server and its key, the start mode, the
+profilers and debugging switches -- is read only from the
+installation's settings file, so no caller can reconfigure the scope
+it drives. A block (`'video'`) is not written whole: each of its
+settings has a path.
+
+**Args**
+
+- `path`: The setting's dotted path, each segment a key one level down the settings.
+- `value`: The value stored, of the setting's kind and within its range.
+
+**Raises**
+
+- `SettingRefusedError`: `'has_member'`, `path` is owned by a member (named by its path from the session: `scope.camera.set_frame_size` for the camera's); `'host_only'`, its member is not on the wire, so only the application hosting the scope changes it (`live_folder`, `protocol.filepath`), the member named in `member` when it is published, in-process; `'installation_only'`, it is set only by the installation; `'not_a_setting'`, it is not a setting; `'block'`, it names a block; `'wrong_kind'`, `value` is not the setting's kind; `'out_of_range'`, it is outside its range (a `protocol.period_min` or `protocol.duration_h` no protocol can run among them). Nothing is written.
+- `ConfigurationDefectError`: `'channels_unresolved'`, the write is an auto-gain bound the shown channel's camera takes and this scope's channels could not be resolved. Nothing is stored, and the camera is not changed.
+- `ArgumentRefusedError`: `'gain_range_inverted'`, the write is an auto-gain bound the shown channel's camera takes and leaves the minimum gain above the maximum. Nothing is stored, and the camera keeps its arm.
+- `CameraSettingRejected`: the shown channel's camera did not take the auto-gain bound: `'camera_rejected'`, it refused it or its driver raised from the write (chained); `'camera_no_answer'`, it answered neither of two tries, so whether it took it is not known; `'camera_read_failed'`, the camera's range, which the arm's exposure ceiling is held to, could not be read, so nothing was sent. Nothing is stored.
+- `HardwareCommandRefusedError`: `'exclusive_activity_running'`, a home holds the scope and the shown channel's camera would take the write. Nothing is stored.
+
+A numpy scalar in `value`, at any depth, is stored as the Python
+value it holds.
+
+While the shown channel is on auto-gain, a write to the auto-gain
+bounds goes on the camera before it is stored, so a bound the camera
+refuses is not stored; while a run or a diagnostic holds the scope
+it is stored only, and the activity's end puts the shown channel on;
+while a home holds the scope it is refused. Such a write waits on
+the camera lane, so a caller on
+the UI thread hands it to a worker. Each auto-gain bound is stored
+alone; a minimum left above the maximum is refused when auto-gain is
+armed with them (`ArgumentRefusedError`, `'gain_range_inverted'`),
+so this write refuses it while the shown channel is on auto-gain,
+and stores it otherwise, to be judged at the next arm.
+The log level and the autofocus score log (`'logging.*'`) take
+effect as they are written.
+
+**Outcomes by REST status**
+
+- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`SettingRefusedError`](#SettingRefusedError): [`has_member`](#reason-has_member), [`host_only`](#reason-host_only), [`installation_only`](#reason-installation_only), [`not_a_setting`](#reason-not_a_setting), [`block`](#reason-block), [`wrong_kind`](#reason-wrong_kind), [`out_of_range`](#reason-out_of_range); [`ArgumentRefusedError`](#ArgumentRefusedError): [`gain_range_inverted`](#reason-gain_range_inverted); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`activity_ended`](#reason-activity_ended)
+- 500: [`ConfigurationDefectError`](#ConfigurationDefectError): [`channels_unresolved`](#reason-channels_unresolved); [`CameraSettingRejected`](#CameraSettingRejected): [`camera_rejected`](#reason-camera_rejected), [`camera_no_answer`](#reason-camera_no_answer), [`camera_read_failed`](#reason-camera_read_failed); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`scope_disconnected`](#reason-scope_disconnected); [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
+
 <a id="ScopeSession.set_step_autofocus"></a>
 ### `ScopeSession.set_step_autofocus`
 
@@ -3289,7 +3355,7 @@ Route: `GET /api/v1/setting`.
 A copy of one setting, named by its dotted path: `'jpg_quality'`, `'video.max_fps'`.
 
 Never a value part-way through a write; a copy, so changing it
-changes no setting (`update_settings` and the Session's members
+changes no setting (`set_setting` and the Session's members
 do). The value is the stored one, in the
 store's own shape: `setting('stage_offset')` is `{'x': x_um, 'y': y_um}`
 in um.
@@ -3820,71 +3886,6 @@ first; `shutdown` calls it as its first step for every other host.
 A second call, and a call on a session with no plugins, does
 nothing. A plugin's own failure is logged and the rest unload.
 
-<a id="ScopeSession.update_settings"></a>
-### `ScopeSession.update_settings`
-
-```python
-def update_settings(self, path: str, value: SettingValue) -> None
-```
-
-Marks: enters: `lane_call`, `guarded_write`.  
-Route: `POST /api/v1/update_settings`.
-
-Write one setting, named by its dotted path: `'video.max_fps'`, `'zstack.range'`.
-
-The one write to the live settings for any caller, on any thread;
-a setting is read by `setting`, or by its own member where it has
-one. A write that skips this can tear a read taken concurrently,
-and takes none of the checks below.
-
-A setting that has its own member -- the objective, the plate, the
-image mode, every setting of a channel (`set_channel_settings`),
-the live folder, ... -- is changed only through that member, which checks it against the
-scope or changes another setting with it; the refusal names the
-member. A setting that decides how the next start reaches the scope
-or the machine -- the REST server and its key, the start mode, the
-profilers and debugging switches -- is read only from the
-installation's settings file, so no caller can reconfigure the scope
-it drives. A block (`'video'`) is not written whole: each of its
-settings has a path.
-
-**Args**
-
-- `path`: The setting's dotted path, each segment a key one level down the settings.
-- `value`: The value stored, of the setting's kind and within its range.
-
-**Raises**
-
-- `SettingRefusedError`: `'has_member'`, `path` is owned by a member (named by its path from the session: `scope.camera.set_frame_size` for the camera's); `'host_only'`, its member is not on the wire, so only the application hosting the scope changes it (`live_folder`, `protocol.filepath`), the member named in `member` when it is published, in-process; `'installation_only'`, it is set only by the installation; `'not_a_setting'`, it is not a setting; `'block'`, it names a block; `'wrong_kind'`, `value` is not the setting's kind; `'out_of_range'`, it is outside its range (a `protocol.period` or `protocol.duration` no protocol can run among them). Nothing is written.
-- `ConfigurationDefectError`: `'channels_unresolved'`, the write is an auto-gain bound the shown channel's camera takes and this scope's channels could not be resolved. Nothing is stored, and the camera is not changed.
-- `ArgumentRefusedError`: `'gain_range_inverted'`, the write is an auto-gain bound the shown channel's camera takes and leaves the minimum gain above the maximum. Nothing is stored, and the camera keeps its arm.
-- `CameraSettingRejected`: the shown channel's camera did not take the auto-gain bound: `'camera_rejected'`, it refused it or its driver raised from the write (chained); `'camera_no_answer'`, it answered neither of two tries, so whether it took it is not known; `'camera_read_failed'`, the camera's range, which the arm's exposure ceiling is held to, could not be read, so nothing was sent. Nothing is stored.
-- `HardwareCommandRefusedError`: `'exclusive_activity_running'`, a home holds the scope and the shown channel's camera would take the write. Nothing is stored.
-
-A numpy scalar in `value`, at any depth, is stored as the Python
-value it holds.
-
-While the shown channel is on auto-gain, a write to the auto-gain
-bounds goes on the camera before it is stored, so a bound the camera
-refuses is not stored; while a run or a diagnostic holds the scope
-it is stored only, and the activity's end puts the shown channel on;
-while a home holds the scope it is refused. Such a write waits on
-the camera lane, so a caller on
-the UI thread hands it to a worker. Each auto-gain bound is stored
-alone; a minimum left above the maximum is refused when auto-gain is
-armed with them (`ArgumentRefusedError`, `'gain_range_inverted'`),
-so this write refuses it while the shown channel is on auto-gain,
-and stores it otherwise, to be judged at the next arm.
-The log level and the autofocus score log (`'logging.*'`) take
-effect as they are written.
-
-**Outcomes by REST status**
-
-- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
-- 422: [`SettingRefusedError`](#SettingRefusedError): [`has_member`](#reason-has_member), [`host_only`](#reason-host_only), [`installation_only`](#reason-installation_only), [`not_a_setting`](#reason-not_a_setting), [`block`](#reason-block), [`wrong_kind`](#reason-wrong_kind), [`out_of_range`](#reason-out_of_range); [`ArgumentRefusedError`](#ArgumentRefusedError): [`gain_range_inverted`](#reason-gain_range_inverted); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`activity_ended`](#reason-activity_ended)
-- 500: [`ConfigurationDefectError`](#ConfigurationDefectError): [`channels_unresolved`](#reason-channels_unresolved); [`CameraSettingRejected`](#CameraSettingRejected): [`camera_rejected`](#reason-camera_rejected), [`camera_no_answer`](#reason-camera_no_answer), [`camera_read_failed`](#reason-camera_read_failed); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
-- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`scope_disconnected`](#reason-scope_disconnected); [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
-
 <a id="ScopeSession.update_step"></a>
 ### `ScopeSession.update_step`
 
@@ -3958,6 +3959,25 @@ first. Nothing is read or created here.
 **Args**
 
 - `source_path`: The installation folder, as `create` and `load_user_settings` take it.
+
+<a id="ScopeSession.zstack_slice_count"></a>
+### `ScopeSession.zstack_slice_count`
+
+```python
+zstack_slice_count: int  # property
+```
+
+Marks: reads (changes nothing).  
+Route: `GET /api/v1/zstack_slice_count`.  
+Raises nothing.
+
+How many slices the stored z-stack takes at each position: 0 when it takes none.
+
+The count `start_zstack`, `apply_zstacking` and a step added with
+`use_zstacking` lay down from `zstack.range` and
+`zstack.step_size`: a slice at each end and one every step between.
+0 while either is not greater than zero (the shipped stack), which
+those members refuse as `'zstack_not_configured'`.
 
 <a id="ManualCaptureController"></a>
 ## `lumascope.ManualCaptureController`
@@ -4447,8 +4467,8 @@ each to its own derived file beside its source.
 Each step -- auto-levels, gamma, illumination correction, denoise,
 sharpening -- runs as its switch in the `quick_enhance` settings
 says, read when the enhance is asked, so a folder is enhanced one way
-throughout. A switch is changed through `update_settings`:
-`update_settings('quick_enhance.sharpen_enabled', False)`.
+throughout. A switch is changed through `set_setting`:
+`set_setting('quick_enhance.sharpen_enabled', False)`.
 
 **Args**
 
@@ -12842,7 +12862,7 @@ argument of another type is refused in.
 - <a id="SimulatedScope.slide"></a>`slide`: `Slide = Slide.CELLS` -- The slide on the stage, which the scope's camera images for the session: the cell specimen; a Ronchi ruling, the target the bench measures a camera's move count on; or a set of pictures, one per channel, which the manual's walks show in the live view. Either simulated camera takes it. The cell specimen is the default.
 - <a id="SimulatedScope.slide_images"></a>`slide_images`: `str | None = None` -- The folder of pictures, given only with `slide` `Slide.IMAGES`, and required with it: every file in it a picture (a JPG) named for its channel's key (`BF.jpg`, `Ex488.jpg`); a hidden file is passed over. A lit channel shows its own picture filling the frame, wherever the stage stands and whatever the objective, at its own levels at the channel's shipped settings on the 20x on the simulated camera (the simulated FX2 shows it brighter, as it shows the cells brighter at the same settings); a lit channel with no picture shows black. The pictures are read as the record is built, and it is not built when the folder is not one, holds no picture, or holds a file that does not decode (`ArgumentRefusedError` `'fault_bound'`, naming `slide_images`), or one named for no channel of the release (`'channel_unknown'`, naming the file).
 - <a id="SimulatedScope.unidentified_usb_devices"></a>`unidentified_usb_devices`: `int = 0` -- How many devices whose descriptor Windows could not read are on the simulated bus (Device Manager's "Unknown USB Device", problem code 43), so the USB census meets them. A whole number, 0 or more; a negative one is refused `ArgumentRefusedError` `'fault_bound'` as the record is built. 0 is none.
-- <a id="SimulatedScope.unit_config"></a>`unit_config`: `Mapping[str, BoardConfigValue] | None = None` -- A unit's own motorconfig.json, as its board's CONFIG answers it, which the simulated motor firmware boots: the scope comes up as that unit does, under the name its board reports, on the axes the config marks present, with its optics, scale and turret positions, and the channels bring-up resolves for it (an OEM unit's own name has the stock optics module's, unless the config carries a `Channels` block). Only the simulated motor firmware runs it: the `firmware` and `realistic` simulator tiers, on a model with an EL-0940 motor board. None boots the model's own board.
+- <a id="SimulatedScope.unit_config"></a>`unit_config`: `Mapping[str, BoardConfigValue] | None = None` -- A unit's own motorconfig.json, as its board's CONFIG answers it, which the simulated motor firmware boots: the scope comes up as that unit does, under the name its board reports, on the axes the config marks present, with its optics, scale and turret positions, and the channels bring-up resolves for it (an OEM unit's own name has the stock optics module's, unless the config carries a `Channels` block). Only the simulated field motor firmware runs it: the `firmware` and `realistic` simulator tiers, on a model with an EL-0940 motor board, with the `simulator_firmware` setting `field`. None boots the model's own board.
 
 <a id="SimulatedStall"></a>
 ## `lumascope.SimulatedStall`
@@ -14705,7 +14725,7 @@ replaces were, so a caller catching a bad argument keeps working.
   - `'has_member'` -- a dotted path to a setting that has a read of its own, named in `member` by its path from the session, so one setting has one read.
   - `'needs_simulated_scope'` -- an argument that exists only on a simulated scope, given for a real one.
   - `'needs_simulated_camera'` -- an argument that exists only on the simulated camera, given for a model simulated with an FX2.
-  - `'needs_simulated_firmware'` -- an argument that exists only on the simulated motor firmware (the `firmware` and `realistic` simulator tiers, on a model with an EL-0940 motor board), given for a simulated scope whose motor board, named in `board`, does not run it.
+  - `'needs_simulated_firmware'` -- an argument that exists only on the simulated field motor firmware (the `firmware` and `realistic` simulator tiers, on a model with an EL-0940 motor board, with the `simulator_firmware` setting `field`), given for a simulated scope whose motor board, named in `board`, does not run it.
   - `'exposure_not_recorded'` -- a frame the simulated camera holds no exposure record for: one it did not deliver, or one older than the records it keeps.
   - `'not_an_installation'` -- a folder the caller named that holds no settings template, so it is not an LVP installation root.
   - `'binning_size_invalid'` -- a binning label that is not a positive square `NxN`.
@@ -16141,7 +16161,7 @@ prints it prints what the GUI shows.
 
 **Attributes**
 
-- `reason`: Machine-readable refusal code for callers that map refusals to responses (REST status codes, UI branches). `'already_running'` -- a run already holds the scope; its `Operation.stop()` ends it (over REST, `DELETE /api/v1/jobs/{id}`), or wait for it. `'exclusive_activity_running'` -- another exclusive activity, such as a diagnostic, a home or a run, holds the scope, and the work asked for is not made under it. `'recording_active'` -- a video recording is in progress, or a previous one is still finishing. `'files_writing'` -- the last run is still writing its files; wait on its `Operation.files`. `'files_writing_stalled'` -- the last run's file writer has stopped making progress, and has to be recovered before a new run starts. `'post_processing_running'` -- a build is on the post-processing lane, and a capture never overlaps one. `'autofocus_running'` -- an autofocus sweep from a run that has ended did not stop, and still occupies the autofocus thread. `'not_connected'` -- a part the work needs is not connected, and none reconnects during a session (its cable, then a restart); the boards are `unconnected_parts`. `'camera_not_streaming'` -- the camera is connected and delivers no frames; `ImagingAPI.enable_streaming` starts it. `'camera_not_delivering'` -- the run has a video step and no `video.max_fps`, and no delivered rate of the camera's was measured within the run start's wait, so the disk the step will write cannot be sized; `ImagingAPI.enable_streaming`, or a `video.max_fps`, answers it. `'frame_size_unread'` -- the run saves images and the camera has not reported its frame size or depth, so what it will write cannot be sized. `'disk_space_insufficient'` -- free space at the save location is below what starting needs: what the whole run will write, and never less than the floor every start shares, which the message states. `'capture_location_unusable'` -- the run's save location cannot hold the run folder, or its free space cannot be read. `'position_unknown'` -- an axis this scope has does not know its position, so the scope has to be homed first, before a run starts or a step is added or updated; the axes are `axes_without_position`. `'lid_open_before_motion'` -- the stage's lid is open, so the stage refuses to move. `'stage_unpowered_before_motion'` -- the stage has no power. `'no_acquiring_channel'` -- no channel, or not the step's, is set to acquire, so there is no step to make. `'channel_already_in_add'` -- another step added with this one already takes the channel, and steps added together are one composite with one image per channel. `'composite_two_transmitted_channels'` -- a composite run has more than one transmitted channel set to capture. `'composite_video_channel'` -- a composite run has a channel set to capture video; a composite merges still images. `'objective_in_several_slots'` -- a step recorded no turret slot, and its objective is assigned to two or more; answered by `point_steps_at_turret_slot`. `'turret_slot_reassigned'` -- the turret slot a step recorded now holds another objective; answered by `point_steps_at_turret_slot`. `'turret_objectives_unassigned'` -- the protocol uses an objective no turret slot is assigned. `'objective_not_mounted'` -- on a scope with no turret, the protocol names an objective other than the selected one. `'no_room_above_the_floor'` -- a Find focus run's objective has its safe maximum Z at or below the floor focus, so there is no height to search between them. `'sequence_name_invalid'` -- the run's name is a path: it holds a separator or a drive, or is `..`. `'empty_protocol'` -- the protocol has no steps. `'validation_failed'` -- the protocol's steps fail the pre-run validation; the message names the errors. `'composite_needs_two_channels'` -- a composite run has fewer than two channels set to capture. `'tiling_unknown'` -- the tile grid asked for is not one this installation offers. `'tiling_scale_unknown'` -- the scope cannot report its pixel size, so a tile grid's spacing is unknown. `'zstack_not_configured'` -- a z-stack's range or step size is not greater than zero. `'already_tiled'` -- every step of the protocol is tiled already, so a grid has no step to tile. `'objective_not_in_catalog'` -- a step being tiled names an objective the scope's catalog does not hold, so its tile spacing is unknown. `'tiles_outside_travel'` -- tiles of the grid fall outside the stage's travel. `'zslices_outside_travel'` -- z-slices of the stack fall outside Z's travel. `'positions_outside_travel'` -- steps of the protocol, a step being added, or a scan's return position fall outside the stage's travel. `'camera_range_unread'` -- the camera's gain and exposure range could not be read after its last readout change, so no step's value can be held to it; it is read again at the next binning, frame size or pixel format change. `'positions_unreachable'` -- the work needs motion on an axis this scope has no motor for. `'step_position_missing'` -- steps have no position on an axis this scope moves, having been recorded on a scope without it, or a step being added was given none there. `'not_on_this_scope'` -- steps take a channel this scope does not have, as `HardwareCommandRefusedError` explains it (`missing`: the first such channel's part; the words name every one, and the steps). `'channel_unknown'` -- steps name a channel no release has, a typo or a hand edit. `'objectives_require_turret'` -- the protocol changes objective between steps, and this scope has no turret to change it. `'objective_not_given'` -- a protocol with a channel set to acquire was built from a configuration that names no objective. `'focus_not_given'` -- a channel has no saved focus, and the configuration names no current Z to image it at. `'overlap_out_of_range'` -- the tile overlap is outside 0 to 50 percent. `'values_out_of_range'` -- channel settings the protocol would store hold values no channel setting takes; the message names each.
+- `reason`: Machine-readable refusal code for callers that map refusals to responses (REST status codes, UI branches). `'already_running'` -- a run already holds the scope; its `Operation.stop()` ends it (over REST, `POST /api/v1/jobs/{id}/stop`), or wait for it. `'exclusive_activity_running'` -- another exclusive activity, such as a diagnostic, a home or a run, holds the scope, and the work asked for is not made under it. `'recording_active'` -- a video recording is in progress, or a previous one is still finishing. `'files_writing'` -- the last run is still writing its files; wait on its `Operation.files`. `'files_writing_stalled'` -- the last run's file writer has stopped making progress, and has to be recovered before a new run starts. `'post_processing_running'` -- a build is on the post-processing lane, and a capture never overlaps one. `'autofocus_running'` -- an autofocus sweep from a run that has ended did not stop, and still occupies the autofocus thread. `'not_connected'` -- a part the work needs is not connected, and none reconnects during a session (its cable, then a restart); the boards are `unconnected_parts`. `'camera_not_streaming'` -- the camera is connected and delivers no frames; `ImagingAPI.enable_streaming` starts it. `'camera_not_delivering'` -- the run has a video step and no `video.max_fps`, and no delivered rate of the camera's was measured within the run start's wait, so the disk the step will write cannot be sized; `ImagingAPI.enable_streaming`, or a `video.max_fps`, answers it. `'frame_size_unread'` -- the run saves images and the camera has not reported its frame size or depth, so what it will write cannot be sized. `'disk_space_insufficient'` -- free space at the save location is below what starting needs: what the whole run will write, and never less than the floor every start shares, which the message states. `'capture_location_unusable'` -- the run's save location cannot hold the run folder, or its free space cannot be read. `'position_unknown'` -- an axis this scope has does not know its position, so the scope has to be homed first, before a run starts or a step is added or updated; the axes are `axes_without_position`. `'lid_open_before_motion'` -- the stage's lid is open, so the stage refuses to move. `'stage_unpowered_before_motion'` -- the stage has no power. `'no_acquiring_channel'` -- no channel, or not the step's, is set to acquire, so there is no step to make. `'channel_already_in_add'` -- another step added with this one already takes the channel, and steps added together are one composite with one image per channel. `'composite_two_transmitted_channels'` -- a composite run has more than one transmitted channel set to capture. `'composite_video_channel'` -- a composite run has a channel set to capture video; a composite merges still images. `'objective_in_several_slots'` -- a step recorded no turret slot, and its objective is assigned to two or more; answered by `point_steps_at_turret_slot`. `'turret_slot_reassigned'` -- the turret slot a step recorded now holds another objective; answered by `point_steps_at_turret_slot`. `'turret_objectives_unassigned'` -- the protocol uses an objective no turret slot is assigned. `'objective_not_mounted'` -- on a scope with no turret, the protocol names an objective other than the selected one. `'no_room_above_the_floor'` -- a Find focus run's objective has its safe maximum Z at or below the floor focus, so there is no height to search between them. `'sequence_name_invalid'` -- the run's name is a path: it holds a separator or a drive, or is `..`. `'empty_protocol'` -- the protocol has no steps. `'validation_failed'` -- the protocol's steps fail the pre-run validation; the message names the errors. `'composite_needs_two_channels'` -- a composite run has fewer than two channels set to capture. `'tiling_unknown'` -- the tile grid asked for is not one this installation offers. `'tiling_scale_unknown'` -- the scope cannot report its pixel size, so a tile grid's spacing is unknown. `'zstack_not_configured'` -- a z-stack's range or step size is not greater than zero. `'already_tiled'` -- every step of the protocol is tiled already, so a grid has no step to tile. `'objective_not_in_catalog'` -- a step being tiled names an objective the scope's catalog does not hold, so its tile spacing is unknown. `'tiles_outside_travel'` -- tiles of the grid fall outside the stage's travel. `'zslices_outside_travel'` -- z-slices of the stack fall outside Z's travel. `'positions_outside_travel'` -- steps of the protocol, a step being added, or a scan's return position fall outside the stage's travel. `'camera_range_unread'` -- the camera's gain and exposure range could not be read after its last readout change, so no step's value can be held to it; it is read again at the next binning, frame size or pixel format change. `'positions_unreachable'` -- the work needs motion on an axis this scope has no motor for. `'step_position_missing'` -- steps have no position on an axis this scope moves, having been recorded on a scope without it, or a step being added was given none there. `'not_on_this_scope'` -- steps take a channel this scope does not have, as `HardwareCommandRefusedError` explains it (`missing`: the first such channel's part; the words name every one, and the steps). `'channel_unknown'` -- steps name a channel no release has, a typo or a hand edit. `'objectives_require_turret'` -- the protocol changes objective between steps, and this scope has no turret to change it. `'objective_not_given'` -- a protocol with a channel set to acquire was built from a configuration that names no objective. `'focus_not_given'` -- a channel has no saved focus, and the configuration names no current Z to image it at. `'overlap_out_of_range'` -- the tile overlap is outside 0 to 50 percent. `'values_out_of_range'` -- channel settings the protocol would store hold values no channel setting takes; the message names each.
 - `message`: The sentence; the same text as the exception's message.
 - `remedy`: The action that answers this refusal, or None. A stalled file writer has one (recover it); a writer still making progress does not, since its files will land.
 
@@ -16414,7 +16434,7 @@ A refusal; bases `Refusal`, `ConfigError`.
 
 A settings write was refused; nothing was written.
 
-Raised by `ScopeSession.update_settings` and `set_live_folder`, by
+Raised by `ScopeSession.set_setting` and `set_live_folder`, by
 the members that own a ranged setting (`set_channel_settings`,
 `set_image_mode`) and for a settings dict handed to a session, at
 `create`'s door. A caller that maps refusals to
@@ -16698,6 +16718,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-invalid_path"></a>`invalid_path` | refusal | request | REST 422 | No Folder Given | [`PostProcessingRefusedError`](#PostProcessingRefusedError) |
 | <a id="reason-invalid_request"></a>`invalid_request` | refusal | request | REST 422, the server | Invalid Request | -- |
 | <a id="reason-invalid_setting"></a>`invalid_setting` | refusal | request | REST 422 | Setting Not Usable | [`PostProcessingRefusedError`](#PostProcessingRefusedError) |
+| <a id="reason-job_running"></a>`job_running` | refusal | state | REST 409, the server | Job Running | -- |
 | <a id="reason-keep_awake_refused"></a>`keep_awake_refused` | notice | -- | reported, never an answer | Computer May Sleep | -- |
 | <a id="reason-keep_awake_unsupported"></a>`keep_awake_unsupported` | notice | -- | reported, never an answer | Computer May Sleep | -- |
 | <a id="reason-labware_not_given"></a>`labware_not_given` | fault | -- | REST 500 | Configuration Fault | [`ConfigurationDefectError`](#ConfigurationDefectError) |
@@ -16734,7 +16755,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-name_taken"></a>`name_taken` | refusal | request | REST 422 | Plugin Not Registered | [`PluginRegistrationError`](#PluginRegistrationError) |
 | <a id="reason-names_exhausted"></a>`names_exhausted` | refusal | state | REST 409 | No File Name Free | [`PostProcessingRefusedError`](#PostProcessingRefusedError), [`RecordingRefusedError`](#RecordingRefusedError) |
 | <a id="reason-needs_simulated_camera"></a>`needs_simulated_camera` | refusal | request | REST 422 | Needs the Simulated Camera | [`ArgumentRefusedError`](#ArgumentRefusedError) |
-| <a id="reason-needs_simulated_firmware"></a>`needs_simulated_firmware` | refusal | request | REST 422 | Needs the Simulated Motor Firmware | [`ArgumentRefusedError`](#ArgumentRefusedError) |
+| <a id="reason-needs_simulated_firmware"></a>`needs_simulated_firmware` | refusal | request | REST 422 | Needs the Simulated Field Motor Firmware | [`ArgumentRefusedError`](#ArgumentRefusedError) |
 | <a id="reason-needs_simulated_scope"></a>`needs_simulated_scope` | refusal | request | REST 422 | Needs a Simulated Scope | [`ArgumentRefusedError`](#ArgumentRefusedError) |
 | <a id="reason-no_acquiring_channel"></a>`no_acquiring_channel` | refusal | state | REST 409 | No Channel Set to Acquire | [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
 | <a id="reason-no_channel_selected"></a>`no_channel_selected` | refusal | request | REST 422 | No Channel Selected | [`ArgumentRefusedError`](#ArgumentRefusedError) |
@@ -16761,7 +16782,6 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-not_a_number"></a>`not_a_number` | refusal | request | REST 422 | Not a Number | [`ArgumentRefusedError`](#ArgumentRefusedError), [`SettingRefusedError`](#SettingRefusedError) |
 | <a id="reason-not_a_setting"></a>`not_a_setting` | refusal | request | REST 422 | Not a Setting | [`ArgumentRefusedError`](#ArgumentRefusedError), [`SettingRefusedError`](#SettingRefusedError) |
 | <a id="reason-not_an_installation"></a>`not_an_installation` | refusal | request | REST 422 | Not an Installation | [`ArgumentRefusedError`](#ArgumentRefusedError) |
-| <a id="reason-not_cancelable"></a>`not_cancelable` | refusal | state | REST 409, the server | Not Cancelable | -- |
 | <a id="reason-not_connected"></a>`not_connected` | refusal | restart | REST 503 | Not Connected | [`HardwareCommandRefusedError`](#HardwareCommandRefusedError), [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
 | <a id="reason-not_detected"></a>`not_detected` | fault | -- | reported, never an answer | Not Found on USB | -- |
 | <a id="reason-not_found"></a>`not_found` | refusal | request | REST 404, the server | Not Found | -- |
@@ -16772,6 +16792,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-not_read"></a>`not_read` | refusal | request | REST 422 | Value Not Used | [`ArgumentRefusedError`](#ArgumentRefusedError) |
 | <a id="reason-not_readable_now"></a>`not_readable_now` | refusal | state | reported, never an answer | Camera Setting Not Readable | -- |
 | <a id="reason-not_responding"></a>`not_responding` | fault | -- | reported, never an answer | Not Responding | -- |
+| <a id="reason-not_stoppable"></a>`not_stoppable` | refusal | state | REST 409, the server | Not Stoppable | -- |
 | <a id="reason-not_the_activity"></a>`not_the_activity` | refusal | request | REST 422 | Microscope Busy | [`HardwareCommandRefusedError`](#HardwareCommandRefusedError) |
 | <a id="reason-objective_in_several_slots"></a>`objective_in_several_slots` | refusal | state | REST 409 | Objective in Several Slots | [`ArgumentRefusedError`](#ArgumentRefusedError), [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
 | <a id="reason-objective_not_confirmed"></a>`objective_not_confirmed` | refusal | state | REST 409 | Objective Unknown | [`ObjectiveUnknownError`](#ObjectiveUnknownError) |
@@ -17126,6 +17147,7 @@ Each member's route. The server's own (jobs, handles, events, the live view, fil
 | `POST` | `/api/v1/set_protocol_schedule` | [`ScopeSession.set_protocol_schedule`](#ScopeSession.set_protocol_schedule) |
 | `POST` | `/api/v1/set_step_autofocus` | [`ScopeSession.set_step_autofocus`](#ScopeSession.set_step_autofocus) |
 | `GET` | `/api/v1/setting` | [`ScopeSession.setting`](#ScopeSession.setting) |
+| `PUT` | `/api/v1/setting` | [`ScopeSession.set_setting`](#ScopeSession.set_setting) |
 | `POST` | `/api/v1/show_channel` | [`ScopeSession.show_channel`](#ScopeSession.show_channel) |
 | `GET` | `/api/v1/shown_channel` | [`ScopeSession.shown_channel`](#ScopeSession.shown_channel) |
 | `POST` | `/api/v1/start_go_to_bookmark` | [`ScopeSession.start_go_to_bookmark`](#ScopeSession.start_go_to_bookmark) |
@@ -17140,8 +17162,8 @@ Each member's route. The server's own (jobs, handles, events, the live view, fil
 | `GET` | `/api/v1/turret_objective` | [`ScopeSession.turret_objective`](#ScopeSession.turret_objective) |
 | `PUT` | `/api/v1/turret_objective` | [`ScopeSession.assign_turret_objective`](#ScopeSession.assign_turret_objective) |
 | `GET` | `/api/v1/turret_slot_questions` | [`ScopeSession.turret_slot_questions`](#ScopeSession.turret_slot_questions) |
-| `POST` | `/api/v1/update_settings` | [`ScopeSession.update_settings`](#ScopeSession.update_settings) |
 | `POST` | `/api/v1/update_step` | [`ScopeSession.update_step`](#ScopeSession.update_step) |
+| `GET` | `/api/v1/zstack_slice_count` | [`ScopeSession.zstack_slice_count`](#ScopeSession.zstack_slice_count) |
 
 ## Events
 
@@ -17227,19 +17249,20 @@ Then its key in the file's Plane block, the unit written beside it, whether a su
 
 ## Settings
 
-Every setting a new install holds, by its path: its value on a new install, its kind, what a write of it takes, and how it is written. A setting a member writes means what its member's entry says; the others' meanings are in the last column. [`update_settings`](#ScopeSession.update_settings) writes the rest, a preference by any client even while another holds the control session; one the installation sets is refused to every write. A camera or LED limit is not a range here: a value past the attached hardware's is clamped at the write and told. `<channel>` is any of `BF`, `PC`, `DF`, `Ex405`, `Ex488`, `Ex550`, `Ex589`, `Ex640`, `Lumi`; a channel's settings are written together by [`ScopeSession.set_channel_settings`](#ScopeSession.set_channel_settings), each as the field named.
+Every setting a new install holds, by its path: its value on a new install, its kind, what a write of it takes, and how it is written. A setting a member writes means what its member's entry says; the others' meanings are in the last column. [`set_setting`](#ScopeSession.set_setting) writes the rest, a preference by any client even while another holds the control session; one the installation sets is refused to every write. A camera or LED limit is not a range here: a value past the attached hardware's is clamped at the write and told. `<channel>` is any of `BF`, `PC`, `DF`, `Ex405`, `Ex488`, `Ex550`, `Ex589`, `Ex640`, `Lumi`; a channel's settings are written together by [`ScopeSession.set_channel_settings`](#ScopeSession.set_channel_settings), each as the field named.
 
 | Path | New install | Kind | Takes | Written by | Meaning |
 |---|---|---|---|---|---|
 | <a id="setting.microscope"></a>`microscope` | `"LS850"` | string | -- | [`ScopeSession.select_model`](#ScopeSession.select_model) | -- |
-| <a id="setting.simulator_tier"></a>`simulator_tier` | `"realistic"` | string | one of `fast`, `firmware`, `realistic` | [`update_settings`](#ScopeSession.update_settings) | How a simulated scope is built: `fast`, Python stand-ins for the boards with no timing; `firmware`, the production driver on the motor board's own firmware, its motors moving at once; `realistic`, the same with moves and the camera taking real time. Read when the session is created; `fast` where this computer has no MicroPython runtime for the others. |
+| <a id="setting.simulator_tier"></a>`simulator_tier` | `"realistic"` | string | one of `fast`, `firmware`, `realistic` | [`set_setting`](#ScopeSession.set_setting) | How a simulated scope is built: `fast`, Python stand-ins for the boards with no timing; `firmware`, the production driver on the motor board's own firmware, its motors moving at once; `realistic`, the same with moves and the camera taking real time. Read when the session is created; `fast` where this computer has no MicroPython runtime for the others. |
+| <a id="setting.simulator_firmware"></a>`simulator_firmware` | `"field"` | string | one of `field`, `5.0` | [`set_setting`](#ScopeSession.set_setting) | The firmware a simulated scope's EL-0940 motor board runs on the `firmware` and `realistic` tiers: `field`, the firmware in the field, behind its driver; `5.0`, the 5.0 firmware's motor build, behind its own. Read when the session is created; the `fast` tier and a model with another motor board run no firmware, and do not read it. |
 | <a id="setting.image_mode"></a>`image_mode` | `"8bit"` | string | one of `8bit`, `12bit_scientific`, `12bit_scaled`, `12bit_false_color_rgb` | [`CameraAPI.set_image_mode`](#CameraAPI.set_image_mode) | -- |
-| <a id="setting.image_output_format.live"></a>`image_output_format.live` | `"TIFF"` | string | one of `TIFF`, `OME-TIFF`, `JPG` | [`update_settings`](#ScopeSession.update_settings) | The format a still is saved in, and each frame of a manual recording saved as frames. |
-| <a id="setting.image_output_format.sequenced"></a>`image_output_format.sequenced` | `"TIFF"` | string | one of `TIFF`, `OME-TIFF`, `JPG`, `OME-TIFF Hyperstack` | [`update_settings`](#ScopeSession.update_settings) | The format a run saves its images in, and each frame of a run's recording saved as frames; a composite run whose format cannot be merged saves OME-TIFF and logs it. |
-| <a id="setting.jpg_quality"></a>`jpg_quality` | `90` | number | a whole number between 1 and 100 | [`update_settings`](#ScopeSession.update_settings) | The JPEG quality a still or run image saved as JPG is encoded at; higher keeps more detail in a larger file. |
-| <a id="setting.separate_folder_per_channel"></a>`separate_folder_per_channel` | `false` | bool | true or false | [`update_settings`](#ScopeSession.update_settings) | Stills and a run's images saved in a folder per channel, named for it; off for an autofocus scan. |
-| <a id="setting.stage_offset.x"></a>`stage_offset.x` | `5500.0` | number | any finite number; a move past travel is refused ([`MotionAPI.axis_limits`](#MotionAPI.axis_limits)) | [`update_settings`](#ScopeSession.update_settings) | Where the plate is mounted on the stage along X, in um: the offset between plate and stage coordinates. |
-| <a id="setting.stage_offset.y"></a>`stage_offset.y` | `4000.0` | number | any finite number; a move past travel is refused ([`MotionAPI.axis_limits`](#MotionAPI.axis_limits)) | [`update_settings`](#ScopeSession.update_settings) | Where the plate is mounted on the stage along Y, in um: the offset between plate and stage coordinates. |
+| <a id="setting.image_output_format.live"></a>`image_output_format.live` | `"TIFF"` | string | one of `TIFF`, `OME-TIFF`, `JPG` | [`set_setting`](#ScopeSession.set_setting) | The format a still is saved in, and each frame of a manual recording saved as frames. |
+| <a id="setting.image_output_format.sequenced"></a>`image_output_format.sequenced` | `"TIFF"` | string | one of `TIFF`, `OME-TIFF`, `JPG`, `OME-TIFF Hyperstack` | [`set_setting`](#ScopeSession.set_setting) | The format a run saves its images in, and each frame of a run's recording saved as frames; a composite run whose format cannot be merged saves OME-TIFF and logs it. |
+| <a id="setting.jpg_quality"></a>`jpg_quality` | `90` | number | a whole number between 1 and 100 | [`set_setting`](#ScopeSession.set_setting) | The JPEG quality a still or run image saved as JPG is encoded at; higher keeps more detail in a larger file. |
+| <a id="setting.separate_folder_per_channel"></a>`separate_folder_per_channel` | `false` | bool | true or false | [`set_setting`](#ScopeSession.set_setting) | Stills and a run's images saved in a folder per channel, named for it; off for an autofocus scan. |
+| <a id="setting.stage_offset.x"></a>`stage_offset.x` | `5500.0` | number | any finite number; a move past travel is refused ([`MotionAPI.axis_limits`](#MotionAPI.axis_limits)) | [`set_setting`](#ScopeSession.set_setting) | Where the plate is mounted on the stage along X, in um: the offset between plate and stage coordinates. |
+| <a id="setting.stage_offset.y"></a>`stage_offset.y` | `4000.0` | number | any finite number; a move past travel is refused ([`MotionAPI.axis_limits`](#MotionAPI.axis_limits)) | [`set_setting`](#ScopeSession.set_setting) | Where the plate is mounted on the stage along Y, in um: the offset between plate and stage coordinates. |
 | <a id="setting.objective_id"></a>`objective_id` | `"20x Oly"` | string | -- | [`ScopeSession.start_select_objective`](#ScopeSession.start_select_objective) | -- |
 | <a id="setting.objective_confirmed"></a>`objective_confirmed` | `null` | bool or string or null | -- | [`ScopeSession.confirm_objective`](#ScopeSession.confirm_objective) | -- |
 | <a id="setting.turret_objectives.1"></a>`turret_objectives.1` | `null` | string or null | -- | [`ScopeSession.assign_turret_objective`](#ScopeSession.assign_turret_objective) | -- |
@@ -17254,55 +17277,55 @@ Every setting a new install holds, by its path: its value on a new install, its 
 | <a id="setting.bookmark.x"></a>`bookmark.x` | `14.38` | number | -- | [`ScopeSession.save_bookmark`](#ScopeSession.save_bookmark) | -- |
 | <a id="setting.bookmark.y"></a>`bookmark.y` | `11.24` | number | -- | [`ScopeSession.save_bookmark`](#ScopeSession.save_bookmark) | -- |
 | <a id="setting.bookmark.z"></a>`bookmark.z` | `4950.0` | number | -- | [`ScopeSession.save_bookmark`](#ScopeSession.save_bookmark) | -- |
-| <a id="setting.zstack.step_size"></a>`zstack.step_size` | `0` | number | at least 0 | [`update_settings`](#ScopeSession.update_settings) | The spacing between the slices of a z-stack, in um; 0, the new-install value, is no stack, and stacking is refused. |
-| <a id="setting.zstack.range"></a>`zstack.range` | `0` | number | at least 0 | [`update_settings`](#ScopeSession.update_settings) | The Z extent a z-stack covers, in um; 0, the new-install value, is no stack, and stacking is refused. |
-| <a id="setting.zstack.position"></a>`zstack.position` | `"center"` | string | one of `top`, `center`, `bottom` | [`update_settings`](#ScopeSession.update_settings) | Where a step's Z sits in its z-stack: at the stack's top, center or bottom. |
-| <a id="setting.protocol.period"></a>`protocol.period` | `20` | number | 0 (one scan) or at least one second | [`update_settings`](#ScopeSession.update_settings) | The time between a new protocol's scans, in minutes; a protocol loaded keeps its own. |
-| <a id="setting.protocol.duration"></a>`protocol.duration` | `48` | number | 0 (one scan) or more | [`update_settings`](#ScopeSession.update_settings) | How long a new protocol's run lasts, in hours; a protocol loaded keeps its own. |
+| <a id="setting.zstack.step_size"></a>`zstack.step_size` | `0` | number | at least 0 | [`set_setting`](#ScopeSession.set_setting) | The spacing between the slices of a z-stack, in um; 0, the new-install value, is no stack, and stacking is refused. |
+| <a id="setting.zstack.range"></a>`zstack.range` | `0` | number | at least 0 | [`set_setting`](#ScopeSession.set_setting) | The Z extent a z-stack covers, in um; 0, the new-install value, is no stack, and stacking is refused. |
+| <a id="setting.zstack.position"></a>`zstack.position` | `"center"` | string | one of `top`, `center`, `bottom` | [`set_setting`](#ScopeSession.set_setting) | Where a step's Z sits in its z-stack: at the stack's top, center or bottom. |
+| <a id="setting.protocol.period_min"></a>`protocol.period_min` | `20` | number | 0 (one scan) or at least 1/60 (one second) | [`set_setting`](#ScopeSession.set_setting) | The time between a new protocol's scans, in minutes; a protocol loaded keeps its own. |
+| <a id="setting.protocol.duration_h"></a>`protocol.duration_h` | `48` | number | 0 (one scan) or more | [`set_setting`](#ScopeSession.set_setting) | How long a new protocol's run lasts, in hours; a protocol loaded keeps its own. |
 | <a id="setting.protocol.labware"></a>`protocol.labware` | `"96 well microplate"` | string | -- | [`ScopeSession.select_labware`](#ScopeSession.select_labware) | -- |
 | <a id="setting.protocol.filepath"></a>`protocol.filepath` | `"./data/new_default_protocol.tsv"` | string | -- | the application hosting the scope only | -- |
-| <a id="setting.protocol.autogain.target_brightness"></a>`protocol.autogain.target_brightness` | `0.3` | number | above 0 and at most 1 | [`update_settings`](#ScopeSession.update_settings) | The brightness auto-gain drives a frame to, as a fraction of full scale, in the live view and in a run alike. |
-| <a id="setting.protocol.autogain.min_gain_db"></a>`protocol.autogain.min_gain_db` | `0.0` | number | at least 0 | [`update_settings`](#ScopeSession.update_settings) | The lowest gain auto-gain may set, in dB, in the live view and in a run alike. |
-| <a id="setting.protocol.autogain.max_gain_db"></a>`protocol.autogain.max_gain_db` | `20.0` | number | at least 0 | [`update_settings`](#ScopeSession.update_settings) | The highest gain auto-gain may set, in dB, in the live view and in a run alike. |
+| <a id="setting.protocol.autogain.target_brightness"></a>`protocol.autogain.target_brightness` | `0.3` | number | above 0 and at most 1 | [`set_setting`](#ScopeSession.set_setting) | The brightness auto-gain drives a frame to, as a fraction of full scale, in the live view and in a run alike. |
+| <a id="setting.protocol.autogain.min_gain_db"></a>`protocol.autogain.min_gain_db` | `0.0` | number | at least 0 | [`set_setting`](#ScopeSession.set_setting) | The lowest gain auto-gain may set, in dB, in the live view and in a run alike. |
+| <a id="setting.protocol.autogain.max_gain_db"></a>`protocol.autogain.max_gain_db` | `20.0` | number | at least 0 | [`set_setting`](#ScopeSession.set_setting) | The highest gain auto-gain may set, in dB, in the live view and in a run alike. |
 | <a id="setting.binning.size"></a>`binning.size` | `"1x1"` | string | a square label 'NxN', N a whole number of at least 1 | [`CameraAPI.set_binning`](#CameraAPI.set_binning) | -- |
 | <a id="setting.camera.high_conversion_gain"></a>`camera.high_conversion_gain` | `false` | bool | -- | [`CameraAPI.set_high_conversion_gain`](#CameraAPI.set_high_conversion_gain) | -- |
 | <a id="setting.camera.line_noise_reduction"></a>`camera.line_noise_reduction` | `false` | bool | -- | [`CameraAPI.set_line_noise_reduction`](#CameraAPI.set_line_noise_reduction) | -- |
-| <a id="setting.logging.default.level"></a>`logging.default.level` | `"VERBOSE"` | string | a log level, in any case: CRITICAL, DEBUG, ERROR, FATAL, INFO, NOTICE, NOTSET, VERBOSE, WARN, WARNING | [`update_settings`](#ScopeSession.update_settings) | The level of the main, serial, camera and API logs; DEBUG instead while `debug_mode` is on. |
-| <a id="setting.logging.autofocus"></a>`logging.autofocus` | `false` | bool | true or false | [`update_settings`](#ScopeSession.update_settings) | Each autofocus step's focus score logged. |
+| <a id="setting.logging.default.level"></a>`logging.default.level` | `"VERBOSE"` | string | a log level, in any case: CRITICAL, DEBUG, ERROR, FATAL, INFO, NOTICE, NOTSET, VERBOSE, WARN, WARNING | [`set_setting`](#ScopeSession.set_setting) | The level of the main, serial, camera and API logs; DEBUG instead while `debug_mode` is on. |
+| <a id="setting.logging.autofocus"></a>`logging.autofocus` | `false` | bool | true or false | [`set_setting`](#ScopeSession.set_setting) | Each autofocus step's focus score logged. |
 | <a id="setting.mode"></a>`mode` | `"normal"` | string | -- | the installation's settings file only | `engineering` starts the GUI in engineering mode: a still or run image on a turret scope names its slot, and system metrics are logged each minute. Read by the GUI alone. |
 | <a id="setting.debug_mode"></a>`debug_mode` | `false` | bool | -- | the installation's settings file only | Every log at DEBUG from its first line, in place of `logging.default.level`; read before the settings are prepared. |
-| <a id="setting.focus_score_enabled"></a>`focus_score_enabled` | `false` | bool | true or false | [`update_settings`](#ScopeSession.update_settings), a preference | The GUI's live view computes and shows each frame's focus score; autofocus is not changed. |
+| <a id="setting.focus_score_enabled"></a>`focus_score_enabled` | `false` | bool | true or false | [`set_setting`](#ScopeSession.set_setting), a preference | The GUI's live view computes and shows each frame's focus score; autofocus is not changed. |
 | <a id="setting.profile_trace_enabled"></a>`profile_trace_enabled` | `false` | bool | -- | the installation's settings file only | Timing traces (serial commands, motion polls, frame readiness, camera callbacks, lock waits) written as CSV; read when the session is created, and never turned off in the process. |
 | <a id="setting.profile_trace_output_dir"></a>`profile_trace_output_dir` | `null` | string or null | -- | the installation's settings file only | The folder the timing traces are written to; null, the installation's `logs/profile`. |
 | <a id="setting.memory_profile_enabled"></a>`memory_profile_enabled` | `false` | bool | -- | the installation's settings file only | Resident memory logged on a cadence, and the top allocators at fixed points; read when the session is created. |
 | <a id="setting.memory_profile_interval_s"></a>`memory_profile_interval_s` | `5.0` | number | above 0 | the installation's settings file only | How often the memory profiler samples, in seconds. |
-| <a id="setting.preview_host_downscale"></a>`preview_host_downscale` | `false` | bool | true or false | [`update_settings`](#ScopeSession.update_settings), a preference | The GUI's live view shrinks each frame on the CPU before it is drawn, in place of the GPU scaling the whole frame, for a computer whose full-size upload stutters. |
+| <a id="setting.preview_host_downscale"></a>`preview_host_downscale` | `false` | bool | true or false | [`set_setting`](#ScopeSession.set_setting), a preference | The GUI's live view shrinks each frame on the CPU before it is drawn, in place of the GPU scaling the whole frame, for a computer whose full-size upload stutters. |
 | <a id="setting.profiling.handle_trace_enabled"></a>`profiling.handle_trace_enabled` | `false` | bool | true or false | the installation's settings file only | The growth in the process's open handles logged around saves and camera calls; read when the session is created. |
 | <a id="setting.profiling.open_files_enabled"></a>`profiling.open_files_enabled` | `false` | bool | true or false | the installation's settings file only | The process's open-file count in each system-metrics line. |
 | <a id="setting.profiling.metrics_interval_s"></a>`profiling.metrics_interval_s` | `null` | number or null | None, or above 0 | the installation's settings file only | How often system metrics are logged, in seconds; null, hourly, or each minute in engineering mode. |
 | <a id="setting.scale_bar.enabled"></a>`scale_bar.enabled` | `false` | bool | -- | [`ScopeSession.set_scale_bar_enabled`](#ScopeSession.set_scale_bar_enabled) | -- |
-| <a id="setting.quick_enhance.auto_levels_enabled"></a>`quick_enhance.auto_levels_enabled` | `true` | bool | true or false | [`update_settings`](#ScopeSession.update_settings) | Quick Enhance stretches an image's 1st to 99th percentile of brightness to the full range. |
-| <a id="setting.quick_enhance.gamma_enabled"></a>`quick_enhance.gamma_enabled` | `true` | bool | true or false | [`update_settings`](#ScopeSession.update_settings) | Quick Enhance applies a gamma of 0.9 after the stretch, lifting the midtones; skipped for a flat image. |
-| <a id="setting.quick_enhance.illumination_correction_enabled"></a>`quick_enhance.illumination_correction_enabled` | `true` | bool | true or false | [`update_settings`](#ScopeSession.update_settings) | Quick Enhance divides out a brightness plane fitted across the field, flattening uneven illumination. |
-| <a id="setting.quick_enhance.denoise_enabled"></a>`quick_enhance.denoise_enabled` | `false` | bool | true or false | [`update_settings`](#ScopeSession.update_settings) | Quick Enhance applies a 3-pixel median filter. |
-| <a id="setting.quick_enhance.sharpen_enabled"></a>`quick_enhance.sharpen_enabled` | `true` | bool | true or false | [`update_settings`](#ScopeSession.update_settings) | Quick Enhance sharpens the signal with an unsharp mask, leaving the background as it is. |
-| <a id="setting.video_recording_format"></a>`video_recording_format` | `"mp4"` | string | one of `mp4`, `frames`, `hyperstack` | [`update_settings`](#ScopeSession.update_settings) | How a recording, manual or a run's, is saved: `mp4` one video; `frames` a folder of frame files and their manifest; `hyperstack` the frames and an OME-TIFF hyperstack built from them. |
+| <a id="setting.quick_enhance.auto_levels_enabled"></a>`quick_enhance.auto_levels_enabled` | `true` | bool | true or false | [`set_setting`](#ScopeSession.set_setting) | Quick Enhance stretches an image's 1st to 99th percentile of brightness to the full range. |
+| <a id="setting.quick_enhance.gamma_enabled"></a>`quick_enhance.gamma_enabled` | `true` | bool | true or false | [`set_setting`](#ScopeSession.set_setting) | Quick Enhance applies a gamma of 0.9 after the stretch, lifting the midtones; skipped for a flat image. |
+| <a id="setting.quick_enhance.illumination_correction_enabled"></a>`quick_enhance.illumination_correction_enabled` | `true` | bool | true or false | [`set_setting`](#ScopeSession.set_setting) | Quick Enhance divides out a brightness plane fitted across the field, flattening uneven illumination. |
+| <a id="setting.quick_enhance.denoise_enabled"></a>`quick_enhance.denoise_enabled` | `false` | bool | true or false | [`set_setting`](#ScopeSession.set_setting) | Quick Enhance applies a 3-pixel median filter. |
+| <a id="setting.quick_enhance.sharpen_enabled"></a>`quick_enhance.sharpen_enabled` | `true` | bool | true or false | [`set_setting`](#ScopeSession.set_setting) | Quick Enhance sharpens the signal with an unsharp mask, leaving the background as it is. |
+| <a id="setting.video_recording_format"></a>`video_recording_format` | `"mp4"` | string | one of `mp4`, `frames`, `hyperstack` | [`set_setting`](#ScopeSession.set_setting) | How a recording, manual or a run's, is saved: `mp4` one video; `frames` a folder of frame files and their manifest; `hyperstack` the frames and an OME-TIFF hyperstack built from them. |
 | <a id="setting.motion.acceleration_max_pct"></a>`motion.acceleration_max_pct` | `100` | number | a whole number between 1 and 100 | the application hosting the scope only | -- |
-| <a id="setting.motion.restore_after_home"></a>`motion.restore_after_home` | `false` | bool | true or false | [`update_settings`](#ScopeSession.update_settings) | A home puts the turret back on its slot and Z at its target, each when its position was known before the home; X and Y are never put back. Read when a home names no `restore`. |
-| <a id="setting.video.max_fps"></a>`video.max_fps` | `0` | number | between 0 and 200 | [`update_settings`](#ScopeSession.update_settings) | The highest rate a recording, manual or a run's, samples at, in frames per second; 0 keeps every frame the camera delivers. |
-| <a id="setting.video.max_duration_s"></a>`video.max_duration_s` | `300` | number | between 1 and 3600 | [`update_settings`](#ScopeSession.update_settings) | How long a manual recording runs before it stops, in seconds; a run's recording takes its step's own. |
-| <a id="setting.video.timestamp_overlay"></a>`video.timestamp_overlay` | `true` | bool | true or false | [`update_settings`](#ScopeSession.update_settings) | Each frame's time burned into a recording saved as MP4, manual or a run's; frames saved as files carry none. |
-| <a id="setting.show_tooltips"></a>`show_tooltips` | `false` | bool | true or false | [`update_settings`](#ScopeSession.update_settings), a preference | The GUI shows a control's tooltip while the pointer rests on it. |
-| <a id="setting.live_view_fps"></a>`live_view_fps` | `30` | number | between 0 and 60 | [`update_settings`](#ScopeSession.update_settings), a preference | The most frames per second the GUI's live view draws; 0 draws every frame. |
-| <a id="setting.capture_shown_s"></a>`capture_shown_s` | `2` | number | a whole number between 1 and 10 | [`update_settings`](#ScopeSession.update_settings), a preference | How long the GUI shows a still or a run's composite just taken before the live view returns, in seconds. |
-| <a id="setting.ag_ae_max_exposure_ms.transmitted"></a>`ag_ae_max_exposure_ms.transmitted` | `50.0` | number | at least 0.1 | [`update_settings`](#ScopeSession.update_settings) | The longest exposure auto-gain may set on a transmitted-light channel, in ms. |
-| <a id="setting.ag_ae_max_exposure_ms.fluorescence"></a>`ag_ae_max_exposure_ms.fluorescence` | `200.0` | number | at least 1 | [`update_settings`](#ScopeSession.update_settings) | The longest exposure auto-gain may set on a fluorescence channel, and on any channel neither transmitted nor luminescence, in ms. |
-| <a id="setting.ag_ae_max_exposure_ms.luminescence"></a>`ag_ae_max_exposure_ms.luminescence` | `1000.0` | number | at least 1 | [`update_settings`](#ScopeSession.update_settings) | The longest exposure auto-gain may set on a luminescence channel, in ms. |
-| <a id="setting.tiling_overlap_percent"></a>`tiling_overlap_percent` | `0.0` | number | between 0 and 50 | [`update_settings`](#ScopeSession.update_settings) | How much neighboring tiles overlap when a protocol is tiled, in percent of a field. |
-| <a id="setting.show_step_locations"></a>`show_step_locations` | `false` | bool | true or false | [`update_settings`](#ScopeSession.update_settings), a preference | The GUI's stage map marks the loaded protocol's step positions. |
-| <a id="setting.protocol_led_on"></a>`protocol_led_on` | `false` | bool | true or false | [`update_settings`](#ScopeSession.update_settings) | Going to a protocol step lights the step's channel at its current, on the step's first visit; off leaves every channel dark. A run is not changed. |
-| <a id="setting.keep_led_between_steps"></a>`keep_led_between_steps` | `false` | bool | true or false | [`update_settings`](#ScopeSession.update_settings) | A run keeps the LED lit across a move when the next capture uses the same channel; off for an autofocus scan. |
-| <a id="setting.stimulation_enabled"></a>`stimulation_enabled` | `false` | bool | true or false | [`update_settings`](#ScopeSession.update_settings), a preference | The GUI shows the stimulation controls on the fluorescence channels, on a board whose firmware stimulates. |
+| <a id="setting.motion.restore_after_home"></a>`motion.restore_after_home` | `false` | bool | true or false | [`set_setting`](#ScopeSession.set_setting) | A home puts the turret back on its slot and Z at its target, each when its position was known before the home; X and Y are never put back. Read when a home names no `restore`. |
+| <a id="setting.video.max_fps"></a>`video.max_fps` | `0` | number | between 0 and 200 | [`set_setting`](#ScopeSession.set_setting) | The highest rate a recording, manual or a run's, samples at, in frames per second; 0 keeps every frame the camera delivers. |
+| <a id="setting.video.max_duration_s"></a>`video.max_duration_s` | `300` | number | between 1 and 3600 | [`set_setting`](#ScopeSession.set_setting) | How long a manual recording runs before it stops, in seconds; a run's recording takes its step's own. |
+| <a id="setting.video.timestamp_overlay"></a>`video.timestamp_overlay` | `true` | bool | true or false | [`set_setting`](#ScopeSession.set_setting) | Each frame's time burned into a recording saved as MP4, manual or a run's; frames saved as files carry none. |
+| <a id="setting.show_tooltips"></a>`show_tooltips` | `false` | bool | true or false | [`set_setting`](#ScopeSession.set_setting), a preference | The GUI shows a control's tooltip while the pointer rests on it. |
+| <a id="setting.live_view_fps"></a>`live_view_fps` | `30` | number | between 0 and 60 | [`set_setting`](#ScopeSession.set_setting), a preference | The most frames per second the GUI's live view draws; 0 draws every frame. |
+| <a id="setting.capture_shown_s"></a>`capture_shown_s` | `2` | number | a whole number between 1 and 10 | [`set_setting`](#ScopeSession.set_setting), a preference | How long the GUI shows a still or a run's composite just taken before the live view returns, in seconds. |
+| <a id="setting.ag_ae_max_exposure_ms.transmitted"></a>`ag_ae_max_exposure_ms.transmitted` | `50.0` | number | at least 0.1 | [`set_setting`](#ScopeSession.set_setting) | The longest exposure auto-gain may set on a transmitted-light channel, in ms. |
+| <a id="setting.ag_ae_max_exposure_ms.fluorescence"></a>`ag_ae_max_exposure_ms.fluorescence` | `200.0` | number | at least 1 | [`set_setting`](#ScopeSession.set_setting) | The longest exposure auto-gain may set on a fluorescence channel, and on any channel neither transmitted nor luminescence, in ms. |
+| <a id="setting.ag_ae_max_exposure_ms.luminescence"></a>`ag_ae_max_exposure_ms.luminescence` | `1000.0` | number | at least 1 | [`set_setting`](#ScopeSession.set_setting) | The longest exposure auto-gain may set on a luminescence channel, in ms. |
+| <a id="setting.tiling_overlap_percent"></a>`tiling_overlap_percent` | `0.0` | number | between 0 and 50 | [`set_setting`](#ScopeSession.set_setting) | How much neighboring tiles overlap when a protocol is tiled, in percent of a field. |
+| <a id="setting.show_step_locations"></a>`show_step_locations` | `false` | bool | true or false | [`set_setting`](#ScopeSession.set_setting), a preference | The GUI's stage map marks the loaded protocol's step positions. |
+| <a id="setting.protocol_led_on"></a>`protocol_led_on` | `false` | bool | true or false | [`set_setting`](#ScopeSession.set_setting) | Going to a protocol step lights the step's channel at its current, on the step's first visit; off leaves every channel dark. A run is not changed. |
+| <a id="setting.keep_led_between_steps"></a>`keep_led_between_steps` | `false` | bool | true or false | [`set_setting`](#ScopeSession.set_setting) | A run keeps the LED lit across a move when the next capture uses the same channel; off for an autofocus scan. |
+| <a id="setting.stimulation_enabled"></a>`stimulation_enabled` | `false` | bool | true or false | [`set_setting`](#ScopeSession.set_setting), a preference | The GUI shows the stimulation controls on the fluorescence channels, on a board whose firmware stimulates. |
 | <a id="setting.lvp_lock_port"></a>`lvp_lock_port` | `43101` | number | -- | the installation's settings file only | The local port the single-instance lock holds, so one program at a time drives a scope from this installation; read before the settings are prepared. |
 | <a id="setting.rest_api.enabled"></a>`rest_api.enabled` | `false` | bool | -- | the installation's settings file only | Whether the GUI serves the REST API beside its window. |
 | <a id="setting.rest_api.port"></a>`rest_api.port` | `8000` | number | -- | the installation's settings file only | The TCP port the REST server listens on. |

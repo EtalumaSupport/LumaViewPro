@@ -83,8 +83,8 @@ def test_turning_off_stores_what_the_lock_reached(sim_session, exposure_ms, stat
 
 
 def test_the_stored_values_carry_the_settings_resolution(sim_session):
-    sim_session.update_settings('protocol.autogain.min_gain_db', 2.06)
-    sim_session.update_settings('protocol.autogain.max_gain_db', 2.5)
+    sim_session.set_setting('protocol.autogain.min_gain_db', 2.06)
+    sim_session.set_setting('protocol.autogain.max_gain_db', 2.5)
     _armed(sim_session, exposure_ms=5.0049)
 
     sim_session.set_channel_settings('BF', auto_gain=False)

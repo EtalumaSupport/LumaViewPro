@@ -64,7 +64,7 @@ def test_a_removed_listener_is_told_nothing(session):
     heard = []
     session.add_settings_listener(heard.append)
     session.remove_settings_listener(heard.append)
-    session.update_settings('jpg_quality', 80)
+    session.set_setting('jpg_quality', 80)
 
     assert heard == []
 
@@ -112,7 +112,7 @@ def test_a_client_hears_a_change_another_writer_made(session):
         lines = response.iter_lines()
         _events_until(lines, 'status')
         # The GUI's write, or a script's: not this client's.
-        session.update_settings('jpg_quality', 80)
+        session.set_setting('jpg_quality', 80)
         told = _events_until(lines, 'settings')[-1]
 
     assert told['data'] == {'paths': ['jpg_quality']}

@@ -57,7 +57,7 @@ def _blue_panel(monkeypatch, caplog, typed, *, stored=500.0):
         'ctx',
         SimpleNamespace(
             settings=settings,
-            update_settings=settings_writer(settings),
+            set_setting=settings_writer(settings),
             session=SimpleNamespace(set_channel_settings=set_channel_settings),
         ),
     )

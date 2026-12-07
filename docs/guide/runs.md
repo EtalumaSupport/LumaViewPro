@@ -34,8 +34,8 @@ assert session.load_protocol(path).num_steps == 1
 ```
 
 ```python
-session.update_settings('zstack.range', 20.0)    # a stack's extent and step are settings
-session.update_settings('zstack.step_size', 5.0)
+session.set_setting('zstack.range', 20.0)    # a stack's extent and step are settings
+session.set_setting('zstack.step_size', 5.0)
 plate = session.new_protocol(tiling='2x2', use_zstacking=True)
 print(plate.num_steps, plate.tiling)
 ```

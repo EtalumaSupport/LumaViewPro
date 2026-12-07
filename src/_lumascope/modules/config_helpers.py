@@ -1205,7 +1205,10 @@ def get_protocol_time_params_from_settings(settings: dict) -> dict:
     from _lumascope.modules.protocol import schedule_from_units
 
     protocol = settings['protocol']
-    return {key: schedule_from_units(key, protocol[key]) for key in ('period', 'duration')}
+    return {
+        'period': schedule_from_units('period', protocol['period_min']),
+        'duration': schedule_from_units('duration', protocol['duration_h']),
+    }
 
 
 def get_image_capture_config_from_settings(settings: dict) -> image_mode.ImageCaptureConfig:

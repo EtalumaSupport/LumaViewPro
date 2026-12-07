@@ -250,9 +250,7 @@ def test_a_move_past_the_travel_answers_the_axis_and_its_limits(client, session)
 def test_a_setting_outside_its_range_answers_the_range(client, session):
     before = session.settings_snapshot
 
-    body = _problem(
-        client.post('/api/v1/update_settings', json={'path': 'jpg_quality', 'value': 500}), 422
-    )
+    body = _problem(client.put('/api/v1/setting', json={'path': 'jpg_quality', 'value': 500}), 422)
 
     assert (body['reason'], body['path'], body['limits']) == (
         'out_of_range',
@@ -304,8 +302,8 @@ def test_a_well_the_labware_lacks_answers_with_the_labware_it_was_looked_for_on(
             {'argument': 'mode'},
         ),
         (
-            'POST',
-            'update_settings',
+            'PUT',
+            'setting',
             {'path': 'image_mode', 'value': '8bit'},
             'has_member',
             {'path': 'image_mode', 'member': 'scope.camera.set_image_mode'},
@@ -345,7 +343,7 @@ def test_a_setting_only_the_host_moves_is_refused_as_host_only_not_sent_to_a_mis
         ('protocol.filepath', 'set_protocol_filepath', None),
     ):
         body = {'path': path, 'value': '/elsewhere'}
-        answer = _problem(client.post('/api/v1/update_settings', json=body), 422)
+        answer = _problem(client.put('/api/v1/setting', json=body), 422)
         assert (answer['reason'], answer['member']) == ('host_only', named)
         assert client.post(f'/api/v1/{setter}', json={}).status_code == 404
     assert session.settings_snapshot == before

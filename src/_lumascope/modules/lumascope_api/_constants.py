@@ -34,6 +34,14 @@ class SimulatorTier(enum.StrEnum):
     REALISTIC = 'realistic'
 
 
+class SimulatorFirmware(enum.StrEnum):
+    """The firmware a simulated EL-0940 motor board runs on the firmware
+    and realistic tiers: the one in the field, or the 5.0 firmware."""
+
+    FIELD = 'field'
+    V5_0 = '5.0'
+
+
 # Absolute position bounds in um -- generous outer limits. Per-axis
 # travel is the API's to refuse (MotionAPI.axis_limits).
 MOTOR_POSITION_LIMIT = 1_000_000  # 1 meter in um

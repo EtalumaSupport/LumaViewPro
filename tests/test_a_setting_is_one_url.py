@@ -53,6 +53,7 @@ _WRITES = {
     'scope/camera/exposure_ms': ({'exposure_ms': 20.0}, None, 20.0),
     'scope/camera/black_level': ({'level': 4.0}, None, 4.0),
     'scope/camera/auto_exposure': ({'mode': 'Continuous'}, None, 'Continuous'),
+    'setting': ({'path': 'video.max_fps', 'value': 30}, {'path': 'video.max_fps'}, 30),
 }
 _REFUSED = {
     'turret_objective': (

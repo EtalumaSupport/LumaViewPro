@@ -407,13 +407,23 @@ def _edges(cls: type, name: str, member: object) -> list[tuple[str, str, str | N
     return edges
 
 
+def field_annotation(cls: type, name: str) -> object:
+    """The annotation ``cls`` or the nearest base declares for field ``name``; ``inspect.Parameter.empty`` when none does.
+
+    Read through ``inspect.get_annotations``: from Python 3.14 a class's
+    annotations are made when first asked for and are no longer in its
+    namespace, so ``vars(klass)['__annotations__']`` reads nothing there.
+    """
+    for klass in cls.__mro__:
+        annotations = inspect.get_annotations(klass)
+        if name in annotations:
+            return annotations[name]
+    return inspect.Parameter.empty
+
+
 def field_text(cls: type, name: str) -> str | None:
     """The declared type of ``cls``'s field ``name`` as ``annotation_text``; None when undeclared."""
-    for klass in cls.__mro__:
-        annotations = vars(klass).get('__annotations__', {})
-        if name in annotations:
-            return annotation_text(annotations[name])
-    return None
+    return annotation_text(field_annotation(cls, name))
 
 
 def wire_gaps(root: type, classes: dict[str, type], aliases: dict[str, str]) -> list[str]:

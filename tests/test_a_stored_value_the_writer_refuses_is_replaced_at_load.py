@@ -43,7 +43,7 @@ def _prepare(tmp_path, edit):
         ('image_output_format', 'sequenced', 'PNG'),
         ('motion', 'acceleration_max_pct', 500),
         ('motion', 'acceleration_max_pct', '50'),
-        ('protocol', 'period', 0.001),
+        ('protocol', 'period_min', 0.001),
         # A leaf with no range is held to its kind too, an infinity not a number.
         ('zstack', 'step_size', math.inf),
         # Valid JSON no float can hold: replaced, not a crash before the fallback.

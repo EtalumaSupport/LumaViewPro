@@ -60,7 +60,7 @@ def _advanced_panel(monkeypatch, widget_id, widget, stored):
         _commit_video_limit = staticmethod(advanced_settings.AdvancedSettings._commit_video_limit)
 
     context = type(
-        'C', (), {'settings': stored, 'update_settings': staticmethod(settings_writer(stored))}
+        'C', (), {'settings': stored, 'set_setting': staticmethod(settings_writer(stored))}
     )()
     monkeypatch.setattr(advanced_settings._app_ctx, 'ctx', context)
     return _Panel()
@@ -229,7 +229,7 @@ def cold_start(tmp_path, monkeypatch, caplog):
     ctx = SimpleNamespace(
         session=session,
         settings=session.settings,
-        update_settings=session.update_settings,
+        set_setting=session.set_setting,
         lumaview=SimpleNamespace(scope=session.scope),
         scope=session.scope,
         initializing=True,

@@ -565,7 +565,7 @@ def test_the_walk_tells_a_lane_that_asks_the_claim_from_one_that_does_not(walk):
         .doors.keys()
         .isdisjoint({Admission.LANE_CALL, Admission.LANE_OVERRIDE, Admission.LANE_SUBMIT})
     )
-    assert Admission.GUARDED_WRITE in walk.reach(vars(ScopeSession)['update_settings']).doors
+    assert Admission.GUARDED_WRITE in walk.reach(vars(ScopeSession)['set_setting']).doors
 
 
 def test_every_route_names_the_doors_it_enters(walk):

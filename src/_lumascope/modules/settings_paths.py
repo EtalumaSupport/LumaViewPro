@@ -1,7 +1,7 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
 """What a settings write must pass before it reaches the store.
 
-``ScopeSession.update_settings(path, value)`` is the one write to the live
+``ScopeSession.set_setting(path, value)`` is the one write to the live
 settings, for the GUI, a plugin, a script and REST alike. This module is
 its check, kept free of the Session so it can be read and tested alone:
 the path is one leaf of the shipped template, the value is that leaf's
@@ -42,6 +42,7 @@ from _lumascope.modules.config_helpers import DEFAULT_AG_AE_MIN_EXPOSURE_MS
 from _lumascope.modules.lumascope_api._constants import (
     ACCELERATION_PCT_MAX,
     ACCELERATION_PCT_MIN,
+    SimulatorFirmware,
     SimulatorTier,
     refuse_acceleration_pct,
     refuse_inverted_gain_range,
@@ -200,6 +201,12 @@ SETTING_MEANINGS: typing.Final[dict[str, str]] = {
         'time. Read when the session is created; `fast` where this computer has no MicroPython '
         'runtime for the others.'
     ),
+    'simulator_firmware': (
+        "The firmware a simulated scope's EL-0940 motor board runs on the `firmware` and "
+        '`realistic` tiers: `field`, the firmware in the field, behind its driver; `5.0`, the '
+        "5.0 firmware's motor build, behind its own. Read when the session is created; the "
+        '`fast` tier and a model with another motor board run no firmware, and do not read it.'
+    ),
     'image_output_format.live': (
         'The format a still is saved in, and each frame of a manual recording saved as frames.'
     ),
@@ -232,10 +239,10 @@ SETTING_MEANINGS: typing.Final[dict[str, str]] = {
         'stacking is refused.'
     ),
     'zstack.position': "Where a step's Z sits in its z-stack: at the stack's top, center or bottom.",
-    'protocol.period': (
+    'protocol.period_min': (
         "The time between a new protocol's scans, in minutes; a protocol loaded keeps its own."
     ),
-    'protocol.duration': (
+    'protocol.duration_h': (
         "How long a new protocol's run lasts, in hours; a protocol loaded keeps its own."
     ),
     'protocol.autogain.target_brightness': (
@@ -580,6 +587,7 @@ _RANGES: typing.Final[dict[str, typing.Callable[[str, typing.Any], None]]] = {
         takes="a square label 'NxN', N a whole number of at least 1",
     ),
     'simulator_tier': functools.partial(_refuse_unless_member, closed_set=SimulatorTier),
+    'simulator_firmware': functools.partial(_refuse_unless_member, closed_set=SimulatorFirmware),
     'zstack.position': functools.partial(_refuse_unless_member, closed_set=ZStackReference),
     'image_mode': functools.partial(_refuse_unless_member, closed_set=ImageMode),
     'logging.default.level': functools.partial(
@@ -593,13 +601,13 @@ _RANGES: typing.Final[dict[str, typing.Callable[[str, typing.Any], None]]] = {
         takes=f'a whole number between {ACCELERATION_PCT_MIN} and {ACCELERATION_PCT_MAX}',
         limits=(ACCELERATION_PCT_MIN, ACCELERATION_PCT_MAX),
     ),
-    'protocol.period': functools.partial(
+    'protocol.period_min': functools.partial(
         _judged,
         functools.partial(schedule_from_units, 'period'),
         ProtocolScheduleRefusedError,
-        takes='0 (one scan) or at least one second',
+        takes='0 (one scan) or at least 1/60 (one second)',
     ),
-    'protocol.duration': functools.partial(
+    'protocol.duration_h': functools.partial(
         _judged,
         functools.partial(schedule_from_units, 'duration'),
         ProtocolScheduleRefusedError,

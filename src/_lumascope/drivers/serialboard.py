@@ -30,6 +30,7 @@ from _lumascope.drivers.raw_repl import (
 
 from _lumascope.lib import profile_trace
 from _lumascope.drivers import host_clock
+from _lumascope.drivers.board_link import is_a_status_line_of_this_language
 from _lumascope.drivers.exceptions import BoardNoReplyError, BoardPortFailedError, HardwareError
 from _lumascope.drivers.serial_backend import PYSERIAL, SerialBackend
 
@@ -50,6 +51,10 @@ def _reads_as_firmware_error(text: str) -> bool:
 # with its version after it, the field LED board's ``Firmware: <date>``
 # among its four.
 _INFO_ANSWER_MARK = 'Firmware:'
+
+# What MicroPython's prompt answers ``INFO`` with: it reads the word as a
+# Python name, and no firmware is running to take it as a command.
+_PROMPT_ANSWER_MARK = "NameError: name 'INFO'"
 
 
 def _describe_port(port) -> str:
@@ -125,6 +130,9 @@ class SerialBoard:
         self.write_timeout = write_timeout
         self._in_raw_repl = False
         self.protocol_version = ProtocolVersion.LEGACY
+        # Whether the board answered INFO in the 5.0 language: such a board
+        # answers none of this driver's other commands.
+        self.speaks_5_0 = False
         if port is not None:
             self.port = port
             self.found = True
@@ -647,7 +655,9 @@ class SerialBoard:
         Sets:
             firmware_version: Parsed version string (e.g. "3.0.3") or None
             firmware_date: Parsed date string (e.g. "2024-02-01") or None
-            firmware_responding: True if board sent a meaningful INFO response
+            firmware_responding: True if a firmware answered INFO; False for
+                no reply and for the MicroPython prompt's own answer
+            speaks_5_0: True if that response is in the 5.0 language
         """
         # Snapshot pre-INFO driver state so serial.log shows what the
         # port looked like before we asked for version info. #619 --
@@ -680,9 +690,7 @@ class SerialBoard:
                 expect_unsupported=True,
             )
         except BoardNoReplyError as e:
-            self.firmware_version = None
-            self.firmware_responding = False
-            self.protocol_version = ProtocolVersion.LEGACY
+            self._no_firmware_answered()
             logger.info(f'{self._label} No response from INFO')
             # Log full diagnostic snapshot so the failure case is
             # debuggable from a user-uploaded log alone (#619).
@@ -719,8 +727,21 @@ class SerialBoard:
         self._detect_response_bytes = prev + sum(len(ln) for ln in resp_lines if ln)
         resp_stripped = resp.strip()
 
+        # A board at its prompt has answered, so it is not silent, but no
+        # firmware did: the reset ladder goes on to its soft reset, which
+        # starts the firmware again, where taking the prompt's traceback for
+        # a firmware's answer left the board connected with no axes.
+        if any(_PROMPT_ANSWER_MARK in line for line in resp_lines):
+            self._no_firmware_answered()
+            logger.info(f'{self._label} INFO was answered by the MicroPython prompt')
+            _serial_log.warning(
+                f'{self._label} DETECT the prompt answered, no firmware: {resp_lines!r}'
+            )
+            return
+
         # Board is responding -- mark it even if we can't parse a version
         self.firmware_responding = True
+        self.speaks_5_0 = any(is_a_status_line_of_this_language(line) for line in resp_lines)
 
         # v3.0 STUB: JSON Lines protocol detection
         if resp_stripped.startswith('{'):
@@ -749,6 +770,13 @@ class SerialBoard:
             logger.info(
                 f'{self._label} Legacy firmware (no version string, date={self.firmware_date})'
             )
+
+    def _no_firmware_answered(self) -> None:
+        """Record a detect that no firmware answered."""
+        self.firmware_version = None
+        self.firmware_responding = False
+        self.speaks_5_0 = False
+        self.protocol_version = ProtocolVersion.LEGACY
 
     def detect_firmware_version(self):
         """Re-detect firmware version from the connected board.

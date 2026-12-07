@@ -62,7 +62,7 @@ def _where(scope):
 def test_with_the_setting_on_a_home_puts_the_turret_and_focus_back(session):
     scope = session.scope
     board_slot = _on_slot_and_focused(scope)
-    session.update_settings('motion.restore_after_home', True)
+    session.set_setting('motion.restore_after_home', True)
 
     scope.motion.home()
 
@@ -88,7 +88,7 @@ def test_restore_decides_one_home_whatever_the_setting(session):
     scope.motion.home(restore=True)
     assert _where(scope) == (_SLOT, board_slot, _FOCUS_UM), 'True puts back with the setting off'
 
-    session.update_settings('motion.restore_after_home', True)
+    session.set_setting('motion.restore_after_home', True)
     scope.motion.home(restore=False)
     assert _where(scope)[0] == 1, 'False homes plainly with the setting on'
     assert _where(scope)[2] != _FOCUS_UM
@@ -164,7 +164,7 @@ def test_a_stop_during_the_put_back_leaves_every_axis_known(session):
 def test_the_startup_motion_starts_on_slot_1_whatever_the_setting(session):
     scope = session.scope
     _on_slot_and_focused(scope)
-    session.update_settings('motion.restore_after_home', True)
+    session.set_setting('motion.restore_after_home', True)
 
     session.run_application_session()
 

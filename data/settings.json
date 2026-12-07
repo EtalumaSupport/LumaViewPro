@@ -1,6 +1,7 @@
 {
     "microscope": "LS850",
     "simulator_tier": "realistic",
+    "simulator_firmware": "field",
     "image_mode": "8bit",
     "image_output_format": {
         "live": "TIFF",
@@ -124,8 +125,8 @@
         "position": "center"
     },
     "protocol": {
-        "period": 20,
-        "duration": 48,
+        "period_min": 20,
+        "duration_h": 48,
         "labware": "96 well microplate",
         "filepath": "./data/new_default_protocol.tsv",
         "autogain": {

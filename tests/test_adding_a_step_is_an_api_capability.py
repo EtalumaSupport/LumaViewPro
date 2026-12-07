@@ -293,9 +293,9 @@ def _only_acquiring(session, *layers):
 
 
 def _stack_settings(session, *, range_um, step_size_um):
-    session.update_settings('zstack.range', range_um)
-    session.update_settings('zstack.step_size', step_size_um)
-    session.update_settings('zstack.position', 'center')
+    session.set_setting('zstack.range', range_um)
+    session.set_setting('zstack.step_size', step_size_um)
+    session.set_setting('zstack.position', 'center')
 
 
 class TestAnAddCanBeAZStack:
