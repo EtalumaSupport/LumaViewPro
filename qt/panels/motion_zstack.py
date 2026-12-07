@@ -8,8 +8,8 @@ Acquire button's run. The two boxes write them through
 that is no number, or a value the store did not take (a negative step or
 range is its refusal, reported at the boundary), puts the box back, recorded
 under ``<NAME>_APPLIED``, as Kivy's ``set_steps``. A stack whose extent is
-0 is refused when it is built. The slice count is ``ZStackConfig``'s, from
-the stored values. A pick of the stored reference writes nothing.
+0 is refused when it is built. The slice count is the session's
+(``zstack_slice_count``), from the stored values. A pick of the stored reference writes nothing.
 
 Acquire starts ``ProtocolRunner.start_zstack`` on the shown channel, around
 the stage's position, or stops the run it started; whether a press means
@@ -36,7 +36,7 @@ from PySide6.QtWidgets import (
 from _lumascope.modules import gui_logger, gui_request
 from _lumascope.modules.run_events import RunEvents
 from _lumascope.modules.ui_queue import schedule_ui_latest
-from _lumascope.modules.zstack_config import ZStackConfig, ZStackReference
+from _lumascope.modules.zstack_config import ZStackReference
 from qt.commit_box import CommitBox
 from qt.panels.held_frames import hold_brief
 from qt.panels.rows import heading, narrow
@@ -197,13 +197,7 @@ class ZStack(QWidget):
         self.step_size.show_text(str(stack['step_size']))
         self.range.show_text(str(stack['range']))
         self.reference.setCurrentIndex(self.reference.findData(reference.value))
-        slices = ZStackConfig(
-            range=stack['range'],
-            step_size=stack['step_size'],
-            current_z_reference=reference,
-            current_z_value=None,
-        ).number_of_steps()
-        self.slices.setText(str(slices))
+        self.slices.setText(str(self.session.zstack_slice_count))
 
         held = self.session.held_by_other(self._run)
         running = _running_text(self._run)
