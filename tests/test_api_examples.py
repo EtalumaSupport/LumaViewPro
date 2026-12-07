@@ -630,3 +630,58 @@ def test_a_planted_unmarked_read_and_import_are_reported(live_roots):
         'planted:3  scope.wellplate_loader.get_plate_list  -> Lumascope.wellplate_loader',
     ):
         assert expected in reported, reported
+
+
+HELLO_POSTPROC = EXAMPLES_DIR / 'hello_postproc'
+TUTORIAL = REPO_ROOT / 'docs' / 'plugin-tutorial.md'
+
+
+def test_the_plugin_tutorials_files_are_the_shipped_hello_postproc():
+    """The tutorial shows the two files api_examples/hello_postproc ships, byte for byte, so neither drifts."""
+    import re
+
+    page = TUTORIAL.read_text(encoding='utf-8')
+    shown = {
+        'hello_postproc/__init__.py': re.search(
+            r'### `hello_postproc/__init__.py`\n\n```python\n(.*?)```\n', page, re.S
+        ).group(1),
+        'pyproject.toml': re.search(
+            r'A minimum `pyproject.toml` for the `hello_postproc` package above:\n\n```toml\n(.*?)```\n',
+            page,
+            re.S,
+        ).group(1),
+    }
+    differ = [
+        name
+        for name, text in shown.items()
+        if (HELLO_POSTPROC / name).read_text(encoding='utf-8') != text
+    ]
+    assert not differ, f'the tutorial and api_examples/hello_postproc differ in: {differ}'
+
+
+def test_the_hello_postproc_plugin_writes_its_summary_into_a_full_protocols_folder(tmp_path):
+    """The tutorial's plugin, loaded as LumaViewPro loads it, runs after a Full Protocol with no call of its own."""
+    import importlib.util
+    from unittest.mock import patch
+
+    from tests.test_composite_run_e2e import headless_settings, open_composite_session
+    from tests.test_the_session_hosts_the_plugins import _drain_lane, _EntryPoint, _run_protocol
+
+    package = HELLO_POSTPROC / 'hello_postproc' / '__init__.py'
+    spec = importlib.util.spec_from_file_location('hello_postproc', package)
+    plugin = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(plugin)
+    with open_composite_session(headless_settings(tmp_path)) as (session, runner):
+        with patch('importlib.metadata.entry_points', return_value=[_EntryPoint(plugin)]):
+            session.load_plugins()
+        assert 'hello_postproc' in session.plugins.post_processing.names(), (
+            session.plugin_health.not_loaded
+        )
+        run, _files = _run_protocol(runner, tmp_path)
+        _drain_lane(session)
+        run_dir = run.progress().run_dir
+
+    summary = (run_dir / 'hello_postproc' / 'summary.txt').read_text(encoding='utf-8')
+    tiffs = sorted(p.name for p in run_dir.glob('*.tif*'))
+    assert tiffs, f'the run saved no TIFF: {sorted(p.name for p in run_dir.iterdir())}'
+    assert f'tiff_count: {len(tiffs)}' in summary, summary

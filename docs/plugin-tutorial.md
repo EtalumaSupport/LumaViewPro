@@ -23,6 +23,10 @@ plugin starts from it as every caller does: the session's members for what is th
 session's (its settings, the shown channel, runs, captures), `ctx.scope.<api>`
 for the hardware (`docs/api-guide.md`).
 
+A plugin of yours loads only in LumaViewPro run from source: an installed
+LumaViewPro loads its built-in plugins alone
+([Project layout and registration](#project-layout-and-registration)).
+
 Four namespaces are defined for 4.x:
 
 | Namespace | Purpose | State in this release |
@@ -43,7 +47,10 @@ listeners** and **The reserved namespace**.
 The smallest possible plugin: a processor that walks an input
 directory, tags every TIFF it finds, and writes a one-line summary
 into the output directory. No image edits; the goal is to see the
-contract end-to-end.
+contract end-to-end. Its spec sets `auto_run_on_protocol_complete`, so it
+runs after every Full Protocol ([Running it](#running-it)). Its two files
+are in [`api_examples/hello_postproc/`](api_examples/hello_postproc), as
+this page shows them.
 
 ### Directory layout
 
@@ -63,6 +70,7 @@ Registers a processor that lists the TIFFs in input_dir and writes a
 summary.txt into output_dir. Demonstrates the plugin contract; not a
 useful processor on its own.
 """
+
 from __future__ import annotations
 
 import os
@@ -71,17 +79,18 @@ from typing import Any
 from lumascope import PluginSpec, ProcessorResult
 
 
-__version__ = "0.1.0"
+__version__ = '0.1.0'
 
 
 spec = PluginSpec(
-    name="hello_postproc",
+    name='hello_postproc',
     version=__version__,
-    requires_lvp_version=">=4.0.0",
-    description="Lists TIFFs in a capture folder and writes a summary.",
-    capabilities=("scope.imaging",),
-    author="Your Name",
-    url="https://example.com/hello_postproc",
+    requires_lvp_version='>=4.0.0',
+    description='Lists TIFFs in a capture folder and writes a summary.',
+    capabilities=('scope.imaging',),
+    auto_run_on_protocol_complete=True,
+    author='Your Name',
+    url='https://example.com/hello_postproc',
 )
 
 
@@ -103,21 +112,21 @@ def _process(input_dir: str, manifest: dict, output_dir: str) -> ProcessorResult
     """
     tiffs = []
     for entry in sorted(os.listdir(input_dir)):
-        if entry.lower().endswith((".tif", ".tiff")):
+        if entry.lower().endswith(('.tif', '.tiff')):
             tiffs.append(entry)
 
-    summary_path = os.path.join(output_dir, "summary.txt")
-    with open(summary_path, "w", encoding="utf-8") as fh:
-        fh.write(f"hello_postproc v{__version__}\n")
-        fh.write(f"input_dir: {input_dir}\n")
-        fh.write(f"tiff_count: {len(tiffs)}\n")
+    summary_path = os.path.join(output_dir, 'summary.txt')
+    with open(summary_path, 'w', encoding='utf-8') as fh:
+        fh.write(f'hello_postproc v{__version__}\n')
+        fh.write(f'input_dir: {input_dir}\n')
+        fh.write(f'tiff_count: {len(tiffs)}\n')
         for name in tiffs:
-            fh.write(f"  - {name}\n")
+            fh.write(f'  - {name}\n')
 
     return ProcessorResult(
         success=True,
         outputs=(summary_path,),
-        message=f"Tagged {len(tiffs)} TIFF(s).",
+        message=f'Tagged {len(tiffs)} TIFF(s).',
     )
 
 
@@ -128,11 +137,11 @@ PLUGIN_API_LEVEL_NEEDED = 207
 def register(ctx: Any) -> None:
     """Called once at app startup. Attach the processor to the registry."""
     # A LumaViewPro older than plugin levels has no plugin_api_level: 0.
-    level = getattr(ctx, "plugin_api_level", 0)
+    level = getattr(ctx, 'plugin_api_level', 0)
     if level < PLUGIN_API_LEVEL_NEEDED:
         raise RuntimeError(
-            f"hello_postproc needs plugin API level {PLUGIN_API_LEVEL_NEEDED}; "
-            f"this LumaViewPro has {level}"
+            f'hello_postproc needs plugin API level {PLUGIN_API_LEVEL_NEEDED}; '
+            f'this LumaViewPro has {level}'
         )
     ctx.plugins.post_processing.register(spec, _process)
 
@@ -230,6 +239,15 @@ against the running LumaViewPro version, then calls `register(ctx)`. If any
 step fails the plugin is skipped and the rest of the app keeps loading;
 when discovery ends, every plugin that did not load is reported
 together, once, each with its reason.
+
+### Running it
+
+Run a Full Protocol (`start_protocol`; in the window, Run Full Protocol).
+Once the run's images are written, LumaViewPro hands
+its folder to `hello_postproc`, which writes
+`<run folder>/hello_postproc/summary.txt`, listing every TIFF the run saved.
+A single scan, an autofocus or a z-stack is handed to no processor
+([After a protocol](#after-a-protocol-optional)).
 
 ---
 
