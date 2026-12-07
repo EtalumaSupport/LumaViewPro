@@ -90,8 +90,8 @@ class OutcomePresenter:
             box, recorded_s = recorded
             if recorded_s > n.monotonic_s:
                 return
+            # The close runs _closed, which drops the old box's entry.
             box.close()
-            del self._by_operation[key]
         self._by_operation[key] = (self._open_box(n), n.monotonic_s)
 
     def _open_box(self, n: Notification) -> QMessageBox:
