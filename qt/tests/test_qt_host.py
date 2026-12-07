@@ -56,6 +56,24 @@ def test_the_window_draws_every_delivered_frame_and_closes_cleanly():
         installation.remove()
 
 
+def test_a_simulator_flag_the_shared_parse_refuses_stops_the_launch_in_its_words():
+    """A bad ``--sim-slide`` stops the launch before a window opens, with the shared parse's words and no traceback.
+
+    The window reads its ``--sim-*`` flags through ``sim_launch``, as Kivy's
+    launcher does, so it takes the same nine and refuses in the same words.
+    """
+    installation = make_installation(prefix='lvp_qt_bad_flag_')
+    try:
+        done = installation.run_host('--simulate', '--sim-slide=glass')
+        assert done.returncode == 1, done.stderr[-4000:]
+        assert 'Traceback' not in done.stderr, done.stderr[-4000:]
+        assert done.stderr.strip().endswith(
+            "--sim-slide=cells|ronchi[:LINES_PER_MM]|images:<folder>: 'glass' is not a valid Slide"
+        ), done.stderr[-4000:]
+    finally:
+        installation.remove()
+
+
 def test_two_windows_run_at_once_each_in_its_own_installation():
     """Two windows on two installations run together: neither is refused by the other's instance lock, and both draw."""
     installations = [make_installation(prefix=f'lvp_qt_pair{n}_') for n in (1, 2)]

@@ -36,8 +36,23 @@ import json  # noqa: E402
 import pathlib  # noqa: E402
 
 
-def _arguments(argv: list[str]) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(prog='lumaviewpro_qt.py', description=__doc__.splitlines()[0])
+def _arguments(argv: list[str]):
+    """The window's flags, and the simulated scope its ``--sim-*`` flags name (None for a real scope)."""
+    from _lumascope.modules.sim_launch import (
+        SIM_LAUNCH_FLAGS,
+        SimLaunchFlagError,
+        take_simulated_scope,
+    )
+
+    parser = argparse.ArgumentParser(
+        prog='lumaviewpro_qt.py',
+        description=__doc__.splitlines()[0],
+        # Whole flags only: --sim taken as --simulate would pass the shared
+        # parse's own --simulate read by.
+        allow_abbrev=False,
+        epilog='with --simulate: '
+        + ', '.join(f'--{flag.name}={flag.usage}' for flag in SIM_LAUNCH_FLAGS),
+    )
     parser.add_argument('--simulate', action='store_true', help='drive the simulated scope')
     parser.add_argument(
         '--no-engineering', action='store_true', help='leave the engineering plugin out'
@@ -45,17 +60,6 @@ def _arguments(argv: list[str]) -> argparse.Namespace:
     parser.add_argument(
         '--skip-startup-motion', action='store_true', help='run no startup motion (home, turret)'
     )
-    parser.add_argument(
-        '--sim-scene',
-        choices=('still', 'drift'),
-        help='hold the simulated slide still, or let it drift',
-    )
-    parser.add_argument(
-        '--sim-camera',
-        choices=('absent', 'hcg'),
-        help='the simulated camera unplugged, or with a switchable conversion gain',
-    )
-    parser.add_argument('--sim-slide', help='cells | ronchi[:LINES_PER_MM] | images:<folder>')
     parser.add_argument(
         '--quit-after',
         type=float,
@@ -76,35 +80,14 @@ def _arguments(argv: list[str]) -> argparse.Namespace:
         '--stats',
         help='write the live view figures here as JSON just before --quit-after closes it',
     )
-    arguments = parser.parse_args(argv)
-    sim_only = ('sim_scene', 'sim_camera', 'sim_slide')
-    if not arguments.simulate and any(getattr(arguments, name) is not None for name in sim_only):
-        parser.error('the --sim-* flags need --simulate')
-    return arguments
-
-
-def _simulated_scope(arguments: argparse.Namespace):
-    """The simulated scope the flags name; None for a real scope."""
-    if not arguments.simulate:
-        return None
-    from _lumascope.modules.lumascope_api.simulation import SimulatedScope
-
-    fields = {}
-    if arguments.sim_slide is not None:
-        from _lumascope.drivers.simulated_specimen import Slide
-
-        name, _, given = arguments.sim_slide.partition(':')
-        fields['slide'] = Slide(name)
-        if given and fields['slide'] == Slide.IMAGES:
-            fields['slide_images'] = given
-        elif given:
-            fields['ronchi_lines_per_mm'] = float(given)
-    return SimulatedScope(
-        camera_present=arguments.sim_camera != 'absent',
-        camera_supports_high_conversion_gain=arguments.sim_camera == 'hcg',
-        drift=arguments.sim_scene != 'still',
-        **fields,
-    )
+    # The --sim-* flags are the launch parse Kivy's launcher shares, taken
+    # out of argv before the parser reads the rest.
+    argv = list(argv)
+    try:
+        simulated = take_simulated_scope(argv, simulate='--simulate' in argv)
+    except SimLaunchFlagError as error:
+        sys.exit(str(error))
+    return parser.parse_args(argv), simulated
 
 
 def _finish_automatically(host, arguments: argparse.Namespace) -> None:
@@ -158,7 +141,7 @@ def _finish_automatically(host, arguments: argparse.Namespace) -> None:
 
 
 def main(argv: list[str]) -> int:
-    arguments = _arguments(argv)
+    arguments, simulated = _arguments(argv)
 
     # LumaViewPro owns this process: the logging, its crash hooks with it,
     # start before anything below can write a record or raise.
@@ -183,7 +166,6 @@ def main(argv: list[str]) -> int:
     from _lumascope.modules.settings_init import load_lvp_settings
 
     settings = load_lvp_settings(logger, source_path)
-    simulated = _simulated_scope(arguments)
 
     from PySide6.QtWidgets import QApplication, QMessageBox
 
