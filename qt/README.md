@@ -39,9 +39,8 @@ Flags: `--simulate`, `--no-engineering`, `--skip-startup-motion`,
    (`Place.RIGHT`, `Place.CAMERA_ROW`) is for the window's own two, and a
    panel that is two Kivy sections overrides `sections()`.
 2. Register it with ONE line in `qt/panels/registry.py`, directly above the
-   marker comment, in the form `'qt.panels.<module>:<Class>',`. Edit by
-   inserting before `    # -- add one line per panel above this marker --`
-   and re-read the file afterwards: other agents add lines too.
+   marker comment, in the form `'qt.panels.<module>:<Class>',`, inserted
+   before `    # -- add one line per panel above this marker --`.
 3. The constructor takes `context: PanelContext` and calls
    `super().__init__(context)` first. `self.session` is the `ScopeSession`
    (its members; hardware is `self.session.scope.<api>`);

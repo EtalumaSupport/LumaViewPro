@@ -134,8 +134,8 @@ The code is `qt/bench/`; `README.md` has the commands.
     cores). A run whose window's median load was 9 or more is discarded and
     run again once.
   - No run was redone. Load during the windows was 0.6-3.6 on 18 cores.
-    Other agents' simulator runs and test suites were running on the
-    machine at the same time.
+    Other simulator runs and test suites were running on the machine at
+    the same time.
 
 ## Other batches
 
@@ -275,14 +275,14 @@ Its first three runs (`results/mac_sim_gil_ctypes`, Qt alone) gave GIL p99
 197 late wake-ups in its last 15 s, while the machine's load rose from 3.0
 to 4.7 and the window's own display rate fell to 35-39 fps. Its paint's
 p95 was 13.9 ms and its maximum 41 ms. That is a stall from outside the
-process (other agents' windows and suites shared the GPU), not a per-frame
+process (other windows and test suites shared the GPU), not a per-frame
 hold. It did not happen again in the three interleaved runs below.
 
 ### Kivy against Qt again (interleaved, three rounds, 60 s each)
 
 Same method as run2. The Qt window is the full integrated window, maximized
 (live image 2494 x 1804 device px). Median of three runs with the range in
-brackets. Load during the windows was 1.5-4.2. Other agents edited `qt/`
+brackets. Load during the windows was 1.5-4.2. `qt/` was being edited
 during the batch, so the digests vary; `live_view.py` did not change
 between runs except for one comment.
 

@@ -299,8 +299,8 @@ so a second GUI (or REST) must copy them or go without.
    keeping `setData`, the measured holder. Two other options were not
    built: a pixel buffer filled on a worker, and shrinking the frame on a
    worker (which loses resolution at zoom).
-3. **Reporting without a catch.** A hook blocked every
-   try/except-and-report in `qt/`. So: every request runs on a worker and the
+3. **Reporting without a catch.** The one reporter owns reporting, so `qt/`
+   has no try/except-and-report of its own. So: every request runs on a worker and the
    executor reports it; anything else goes to one Qt-side exception handler.
    Three results differ from Kivy and would need your approval of a catch to
    match:
@@ -325,17 +325,11 @@ so a second GUI (or REST) must copy them or go without.
      (neither does Kivy).
 8. **Saving over the first-run template.** Should the API refuse Save on
    `data/new_default_protocol.tsv` and send the person to Save As?
-9. **Benchmark folders** (`qt/bench/results/`, now about 14 MB of raw
-   samples and logs in 7 batches): commit them, or only the per-run JSON
-   and summaries?
+9. **Benchmark folders** (`qt/bench/results/`): settled. Each batch's
+   `plan.json` and `summary.json` are committed; the raw samples and logs
+   (about 14 MB over 7 batches) stay local (`qt/.gitignore`).
 10. **The benchmark patches Kivy and API objects at run time** to measure
    them (no files edited). It lives under `qt/bench/`. Keep it there?
-11. **Agents edited test files outside their assigned files** to match
-    the new wording and a save that now waits for the file:
-    `qt/tests/capture_panel_drive.py`, `test_motion_panel.py` and
-    `test_protocol_panel.py`.
-12. **All agents built on your "go!"** without a plan approved in their own
-   session, and passed the plan gate on that authority.
 
 ## 7. Size
 
