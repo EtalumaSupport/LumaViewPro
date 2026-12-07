@@ -25,12 +25,11 @@ platformdirs>=4.9.6
 # Windows AMD64 and Linux x86_64 / aarch64 only; the marker lists those
 # hosts, so the install succeeds elsewhere (every Mac) and the driver
 # reports IDS absent there; macOS dev envs run the tests against stubs.
-# The upper bounds hold the SDK at the release proven on an IDS camera:
-# ids-peak 1.17 and ipl 1.18 bring ids-peak-common 2, a major version a
-# stub-backed suite cannot judge. Raise them after an IDS camera has run the
-# new release on Windows or Linux.
-ids-peak>=1.15.0.0.8,<1.16; (sys_platform == "win32" and platform_machine == "AMD64") or (sys_platform == "linux" and (platform_machine == "x86_64" or platform_machine == "aarch64"))
-ids-peak-ipl>=1.17.2.0.7,<1.18; (sys_platform == "win32" and platform_machine == "AMD64") or (sys_platform == "linux" and (platform_machine == "x86_64" or platform_machine == "aarch64"))
+# The suite runs IDS against stubs, so a new release is proven only by an
+# IDS camera running it on Windows or Linux; the stubs are checked against
+# the binding's own Python files at the release pinned here.
+ids-peak>=1.17.0; (sys_platform == "win32" and platform_machine == "AMD64") or (sys_platform == "linux" and (platform_machine == "x86_64" or platform_machine == "aarch64"))
+ids-peak-ipl>=1.18.0; (sys_platform == "win32" and platform_machine == "AMD64") or (sys_platform == "linux" and (platform_machine == "x86_64" or platform_machine == "aarch64"))
 psutil>=7.2.2
 av>=17.0.1
 # The support report reads a Windows host's CPU, memory, disks and display
