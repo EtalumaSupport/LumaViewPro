@@ -16,7 +16,7 @@ from kivy.uix.popup import Popup
 
 from ui.progress_popup import show_popup
 from _lumascope.modules import common_utils, gui_logger
-from _lumascope.modules.cell_count_method import CellCountMethod, FilterBounds
+from _lumascope.modules.cell_count_method import CellCountLimits, CellCountMethod, FilterBounds
 from _lumascope.modules.post_processing_api import (
     BuildResult,
     CellCountResult,
@@ -508,7 +508,13 @@ class CellCountControls(BoxLayout):
 
     done = BooleanProperty(False)
 
-    def __init__(self, method: CellCountMethod, size_scale: CellCountSizeScale, **kwargs):
+    def __init__(
+        self,
+        method: CellCountMethod,
+        size_scale: CellCountSizeScale,
+        limits: CellCountLimits,
+        **kwargs,
+    ):
         super().__init__(**kwargs)
         logger.info('LVP Main: CellCountControls.__init__()')
         # The image to preview, with its depth and channel, or None.
@@ -521,6 +527,16 @@ class CellCountControls(BoxLayout):
         # What the size sliders stand for, the session's answer for the
         # preview image and the method; asked again when either's scale changes.
         self._size_scale = size_scale
+        # Each slider spans what a method takes.
+        for slider_id, span in (
+            ('slider_cell_count_threshold_id', limits.threshold_pct),
+            ('slider_cell_count_sphericity_id', limits.sphericity),
+            ('slider_cell_count_min_intensity_id', limits.min_intensity_pct),
+            ('slider_cell_count_mean_intensity_id', limits.mean_intensity_pct),
+            ('slider_cell_count_max_intensity_id', limits.max_intensity_pct),
+        ):
+            self.ids[slider_id].min = span.min
+            self.ids[slider_id].max = span.max
         self._set_ui_to_method(self._method)
         # The count takes every channel, or one of the release's.
         self.ids.cell_count_channel_spinner.values = [ALL_CHANNELS, *common_utils.get_channels()]

@@ -90,6 +90,7 @@ NaN stays a NaN, and a key keeps its type.
 - [`CapturedStill`](#CapturedStill)
 - [`CellCountFilters`](#CellCountFilters)
 - [`CellCountImage`](#CellCountImage)
+- [`CellCountLimits`](#CellCountLimits)
 - [`CellCountMethod`](#CellCountMethod)
 - [`CellCountPreview`](#CellCountPreview)
 - [`CellCountResult`](#CellCountResult)
@@ -4162,6 +4163,7 @@ The post-processing builds, each run on the post-processing lane.
 |---|---|
 | [`build`](#PostProcessingAPI.build) | Run the chosen builds over `folder` in one call, in the order that keeps the data honest: z-project, stitch, composite, video. |
 | [`start_build`](#PostProcessingAPI.start_build) | Start `build` without waiting for it; returns its `Operation`. |
+| [`cell_count_limits`](#PostProcessingAPI.cell_count_limits) | The values a cell-count method's threshold, sphericity and intensity bounds may take. |
 | [`cell_count_size_scale`](#PostProcessingAPI.cell_count_size_scale) | The scale `method` counts an image of `shape` at, and what its size sliders stand for. |
 | [`count_cells`](#PostProcessingAPI.count_cells) | Count the cells in the images directly in `folder` by `method`, writing `results.csv` into the folder and `method` beside it as `results_method.json`. |
 | [`start_count_cells`](#PostProcessingAPI.start_count_cells) | Start `count_cells` without waiting for it; returns its `Operation`. |
@@ -4294,6 +4296,22 @@ The route answers `202` with the operation's job. An outcome below is the route'
 - 422: [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`invalid_setting`](#reason-invalid_setting)
 - 500: [`FrameDepthError`](#FrameDepthError): [`frame_depth_exceeded`](#reason-frame_depth_exceeded)
 - 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
+
+<a id="PostProcessingAPI.cell_count_limits"></a>
+### `PostProcessingAPI.cell_count_limits`
+
+```python
+cell_count_limits: CellCountLimits  # property
+```
+
+Marks: reads (changes nothing).  
+Route: `GET /api/v1/post_processing/cell_count_limits`.  
+Raises nothing.
+
+The values a cell-count method's threshold, sphericity and intensity bounds may take.
+
+A method holding a value outside them is refused as it is built
+(`'method_invalid'`); a slider for one spans its range.
 
 <a id="PostProcessingAPI.cell_count_size_scale"></a>
 ### `PostProcessingAPI.cell_count_size_scale`
@@ -9612,6 +9630,27 @@ and the channel cannot be dropped from the pixels or mismatched with them.
 - <a id="CellCountImage.pixels"></a>`pixels`: `ndarray` -- The stored pixels, values verbatim (right-aligned, dtype kept).
 - <a id="CellCountImage.significant_bits"></a>`significant_bits`: `int` -- Their payload depth, by which a 16-bit image is scaled to the 8 bits the count reads.
 
+<a id="CellCountLimits"></a>
+## `lumascope.CellCountLimits`
+
+A record ([`to_dict()`](#to_dict)).  
+Returned by: [`PostProcessingAPI.cell_count_limits`](#PostProcessingAPI.cell_count_limits).
+
+The values a cell-count method's threshold and bounded filters may take.
+
+The answer of `PostProcessingAPI.cell_count_limits`. A method holding
+a value outside them is refused as it is built. The area and perimeter filters
+take any number: their reach depends on the image's scale
+(`PostProcessingAPI.cell_count_size_scale`).
+
+**Fields**
+
+- <a id="CellCountLimits.max_intensity_pct"></a>`max_intensity_pct`: `FilterBounds` -- The range of a brightest-pixel bound, in percent.
+- <a id="CellCountLimits.mean_intensity_pct"></a>`mean_intensity_pct`: `FilterBounds` -- The range of a mean-pixel bound, in percent.
+- <a id="CellCountLimits.min_intensity_pct"></a>`min_intensity_pct`: `FilterBounds` -- The range of a darkest-pixel bound, in percent.
+- <a id="CellCountLimits.sphericity"></a>`sphericity`: `FilterBounds` -- The range of a sphericity bound.
+- <a id="CellCountLimits.threshold_pct"></a>`threshold_pct`: `FilterBounds` -- The threshold's range, in percent of full scale.
+
 <a id="CellCountMethod"></a>
 ## `lumascope.CellCountMethod`
 
@@ -10106,7 +10145,7 @@ A `files_written` event, sent once the run's last image write has landed.
 ## `lumascope.FilterBounds`
 
 A record ([`to_dict()`](#to_dict)).  
-Held in: [`CellCountFilters.area_um2`](#CellCountFilters.area_um2), [`CellCountFilters.max_intensity_pct`](#CellCountFilters.max_intensity_pct), [`CellCountFilters.mean_intensity_pct`](#CellCountFilters.mean_intensity_pct), [`CellCountFilters.min_intensity_pct`](#CellCountFilters.min_intensity_pct), [`CellCountFilters.perimeter_um`](#CellCountFilters.perimeter_um), [`CellCountFilters.sphericity`](#CellCountFilters.sphericity).
+Held in: [`CellCountFilters.area_um2`](#CellCountFilters.area_um2), [`CellCountFilters.max_intensity_pct`](#CellCountFilters.max_intensity_pct), [`CellCountFilters.mean_intensity_pct`](#CellCountFilters.mean_intensity_pct), [`CellCountFilters.min_intensity_pct`](#CellCountFilters.min_intensity_pct), [`CellCountFilters.perimeter_um`](#CellCountFilters.perimeter_um), [`CellCountFilters.sphericity`](#CellCountFilters.sphericity), [`CellCountLimits.max_intensity_pct`](#CellCountLimits.max_intensity_pct), [`CellCountLimits.mean_intensity_pct`](#CellCountLimits.mean_intensity_pct), [`CellCountLimits.min_intensity_pct`](#CellCountLimits.min_intensity_pct), [`CellCountLimits.sphericity`](#CellCountLimits.sphericity), [`CellCountLimits.threshold_pct`](#CellCountLimits.threshold_pct).
 
 One filter's bounds: a region outside them is not counted.
 
@@ -16987,6 +17026,7 @@ Each member's route. The server's own (jobs, handles, events, the live view, fil
 | `GET` | `/api/v1/plugin_api_level` | [`ScopeSession.plugin_api_level`](#ScopeSession.plugin_api_level) |
 | `GET` | `/api/v1/plugin_health` | [`ScopeSession.plugin_health`](#ScopeSession.plugin_health) |
 | `POST` | `/api/v1/point_steps_at_turret_slot` | [`ScopeSession.point_steps_at_turret_slot`](#ScopeSession.point_steps_at_turret_slot) |
+| `GET` | `/api/v1/post_processing/cell_count_limits` | [`PostProcessingAPI.cell_count_limits`](#PostProcessingAPI.cell_count_limits) |
 | `POST` | `/api/v1/post_processing/cell_count_size_scale` | [`PostProcessingAPI.cell_count_size_scale`](#PostProcessingAPI.cell_count_size_scale) |
 | `GET` | `/api/v1/post_processing/default_cell_count_method` | [`PostProcessingAPI.default_cell_count_method`](#PostProcessingAPI.default_cell_count_method) |
 | `POST` | `/api/v1/post_processing/graph` | [`PostProcessingAPI.graph`](#PostProcessingAPI.graph) |

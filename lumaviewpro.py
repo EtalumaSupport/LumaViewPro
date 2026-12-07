@@ -1159,6 +1159,7 @@ class LumaViewProApp(TooltipMixin, App):
         cell_count_content = CellCountControls(
             method=cell_count_method,
             size_scale=session.post_processing.cell_count_size_scale(cell_count_method),
+            limits=session.post_processing.cell_count_limits,
         )
         graphing_controls = GraphingControls()
 
