@@ -27,7 +27,17 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 # The IDS camera stack must initialize while the process is still nearly
 # empty, before Qt's and numpy's libraries are loaded.
-from _lumascope.modules.app_environment import preload_camera_sdks
+# The first import of the API refuses a Python older than its floor and a
+# run whose packages are not as pinned; the startup window shows either and
+# exits, as Kivy's does, since PySide6 itself may be what cannot load; and
+# anything else from the import goes up unchanged.
+try:
+    from _lumascope.modules.app_environment import preload_camera_sdks
+except Exception as _first_import_error:
+    from ui.startup_window import refuse_an_import_refusal
+
+    refuse_an_import_refusal(_first_import_error)
+    raise
 
 preload_camera_sdks()
 
