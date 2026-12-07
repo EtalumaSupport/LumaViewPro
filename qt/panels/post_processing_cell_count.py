@@ -14,6 +14,8 @@ change, which refuses what a count cannot use, and handed to
 Each filter is a range slider, as Kivy's: area and perimeter on the
 session's size scale for the method (``cell_count_size_scale``), an end at
 its stop no bound; sphericity in hundredths; the intensities in percent.
+The threshold and the bounded filters span what a method takes
+(``cell_count_limits``).
 A filter is taken as the person lets go.
 
 Not here, for want of an API member: the preview of one image with its
@@ -63,7 +65,7 @@ class _FilterRow:
     words: str
     tooltip: str
     record: str  # the slider's record, as Kivy's
-    kind: str  # 'size' (the session's scale), 'fraction' (0-1 in hundredths) or 'percent'
+    kind: str  # 'size' (the session's scale), 'fraction' (in hundredths) or 'percent'
     unit: str = ''
 
 
@@ -182,7 +184,8 @@ class CellCountPanel(Panel):
 
         threshold_tip = 'Object threshold against background'
         self._threshold = ArmedSlider(Qt.Orientation.Horizontal)
-        self._threshold.setRange(0, 100)
+        threshold = post.cell_count_limits.threshold_pct
+        self._threshold.setRange(round(threshold.min), round(threshold.max))
         self._threshold.setToolTip(threshold_tip)
         # The words follow the drag; the method changes once, as the person lets go.
         self._threshold.valueChanged.connect(
@@ -207,7 +210,6 @@ class CellCountPanel(Panel):
         for row in _FILTER_ROWS:
             slider = RangeSlider()
             slider.setToolTip(row.tooltip)
-            slider.setRange(0, 100)
             slider.moved.connect(lambda low, high, row=row: self._filter_dragged(row, low, high))
             slider.released.connect(lambda low, high, row=row: self._filter_set(row, low, high))
             words = QLabel()
@@ -215,6 +217,9 @@ class CellCountPanel(Panel):
             column.addWidget(_row(_label(row.words, row.tooltip, 100), slider, words, stretch=1))
             self._sliders[row.name] = slider
             self._slider_words[row.name] = words
+            if row.kind != 'size':
+                # Each spans what a method takes; the size sliders are sized just below.
+                slider.setRange(*self._positions_of(row, getattr(post.cell_count_limits, row.name)))
         self._take_size_scale()
 
         column.addWidget(
