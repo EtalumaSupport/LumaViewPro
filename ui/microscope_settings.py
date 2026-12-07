@@ -560,9 +560,6 @@ class MicroscopeSettings(BoxLayout, SettingControls):
         protocol_settings.set_labware_selection_visibility(visible=caps.has_xy_stage)
         protocol_settings.set_focus_control_visibility(visible=caps.has_focus)
 
-        ctx.motion_settings.ids['post_processing_id'].ids[
-            'stitch_controls_id'
-        ].set_button_enabled_state(state=caps.has_xy_stage)
         gui_logger.display(
             'SCOPE_FEATURES',
             f'model={microscope_settings.current_scope_model} '
@@ -571,13 +568,12 @@ class MicroscopeSettings(BoxLayout, SettingControls):
             f'channels={",".join(channel.key_name for channel in identity.channels)}',
         )
 
-        if not caps.has_xy_stage:
-            # Stage-less scopes (Lumi, LS820) keep a single-plate
-            # ("Center Plate") graphic in the protocol tab so the crosshair
-            # position is visible; bring-up has already put the scope on it.
-            # Only XY motion is withheld, read from the capability at each
-            # gesture. Stitch is hidden -- it needs tiling.
-            ctx.motion_settings.ids['post_processing_id'].hide_stitch()
+        # Stage-less scopes (Lumi, LS820) keep a single-plate
+        # ("Center Plate") graphic in the protocol tab so the crosshair
+        # position is visible; bring-up has already put the scope on it.
+        # Only XY motion is withheld, read from the capability at each
+        # gesture. Stitch is offered on every scope: it stitches tiles
+        # another scope took.
 
         # Size the protocol-tab stage holder to its width-based aspect for
         # every scope. The plate graphic now renders on XYStage=False scopes

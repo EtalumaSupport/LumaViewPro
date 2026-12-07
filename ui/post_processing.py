@@ -144,11 +144,6 @@ class StitchControls(BoxLayout):
         super().__init__(**kwargs)
         _app_ctx.register_early('stitch_controls', self)
 
-    def set_button_enabled_state(self, state: bool):
-        disabled = not state
-        self.ids['quality_stitch_btn'].disabled = disabled
-        self.ids['fast_preview_stitch_btn'].disabled = disabled
-
     @show_popup
     def run_stitcher(self, popup, path):
         mode_label = self.stitching_mode
@@ -843,18 +838,6 @@ class PostProcessingAccordion(BoxLayout):
         if accordion_item.collapse:
             return 'closed'
         return 'open'
-
-    def hide_stitch(self):
-        stitch_accordion = None
-
-        post_accordion = self.children[0]
-        for child in post_accordion.children:
-            if child.title == 'Stitch':
-                stitch_accordion = child
-                break
-
-        if stitch_accordion:
-            stitch_accordion.parent.remove_widget(stitch_accordion)
 
     def get_accordion_item_states(self):
         return {
