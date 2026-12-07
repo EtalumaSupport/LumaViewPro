@@ -336,7 +336,7 @@ def _first_unmarked_step(root, receiver, chain):
     from _lumascope.modules.api_surface import fields_of, is_engineering, mark_of
 
     obj = root
-    for attr in chain:
+    for depth, attr in enumerate(chain, 1):
         owner = next((k for k in type(obj).__mro__ if attr in vars(k)), None)
         if owner is None and attr in getattr(obj, '__dict__', {}):
             owner = type(obj)
@@ -348,7 +348,9 @@ def _first_unmarked_step(root, receiver, chain):
         )
         if not marked:
             return f'{owner.__name__}.{attr}'
-        if not hasattr(obj, attr):
+        # A value is read only to step to the next name: the last one's is
+        # never needed, and a held read may refuse on this unhomed scope.
+        if depth == len(chain) or not hasattr(obj, attr):
             return None
         obj = getattr(obj, attr)
     return None

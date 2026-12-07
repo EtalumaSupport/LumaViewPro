@@ -436,6 +436,30 @@ def test_stop_a_run_over_rest_ends_it_aborted_after_its_first_scan_with_its_imag
     assert (files['result']['outcome'], files['result']['written']) == ('written', 3)
 
 
+@pytest.mark.parametrize('microscope', ['LS850T'])
+def test_motion_moves_each_axis_within_its_travel_stops_a_move_and_turns_the_turret(microscope):
+    """A scope with a stage and a turret: Z where it was sent, a started move ended by its stop or its arrival, the turret on slot 2."""
+    z_travel, positions, stop_ended, turret = _run_example('motion')
+    assert z_travel.min_um <= 4000.0 <= z_travel.max_um
+    # The turret's change puts Z back where it was.
+    assert positions['Z'].position_um == pytest.approx(4000.0, abs=1.0)
+    assert {p.state for p in positions.values()} == {'idle'}, positions
+    # The fast simulator can finish a short move before its stop lands.
+    assert stop_ended in ('stopped', 'arrived')
+    assert (turret.state, turret.slot) == ('idle', 2), turret
+
+
+@pytest.mark.parametrize('microscope', ['LS850T'])
+def test_motion_over_rest_moves_stops_and_turns_the_turret(served, microscope):
+    """The twin exits 0: every move's job completed, the stopped one ended stopped or arrived, the turret on slot 2."""
+    client, _ = served('motion')
+    stopped = _jobs_of(client, 'start_move_xy')[-1]
+    assert stopped['status'] == 'completed' or stopped['error']['reason'] == 'stopped', stopped
+    [turn] = _jobs_of(client, 'start_move_turret')
+    assert turn['status'] == 'completed', turn
+    assert client.get('/api/v1/scope/motion/turret_status').json()['slot'] == 2
+
+
 def test_refusals_and_faults_meets_one_refusal_of_each_cause():
     from _lumascope.modules.exceptions import RefusalCause
 
