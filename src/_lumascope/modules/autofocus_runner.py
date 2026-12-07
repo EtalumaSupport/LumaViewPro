@@ -796,24 +796,34 @@ class AutofocusRunner:
                         # a home, and the run's position check ends the run on
                         # it, sending the user to home. A refused target left
                         # Z known, where the sweep parked it, and only this
-                        # tells that. Chained, so the one report logs the
-                        # restore's traceback.
+                        # tells that. A part gone under the sweep ends its run,
+                        # which tells the loss, and the run's halt then cuts
+                        # this move when it is already driving: Z stays known,
+                        # and the loss is the news. A STOP that cut it while
+                        # nothing is lost and the run is live is still told,
+                        # since the step would then capture at the wrong Z.
+                        # Chained, so the one report logs the restore's
+                        # traceback.
+                        not_restored = AutofocusZNotRestoredError()
+                        not_restored.__cause__ = restore_ex
                         if 'Z' in self._scope.motion.axes_without_position:
                             _af_log.info(
                                 f'[AF DIAG] Non-success exit: Z not restored, its position '
                                 f'is lost ({type(restore_ex).__name__}: {restore_ex})'
                             )
+                        elif self._scope.unconnected_parts:
+                            _af_log.info(
+                                f'[AF] {not_restored} -- a part is lost; its run ends on it, '
+                                f'so not reported here ({type(restore_ex).__name__}: {restore_ex})'
+                            )
+                        elif _its_run_has_ended():
+                            logger.warning(
+                                f'[AF] {not_restored} -- after its run ended, so not reported'
+                            )
                         else:
-                            not_restored = AutofocusZNotRestoredError()
-                            not_restored.__cause__ = restore_ex
-                            if _its_run_has_ended():
-                                logger.warning(
-                                    f'[AF] {not_restored} -- after its run ended, so not reported'
-                                )
-                            else:
-                                notifications.report_outcome(
-                                    not_restored, solicited=False, category='Autofocus'
-                                )
+                            notifications.report_outcome(
+                                not_restored, solicited=False, category='Autofocus'
+                            )
                 # The AF-end LED state is the authority's AF_TO_CAPTURE decision:
                 # hold the AF channel for the following capture, or restore the
                 # pre-AF snapshot. Hold only on success -- after an abort or error
