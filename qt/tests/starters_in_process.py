@@ -121,7 +121,7 @@ def test_every_starter_pressed_off_a_refused_edit_starts_nothing(session, monkey
     spied = _Spied()
     monkeypatch.setattr(session.manual_capture, 'start_save_still', spied.member('still'))
     monkeypatch.setattr(session.manual_recording, 'start', spied.member('record'))
-    monkeypatch.setattr(session, 'protocol_runner', spied.runner)
+    monkeypatch.setattr(session, 'protocol_runner', spied.runner())
     monkeypatch.setattr(session, 'save_protocol', spied.member('save'))
 
     starters = {

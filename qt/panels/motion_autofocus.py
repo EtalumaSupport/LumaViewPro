@@ -116,7 +116,7 @@ class FocusButton(QPushButton):
         )
 
         def start() -> None:
-            self.run = session.protocol_runner().start_autofocus(
+            self.run = session.protocol_runner.start_autofocus(
                 channel=channel,
                 save_characterization_data=engineering_mode,
                 from_the_floor=kind.from_the_floor,

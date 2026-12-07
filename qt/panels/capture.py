@@ -225,7 +225,7 @@ class CapturePanel(Panel):
         events = RunEvents(frame_captured=hold_brief(self.context.live_view))
 
         def start() -> None:
-            started = session.protocol_runner().start_composite(events=events)
+            started = session.protocol_runner.start_composite(events=events)
             self._composite_run = started
             started.add_done_callback(self._show_merged_composite)
 

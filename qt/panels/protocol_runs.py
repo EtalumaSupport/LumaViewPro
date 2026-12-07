@@ -2,7 +2,7 @@
 """The protocol panel's three runs: Run One Scan, Run Full Protocol, Autofocus All Steps.
 
 Each button starts its run through the runner member a script or REST
-calls (``ScopeSession.protocol_runner()``), or stops the run it started.
+calls (``ScopeSession.protocol_runner``), or stops the run it started.
 Whether a press means Stop is the engine's answer -- is the run this button
 started still live (``Operation.progress()``) -- and every refusal is the
 engine's ``prepare()``, raised and reported by the executor; the buttons
@@ -214,7 +214,7 @@ class ProtocolRuns(QWidget):
     def _start_call(self, look: _RunButton) -> Callable[[], None]:
         """Read the run's inputs on the UI thread; return the call the worker runs to start it."""
         panel = self._panel
-        runner = self.session.protocol_runner()
+        runner = self.session.protocol_runner
         trigger = look.trigger
         if trigger == 'autofocus_scan':
             # The scan writes each step's focus into the panel's own protocol.

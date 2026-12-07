@@ -163,7 +163,7 @@ class ZStack(QWidget):
             return
         if gui_request.start_pressed_off_a_refused_edit('ZStack', self._request_done):
             return
-        runner = self.session.protocol_runner()
+        runner = self.session.protocol_runner
         channel = self.session.shown_channel.channel
         # The protocol section's engineering switch, as Kivy's z-stack reads it.
         enable_image_saving = not self._context.protocol_editor().saving_disabled
