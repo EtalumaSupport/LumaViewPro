@@ -1502,8 +1502,10 @@ or `set_engineering_mode` last set it.
 
 In engineering mode a saved still or run image on a scope with a
 turret names the slot it was taken at, and the system metrics are
-sampled more often unless the settings name an interval. A run reads
-it once, when it is prepared; a still, when it is asked for.
+sampled more often unless the settings name an interval, and an
+autofocus whose caller does not say saves its characterization data.
+A run reads it once, when it is prepared; a still, when it is asked
+for.
 
 <a id="ScopeSession.go_to_step"></a>
 ### `ScopeSession.go_to_step`
@@ -4823,7 +4825,7 @@ def run_autofocus(
     channel: str | None,
     *,
     from_the_floor: bool = False,
-    save_characterization_data: bool = False,
+    save_characterization_data: bool | None = None,
     parent_dir: FilePath | None = None,
     events: RunEvents | None = None,
     claim: HeldClaim | None = None,
@@ -4841,7 +4843,7 @@ A run that ends any way returns its outcome, a stopped one included.
 
 - `channel`: Which channel to focus on ('BF', 'Ex488', ...).
 - `from_the_floor`: Find focus, as `start_autofocus`: search from the floor focus to the objective's safe maximum Z, then autofocus at the best of that sweep.
-- `save_characterization_data`: Whether to write the focus scores the sweep measured; the outcome says whether the file was written and names it.
+- `save_characterization_data`: Whether to write the focus scores the sweep measured; None follows the session's `engineering_mode`, as `start_autofocus`. The outcome says whether the file was written and names it.
 - `parent_dir`: Where characterization data goes; None for `Autofocus Characterization` under the live folder. Unused when no data is saved.
 - `events`: The run's event handlers (`RunEvents`); None for none.
 - `claim`: A claim the caller holds, the one `session.diagnostic_claim()` yields, to run under instead of taking the scope; None takes the scope for this run alone.
@@ -5214,7 +5216,7 @@ def start_autofocus(
     channel: str | None,
     *,
     from_the_floor: bool = False,
-    save_characterization_data: bool = False,
+    save_characterization_data: bool | None = None,
     parent_dir: FilePath | None = None,
     events: RunEvents | None = None,
     claim: HeldClaim | None = None,
@@ -5251,7 +5253,7 @@ runs, which it must do anyway for the measurements to be comparable.
 
 - `channel`: Which channel to focus on ('BF', 'Ex488', ...).
 - `from_the_floor`: Find focus: search from the floor focus (where the optics focus on the stage floor, `floor_focus_z_um`) up to the objective's safe maximum Z (`max_safe_z_um`) at the objective's autofocus half-range, whatever Z the stage stands at, then autofocus at the best of that sweep. No move it chooses goes above the safe maximum; a final pass scoring highest there fails (`'best_at_safe_max'`), and the stage goes back to where the run found it. False autofocuses about the Z the stage stands at.
-- `save_characterization_data`: Whether to write the per-position focus scores this sweep measured. Off by default: a caller that does not ask for data gets no folder. When on, the run's outcome names the file once it was written (autofocus_data_path), which is the only way a headless caller can tell a delivered file from a requested one.
+- `save_characterization_data`: Whether to write the per-position focus scores this sweep measured; None follows the session's `engineering_mode`, read once when the run starts, so a caller outside engineering mode that does not ask gets no folder. When the data is saved, the run's outcome names the file once it was written (autofocus_data_path), which is the only way a headless caller can tell a delivered file from a requested one.
 - `parent_dir`: Where characterization data goes. Defaults to 'Autofocus Characterization' under the live folder, where LumaViewPro's window puts it too. Unused when no data is saved: that run writes nowhere, so where it would have written cannot refuse it.
 - `events`: The run's event handlers (`RunEvents`); None for none.
 - `claim`: A claim the caller holds -- the one `session.diagnostic_claim()` yields -- to run under instead of taking the scope. The run acts inside the caller's activity and cannot release its claim; it is refused if that claim no longer holds. None takes the scope for this run alone. The run is attended -- its failures are shown -- unless it runs under a claim.

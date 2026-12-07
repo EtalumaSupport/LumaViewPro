@@ -1449,8 +1449,10 @@ class ScopeSession:
 
         In engineering mode a saved still or run image on a scope with a
         turret names the slot it was taken at, and the system metrics are
-        sampled more often unless the settings name an interval. A run reads
-        it once, when it is prepared; a still, when it is asked for.
+        sampled more often unless the settings name an interval, and an
+        autofocus whose caller does not say saves its characterization data.
+        A run reads it once, when it is prepared; a still, when it is asked
+        for.
 
         Raises:
             Nothing.
