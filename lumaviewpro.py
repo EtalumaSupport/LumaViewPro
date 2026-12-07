@@ -4,24 +4,6 @@
 import os
 import sys
 
-
-def _refuse_to_start(title, message, **fix):
-    """Show a refusal that stops the launch before the GUI exists, then exit 1.
-
-    The words go to stderr, then to the startup window, since a run started
-    by a double click has no terminal; when the window cannot be shown, why
-    follows the words on stderr. ``fix`` is the install script and pip line
-    the window offers (``ui.startup_window.show_refusal``).
-    """
-    print(f'ERROR: {message}', file=sys.stderr)
-    from ui.startup_window import show_refusal
-
-    failure = show_refusal(title, message, **fix)
-    if failure is not None:
-        print(failure, file=sys.stderr)
-    sys.exit(1)
-
-
 # This checkout's own API, whatever lumascope.pth the interpreter holds; the
 # link is not followed, so a link farm stays its own launch folder.
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'src'))
@@ -30,27 +12,16 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'src
 # empty: its image-processing DLL fails initialization once the full DLL
 # population (matplotlib->numpy, Kivy/SDL, cv2, pylon) is resident, so the
 # preload precedes every heavy import.
-# The first import of the API refuses a Python older than its floor, then
-# judges the installed packages against requirements.txt, and raises each
-# refusal. Neither class can be imported ahead of the try, since that import
-# is the one that raises; each refusal's module stays imported when the
-# package's import fails, so its class is read from there and anything else
-# from the import goes up unchanged.
+# The first import of the API refuses a Python older than its floor and a
+# run whose packages are not as pinned; the startup window shows either and
+# exits, and anything else from the import goes up unchanged.
 try:
     from _lumascope.modules.app_environment import preload_camera_sdks
 except Exception as _first_import_error:
-    _floor = sys.modules.get('_lumascope.lib.python_floor')
-    if _floor is not None and isinstance(_first_import_error, _floor.PythonBelowFloorError):
-        _refuse_to_start(_first_import_error.title, str(_first_import_error))
-    _judge = sys.modules.get('_lumascope.lib.installed_packages')
-    if _judge is None or not isinstance(_first_import_error, _judge.PackagesNotAsPinnedError):
-        raise
-    _refuse_to_start(
-        _first_import_error.title,
-        str(_first_import_error),
-        install_script=_first_import_error.install_script,
-        pip_line=_first_import_error.pip_line,
-    )
+    from ui.startup_window import refuse_an_import_refusal
+
+    refuse_an_import_refusal(_first_import_error)
+    raise
 
 preload_camera_sdks()
 

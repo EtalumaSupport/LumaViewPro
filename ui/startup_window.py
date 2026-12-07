@@ -262,3 +262,32 @@ def show_refusal(
     bring_to_front(root)
     root.mainloop()
     return None
+
+
+def refuse_an_import_refusal(error: Exception) -> None:
+    """Show the API import's refusal and exit 1; return when ``error`` is not one.
+
+    Each GUI host calls it from the ``except`` around its first import of the
+    API, then re-raises: the import refuses a Python older than the floor
+    (``PythonBelowFloorError``) and a run whose packages are not as pinned
+    (``PackagesNotAsPinnedError``). Neither class can be imported ahead of
+    that import, since it is the one that raises; each refusal's module
+    stays imported when the package's import fails, so the class is read
+    from there, and anything else is left to the host to raise unchanged.
+    The words go to stderr, then to the window, since a run started by a
+    double click has no terminal; when the window cannot be shown, why
+    follows the words on stderr.
+    """
+    floor = sys.modules.get('_lumascope.lib.python_floor')
+    judge = sys.modules.get('_lumascope.lib.installed_packages')
+    if floor is not None and isinstance(error, floor.PythonBelowFloorError):
+        fix = {}
+    elif judge is not None and isinstance(error, judge.PackagesNotAsPinnedError):
+        fix = {'install_script': error.install_script, 'pip_line': error.pip_line}
+    else:
+        return
+    print(f'ERROR: {error}', file=sys.stderr)
+    failure = show_refusal(error.title, str(error), **fix)
+    if failure is not None:
+        print(failure, file=sys.stderr)
+    sys.exit(1)
