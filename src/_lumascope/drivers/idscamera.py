@@ -1727,7 +1727,10 @@ class IDSCamera(Camera):
                     'The camera stream did not start: the prior grab threads have not '
                     'quiesced (stream wedged), so no fresh buffer pool was stacked'
                 )
-            _cam_log.info('ids start_grabbing: alloc buffers + StartAcquisition + AcquisitionStart')
+            _cam_log.info(
+                'ids start_grabbing: free run + TLParamsLocked + alloc buffers + '
+                'StartAcquisition + AcquisitionStart'
+            )
             # Reclaim any pool a prior unclean-but-now-quiesced stop left announced
             # BEFORE allocating fresh, so the announced count cannot grow cycle over
             # cycle (the mid-suite wedge). Safe: threads are confirmed dead above.
@@ -1740,6 +1743,18 @@ class IDSCamera(Camera):
                     'reclaimed (data stream unhappy), so no fresh pool was stacked'
                 )
 
+            # Re-assert free-run -- a stop/start cycle resets the rate config,
+            # and AcquisitionFrameRate's max depends on the current resolution.
+            # Before the lock, so none of its writes meets a locked node.
+            self._configure_free_run()
+
+            # Lock the transport-layer params before the buffers are sized and
+            # announced, as IDS's USB3 Vision firmware 4.0 requires: from 4.0
+            # AcquisitionStart is refused without the lock, and the pool is
+            # sized from a PayloadSize the camera can no longer change. A lock
+            # the camera refuses fails the start here, naming the lock.
+            self.write_node('TLParamsLocked', 1)
+
             # Allocate buffers -- minimum + extra so the pool never starves while
             # the unpack worker holds a buffer through ConvertTo. In flight at
             # once: the worker's buffer, the newest-wins slot's buffer, and the
@@ -1751,17 +1766,7 @@ class IDSCamera(Camera):
                 buffer = self.data_stream.AllocAndAnnounceBuffer(payload_size)
                 self.data_stream.QueueBuffer(buffer)
 
-            # Re-assert free-run -- a stop/start cycle resets the rate config,
-            # and AcquisitionFrameRate's max depends on the current resolution.
-            self._configure_free_run()
-
-            # Lock transport-layer params for the streaming session, then start
-            # the host stream before the device (IDS example ordering).
-            try:
-                self.write_node('TLParamsLocked', 1)
-            except HardwareError as e:
-                logger.debug(f'[CAM Class ] TLParamsLocked=1 not available: {e}')
-
+            # Start the host stream before the device (IDS example ordering).
             self.data_stream.StartAcquisition()
             self.write_node('AcquisitionStart', self.RUN)
 
@@ -1784,8 +1789,8 @@ class IDSCamera(Camera):
     def _rollback_failed_start(self):
         """Return to a clean stopped state after start_grabbing raised partway.
 
-        start_grabbing announces a buffer pool and takes the transport-layer lock
-        (TLParamsLocked=1) before StartAcquisition. If a later step raises, the
+        start_grabbing takes the transport-layer lock (TLParamsLocked=1), then
+        announces a buffer pool, before StartAcquisition. If a later step raises, the
         camera is left half-started: the lock stays set and the announced buffers
         stay in the pool, yet is_grabbing() is False -- so disconnect() skips
         stop_grabbing() and never releases either, and the next start_grabbing()
