@@ -48,10 +48,16 @@ This guide is for researchers who script an experiment and for developers who
 integrate a Lumascope into a larger system. LumaViewPro runs on Python 3.12 and
 3.13, on Windows, macOS and Linux.
 
-A Python program runs from LumaViewPro's source, with the Python its install
-script set up ([Where it runs](guide/python.md#where-it-runs)). A REST client
-needs only a running server.
-To start, bring a session up on the simulator, which needs no microscope
+Choose your way in by what it needs:
+
+| Way in | Needs | Beside LumaViewPro's open window? |
+|---|---|---|
+| A Python program | LumaViewPro's source and the Python its install script set up ([Where it runs](guide/python.md#where-it-runs)) | No: one program opens a scope at a time; a second is refused `ScopeInUseError` ([One session per scope](guide/concepts.md#one-session-per-scope)) |
+| A REST client of LumaViewPro's own server | An installed or source LumaViewPro with `rest_api.enabled` on ([Serving it](guide/rest.md#serving-it)) | Yes: the server runs beside the window |
+| A REST client of a server with no window | LumaViewPro's source, `python -m lumascope.rest` ([Serving it](guide/rest.md#serving-it)) | No: it is the one program on the scope |
+| A plugin | LumaViewPro run from source: an installed LumaViewPro loads its built-in plugins alone ([plugin-tutorial.md](plugin-tutorial.md)) | It runs inside the window |
+
+A REST client itself needs only HTTP, from any language. To start, bring a session up on the simulator, which needs no microscope
 ([Bringing a session up in Python](guide/python.md#bringing-a-session-up-in-python),
 `simulate=True`), or start a simulated server
 ([Serving it](guide/rest.md#serving-it), `--simulate`); each also says where
@@ -108,7 +114,9 @@ sensor, not the scope: every FX2 model answers `MT9P031-LS620`.
 | The drivers and the hardware | The motor board, the LED board and the camera, or the simulator, which stands in for every board. | Only through the scope. |
 
 LumaViewPro's window is one client of the same API, and its REST server, beside
-the window or run without one, has one route per member.
+the window or run without one, has one route per member that crosses the wire.
+Each route is described at `/api/v1/openapi.json` (OpenAPI 3.1), with an
+interactive reference at `/docs`, both served by the server itself.
 
 - **Python and REST are one API**: `scope.motion.start_move_z` is
   `POST /api/v1/scope/motion/start_move_z`, with the same refusals, faults and
@@ -147,14 +155,14 @@ for MATLAB; its [README](api_examples/README.md) says how to run them.
 | Task | Start from | Example | Read |
 |---|---|---|---|
 | Bring a session up; read and write its settings | `ScopeSession.create` (`simulate=True` for the simulator), `session.run_startup_motion()`, `session.set_setting` | `first_still` | [concepts.md](guide/concepts.md), [python.md](guide/python.md), [rest.md](guide/rest.md) |
-| Move the stage, the focus or the turret, by stage position or on the plate | `home`, `move_z`, `move_xy`, `move_to_well`, `move_turret`, `start_move_z`; `axis_limits` bounds every move | | [motion.md](guide/motion.md) |
-| Light a channel; set the camera | `session.show_channel`, the channel a capture is named for; `led_on`, `leds_off`; `session.set_channel_settings`; `set_exposure_ms`, `set_gain_db` | `channel_settings` | [light-and-camera.md](guide/light-and-camera.md) |
+| Move the stage, the focus or the turret, by stage position or on the plate | `scope.motion`'s `home`, `move_z`, `move_xy`, `move_to_well`, `move_turret`, which wait, in-process; over REST their `start_` forms (`start_home`, `start_move_z`, `start_move_xy`, `start_move_to_well`, `start_move_turret`), read as jobs; `scope.motion.axis_limits` bounds every move | | [motion.md](guide/motion.md) |
+| Light a channel; set the camera | `session.show_channel`, the channel a capture is named for; `scope.illumination.led_on`, `leds_off`; `session.set_channel_settings`; `scope.camera.set_exposure_ms`, `set_gain_db` | `channel_settings` | [light-and-camera.md](guide/light-and-camera.md) |
 | Take a still or a recording; download a file | `session.capture_still`, `session.manual_capture.start_save_still`, `session.manual_recording.start`; the record a saved file carries | `first_still` | [light-and-camera.md](guide/light-and-camera.md), [captures-and-files.md](guide/captures-and-files.md) |
-| Run a scan, a protocol, an autofocus or a z-stack; follow it; build a stack, stitch, composite or video from its folder | `create_empty_protocol`, `add_step`, `session.protocol_runner` (`start_single_scan`, `start_protocol`, `start_autofocus`, `start_zstack`), the run's `Operation.progress()`, `post_processing.build` | `scan`, `z_stack_saved`, `stop_a_run` | [runs.md](guide/runs.md) |
-| Take the control session, so no other client writes ([Who may act](guide/concepts.md#who-may-act)) | `take_control`, `acting_in_control`, `end_control`; over REST, the `Control-Session` header ([The control session](guide/rest.md#the-control-session)) | `control_session` | [concepts.md](guide/concepts.md), [python.md](guide/python.md), [rest.md](guide/rest.md) |
-| Hear outcomes, events and live frames ([Hearing outcomes](guide/python.md#hearing-outcomes), [The event stream](guide/rest.md#the-event-stream)) | `add_outcome_listener`, `add_frame_listener`; `GET /api/v1/events`, `GET /api/v1/live` | | [python.md](guide/python.md), [rest.md](guide/rest.md) |
+| Run a scan, a protocol, an autofocus or a z-stack; follow it; build a stack, stitch, composite or video from its folder | `session.create_empty_protocol`, `session.add_step`, `session.protocol_runner` (`start_single_scan`, `start_protocol`, `start_autofocus`, `start_zstack`), the run's `Operation.progress()`, `session.post_processing.build` | `scan`, `z_stack_saved`, `stop_a_run` | [runs.md](guide/runs.md) |
+| Take the control session, so no other client writes ([Who may act](guide/concepts.md#who-may-act)) | `session.take_control`, `session.acting_in_control`, `session.end_control`; over REST, the `Control-Session` header ([The control session](guide/rest.md#the-control-session)) | `control_session` | [concepts.md](guide/concepts.md), [python.md](guide/python.md), [rest.md](guide/rest.md) |
+| Hear outcomes, events and live frames ([Hearing outcomes](guide/python.md#hearing-outcomes), [The event stream](guide/rest.md#the-event-stream)) | `session.add_outcome_listener`, `scope.imaging.add_frame_listener`; `GET /api/v1/events`, `GET /api/v1/live` | | [python.md](guide/python.md), [rest.md](guide/rest.md) |
 | Test against the simulator, or inject a fault; test a REST client without a server | `simulate=True`, `scope.simulation`; `TestClient(build_app(session))` ([Testing a client without a server](guide/rest.md#testing-a-client-without-a-server)) | `refusals_and_faults` | [simulator.md](guide/simulator.md), [rest.md](guide/rest.md) |
-| Drive the scope from another acquisition engine (Micro-Manager, pymmcore-plus, a lab's own sequencer) | `capture_still(exposed_after_call=True)`, `set_exposure_ms`, `led_on` | | [outside-engines.md](guide/outside-engines.md), [light-and-camera.md](guide/light-and-camera.md) |
+| Drive the scope from another acquisition engine (Micro-Manager, pymmcore-plus, a lab's own sequencer) | `session.capture_still(exposed_after_call=True)`, `scope.camera.set_exposure_ms`, `scope.illumination.led_on` | | [outside-engines.md](guide/outside-engines.md), [light-and-camera.md](guide/light-and-camera.md) |
 | Call the API from MATLAB, over REST | `matlab.net.http.RequestMessage`, the examples' `call` and `request` helpers | `first_still`, `scan`, `stop_a_run`, `refusals_and_faults` | [matlab.md](guide/matlab.md), [rest.md](guide/rest.md) |
 | Serve REST, on this computer or for a client on another; learn it from a worked session with `curl` ([Serving it](guide/rest.md#serving-it), [A walkthrough](guide/rest.md#a-walkthrough), [Serving another computer](guide/rest.md#serving-another-computer)) | `python -m lumascope.rest`, `build_server` | the walkthrough | [rest.md](guide/rest.md) |
 | Write a plugin | `PluginSpec`, `ctx.plugins.<namespace>.register` | | [plugin-tutorial.md](plugin-tutorial.md), [python.md](guide/python.md) |
@@ -165,7 +173,9 @@ A plugin extends LumaViewPro: a post-processor, a live frame processor, a
 panel in the window. It is a Python package loaded at startup, handed the
 session, and it uses the API this guide describes. How to write one, its
 lifecycle, and which plugin API level a host offers are in
-[`plugin-tutorial.md`](plugin-tutorial.md). The plugin contract -- the session's
+[`plugin-tutorial.md`](plugin-tutorial.md); what each level added is
+[`plugin-api-levels.md`](plugin-api-levels.md). A plugin needs LumaViewPro
+run from source: an installed LumaViewPro loads its built-in plugins alone. The plugin contract -- the session's
 `plugins` and the namespaces' members the tutorial teaches -- freezes with the
 API at `4.0.0`. A plugin cannot add REST routes in this release, and that
 namespace is outside the freeze

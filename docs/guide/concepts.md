@@ -348,6 +348,12 @@ with session.acting_in_control(session_id):
 print(session.control)                                # who holds it, and since when
 ```
 
+The `with` block covers the thread that entered it, and the lane work its
+calls hand on. A thread your program starts inside it, and an operation's
+done-callback, are outside the session: their writes are refused
+`'control_session_held'`, the session's own holder's included. A thread of
+yours that writes enters its own `acting_in_control(session_id)`.
+
 ```python raises=ControlSessionRefusedError:control_session_held
 scope.motion.move_z(200)                    # outside the session: refused while it is held
 ```

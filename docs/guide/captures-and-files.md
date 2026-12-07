@@ -142,6 +142,16 @@ never by your program from the array ([Saved files](#saved-files)).
 
 ## Saved files
 
+**Before the first saved still.** A saved still and a run are refused until
+the session knows which objective is in the light path, since the file states
+its scale from it: `ObjectiveUnknownError`, `'objective_not_confirmed'` on a
+scope without a turret and `'slot_unassigned'` on one with a turret, as a new
+install is. Answer `session.objective_question` first, with
+`confirm_objective` ([The plate, the objective and the
+model](concepts.md#the-plate-the-objective-and-the-model)); over REST a saved
+still answers `202` and its job fails with that problem. `capture_still`,
+which saves nothing, is not refused.
+
 **What a still holds.** A still is saved under the live folder in the format
 `image_output_format.live` names (TIFF, shipped; OME-TIFF; JPG); a run's is
 `image_output_format.sequenced`, which may also be OME-TIFF Hyperstack, an
