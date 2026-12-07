@@ -15,7 +15,7 @@ import time
 
 import pytest
 
-from _lumascope.drivers.board_link import BoardLink
+from _lumascope.drivers.board_link import build_request
 from _lumascope.drivers.el0940_motorboard import El0940MotorBoard
 from _lumascope.drivers.motorboard import MotorBoard
 from _lumascope.drivers.sim_wire.backend import MOTOR_DEVICE, MotorBoardSpec, SimWireBackend
@@ -38,10 +38,10 @@ def _a_board_at_its_prompt(dialect: str) -> EmulatedBoard:
     backend = SimWireBackend(MotorBoardSpec('LS850T', frozenset('XYZT'), dialect=dialect))
     port = backend.open(port=MOTOR_DEVICE, timeout=0.1)
     try:
-        if dialect == '5.0':
-            BoardLink(port, 'test').ask('REPL', timeout_s=1.0)
-        else:
-            port.write(b'\x03')
+        # Written to the port, never asked through a link: a link takes every
+        # byte waiting with the status line, the prompt after it too, and
+        # the read below would wait on bytes it never sees.
+        port.write(build_request('REPL', (), '00') if dialect == '5.0' else b'\x03')
         shown = bytearray()
         ends = time.monotonic() + _PATIENCE_S
         while not shown.endswith(REPL_PROMPT):
