@@ -8,7 +8,7 @@ what the instrument was when the frame was taken. Prints them.
 
 Run it in a LumaViewPro source folder (how, step by step: README.md here):
 
-    python3 docs/api_examples/still_as_array.py
+    venv/bin/python docs/api_examples/still_as_array.py
 
 The same still over REST is ``still_as_array.sh``.
 """

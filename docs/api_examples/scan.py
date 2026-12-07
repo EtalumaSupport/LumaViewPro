@@ -9,7 +9,7 @@ the live folder. Prints what it captured and the files it kept.
 
 Run it in a LumaViewPro source folder (how, step by step: README.md here):
 
-    python3 docs/api_examples/scan.py
+    venv/bin/python docs/api_examples/scan.py
 
 The same scan over REST is ``scan.sh``.
 """

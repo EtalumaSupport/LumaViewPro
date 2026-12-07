@@ -11,7 +11,7 @@ pulled the camera's cable (nothing until a restart) -- and prints each.
 
 Run it in a LumaViewPro source folder (how, step by step: README.md here):
 
-    python3 docs/api_examples/refusals_and_faults.py
+    venv/bin/python docs/api_examples/refusals_and_faults.py
 
 The same refusals over REST are ``refusals_and_faults.sh``.
 """

@@ -8,7 +8,7 @@ progress while it goes. Prints what was heard.
 
 Run it in a LumaViewPro source folder (how, step by step: README.md here):
 
-    python3 docs/api_examples/listen.py
+    venv/bin/python docs/api_examples/listen.py
 
 The same hearing over REST, on the event stream, is ``listen.sh``.
 """

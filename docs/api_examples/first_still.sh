@@ -45,4 +45,5 @@ call --json '{"lit": true}' $API/light_shown_channel                      # 200
 JOB=$(call --json '{}' $API/manual_capture/start_save_still | jq -r .id)   # 202
 FILE=$(call -H 'Prefer: wait=60' $API/jobs/$JOB | jq -r "$COMPLETED | .result[0].file.name")   # 200
 curl --fail -sS -o still.tiff "$API/files/$FILE"                    # 200: the TIFF, its record inside
+echo "Saved $FILE, downloaded as still.tiff"
 call --json '{"lit": false}' $API/light_shown_channel                     # 200

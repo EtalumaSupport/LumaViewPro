@@ -21,7 +21,7 @@ plugin cannot crash the app. `ctx` is the `ScopeSession` hosting the
 plugin: the same session LumaViewPro's window, REST and scripts drive. A
 plugin starts from it as every caller does: the session's members for what is the
 session's (its settings, the shown channel, runs, captures), `ctx.scope.<api>`
-for the hardware (`docs/api-guide.md`).
+for the hardware ([the API guide](api-guide.md)).
 
 A plugin of yours loads only in LumaViewPro run from source: an installed
 LumaViewPro loads its built-in plugins alone
@@ -48,7 +48,8 @@ The smallest possible plugin: a processor that walks an input
 directory, tags every TIFF it finds, and writes a one-line summary
 into the output directory. No image edits; the goal is to see the
 contract end-to-end. Its spec sets `auto_run_on_protocol_complete`, so it
-runs after every Full Protocol ([Running it](#running-it)). Its two files
+runs after every full protocol run (`start_protocol`, the window's *Run Full
+Protocol*; [Running it](#running-it)). Its two files
 are in [`api_examples/hello_postproc/`](api_examples/hello_postproc), as
 this page shows them.
 
@@ -174,7 +175,7 @@ def unregister(ctx: Any) -> None:
 `PluginSpec` is a frozen dataclass; attempting to mutate a field
 after construction raises.
 
-The tech-support report records each loaded plugin's `name`, `version`
+The support report records each loaded plugin's `name`, `version`
 and namespace, each plugin that did not load with its reason, and the
 errors a loaded plugin raised while the host called it.
 
@@ -343,7 +344,7 @@ from any folder.
 
 A host asks its session for plugins with `session.load_plugins()`;
 LumaViewPro does at startup. A script's or a test's session that never
-asks has none. For each entry point in `lvp.plugins`, and then for each
+asks has none: `session.plugins` is None until `load_plugins()`. For each entry point in `lvp.plugins`, and then for each
 built-in:
 
 1. Import the module. Import failure -> not loaded.
@@ -358,7 +359,7 @@ built-in:
    `unregister` at shutdown.
 
 A plugin that did not load is recorded with its reason, for
-`session.plugin_health` and the tech-support report.
+`session.plugin_health` and the support report.
 
 An installed plugin claiming a built-in's name (the one built-in,
 `stitcher`) keeps it; the built-in is the one reported as not loaded.

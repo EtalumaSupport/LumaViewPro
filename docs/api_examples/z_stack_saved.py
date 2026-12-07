@@ -14,7 +14,7 @@ its file.
 
 Run it in a LumaViewPro source folder (how, step by step: README.md here):
 
-    python3 docs/api_examples/z_stack_saved.py
+    venv/bin/python docs/api_examples/z_stack_saved.py
 
 The same stack over REST is ``z_stack_saved.sh``.
 """

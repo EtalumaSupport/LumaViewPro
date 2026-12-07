@@ -9,7 +9,8 @@ A still, frame validity, which channel a still is, saved stills, and what a save
 what the instrument was when the frame was taken. `channel` is the shown
 channel (another is refused `'channel_not_shown'`), and another LED lit is
 refused `'other_led_lit'`. `capture_still()` with no channel takes the frame
-with the camera and the LEDs as they are. The image keeps the depth the image
+with the camera and the LEDs as they are; its record's `held_channel` is still
+the shown channel, whose settings the camera holds. The image keeps the depth the image
 mode captures; `force_to_8bit=True` converts it to 8 bits. `frames_summed`
 sums 1 to 100 frames (one above 100 sums 100 and reports `'value_clamped'`).
 `still.significant_bits` is the image's depth. The record's
@@ -82,8 +83,10 @@ written, each its `file` and the record of it, `record` (a `FrameRecord`, as
 `capture_still` answers it). The file is
 `<live folder>/Manual/live_<well>_<channel>_<number>.<ext>`, the well left out
 where the position has none and the number counting up from `000001`. In
-engineering mode (`session.engineering_mode`, off unless set) on a scope with a
-turret, `_Turret<slot>` comes before the number. With
+engineering mode (`session.engineering_mode`) on a scope with a turret,
+`_Turret<slot>` comes before the number. The mode is off unless
+`session.set_engineering_mode(True)` or a plugin, as the host loads plugins,
+turns it on; read it before you rely on a name. With
 `separate_folder_per_channel` set, it is in a folder per channel under
 `Manual/`. The live folder is `live_folder` in the settings, set by
 `session.set_live_folder(folder)`, which creates it. The channel's stored
@@ -122,10 +125,14 @@ it, and `result()` answers a `RecordingFinished`: its `end_reason`, its
 TIFFs; hyperstack, the TIFFs and then one OME-TIFF hyperstack of them beside
 them. A protocol's video steps follow the same setting ([Saved files](#saved-files)).
 `is_recording` and `elapsed_s` answer where it stands. A start that cannot
-record is refused `RecordingRefusedError`.
+record is refused `RecordingRefusedError`. A recording stopped before its first
+frame writes nothing, and its `files` is empty.
 
 ```python
+import time
+
 recording = session.manual_recording.start()
+time.sleep(2)           # record for about two seconds
 recording.stop()
 finished = recording.result(timeout=60)
 print(finished.end_reason, finished.save_wait_s)   # why it ended, and how long saving ran on
@@ -259,7 +266,11 @@ with tifffile.TiffFile(path) as tif:
     view = dict(line.split(' = ', 1) for line in text.splitlines() if ' = ' in line)
 print(view['channel'], view['illumination_ma'], view['dark'])
 assert view['channel'] == 'BF' and view['dark'] == 'false'
+print(view['objective.id'], view.get('labware.well_label'))   # a nested fact is dotted
 ```
+
+Every value in the view is text, `dark` the word false, and a nested fact's key
+is dotted, `objective.id` or `plate_pos_mm.x`.
 
 **Derived files.** A z-projection, a stitch, a composite or a video states a
 fact only when every input states the same: a composite of several channels
@@ -270,7 +281,8 @@ Fiji, open it with `Plugins > Bio-Formats > Importer`, color mode Composite.
 **Recordings.** A recording is saved as numbered TIFFs, each frame with its
 own record (position, whether the stage was moving, the channel and its
 current), or as an MP4 played at the frames' own times. The numbered TIFFs
-share their folder with a `recording_manifest.json`. An MP4's manifest is named
+share their folder with a `recording_manifest.json`: a manual recording's
+are `Manual/Video_<date>_<time>/ManualVideo_Frame_<n>_<stamp>.tiff`. An MP4's manifest is named
 for the video: a manual recording writes `Manual/Video_<date>_<time>.mp4` and
 `Manual/Video_<date>_<time>_manifest.json` in the live folder. Either manifest
 holds what was measured: the frames delivered, their

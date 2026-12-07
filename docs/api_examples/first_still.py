@@ -9,7 +9,7 @@ and what its record says.
 
 Run it in a LumaViewPro source folder (how, step by step: README.md here):
 
-    python3 docs/api_examples/first_still.py
+    venv/bin/python docs/api_examples/first_still.py
 
 The same still over REST is ``first_still.sh``.
 """
@@ -42,7 +42,7 @@ def main():
         # that channel's stored gain and exposure for its frame. Lighting it
         # lights it at its stored current: brightfield's 5 mA lights the
         # simulator's specimen without clipping, and it saturates from about
-        # 20 mA at the shipped exposure.
+        # 25 mA at the shipped exposure.
         session.show_channel('BF')
         session.light_shown_channel(True)
         saved = session.manual_capture.start_save_still().result(timeout=30)

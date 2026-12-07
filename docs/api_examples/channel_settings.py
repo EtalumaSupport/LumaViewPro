@@ -11,7 +11,7 @@ record says.
 
 Run it in a LumaViewPro source folder (how, step by step: README.md here):
 
-    python3 docs/api_examples/channel_settings.py
+    venv/bin/python docs/api_examples/channel_settings.py
 
 The same stills over REST are ``channel_settings.sh``.
 """

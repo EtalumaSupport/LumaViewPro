@@ -14,7 +14,7 @@ sensor: 1900 x 1900 on the shipped settings, not 3840 x 2160.
 Every channel the model has lights the specimen. The fluorescence channels
 are far dimmer than BF, PC and DF: on the `fast` tier at 50 mA, 20 ms and
 2 dB an Ex405, Ex488 or Ex589 frame's brightest pixel is about 3 of 255, and
-at 100 mA, 100 ms and 10 dB about 82. A dark fluorescence frame is the
+at 100 mA, 100 ms and 10 dB about 75. A dark fluorescence frame is the
 specimen, not a fault; raise the current, the exposure or the gain to see it.
 
 The simulator's surface -- `SimulationAPI` (`scope.simulation`),
@@ -37,7 +37,8 @@ chooses the fidelity:
 The tiers are the EL-0940 board's. `firmware` and `realistic` need a
 MicroPython runtime on the machine. LumaViewPro carries one for macOS. A
 Linux x86_64 machine builds its own with `build_sim_runtime.sh`, in the
-simulator's `runtime` folder of the source tree. Windows has none. Where there is none, the session runs `fast` and tells why, once,
+source tree's `sim_wire/runtime` folder under the drivers. Windows has
+none, so on Windows every simulated session runs `fast`. Where there is none, the session runs `fast` and tells why, once,
 as `'simulator_tier_fallback'`; `status.simulator_tier` names the tier that runs. A Classic model is simulated as its own devices
 behind the production drivers, the same on every tier: the FX2 camera and LED
 board, and on the LS720 the TMCM-6110 motor board.
@@ -92,8 +93,9 @@ the same production driver path a real fault takes: a board that drops replies,
 a camera unplugged, a home that never trips its switch, an open lid. Each is a
 write, refused under another's control session, refused on a real scope
 (`'needs_simulated_scope'`), on a board the scope lacks (`'fault_unknown'`) and
-on a board that cannot show it (`'not_injectable_on_board'`). `injected` answers what is
-injected, and `clear()` removes it all.
+on a board that cannot show it (`'not_injectable_on_board'`). `injected` answers every fault
+asked for since the last `clear()`, a one-shot fault already spent among them,
+and `clear()` removes it all.
 
 Which board can show a fault depends on how the model is simulated. Each
 member's own fault, and its arguments, are in the

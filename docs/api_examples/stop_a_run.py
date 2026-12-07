@@ -9,7 +9,7 @@ written. Prints how it ended and what it kept.
 
 Run it in a LumaViewPro source folder (how, step by step: README.md here):
 
-    python3 docs/api_examples/stop_a_run.py
+    venv/bin/python docs/api_examples/stop_a_run.py
 
 The same stop over REST is ``stop_a_run.sh``.
 """

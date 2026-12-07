@@ -69,7 +69,7 @@ where it is explained in full.
 - **startup motion** -- every axis homed, then the turret moved to slot 1
   (`session.run_startup_motion`), run by LumaViewPro and the REST server,
   and by neither `build_server` nor `build_app` ([Bringing a session up](#bringing-a-session-up)).
-- **support bundle** -- what Etaluma support asks for,
+- **support report** -- what Etaluma support asks for,
   `session.make_support_report(output_dir=...)`: a ZIP of the boards' and
   camera's answers, the data and the logs ([Logging](python.md#logging)).
 - **wire form** -- how a REST client reaches what an in-process member does: a
@@ -175,6 +175,8 @@ entered, so no member lists them:
 A number that is not finite -- NaN or an infinity -- is refused by the member
 that takes it, `ArgumentRefusedError` (`'not_a_number'`; a setting written by
 path, `SettingRefusedError` with the same reason), and its `Raises:` lists it.
+A number setting written by path with something that is not a number at all,
+a word say, is refused `'not_a_number'` too.
 Over REST a number that is not finite is refused before the member runs
 (`'invalid_request'`). A number outside its fixed rule is `'out_of_range'` at
 either door, with `limits` when the rule includes both its ends. A rule with
@@ -233,8 +235,9 @@ shows.
    axis is homed, a move and a run are refused `'position_unknown'`
    ([Homing is required](motion.md#homing-is-required)).
 3. A new install does not yet know which objective is mounted. Until its
-   question is answered (below), a saved still and a run are refused
-   `ObjectiveUnknownError` (`'objective_not_confirmed'`).
+   question is answered (below), everything that needs the objective's scale
+   or step is refused `ObjectiveUnknownError` (`'objective_not_confirmed'`):
+   a saved still, a recording, a run, a jog and its step, and a center-on.
 4. A home that fails is not raised: it is reported as an outcome
    ([Hearing outcomes](python.md#hearing-outcomes); over REST an `outcome`
    event), and the motion ends there, without the turret move. Read
@@ -263,7 +266,10 @@ client can home again.
   the slot holds none).
 - **The objective question.** Where nobody has said which objective is in the
   light path, the session asks rather than guesses. `objective_question`
-  answers the question owed, or None, and `confirm_objective` answers it. On a
+  answers the question owed, or None, and `confirm_objective` answers it.
+  `current_slot_objective_question` always answers, proposing the objective the
+  scope already knows once one is confirmed, so a script that confirms
+  whatever is asked needs no branch. On a
   turret scope, binding a slot with `assign_turret_objective` is the same
   answer.
 - **The pixel size and field of view** follow from the objective and the
@@ -359,7 +365,7 @@ scope.motion.move_z(200)                    # outside the session: refused while
 ```
 
 ```python
-ended = session.end_control(session_id)     # ends it, and stops a run or recording taken in it
+ended = session.end_control(session_id)     # ends it, and stops a run or recording taken in it; answers the ControlSession that was held
 assert session.control is None
 ```
 
@@ -386,6 +392,12 @@ the turret, a light of an LED that is dark or at 0 mA, or the shown channel.
 It leaves gain, exposure, focus and a lit LED's current open. What holds the scope now is `session.live_work` and
 `session.held_by_other()`, and `session.status` answers it with the rest of the
 scope's state (`GET /api/v1/status`, the read a client makes first).
+
+A diagnostic holds the scope with `session.diagnostic_claim()`, in-process,
+for the length of a `with` block. The one run that runs inside it is an
+autofocus handed the block's claim, `start_autofocus(channel, claim=claim)`.
+Its outcomes are muted, as an unattended run's are, and the focus it finds
+is saved nowhere.
 
 ```python tier=realistic
 # On the simulator's realistic tier, where a home takes seconds:
@@ -429,6 +441,11 @@ is gone (a recording ends the same way), `'hardware_disconnected'` for any
 other board or several. A run refused `'not_connected'` and a run that ends either way name
 their boards as data, in `unconnected_parts` on the `ProtocolRunRefusedError`
 and on the run's `RunOutcome`: `["led"]` over REST.
+
+A loss is told when work meets it: the operation running ends, and the next
+command to the part is refused. A part lost while nothing runs is told to no
+outcome listener. A long-lived client reads `scope.unconnected_parts` to learn of it
+before its next command.
 
 ## State and settings
 
@@ -501,7 +518,9 @@ member also applies it: `binning` is the camera's (`scope.camera.set_binning`),
 `SettingRefusedError`, reading it `ArgumentRefusedError`, both `'has_member'`,
 `member` naming the member to call. A setting only the host changes
 (`live_folder`, `protocol.filepath`, `motion.acceleration_max_pct`) reads by
-path, and its write is refused `'host_only'`. The reasons a path write is refused
+path, and its write is refused `'host_only'`. A setting only the installation's
+settings file sets (`rest_api.enabled`, `debug_mode`) reads by path, and its
+write is refused `'installation_only'`. The reasons a path write is refused
 -- `'has_member'`, `'host_only'`, `'installation_only'`, `'not_a_setting'`,
 `'block'`, `'not_a_number'`, `'wrong_kind'`, `'out_of_range'`, `'not_offered'` -- are
 [`SettingRefusedError`'s](../api-reference.md#SettingRefusedError).
@@ -520,6 +539,12 @@ assert ('video.max_fps',) in [c.paths for c in changed]
 session.remove_settings_listener(changed.append)
 ```
 
+A channel's fields are heard under the settings file's keys, not the
+`ChannelSettings` field names: `frames_summed` as `<channel>.sum`,
+`focus_z_um` as `<channel>.focus`, `video_duration_s` as
+`<channel>.video_config.duration`. The reference's
+[Settings table](../api-reference.md#settings) pairs each key with its field.
+
 ### Intent and what was delivered
 
 A setting keeps the value asked for, even
@@ -537,7 +562,9 @@ at the range's end, and the call reports it (`'value_clamped'`).
 
 A channel's gain, exposure or current written past the camera's range or the
 LED board's maximum, or a sum above 100, is stored at the limit. It is reported
-the same way, once for the write. A run's step past one runs at the limit, and
+the same way, once for the write. The program's own signal is the answer: the
+record stored, at the limit. The `'value_clamped'` notice is for a person, and
+over REST it arrives only as an `outcome` event, never in the answer. A run's step past one runs at the limit, and
 its images and run folder record the value used. The protocol keeps what it
 says, and the run reports the steps once when it starts.
 
@@ -550,7 +577,7 @@ assert applied.capped and applied.applied_db == scope.camera.setting_limits.max_
 
 ### What the settings hold, and what they do not
 
-`settings_snapshot`
+`session.settings_snapshot`, a property,
 answers a copy of every setting, for work that must not see a write made while
 it runs (in-process; a REST client reads a setting by its path). Positions, the lit LED and the camera's live values are not settings:
 each is read from its owner.

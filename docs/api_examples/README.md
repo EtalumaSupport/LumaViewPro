@@ -23,6 +23,11 @@ and four of them in a third:
 | Refusals, one of each cause | [`refusals_and_faults.py`](refusals_and_faults.py) | [`refusals_and_faults.sh`](refusals_and_faults.sh) | [`refusals_and_faults.m`](refusals_and_faults.m) |
 | Taking the control session | [`control_session.py`](control_session.py) | [`control_session.sh`](control_session.sh) | |
 
+The examples are written for the shipped model, the LS850, and run as the
+model your settings name. `first_still` and `still_as_array` run on every
+model. `channel_settings`, `scan`, `listen`, `stop_a_run`, `z_stack_saved`
+and `control_session` move to well B2, so they need an XY stage and a well
+plate; a scope without them refuses the move.
 What each one does and prints is at the top of its file. How the API fits
 together is the guide, [`api-guide.md`](../api-guide.md); every
 member is in [`api-reference.md`](../api-reference.md).
@@ -36,14 +41,16 @@ A Python example needs LumaViewPro's source: it imports the API from
    [Where it runs](../guide/python.md#where-it-runs) says; the Python it
    installed into runs the examples.
 2. Open a terminal in the source folder, the one holding
-   `lumaviewpro.py`. If you installed into a virtual environment, activate it.
-3. Run the example by its path:
+   `lumaviewpro.py`.
+3. Run the example by its path, with the Python the script installed into,
+   `venv/` in the source folder:
 
    ```
-   python docs/api_examples/first_still.py
+   venv/bin/python docs/api_examples/first_still.py
    ```
 
-   (`python3` on macOS and Linux.)
+   (`venv\Scripts\python` on Windows.) Another Python, `python3` among them,
+   fails at the import, `ModuleNotFoundError: No module named 'lumascope'`.
 
 It prints what it did. Its images are saved in the live folder your
 LumaViewPro settings name: `capture/` under the source folder, as shipped.
@@ -69,10 +76,10 @@ installed there. Run both steps below in the same one.
 
    ```
    mkdir -p /tmp/lvp-sim && cp -R data /tmp/lvp-sim/ && rm -f /tmp/lvp-sim/data/current.json
-   python -m lumascope.rest --simulate --source-path /tmp/lvp-sim
+   venv/bin/python -m lumascope.rest --simulate --source-path /tmp/lvp-sim
    ```
 
-   (`python3` on macOS and Linux.) The copy has no `current.json`, so the
+   (`venv\Scripts\python` on Windows.) The copy has no `current.json`, so the
    server comes up as a new install. The scope homes as it starts; once it
    has, the server prints `LumaViewPro REST server:` and where it serves. It
    serves until you press Ctrl-C.

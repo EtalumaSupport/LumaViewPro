@@ -9,7 +9,7 @@ write outside it refused, then ends it and shows its id no longer acts.
 
 Run it in a LumaViewPro source folder (how, step by step: README.md here):
 
-    python3 docs/api_examples/control_session.py
+    venv/bin/python docs/api_examples/control_session.py
 
 The same session over REST is ``control_session.sh``.
 """

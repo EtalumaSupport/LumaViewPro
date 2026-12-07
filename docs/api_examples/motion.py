@@ -9,7 +9,7 @@ turret, turns it to slot 2. Prints where each move left the scope.
 
 Run it in a LumaViewPro source folder (how, step by step: README.md here):
 
-    python3 docs/api_examples/motion.py
+    venv/bin/python docs/api_examples/motion.py
 
 The same moves over REST are ``motion.sh``.
 """

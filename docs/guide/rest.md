@@ -24,15 +24,17 @@ Two hosts serve the API, the same API from either:
   still be `true` or `false`.
 
 ```bash
-python -m lumascope.rest --simulate      # a simulated scope; leave out --simulate for the hardware
+venv/bin/python -m lumascope.rest --simulate      # a simulated scope; leave out --simulate for the hardware
 ```
 
+(`venv\Scripts\python` on Windows; another Python cannot import `lumascope`.)
+
 It brings the scope up as LumaViewPro does -- the user's settings, the startup
-home, the plugins -- and serves where `rest_api` says (shipped
+motion, the plugins -- and serves where `rest_api` says (shipped
 `127.0.0.1:8000`, this computer only). It takes the single-instance lock, so
 it will not start while LumaViewPro or another server runs on this computer,
-simulated or not ([One session per scope](concepts.md#one-session-per-scope)). A failed startup home is
-reported and the server still serves, so a client can home again. What
+simulated or not ([One session per scope](concepts.md#one-session-per-scope)). A failed home in the startup
+motion is reported and the server still serves, so a client can home again. What
 bring-up found -- each part, why one is not up, and the remedy it offers -- is
 `GET /api/v1/bring_up_record`, for a client that connects after it was told. Ctrl-C or
 SIGTERM closes it: new calls are refused (`'session_closing'`), the session
@@ -49,11 +51,14 @@ settings, its catalogs, and the live folder they name. A simulated server
 on a copy of `data/` leaves your own settings and captures untouched. The
 copy carries the same single-instance lock, so one server still runs at a
 time. A folder with no `data/settings.json` in it is refused, and the
-server exits `1`.
+server exits `1`. The log stays under the source folder, not the copy.
+A simulated server runs as the model its settings' `microscope` names
+(`LS850` shipped); a copy whose `data/settings.json` names another, with no
+`current.json` beside it, comes up as that model (`"LS850T"` for a turret).
 
 ```bash
 mkdir -p /tmp/lvp-sim && cp -R data /tmp/lvp-sim/    # from the source folder
-python -m lumascope.rest --simulate --source-path /tmp/lvp-sim
+venv/bin/python -m lumascope.rest --simulate --source-path /tmp/lvp-sim
 ```
 
 To serve a session your own program has brought up, its startup motion
@@ -228,14 +233,14 @@ job:
 
 ```json
 {"id": "3", "member": "protocol_runner/start_single_scan", "status": "running",
- "requested": "2026-10-29T11:47:56.043-07:00", "ended": null,
- "progress": {"is_last_run": true, "is_live": true, "is_scanning": false,
-              "is_stopping": false, "next_scan_at": "2026-10-29T11:47:56-07:00",
+ "requested": "2026-10-29T11:47:56.043127-07:00", "ended": null,
+ "progress": {"is_last_run": true, "is_live": true, "is_scanning": true,
+              "is_stopping": false, "next_scan_at": null,
               "num_steps": 1, "period_s": null,
               "run_dir": {"name": "ProtocolData/20261029_114756", "host_path": ...},
               "scans_remaining": 1, "step_index": 0},
  "files": {"id": "4", "member": "protocol_runner/start_single_scan/files",
-           "status": "running", "requested": "2026-10-29T11:47:56.043-07:00",
+           "status": "running", "requested": "2026-10-29T11:47:56.047311-07:00",
            "ended": null, "progress": null}}
 ```
 
@@ -259,9 +264,16 @@ after that is the job's `error`, the same problem with the same `status`:
 it ran past its wait is read the same way. The member's **Raises** says which
 outcomes the call raises and which the operation does. Read the job to its
 end before taking an operation as done. A job's
-`status` says whether the call answered a problem, not how the operation went:
-a stopped run's job is `completed` with its outcome `aborted`, a stopped move's
-`failed` with its stop notice. A run's job also carries `files`, the job of
+`status` says whether the call answered a problem, not how the operation went.
+So a stopped job reads three ways:
+
+| A stopped | Job `status` | Where `stopped` is read |
+|---|---|---|
+| move | `failed` | `error`: kind `notice`, reason `stopped` |
+| recording | `completed` | `result.end_reason` |
+| run | `completed` | `result.reason`, with `result.status` `aborted` |
+
+A run's job also carries `files`, the job of
 the run's images, its `result` the run's `RunFiles`
 ([A run's files](runs.md#a-runs-files)). The next run is refused
 `'files_writing'` until it ends. `GET /api/v1/jobs` lists every job held,
@@ -419,7 +431,7 @@ Every frame below -- `/live`, `/live.jpg`, `/still`'s pixels -- has row 0 at
 the top of the picture, as LumaViewPro's window and its saved files have it.
 
 - `GET /api/v1/live` -- the camera's frames as MJPEG, for a browser's `<img>`;
-  `max_width` bounds a frame's width, half the camera's frame when not given.
+  `max_width` bounds a frame's width in pixels, half the camera's frame when not given.
   Each part carries `X-Frame-Ordinal`, a count of the camera's frames received
   while anyone watched (a gap is frames this client skipped; it is not
   `Frame.seq`), and `X-Frame-Timestamp`, the host's clock when the frame

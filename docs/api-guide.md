@@ -129,8 +129,10 @@ interactive reference at `/docs`, both served by the server itself.
   listeners. It is a refusal (nothing was done), a fault (something broke), a
   notice (something the caller should know, a stopped move among them) or
   quiet (an expected answer, such as a wait that ran out).
-- **One client at a time may take the control session.** Work holds the scope
-  for its length: a run, a home, a recording or a diagnostic
+- **One client at a time may take the control session**, so that no other
+  client writes ([Who may act](guide/concepts.md#who-may-act)).
+- **Work holds the scope for its length** -- a run, a home, a recording, a
+  diagnostic -- and a command that would change what it uses is refused
   ([The holders](guide/concepts.md#the-holders)).
 
 The detail is [concepts.md](guide/concepts.md).
