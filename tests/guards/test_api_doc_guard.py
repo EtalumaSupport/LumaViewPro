@@ -2,7 +2,7 @@
 
 The guide is the hub, ``docs/api-guide.md``, and the files its map
 names under ``docs/guide/`` (``guide_files``): every check below reads each
-file on its own -- its chapters, its fences' names, its Changelog -- and the
+file on its own -- its chapters and its fences' names -- and the
 coverage checks read their union. The map is the one list of the files: a
 file under ``docs/guide/`` that no row names, or a row naming a file git does
 not track, is reported (``guide_set_failures``).
@@ -55,10 +55,7 @@ A name the prose states is checked by its kind, each kind at its owner
 (``/api/...``, with or without its method) is answered by the app's routes; a
 dotted path whose first part is a setting is one (``setting``); and a
 quoted reason (``'not_offered'``) is one a published outcome, the server or a
-run's ending carries. Every other backticked token is not checked. The
-Changelog names, by design, surfaces that do NOT resolve -- its ``removal``
-and ``rename`` entries -- so its section is left out by its heading, a rule
-rather than a list of exceptions to keep in step.
+run's ending carries. Every other backticked token is not checked.
 
 A backticked path into a project package (```_lumascope.modules.x.y```, ``drivers.``,
 ``rest.``) names something a reader is told to import, so it must be API like
@@ -76,7 +73,7 @@ reference teach the API too, so a member or a route each names is held to
 the guide's rules, and no line of them or of the guide names the internal
 package but the one sentence that says it is internal (polarity 7). There,
 and in the guide, a member marked engineering is off the surface. The plugin
-API levels are a changelog, and are not read.
+API levels and the API changelog are changelogs, and are not read.
 """
 
 import ast
@@ -385,7 +382,7 @@ def _planted_tree(root, rows, files):
         f'| {task} | ' + ', '.join(f'[`{f}`](guide/{f})' for f in loads) + ' |\n'
         for task, loads in rows
     )
-    (root / HUB).write_text(hub + '\n## Changelog\n', encoding='utf-8')
+    (root / HUB).write_text(hub, encoding='utf-8')
     for rel, text in files.items():
         (root / rel).write_text(text, encoding='utf-8')
     subprocess.run(['git', 'init', '-q'], cwd=root, check=True)
@@ -1402,28 +1399,22 @@ class TestLumascopeSkillsWalkthroughRuns:
 
 
 # The names the guide's prose is held to, each kind by its owner; every other
-# backticked token is not checked. The Changelog names what no longer
-# resolves, by design, so its section is left out by its heading.
+# backticked token is not checked.
 _RECEIVER_FORM = re.compile(r'^(scope|session|caps|ctx)((?:\.[A-Za-z_]\w*)+)(?:\(.*\))?$')
 _CLASS_MEMBER = re.compile(r'^([A-Z]\w*)\.([A-Za-z_]\w*)(?:\(.*\))?$')
 _ROUTE = re.compile(r'^(?:(GET|POST|PUT|DELETE) )?(/api(?:/[^\s?]*)?)(?:\?\S*)?$')
 _DOTTED = re.compile(r'^([A-Za-z_]\w*)(?:\.[A-Za-z_]\w*)+$')
 _QUOTED_REASON = re.compile(r"^'([a-z][a-z0-9_]*)'$")
-_UNCHECKED_SECTION = 'Changelog'
 
 
 def prose_tokens(text):
-    """``(token, lineno)`` per backticked token in ``text``'s prose: outside fences and the Changelog."""
-    fence, section = None, ''
+    """``(token, lineno)`` per backticked token in ``text``'s prose, outside its fences."""
+    fence = None
     for lineno, line in enumerate(text.splitlines(), 1):
         if line.startswith('```'):
             fence = fence_info(line)[0] if fence is None else None
             continue
         if fence is not None:
-            continue
-        if line.startswith('## '):
-            section = line[3:].strip()
-        if section == _UNCHECKED_SECTION:
             continue
         for token in re.findall(r'`([^`\n]+)`', line):
             yield token, lineno
@@ -1568,8 +1559,6 @@ class TestLumascopeSkillsProseNamesResolve:
             'Read `GET /api/v1/handles/Protocol/<id>/period` and `video.max_fsp`.\n'
             'Every right one: `scope.motion.turret_status`, `BringUpRecord.substitutions`,\n'
             "`'not_offered'`, `GET /api/v1/handles/Protocol/<id>/period_s`, `video.max_fps`.\n"
-            '## Changelog\n'
-            '`session.retired_member` was removed.\n'
         )
         failures, _ = prose_name_failures(planted, 'planted', prose_owners)
         reported = '\n'.join(failures)
@@ -1597,9 +1586,10 @@ class TestLumascopeSkillsProseNamesResolve:
 # `tests/guards/test_no_client_reads_an_unmarked_member.py` counts every read
 # its code makes round the surface, receivers followed through its types.
 #
-# Not read: the plugin API levels, `docs/plugin-api-levels.md`, a changelog
-# (a row that taught an internal is superseded by a later row saying it is
-# not API, never rewritten). Exempt: the one sentence that says `_lumascope`
+# Not read: the plugin API levels, `docs/plugin-api-levels.md`, and the API
+# changelog, `docs/api-changelog.md`, changelogs both (a row that taught an
+# internal, or names a member since removed, is superseded by a later row,
+# never rewritten). Exempt: the one sentence that says `_lumascope`
 # is internal.
 _TUTORIAL = 'docs/plugin-tutorial.md'
 _INTERNAL = re.compile(r'\b_lumascope\b')

@@ -15,9 +15,11 @@ it rather than repeating it. The guide is this page and the files under
 > support**, so we can consult you before a structural change.
 
 **What freezes.** From `4.0.0`, a 4.x release changes the API only as the
-[Changelog](#changelog)'s rules allow: an addition or a behavior change at a
-minor version, never a rename or removal without a deprecation cycle. Each
-change is recorded there. What freezes is what the
+[changelog](api-changelog.md)'s rules allow: an addition or a behavior change
+at a minor version, never a rename or removal without a deprecation cycle.
+Each change is a row there. Every 4.x release serves the REST API at the same
+`/api/v1/<member>` routes, and your program reads the version it runs against as
+`session.app_version` (`GET /api/v1/app_version`). What freezes is what the
 [API reference](api-reference.md) lists, the
 [setting paths](api-reference.md#settings) among them, and the plugin contract
 ([Plugins](#plugins)), with one exception: the simulator's surface --
@@ -30,7 +32,7 @@ bench and support members are not in the reference and are outside the freeze.
 **Contents.** [What LumaViewPro is](#what-lumaviewpro-is) ·
 [Supported Lumascopes](#supported-lumascopes) ·
 [The architecture at a glance](#the-architecture-at-a-glance) ·
-[The map](#the-map) · [Plugins](#plugins) · [Changelog](#changelog)
+[The map](#the-map) · [Plugins](#plugins) · [The changelog](api-changelog.md)
 
 ## What LumaViewPro is
 
@@ -180,21 +182,3 @@ run from source: an installed LumaViewPro loads its built-in plugins alone. The 
 API at `4.0.0`. A plugin cannot add REST routes in this release, and that
 namespace is outside the freeze
 ([The reserved namespace](plugin-tutorial.md#the-reserved-namespace)).
-
-## Changelog
-
-Every change to the API after `4.0.0` is listed here. Before `4.0.0` the API
-is fluid by design, and nothing is recorded here.
-Every 4.x release serves the REST API at `/api/v1`. Your program reads the
-version it runs against as `session.app_version` (`GET /api/v1/app_version`).
-
-| Version | Date | Type | Member | Change |
-|---|---|---|---|---|
-
-- **Type** `additive` (a new optional argument, field or member): a minor
-  version bump (4.x.0); a patch bump is fixes only.
-- **Type** `behavior-change`: a minor version bump.
-- **Type** `rename` / `removal`: a deprecation cycle (the old name kept with a
-  `FutureWarning`, removed in the next major version), or a major version bump.
-
-(No entries yet: 4.0.0 has not shipped.)
