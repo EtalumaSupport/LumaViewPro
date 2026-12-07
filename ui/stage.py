@@ -9,8 +9,9 @@ from kivy.uix.widget import Widget
 import _lumascope.modules.app_context as _app_ctx
 from _lumascope.modules import gui_logger
 from ui.step_navigation import go_to_step
-from _lumascope.modules.coord_transformations import PlateLocation
+from _lumascope.modules.coord_transformations import PlateLocation, PlateReach
 from _lumascope.modules.gui_request import run_unasked
+from _lumascope.modules.scope_parts import Board
 from ui.ui_helpers import find_nearest_step, move_to_plate_nearest, xy_gestures_offered
 
 logger = logging.getLogger('LVP.ui.stage')
@@ -105,15 +106,29 @@ class Stage(Widget):
             and ctx.scope.capabilities.has_xy_stage
         )
 
-    def _stage_limits_um(self):
-        """Return (x_max_um, y_max_um) from motorconfig, with fallback defaults."""
-        ctx = _app_ctx.ctx
-        if self._xy_stage_present():
-            motion = ctx.scope.motion
-            return (motion.axis_limits('X').max_um, motion.axis_limits('Y').max_um)
-        from _lumascope.modules.common_utils import DEFAULT_STAGE_TRAVEL_UM
+    def _stage_reach_mm(self) -> tuple[PlateReach, PlateReach] | None:
+        """The bands of the plate the stage reaches on X and Y, in mm; None when an axis has no travel limits.
 
-        return (DEFAULT_STAGE_TRAVEL_UM['x'], DEFAULT_STAGE_TRAVEL_UM['y'])
+        With no XY stage, or its controller not up, the API has no reach
+        to answer, and the outline drawn is the default travel's from the
+        plate's origin.
+        """
+        scope = _app_ctx.ctx.scope
+        if not self._xy_stage_present() or Board.MOTOR in scope.unconnected_parts:
+            from _lumascope.modules.common_utils import DEFAULT_STAGE_TRAVEL_UM
+
+            one = scope.runtime_state.stage_to_plate(0.0, 0.0)
+            other = scope.runtime_state.stage_to_plate(
+                DEFAULT_STAGE_TRAVEL_UM['x'], DEFAULT_STAGE_TRAVEL_UM['y']
+            )
+            return (
+                PlateReach(*sorted((one.x_mm, other.x_mm))),
+                PlateReach(*sorted((one.y_mm, other.y_mm))),
+            )
+        x_reach, y_reach = scope.motion.plate_reach('X'), scope.motion.plate_reach('Y')
+        if x_reach is None or y_reach is None:
+            return None
+        return x_reach, y_reach
 
     def _create_persistent_canvas_objects(self):
         """Create persistent canvas objects for crosshairs and selected well.
@@ -263,7 +278,6 @@ class Stage(Widget):
         fbo.release()
 
         runtime_state = _app_ctx.ctx.scope.runtime_state
-        stage_offset = runtime_state.stage_offset
         to_plate = runtime_state.plate_transform()
 
         # Now draw to the FBO
@@ -278,20 +292,21 @@ class Stage(Widget):
             scale_x = w / labware.width_mm
             scale_y = h / labware.height_mm
 
-            # Stage Coordinates from motorconfig
-            x_max, y_max = self._stage_limits_um()
-            stage_w = x_max / 1000.0
-            stage_h = y_max / 1000.0
-
-            stage_x = stage_offset.x_um / 1000
-            stage_y = stage_offset.y_um / 1000
-
-            # Draw stage area outline
-            Color(0.2, 0.2, 0.2, 0.5)
-            Rectangle(
-                pos=(x + (labware.width_mm - stage_w - stage_x) * scale_x, y + stage_y * scale_y),
-                size=(stage_w * scale_x, stage_h * scale_y),
-            )
+            # The plate the stage reaches
+            reach = self._stage_reach_mm()
+            if reach is not None:
+                x_reach, y_reach = reach
+                left, bottom = _plate_to_pixel(
+                    labware, x_reach.min_mm, y_reach.max_mm, scale_x, scale_y
+                )
+                Color(0.2, 0.2, 0.2, 0.5)
+                Rectangle(
+                    pos=(x + left, y + bottom),
+                    size=(
+                        (x_reach.max_mm - x_reach.min_mm) * scale_x,
+                        (y_reach.max_mm - y_reach.min_mm) * scale_y,
+                    ),
+                )
 
             # Draw plate outline from above
             # Add 0.5 pixel offset to prevent edge clipping (lines are centered on coords)

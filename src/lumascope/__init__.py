@@ -54,6 +54,7 @@ from _lumascope.modules.activity_claim import (
 from _lumascope.modules.axes import (
     Axis,
     AxisState,
+    PlateAxis,
     StageAxis,
 )
 from _lumascope.modules.caller import (
@@ -78,6 +79,7 @@ from _lumascope.modules.channel_record import (
 from _lumascope.modules.coord_transformations import (
     AxisLimits,
     PlateLocation,
+    PlateReach,
     StageOffset,
     StagePosition,
 )
@@ -616,7 +618,9 @@ __all__ = [
     'PartStatus',
     'PathRefusedError',
     'PixelSizeUnknownError',
+    'PlateAxis',
     'PlateLocation',
+    'PlateReach',
     'PluginError',
     'PluginHealth',
     'PluginNotLoaded',

@@ -147,6 +147,7 @@ NaN stays a NaN, and a key keeps its type.
 - [`Outcome`](#Outcome)
 - [`PartStatus`](#PartStatus)
 - [`PlateLocation`](#PlateLocation)
+- [`PlateReach`](#PlateReach)
 - [`PluginHealth`](#PluginHealth)
 - [`PluginNotLoaded`](#PluginNotLoaded)
 - [`PluginRuntimeFailure`](#PluginRuntimeFailure)
@@ -251,6 +252,7 @@ NaN stays a NaN, and a key keeps its type.
 - [`OutputFormat`](#OutputFormat)
 - [`Part`](#Part)
 - [`PartReason`](#PartReason)
+- [`PlateAxis`](#PlateAxis)
 - [`PostProcessingOperation`](#PostProcessingOperation)
 - [`RecordingEndReason`](#RecordingEndReason)
 - [`RefusalCause`](#RefusalCause)
@@ -6730,6 +6732,7 @@ form, `move_*` or `home`, waits and is in-process only.
 | [`start_move_z`](#MotionAPI.start_move_z) | Start Z moving to a place, in um; return the started move. |
 | [`move_z_by`](#MotionAPI.move_z_by) | Move Z by a distance, in um, and return once it has arrived. |
 | [`start_move_z_by`](#MotionAPI.start_move_z_by) | Start Z moving by a distance, in um; return the started move. |
+| [`plate_reach`](#MotionAPI.plate_reach) | The band of plate coordinates on `axis` the stage reaches, in mm. |
 | [`positions_to_keep`](#MotionAPI.positions_to_keep) | The positions of `axes`, each one an axis at rest whose reference is known. |
 | [`read_interlocks`](#MotionAPI.read_interlocks) | The stage's hardware interlocks open now (`'lid_open'`, `'stage_unpowered'`). |
 | [`remove_position_listener`](#MotionAPI.remove_position_listener) | Unregister a position listener. |
@@ -7794,6 +7797,54 @@ The route answers `202` with the operation's job. An outcome below is the route'
 - 422: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent), [`activity_ended`](#reason-activity_ended); [`PositionOutOfRangeError`](#PositionOutOfRangeError): [`position_out_of_range`](#reason-position_out_of_range)
 - 500: [`MoveFaultError`](#MoveFaultError): [`driver_failed`](#reason-driver_failed), [`board_lost`](#reason-board_lost); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
 - 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`monitor_ended`](#reason-monitor_ended), [`scope_disconnected`](#reason-scope_disconnected)
+
+<a id="MotionAPI.plate_reach"></a>
+### `MotionAPI.plate_reach`
+
+```python
+def plate_reach(
+    self,
+    axis: PlateAxis,
+    *,
+    labware_id: str | None = None,
+    stage_offset: StageOffset | None = None,
+) -> PlateReach | None
+```
+
+Marks: reads (changes nothing).  
+Route: `GET /api/v1/scope/motion/plate_reach`.
+
+The band of plate coordinates on `axis` the stage reaches, in mm.
+
+The plate coordinates whose stage target lies within the axis's
+travel (`axis_limits`): what `start_move_to_plate` takes, and
+the band its refusal states. Each end is stated to two decimals
+and rounded inward, so every number in the band is one a move
+takes: at a stage offset other than whole tens of um, an end
+rounded to nearest converts back a few um outside travel.
+
+**Args**
+
+- `axis`: The plate axis, `'X'` or `'Y'`.
+- `labware_id`: The plate the band is stated on; None for the selected plate.
+- `stage_offset`: Where the plate is mounted on the stage, in um; None for the live offset.
+
+**Returns**
+
+The band, or `None` when the axis has no travel limits, so no plate coordinate is refused for its reach.
+
+**Raises**
+
+- `ArgumentRefusedError`: `'not_offered'`, `axis` is not `'X'` or `'Y'`; `'not_a_number'`, an offset axis is not a finite number.
+- `CatalogNameRefusedError`: `'labware_unknown'`, `labware_id` is not a plate the catalog has.
+- `ConfigurationDefectError`: `'scope_not_composed'`, no session has bound this scope, and `labware_id` or `stage_offset` was left to the settings.
+- `HardwareCommandRefusedError`: `'not_connected'` or `'axis_absent'`, no motor controller or no such axis, as `axis_limits`.
+
+**Outcomes by REST status**
+
+- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_offered`](#reason-not_offered); [`CatalogNameRefusedError`](#CatalogNameRefusedError): [`labware_unknown`](#reason-labware_unknown); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent)
+- 500: [`ConfigurationDefectError`](#ConfigurationDefectError): [`scope_not_composed`](#reason-scope_not_composed)
+- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected)
 
 <a id="MotionAPI.positions_to_keep"></a>
 ### `MotionAPI.positions_to_keep`
@@ -11065,6 +11116,19 @@ a move to the plate state, so what one answers another takes.
 - <a id="PlateLocation.y_mm"></a>`y_mm`: `float | None` -- The Y on the plate, in mm from its top edge; None for no position on Y, which a move leaves where it is.
 - <a id="PlateLocation.z_um"></a>`z_um`: `float | None` -- The focus position, in um; None for no position on Z, which a move leaves where it is.
 
+<a id="PlateReach"></a>
+## `lumascope.PlateReach`
+
+A record ([`to_dict()`](#to_dict)).  
+Returned by: [`MotionAPI.plate_reach`](#MotionAPI.plate_reach).
+
+The band of plate coordinates on X or Y the stage reaches, in mm: a move outside it is refused.
+
+**Fields**
+
+- <a id="PlateReach.max_mm"></a>`max_mm`: `float` -- The highest plate coordinate a move takes, in mm.
+- <a id="PlateReach.min_mm"></a>`min_mm`: `float` -- The lowest plate coordinate a move takes, in mm.
+
 <a id="PluginHealth"></a>
 ## `lumascope.PluginHealth`
 
@@ -13052,7 +13116,7 @@ A distance the stage moves on X and Y, in micrometers.
 
 A record ([`to_dict()`](#to_dict)).  
 Returned by: [`RuntimeState.stage_offset`](#RuntimeState.stage_offset).  
-Taken by: [`RuntimeState.plate_to_stage`](#RuntimeState.plate_to_stage), [`RuntimeState.stage_to_plate`](#RuntimeState.stage_to_plate).
+Taken by: [`MotionAPI.plate_reach`](#MotionAPI.plate_reach), [`RuntimeState.plate_to_stage`](#RuntimeState.plate_to_stage), [`RuntimeState.stage_to_plate`](#RuntimeState.stage_to_plate).
 
 Where the plate is mounted on the stage, in um: the offset the two conversions apply.
 
@@ -14279,6 +14343,19 @@ Each carries its meaning, the phrase a list of parts names it by:
 - `settings_not_applied` -- settings not applied.
 - `camera_left` -- left during bring-up.
 - `acceleration_not_set` -- acceleration limit not set.
+
+<a id="PlateAxis"></a>
+### `lumascope.PlateAxis`
+
+Taken by: [`MotionAPI.plate_reach`](#MotionAPI.plate_reach).
+
+An axis a plate coordinate is stated on, X or Y.
+
+Z has a position but no plate coordinate: a `PlateLocation`'s
+`z_um` is the stage's own.
+
+- `X`
+- `Y`
 
 <a id="PostProcessingOperation"></a>
 ### `lumascope.PostProcessingOperation`
@@ -17110,6 +17187,7 @@ Each member's route. The server's own (jobs, handles, events, the live view, fil
 | `GET` | `/api/v1/scope/motion/floor_focus_z_um` | [`MotionAPI.floor_focus_z_um`](#MotionAPI.floor_focus_z_um) |
 | `GET` | `/api/v1/scope/motion/jog_step_um` | [`MotionAPI.jog_step_um`](#MotionAPI.jog_step_um) |
 | `GET` | `/api/v1/scope/motion/max_safe_z_um` | [`MotionAPI.max_safe_z_um`](#MotionAPI.max_safe_z_um) |
+| `GET` | `/api/v1/scope/motion/plate_reach` | [`MotionAPI.plate_reach`](#MotionAPI.plate_reach) |
 | `GET` | `/api/v1/scope/motion/positions_to_keep` | [`MotionAPI.positions_to_keep`](#MotionAPI.positions_to_keep) |
 | `GET` | `/api/v1/scope/motion/read_interlocks` | [`MotionAPI.read_interlocks`](#MotionAPI.read_interlocks) |
 | `POST` | `/api/v1/scope/motion/set_precision_mode` | [`MotionAPI.set_precision_mode`](#MotionAPI.set_precision_mode) |

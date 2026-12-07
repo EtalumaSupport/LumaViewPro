@@ -25,6 +25,17 @@ class StageAxis(enum.StrEnum):
     Z = 'Z'
 
 
+class PlateAxis(enum.StrEnum):
+    """An axis a plate coordinate is stated on, X or Y.
+
+    Z has a position but no plate coordinate: a ``PlateLocation``'s
+    ``z_um`` is the stage's own.
+    """
+
+    X = StageAxis.X.value
+    Y = StageAxis.Y.value
+
+
 class Axis(enum.StrEnum):
     """An axis a motion member names: a stage axis, or the turret, T.
 

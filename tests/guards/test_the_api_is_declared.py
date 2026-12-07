@@ -1147,6 +1147,7 @@ OPEN_STRINGS: dict[str, str] = {
     'MissingPart.channel field': _CHANNEL,
     'MotionAPI.move_to_well parameter well': _WELL,
     'MotionAPI.max_safe_z_um parameter objective_id': _OBJECTIVE,
+    'MotionAPI.plate_reach parameter labware_id': _LABWARE,
     'MotionAPI.start_move_to_well parameter well': _WELL,
     'MotorBoardInfo.firmware_date field': _BOARD,
     'MotorBoardInfo.firmware_version field': _BOARD,

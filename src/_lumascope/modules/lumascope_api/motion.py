@@ -148,7 +148,7 @@ from _lumascope.lib.stage_interlock import (
     REFUSED_BEFORE_MOTION,
     STOPPED_MID_MOVE,
 )
-from _lumascope.modules.axes import Axis, AxisState, StageAxis
+from _lumascope.modules.axes import Axis, AxisState, PlateAxis, StageAxis
 from _lumascope.modules.lumascope_api.runtime_state import refuse_unless_frame_point
 from _lumascope.modules.lumascope_api._constants import (
     AxisPosition,
@@ -160,7 +160,12 @@ from _lumascope.modules.lumascope_api._constants import (
 from _lumascope.modules.api_surface import Admission, api, api_fields
 from _lumascope.modules.closed_sets import refuse_unless_offered
 from _lumascope.modules.frame_validity import FrameValiditySource
-from _lumascope.modules.coord_transformations import AxisLimits, PlateLocation
+from _lumascope.modules.coord_transformations import (
+    AxisLimits,
+    PlateLocation,
+    PlateReach,
+    StageOffset,
+)
 from _lumascope.modules.live_work import WorkKind
 
 if TYPE_CHECKING:
@@ -2236,6 +2241,70 @@ class MotionAPI:
         return AxisLimits(min_um=float(limits['min']), max_um=float(limits['max']))
 
     @api(reads=True)
+    def plate_reach(
+        self,
+        axis: PlateAxis,
+        *,
+        labware_id: str | None = None,
+        stage_offset: StageOffset | None = None,
+    ) -> PlateReach | None:
+        """The band of plate coordinates on ``axis`` the stage reaches, in mm.
+
+        The plate coordinates whose stage target lies within the axis's
+        travel (``axis_limits``): what ``start_move_to_plate`` takes, and
+        the band its refusal states. Each end is stated to two decimals
+        and rounded inward, so every number in the band is one a move
+        takes: at a stage offset other than whole tens of um, an end
+        rounded to nearest converts back a few um outside travel.
+
+        Args:
+            axis: The plate axis, ``'X'`` or ``'Y'``.
+            labware_id: The plate the band is stated on; None for the
+                selected plate.
+            stage_offset: Where the plate is mounted on the stage, in um;
+                None for the live offset.
+
+        Returns:
+            The band, or ``None`` when the axis has no travel limits, so
+            no plate coordinate is refused for its reach.
+
+        Raises:
+            ArgumentRefusedError: ``'not_offered'``, ``axis`` is not
+                ``'X'`` or ``'Y'``; ``'not_a_number'``, an offset axis is
+                not a finite number.
+            CatalogNameRefusedError: ``'labware_unknown'``, ``labware_id``
+                is not a plate the catalog has.
+            ConfigurationDefectError: ``'scope_not_composed'``, no session
+                has bound this scope, and ``labware_id`` or
+                ``stage_offset`` was left to the settings.
+            HardwareCommandRefusedError: ``'not_connected'`` or
+                ``'axis_absent'``, no motor controller or no such axis, as
+                ``axis_limits``.
+        """
+        limits = self.axis_limits(axis)
+        if limits is None:
+            return None
+        frame = {'labware_id': labware_id, 'stage_offset': stage_offset}
+
+        def reachable(edge_mm: float) -> bool:
+            return limits.min_um <= self._plate_to_stage_um(axis, edge_mm, **frame) <= limits.max_um
+
+        # The transform may invert the axis, so the travel's ends are sorted
+        # once converted. Rounding moves an end at most 5 um, so one 0.01 mm
+        # step inward brings it back inside travel.
+        low, high = sorted(
+            self._stage_to_plate_mm(axis, travel_end, **frame)
+            for travel_end in (limits.min_um, limits.max_um)
+        )
+        low = round(low, 2)
+        if not reachable(low):
+            low = round(low + 0.01, 2)
+        high = round(high, 2)
+        if not reachable(high):
+            high = round(high - 0.01, 2)
+        return PlateReach(min_mm=low, max_mm=high)
+
+    @api(reads=True)
     def max_safe_z_um(self, objective_id: str) -> float:
         """The highest Z, in um, LVP drives to on its own with ``objective_id`` mounted.
 
@@ -2754,53 +2823,41 @@ class MotionAPI:
 
         The converted target is judged against the axis's travel, the
         check the drive applies, so this refuses exactly what the drive
-        would; the refusal states the reachable band -- the plate
-        coordinates whose converted target lies within travel -- in the
-        unit the caller gave. The labware extent is wider than the band,
-        so checking it would pass a coordinate the stage still cannot
-        serve. The band is stated to two decimals and rounded inward, so
-        every number in the range a refusal states is one this accepts: at
-        a stage offset other than whole tens of um, an edge rounded to
-        nearest converts back a few um outside travel.
+        would; the refusal states the reachable band (``plate_reach``) in
+        the unit the caller gave. The labware extent is wider than the
+        band, so checking it would pass a coordinate the stage still
+        cannot serve.
         """
         stage_position = self._plate_to_stage_um(axis, plate_mm)
 
         limits = self.axis_limits(axis)
         if limits is not None and not (limits.min_um <= stage_position <= limits.max_um):
-            labware = self._scope.runtime_state.get_labware()
-            dimension = labware.width_mm if axis == 'X' else labware.height_mm
-            offset = self._scope.runtime_state.stage_offset
-            offset_mm = (offset.x_um if axis == 'X' else offset.y_um) / 1000
-
-            def reachable(edge_mm: float) -> bool:
-                return limits.min_um <= self._plate_to_stage_um(axis, edge_mm) <= limits.max_um
-
-            # Inverting sx = (dimension - offset - px) * 1000: the map
-            # decreases in px, so the travel MAXIMUM yields the plate
-            # minimum and vice versa. Rounding moves an edge at most 5 um,
-            # so one 0.01 mm step inward brings it back inside travel.
-            band_low = round(dimension - offset_mm - limits.max_um / 1000, 2)
-            if not reachable(band_low):
-                band_low = round(band_low + 0.01, 2)
-            band_high = round(dimension - offset_mm - limits.min_um / 1000, 2)
-            if not reachable(band_high):
-                band_high = round(band_high - 0.01, 2)
+            reach = self.plate_reach(axis)
             raise PositionOutOfRangeError(
                 axis,
                 plate_mm,
-                band_low,
-                band_high,
+                reach.min_mm,
+                reach.max_mm,
                 bound='reachable range',
                 quantity='plate position',
             )
 
         return stage_position
 
-    def _plate_to_stage_um(self, axis: str, plate_mm: float) -> float:
-        """``plate_mm`` on X or Y, on the selected plate at the live offset, as a stage target in um; not bounded."""
+    def _plate_to_stage_um(
+        self,
+        axis: str,
+        plate_mm: float,
+        *,
+        labware_id: str | None = None,
+        stage_offset: StageOffset | None = None,
+    ) -> float:
+        """``plate_mm`` on X or Y as a stage target in um, not bounded; the frame as ``RuntimeStateAPI.plate_to_stage``'s."""
         # Each stage axis depends only on its own plate axis, so the one
         # coordinate stands for both and the other half is not read.
-        converted = self._scope.runtime_state.plate_to_stage(plate_mm, plate_mm)
+        converted = self._scope.runtime_state.plate_to_stage(
+            plate_mm, plate_mm, labware_id=labware_id, stage_offset=stage_offset
+        )
         return converted.x_um if axis == 'X' else converted.y_um
 
     def _nearest_stage_um(self, axis: str, plate_mm: float) -> float:
@@ -3376,10 +3433,19 @@ class MotionAPI:
             )
         return Operation.all_of((self._drive_on_plate(member, stage),), result=went)
 
-    def _stage_to_plate_mm(self, axis: str, stage_um: float) -> float:
-        """``stage_um`` on X or Y as a plate coordinate in mm, on the selected plate at the live offset."""
+    def _stage_to_plate_mm(
+        self,
+        axis: str,
+        stage_um: float,
+        *,
+        labware_id: str | None = None,
+        stage_offset: StageOffset | None = None,
+    ) -> float:
+        """``stage_um`` on X or Y as a plate coordinate in mm; the frame as ``RuntimeStateAPI.stage_to_plate``'s."""
         # As _plate_to_stage_um: the one coordinate stands for both.
-        converted = self._scope.runtime_state.stage_to_plate(stage_um, stage_um)
+        converted = self._scope.runtime_state.stage_to_plate(
+            stage_um, stage_um, labware_id=labware_id, stage_offset=stage_offset
+        )
         return converted.x_mm if axis == 'X' else converted.y_mm
 
     @api(stop='Operation.stop', admitted_by=(Admission.LANE_CALL,))
