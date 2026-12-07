@@ -473,7 +473,7 @@ Session things are its members; hardware is `scope`
 | [`shown_channel`](#ScopeSession.shown_channel) | The channel the scope shows: its channel, and whether its LED is lit. |
 | [`shutdown`](#ScopeSession.shutdown) | Finish what the session is doing, then tear down everything it constructed. |
 | [`something_to_stop`](#ScopeSession.something_to_stop) | Whether `MotionAPI.stop_motion` has anything to stop now (the window's STOP lights on it). |
-| [`source_path`](#ScopeSession.source_path) | The data folder this session runs on: its scope's, never a copy. |
+| [`source_path`](#ScopeSession.source_path) | The installation folder this session runs on, the one holding `data/`: its scope's, never a copy. |
 | [`start_go_to_bookmark`](#ScopeSession.start_go_to_bookmark) | Start `axes` moving to the bookmark; return the started moves (the window's go-to-bookmark buttons). |
 | [`start_go_to_channel_focus`](#ScopeSession.start_go_to_channel_focus) | Start Z moving to `channel`'s saved focus; return the started move (the window's Go To Focus). |
 | [`start_startup_motion`](#ScopeSession.start_startup_motion) | Start the standard startup motion without waiting for it; returns its `Operation`. |
@@ -1261,7 +1261,7 @@ settings, then the camera start gate released) and is torn down by
 **Args**
 
 - `settings`: The user configuration the session configures the scope from (`load_user_settings` reads the installation's). The session holds its own copy: the dict stays the caller's, unchanged, and a write into it afterwards changes no setting (`set_setting` does). The copy is completed from the shipped template as a stored file is, and every value in it is held to the ranges a write is.
-- `source_path`: The data folder the factory builds the scope on; None (the default) is the installation's own folder.
+- `source_path`: The installation folder the factory builds the scope on, the one holding `data/`; None (the default) is the installation LumaViewPro runs from: for a program run from the source, the checkout it imports `lumascope` from, whatever folder it runs in.
 - `simulate`: Build a simulated scope (the model from `settings['microscope']`, the motor board's tier from `settings['simulator_tier']`, the firmware it runs there from `settings['simulator_firmware']`).
 - `warn_pre_release`: Whether this construction fires the pre-release FutureWarning -- the factory's own call and the scope constructor's. A host that ships with the API passes False; a separately shipped caller leaves the default.
 - `engineering_mode`: The session's engineering mode to begin with; a plugin may turn it on when the host loads plugins.
@@ -3526,7 +3526,7 @@ source_path: Path  # property
 Marks: in-process; reads (changes nothing).  
 Raises nothing.
 
-The data folder this session runs on: its scope's, never a copy.
+The installation folder this session runs on, the one holding `data/`: its scope's, never a copy.
 
 <a id="ScopeSession.start_go_to_bookmark"></a>
 ### `ScopeSession.start_go_to_bookmark`
@@ -4970,8 +4970,9 @@ on it. A run that reported 'completed' while the merged file was
 missing would be indistinguishable from a successful one to every
 headless caller, which is the boundary this run kind exists to fix.
 A composite is merged from every channel asked for or not at all: a
-channel that captured nothing leaves no composite, the run's status
-'incomplete' with the failed channels in `captures`.
+channel that captured nothing leaves no composite, and this raises
+`CompositeFailedError` (`'merge_raised'`); the run's own record
+names the failed channel.
 
 **Args**
 
@@ -4981,7 +4982,7 @@ channel that captured nothing leaves no composite, the run's status
 
 **Returns**
 
-The run's RunOutcome: `artifact_path` the merged composite, `status` 'completed' or 'incomplete', and `captures` what each channel produced.
+The run's RunOutcome: `artifact_path` the merged composite, `status` 'completed', and `captures` what each channel produced.
 
 **Raises**
 

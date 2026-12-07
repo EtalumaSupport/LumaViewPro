@@ -1106,8 +1106,9 @@ class ProtocolRunner:
         missing would be indistinguishable from a successful one to every
         headless caller, which is the boundary this run kind exists to fix.
         A composite is merged from every channel asked for or not at all: a
-        channel that captured nothing leaves no composite, the run's status
-        'incomplete' with the failed channels in ``captures``.
+        channel that captured nothing leaves no composite, and this raises
+        ``CompositeFailedError`` (``'merge_raised'``); the run's own record
+        names the failed channel.
 
         Args:
             parent_dir: Parent directory for output. Defaults to
@@ -1118,8 +1119,8 @@ class ProtocolRunner:
 
         Returns:
             The run's RunOutcome: ``artifact_path`` the merged composite,
-            ``status`` 'completed' or 'incomplete', and ``captures`` what
-            each channel produced.
+            ``status`` 'completed', and ``captures`` what each channel
+            produced.
 
         Raises:
             ProtocolRunRefusedError: As ``start_composite``; nothing was

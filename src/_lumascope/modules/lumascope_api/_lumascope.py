@@ -917,8 +917,8 @@ class Lumascope:
         Args:
             _composition: ``COMPOSED_BY_CREATE``, which only
                 ``ScopeSession.create`` holds; a scope is made nowhere else.
-            source_path: The data folder this scope is started on -- the
-                folder holding ``data/``. The scope reads the labware and
+            source_path: The installation folder this scope is started
+                on -- the folder holding ``data/``. The scope reads the labware and
                 objective catalogs from it once, here, and everything
                 that asks about plates or objectives reads those copies.
                 None (default) is the installation's own folder.
