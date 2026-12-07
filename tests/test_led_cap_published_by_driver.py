@@ -64,6 +64,13 @@ def test_capabilities_reports_the_connected_drivers_cap():
     assert _caps_with(NullLEDBoard()).max_led_ma is None
 
 
+def test_capabilities_report_no_total_for_a_board_that_limits_only_its_channels():
+    """The field firmware and the Classic's peripheral limit each channel alone."""
+    assert _caps_with(object.__new__(fx2driver.FX2LEDController)).max_led_total_ma is None
+    assert _caps_with(object.__new__(LEDBoard)).max_led_total_ma is None
+    assert _caps_with(NullLEDBoard()).max_led_total_ma is None
+
+
 def test_from_drivers_has_no_led_cap_parameter():
     params = inspect.signature(ScopeCapabilities.from_drivers).parameters
     assert 'max_led_ma' not in params

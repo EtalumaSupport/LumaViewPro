@@ -15,6 +15,7 @@ import contextlib
 import enum
 import functools
 import logging as _logging
+import math
 import threading
 from dataclasses import dataclass
 from collections.abc import Callable, Iterable, Iterator, Mapping
@@ -782,7 +783,9 @@ class IlluminationAPI:
             ArgumentRefusedError: ``'not_a_number'``, ``illumination_ma`` is
                 not a finite number; ``'out_of_range'``, it is below 0;
                 ``'led_address_unknown'``, ``address``
-                is not on the attached board's table.
+                is not on the attached board's table;
+                ``'led_total_exceeded'``, the light would take the currents
+                lit past the board's total (``_refuse_past_the_board_total``).
             HardwareCommandRefusedError: ``'not_connected'`` with no LED
                 controller connected; ``'not_on_this_scope'`` for an address this
                 model does not drive; ``'exclusive_activity_running'`` while
@@ -799,6 +802,7 @@ class IlluminationAPI:
         # current; an unknown address carries no current, so it is written.
         with self._led_state_lock:
             cached_entry = self._led_state.get(address)
+            would_light = self._believed_currents()
         current_ma = None if cached_entry is None else cached_entry.illumination_ma
         if current_ma is not None and abs(commanded_ma - float(current_ma)) < 0.01:
             return commanded_ma
@@ -808,6 +812,11 @@ class IlluminationAPI:
         # autofocus's channels. Emergency / shutdown paths use force_off /
         # leds_off, which bypass this on purpose.
         self._refuse_unless_lease_holds(_lease, member)
+
+        # Who may write is answered before what the write would leave lit,
+        # as a diff answers them.
+        would_light[address] = commanded_ma
+        self._refuse_past_the_board_total(would_light)
 
         began_ns = self._write(
             (address,), lambda: self._driver.led_on(address, commanded_ma, block=block), _lease
@@ -861,6 +870,45 @@ class IlluminationAPI:
             )
         held = cap_stored_value(illumination_ma, None, self._scope.capabilities.max_led_ma)[1]
         return self._driver.commanded_ma(held)
+
+    def _believed_currents(self) -> dict[int, float]:
+        """The current the store holds each lit address at, by address.
+
+        An address held unknown carries no current and is left out, as a
+        dark one is. The caller holds ``_led_state_lock``.
+        """
+        return {
+            address: held.illumination_ma
+            for address, held in self._led_state.items()
+            if held.illumination_ma is not None
+        }
+
+    def _refuse_past_the_board_total(self, would_light: Mapping[int, float]) -> None:
+        """Refuse a state of the LEDs whose currents sum past the board's total.
+
+        The one judge of the board's total (``capabilities.max_led_total_ma``),
+        handed the state the writes would leave: each address that would be
+        lit and its commanded current. One light hands what the store holds
+        lit with its own address at the new current; a diff hands its
+        target, which is all it leaves lit. A board that states no total
+        refuses nothing. Currents within 0.01 mA are one current, as the
+        skip of a light already at its current holds them.
+
+        Raises:
+            ArgumentRefusedError: ``'led_total_exceeded'``; nothing was
+                written.
+        """
+        max_total_ma = self._scope.capabilities.max_led_total_ma
+        if max_total_ma is None:
+            return
+        total_ma = math.fsum(would_light.values())
+        if total_ma - max_total_ma >= 0.01:
+            raise ArgumentRefusedError(
+                'led_total_exceeded',
+                argument='illumination_ma',
+                value=round(total_ma, 2),
+                takes=f'{max_total_ma} mA',
+            )
 
     def _tell_clamped_light(self, where: str, illumination_ma: float) -> None:
         """Report, once its light has landed, a caller's current above the board's maximum.
@@ -1170,7 +1218,9 @@ class IlluminationAPI:
                 channel of this release, refused at the door whatever the
                 scope is doing; ``'not_a_number'``, ``illumination_ma`` is
                 not a finite number; ``'out_of_range'``, it is
-                below 0. Nothing was sent.
+                below 0; ``'led_total_exceeded'``, the light would take the
+                currents lit across the board past
+                ``capabilities.max_led_total_ma``. Nothing was sent.
             HardwareCommandRefusedError: ``'not_connected'`` with no LED
                 controller connected; ``'not_on_this_scope'`` for a channel
                 whose LED this model does not drive;
@@ -1263,8 +1313,9 @@ class IlluminationAPI:
         Raises:
             ArgumentRefusedError: ``'led_address_unknown'``, ``address`` is
                 not on the attached board's table, offering its addresses;
-                ``'not_a_number'`` or ``'out_of_range'``, as
-                ``led_on`` says. Nothing was sent.
+                ``'not_a_number'``, ``'out_of_range'`` or
+                ``'led_total_exceeded'``, as ``led_on`` says. Nothing was
+                sent.
             HardwareCommandRefusedError: ``'not_connected'`` with no LED
                 controller connected; ``'not_on_this_scope'``
                 (``Part.LED_ADDRESS``) for an address this model does
@@ -1464,7 +1515,10 @@ class IlluminationAPI:
                 ``'not_on_this_scope'``, before anything is written.
             ArgumentRefusedError: ``'led_address_unknown'``,
                 ``'not_a_number'`` or ``'out_of_range'`` for a
-                light in the readings, before anything is written.
+                light in the readings, or ``'led_total_exceeded'`` for
+                readings whose currents sum past
+                ``capabilities.max_led_total_ma``, before anything is
+                written.
             BoardNoReplyError: the board did not answer a write; that
                 channel is unknown and the writes after it are not made.
             BoardPortFailedError: the board's port failed during a write; that
@@ -1752,6 +1806,12 @@ class IlluminationAPI:
     ) -> None:
         """Turn off lit addresses not in the target, then assert the target.
 
+        The target's lights that do not raise an address's believed current
+        are written before those that do, so no state on the way holds more
+        current than the target does: each write is judged against the
+        board's total as one light, and a board that keeps a total judges
+        each against its own record.
+
         The single diff-and-emit every transition drives through -- both the
         leased run callers (via LedLease) and the unleased live-UI callers (via
         apply_transition). Trusts the state cache to skip already-correct
@@ -1773,7 +1833,9 @@ class IlluminationAPI:
                 is written.
             ArgumentRefusedError: ``'led_address_unknown'``,
                 ``'not_a_number'`` or ``'out_of_range'`` for a
-                target light, before anything is written.
+                target light, or ``'led_total_exceeded'`` for a target whose
+                commanded currents sum past the board's total, before
+                anything is written.
             BoardNoReplyError: the board did not answer a write; that
                 channel is unknown and the writes after it are not made.
             BoardPortFailedError: the board's port failed during a write; that
@@ -1783,18 +1845,28 @@ class IlluminationAPI:
         # The whole target is judged before anything is turned off, so a
         # refused light leaves every LED as it was.
         self._refuse_unless_lease_holds(lease, member)
-        for address, illumination_ma in target:
-            self._judge_light(address, illumination_ma, member)
-        target_addresses = {address for address, _ in target}
+        commanded = {
+            address: self._judge_light(address, illumination_ma, member)
+            for address, illumination_ma in target
+        }
+        # The target is the state the diff leaves, everything outside it
+        # being turned off.
+        self._refuse_past_the_board_total(commanded)
         # Snapshot under the lock, then release before emitting: the off/on
         # primitives re-acquire _led_state_lock (not reentrant) and _led_off_impl
         # pops from _led_state as it clears each address.
         with self._led_state_lock:
             held = list(self._led_state)
+            believed = self._believed_currents()
         for address in held:
-            if address not in target_addresses:
+            if address not in commanded:
                 self._led_off_impl(address, member=member, _lease=lease)
-        for address, illumination_ma in target:
+
+        def raises_its_address(light: tuple[int, float]) -> bool:
+            address = light[0]
+            return commanded[address] > believed.get(address, 0.0)
+
+        for address, illumination_ma in sorted(target, key=raises_its_address):
             self._led_on_impl(address, illumination_ma, block=block, member=member, _lease=lease)
 
     def _apply_transition_impl(self, transition: LedTransition, ctx: LedTransitionCtx) -> None:

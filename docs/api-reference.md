@@ -7082,14 +7082,14 @@ The commanded current in mA.
 
 **Raises**
 
-- `ArgumentRefusedError`: `'channel_unknown'`, `channel` is not a channel of this release, refused at the door whatever the scope is doing; `'not_a_number'`, `illumination_ma` is not a finite number; `'out_of_range'`, it is below 0. Nothing was sent.
+- `ArgumentRefusedError`: `'channel_unknown'`, `channel` is not a channel of this release, refused at the door whatever the scope is doing; `'not_a_number'`, `illumination_ma` is not a finite number; `'out_of_range'`, it is below 0; `'led_total_exceeded'`, the light would take the currents lit across the board past `capabilities.max_led_total_ma`. Nothing was sent.
 - `HardwareCommandRefusedError`: `'not_connected'` with no LED controller connected; `'not_on_this_scope'` for a channel whose LED this model does not drive; `'exclusive_activity_running'`, another activity holds the scope or the LEDs, or a manual recording runs and `illumination_ma` is above 0 mA while the LED is not lit above 0 mA (a recording keeps the light it started under; a lit LED's current may change). Nothing was sent.
 - `BoardNoReplyError`: the board did not answer; whether the LED is lit is unknown.
 - `BoardPortFailedError`: the board's port failed during the write; the LED is believed as it was before the write.
 
 **Outcomes by REST status**
 
-- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 409: [`ArgumentRefusedError`](#ArgumentRefusedError): [`led_total_exceeded`](#reason-led_total_exceeded); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`channel_unknown`](#reason-channel_unknown), [`out_of_range`](#reason-out_of_range); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_on_this_scope`](#reason-not_on_this_scope), [`activity_ended`](#reason-activity_ended)
 - 500: [`BoardNoReplyError`](#BoardNoReplyError): [`board_no_reply`](#reason-board_no_reply); [`BoardPortFailedError`](#BoardPortFailedError): [`board_port_failed`](#reason-board_port_failed); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
 - 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
@@ -7181,13 +7181,13 @@ the addresses they have lit at a positive current.
 **Raises**
 
 - `HardwareCommandRefusedError`: `'exclusive_activity_running'`, another activity holds the scope or the LEDs, raised at the first channel it would change; or a manual recording runs and the readings light an LED not lit above 0 mA, raised before any change. `'not_connected'`, no LED controller is connected, or `'not_on_this_scope'`, before anything is written.
-- `ArgumentRefusedError`: `'led_address_unknown'`, `'not_a_number'` or `'out_of_range'` for a light in the readings, before anything is written.
+- `ArgumentRefusedError`: `'led_address_unknown'`, `'not_a_number'` or `'out_of_range'` for a light in the readings, or `'led_total_exceeded'` for readings whose currents sum past `capabilities.max_led_total_ma`, before anything is written.
 - `BoardNoReplyError`: the board did not answer a write; that channel is unknown and the writes after it are not made.
 - `BoardPortFailedError`: the board's port failed during a write; that channel is believed as it was, and the writes after it are not made.
 
 **Outcomes by REST status**
 
-- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running); [`ArgumentRefusedError`](#ArgumentRefusedError): [`led_total_exceeded`](#reason-led_total_exceeded); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - 422: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_on_this_scope`](#reason-not_on_this_scope), [`activity_ended`](#reason-activity_ended); [`ArgumentRefusedError`](#ArgumentRefusedError): [`led_address_unknown`](#reason-led_address_unknown), [`out_of_range`](#reason-out_of_range)
 - 500: [`BoardNoReplyError`](#BoardNoReplyError): [`board_no_reply`](#reason-board_no_reply); [`BoardPortFailedError`](#BoardPortFailedError): [`board_port_failed`](#reason-board_port_failed); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
 - 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
@@ -12691,6 +12691,7 @@ tuple.
 - <a id="ScopeCapabilities.lens_focal_length_mm"></a>`lens_focal_length_mm`: `float | None` -- The tube lens focal length in mm, from the motor board's optics configuration, else the installation's model entry; with `sensor_pitch_um` and an objective's focal length it gives that objective's um per pixel. None when neither says; never a default.
 - <a id="ScopeCapabilities.max_camera_significant_bits"></a>`max_camera_significant_bits`: `int | None = None` -- The deepest depth the camera delivers over its pixel formats: 12 for a camera that offers Mono12, 8 for one that streams only 8 bits. None with no camera, or one whose formats are unknown. The depth of the frames it delivers now, which follows `set_image_mode`, is `imaging.significant_bits`.
 - <a id="ScopeCapabilities.max_led_ma"></a>`max_led_ma`: `int | None` -- The most current, in mA, the connected LED board drives a channel at; None when the scope came up without its LED board.
+- <a id="ScopeCapabilities.max_led_total_ma"></a>`max_led_total_ma`: `int | None` -- The most current, in mA, the connected LED board drives across all its channels at once; None for a board with no such limit, and when the scope came up without its LED board. A light that would pass it is refused (`'led_total_exceeded'`).
 - <a id="ScopeCapabilities.sensor_pitch_um"></a>`sensor_pitch_um`: `float | None` -- The camera sensor's pixel pitch in um, from the motor board's optics configuration, else the installation's model entry (a Classic), else the camera's own pitch; None when none says, and then the scope measures nothing (field of view, scale bar, plate coordinates). Never a default: a guessed pixel size is written into every image and cannot be told from a measured one.
 
 <a id="ScopeModel"></a>
@@ -14828,6 +14829,7 @@ replaces were, so a caller catching a bad argument keeps working.
   - `'channel_unknown'` -- the name is not one of this release's channels (`offered`, the catalog). Names are exact: `'bf'` is not `'BF'`. A channel this model lacks is a name, and is refused as absent hardware, not here.
   - `'no_channel_selected'` -- the member needs a channel and was given None (`offered`, the catalog).
   - `'led_address_unknown'` -- an LED address that is not one of the attached LED board's addresses (`offered`). A `bool` is not an address.
+  - `'led_total_exceeded'` -- a light that would take the currents lit across the LED board past the most the board drives at once (`takes`, `capabilities.max_led_total_ma` in words); `value` is the total it would light, in mA. Nothing was written. The lights already on count, so REST answers it 409: lower or turn off another LED, or ask for less.
   - `'missing_key'` -- an argument its member reads with the others given was not given, or a dictionary argument lacks a key its member reads; `argument` names it, or the key's path.
   - `'not_read'` -- an argument given where its member does not read it (`takes`: when it is read, in words).
   - `'wrong_kind'` -- an argument, or a value in a dictionary argument, is not of the kind its member reads (`takes`, in words).
@@ -14863,7 +14865,7 @@ them beside the words; the client already holds the value it sent.
 - <a id="ArgumentRefusedError.limits"></a>`limits`: `tuple[float, float] | None` -- The lowest and highest value the argument takes, for an `'out_of_range'` whose rule includes both its ends; None otherwise, a rule with one end or an end the value must be past (`'above 0 and at most 1'`) said in `takes` alone.
 - <a id="ArgumentRefusedError.member"></a>`member`: `str | None` -- The member to read instead, for `'has_member'`; None otherwise.
 - <a id="ArgumentRefusedError.offered"></a>`offered`: `tuple[str | int, ...] | None` -- The values the argument takes, where it takes a list; None otherwise.
-- <a id="ArgumentRefusedError.takes"></a>`takes`: `str | None` -- The value the argument takes, in words, for `'out_of_range'`, `'wrong_kind'`, `'fault_bound'` and `'argument_not_on_board'`, and when it is read, for `'not_read'`; None otherwise.
+- <a id="ArgumentRefusedError.takes"></a>`takes`: `str | None` -- The value the argument takes, in words, for `'out_of_range'`, `'wrong_kind'`, `'fault_bound'` and `'argument_not_on_board'`, the board's total for `'led_total_exceeded'`, and when it is read, for `'not_read'`; None otherwise.
 
 | Reason | Cause | REST status |
 |---|---|---|
@@ -14876,6 +14878,7 @@ them beside the words; the client already holds the value it sent.
 | `gain_range_inverted` | request | 422 |
 | `has_member` | request | 422 |
 | `led_address_unknown` | request | 422 |
+| `led_total_exceeded` | state | 409 |
 | `missing_key` | request | 422 |
 | `needs_simulated_camera` | request | 422 |
 | `needs_simulated_firmware` | request | 422 |
@@ -16836,6 +16839,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-led_address_unknown"></a>`led_address_unknown` | refusal | request | REST 422 | Not an LED Address | [`ArgumentRefusedError`](#ArgumentRefusedError) |
 | <a id="reason-led_driver_unavailable"></a>`led_driver_unavailable` | fault | -- | reported, never an answer | Not Found on USB | -- |
 | <a id="reason-led_firmware_wedged"></a>`led_firmware_wedged` | fault | -- | reported, never an answer | LED Controller Stuck | -- |
+| <a id="reason-led_total_exceeded"></a>`led_total_exceeded` | refusal | state | REST 409 | LED Total Too High | [`ArgumentRefusedError`](#ArgumentRefusedError) |
 | <a id="reason-leds_held"></a>`leds_held` | refusal | state | reported, never an answer | LEDs in Use | -- |
 | <a id="reason-lid_open"></a>`lid_open` | fault | -- | REST 500 | Lid Open | [`HomingFaultError`](#HomingFaultError) |
 | <a id="reason-lid_open_before_motion"></a>`lid_open_before_motion` | refusal | state | REST 409 | Lid Open | [`HardwareCommandRefusedError`](#HardwareCommandRefusedError), [`ProtocolRunRefusedError`](#ProtocolRunRefusedError) |
