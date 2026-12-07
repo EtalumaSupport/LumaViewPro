@@ -2,10 +2,9 @@
 """The plate map of the Motion panel: the selected plate, the stage's reach on it, where the stage is, and click-to-move.
 
 Everything it draws is read from the API at paint time: the plate is
-``scope.labware(session.labware_id)``; the stage's reach is the X and Y
-travel (``MotionAPI.axis_limits``) carried into plate millimetres by the
-API's own transform (``runtime_state.plate_transform``), so the map holds no
-copy of the plate's mounting or of the stage frame; the crosshair is where X
+``scope.labware(session.labware_id)``; the stage's reach is the API's
+answer for that plate (``MotionAPI.plate_reach``), so the map holds no copy
+of the plate's mounting, the stage frame or the travel; the crosshair is where X
 and Y are (``axis_positions``) and the ring is the well under where they are
 going (``target_positions``). The crosshair and the ring are drawn only
 while X and Y both know their position.
@@ -30,6 +29,8 @@ from typing import TYPE_CHECKING
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QMouseEvent, QPainter, QPainterPath, QPaintEvent, QPen, QPixmap
 from PySide6.QtWidgets import QSizePolicy, QWidget
+
+from _lumascope.modules.scope_parts import Board
 
 if TYPE_CHECKING:
     from _lumascope.modules.labware import Labware
@@ -112,20 +113,25 @@ class StageMap(QWidget):
         height = self.height() - 2 * _EDGE_PX
         return _Fit(_EDGE_PX, _EDGE_PX, width / labware.width_mm, height / labware.height_mm)
 
-    def _reach_mm(self) -> QRectF | None:
-        """The rectangle of the plate the stage's X and Y travel covers, in plate mm; None with no XY stage."""
+    def _reach_mm(self, labware: Labware) -> QRectF | None:
+        """The rectangle of ``labware`` the stage reaches, in plate mm (``MotionAPI.plate_reach``).
+
+        None, and nothing drawn, with no XY stage, its controller not up, or
+        an axis with no travel limits: the API has no reach to answer.
+        """
         scope = self._session.scope
-        if not scope.capabilities.has_xy_stage:
+        if not scope.capabilities.has_xy_stage or Board.MOTOR in scope.unconnected_parts:
             return None
-        x_travel = scope.motion.axis_limits('X')
-        y_travel = scope.motion.axis_limits('Y')
-        to_plate = scope.runtime_state.plate_transform()
-        one = to_plate(x_travel.min_um, y_travel.min_um)
-        other = to_plate(x_travel.max_um, y_travel.max_um)
-        return QRectF(QPointF(one.x_mm, one.y_mm), QPointF(other.x_mm, other.y_mm)).normalized()
+        x_reach = scope.motion.plate_reach('X', labware_id=labware.id)
+        y_reach = scope.motion.plate_reach('Y', labware_id=labware.id)
+        if x_reach is None or y_reach is None:
+            return None
+        return QRectF(
+            QPointF(x_reach.min_mm, y_reach.min_mm), QPointF(x_reach.max_mm, y_reach.max_mm)
+        )
 
     def _plate_picture(self, labware: Labware, fit: _Fit) -> QPixmap:
-        reach = self._reach_mm()
+        reach = self._reach_mm(labware)
         key = (
             labware.id,
             self.width(),
