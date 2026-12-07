@@ -54,7 +54,7 @@ from PySide6.QtWidgets import (
 from _lumascope.modules import gui_logger, gui_request
 from _lumascope.modules.image_utils import IMAGE_SUFFIXES
 from _lumascope.modules.exceptions import PostProcessingOperation
-from _lumascope.modules.post_processing_api import ZProject
+from _lumascope.modules.post_processing_api import Video, ZProject
 from _lumascope.modules.stitch_mode import StitchMode
 from _lumascope.modules.ui_queue import schedule_ui, schedule_ui_latest
 from qt.commit_box import CommitBox
@@ -216,7 +216,7 @@ class PostProcessingPanel(Panel):
         overlay_tip = 'Add real time values to lower left corner of video'
         self._overlay = QCheckBox()
         self._overlay.setToolTip(overlay_tip)
-        self._overlay.setChecked(True)
+        self._overlay.setChecked(Video.timestamp_overlay)
         self._overlay.clicked.connect(
             lambda checked: gui_logger.toggle('VIDEO_TIMESTAMP_OVERLAY_BTN', checked)
         )
