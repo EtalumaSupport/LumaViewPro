@@ -119,7 +119,7 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         # A failed home is reported and the motion ends; the server still
         # serves, so a client can home again.
-        session.run_application_session()
+        session.run_startup_motion()
         session.load_plugins()
         session.enable_metrics()
         reach = server.reach

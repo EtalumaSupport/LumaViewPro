@@ -79,7 +79,6 @@ if __name__ == '__main__':
 
     start_program_logging()
 
-    disable_homing = False
     simulate_mode = '--simulate' in sys.argv
     if simulate_mode:
         sys.argv.remove('--simulate')
@@ -1451,7 +1450,7 @@ class LumaViewProApp(TooltipMixin, App):
         # the startup motion runs; the scope is the motion's until it ends.
         from ui.ui_helpers import move_home_cb
 
-        started = ctx.session.start_application_session(disable_homing=disable_homing)
+        started = ctx.session.start_startup_motion()
         started.add_done_callback(lambda done: schedule_ui(lambda dt: startup_motion_settled(done)))
 
     def _on_resize(self, window, w: int, h: int) -> None:

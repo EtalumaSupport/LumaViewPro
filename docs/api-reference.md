@@ -447,7 +447,7 @@ Session things are its members; hardware is `scope`
 | [`rename_step`](#ScopeSession.rename_step) | Give step `step_index` of `protocol` the label `label`; returns its new name. |
 | [`renew_control`](#ScopeSession.renew_control) | Renew the control session named by its id, so it does not go silent (`take_control`). |
 | [`retire_set_aside_settings`](#ScopeSession.retire_set_aside_settings) | Resolve the provisional-settings state: retire the file set aside. |
-| [`run_application_session`](#ScopeSession.run_application_session) | Run the standard startup motion, and wait for it. |
+| [`run_startup_motion`](#ScopeSession.run_startup_motion) | Run the standard startup motion, and wait for it. |
 | [`save_bookmark`](#ScopeSession.save_bookmark) | Save where the stage is on `axes` as the bookmark (the window's bookmark buttons). |
 | [`save_protocol`](#ScopeSession.save_protocol) | Write a protocol to a file, with this session's Layer Settings. |
 | [`scale_bar_enabled`](#ScopeSession.scale_bar_enabled) | Whether captured images are drawn with the scale bar, as `set_scale_bar_enabled` set it. |
@@ -473,9 +473,9 @@ Session things are its members; hardware is `scope`
 | [`shutdown`](#ScopeSession.shutdown) | Finish what the session is doing, then tear down everything it constructed. |
 | [`something_to_stop`](#ScopeSession.something_to_stop) | Whether `MotionAPI.stop_motion` has anything to stop now (the window's STOP lights on it). |
 | [`source_path`](#ScopeSession.source_path) | The data folder this session runs on: its scope's, never a copy. |
-| [`start_application_session`](#ScopeSession.start_application_session) | Start the standard startup motion without waiting for it; returns its `Operation`. |
 | [`start_go_to_bookmark`](#ScopeSession.start_go_to_bookmark) | Start `axes` moving to the bookmark; return the started moves (the window's go-to-bookmark buttons). |
 | [`start_go_to_channel_focus`](#ScopeSession.start_go_to_channel_focus) | Start Z moving to `channel`'s saved focus; return the started move (the window's Go To Focus). |
+| [`start_startup_motion`](#ScopeSession.start_startup_motion) | Start the standard startup motion without waiting for it; returns its `Operation`. |
 | [`status`](#ScopeSession.status) | What the scope is doing: its work, its axes and its camera, in one read. |
 | [`take_back_control`](#ScopeSession.take_back_control) | End whatever control session is held, and stop the run or recording taken in it, as `end_control`. |
 | [`take_control`](#ScopeSession.take_control) | Take the one control session: from now on only work in it writes to the scope. |
@@ -2631,30 +2631,30 @@ path, or None when nothing was provisional.
 
 - 500: [`SettingsFileNotReplacedError`](#SettingsFileNotReplacedError): [`settings_file_not_replaced`](#reason-settings_file_not_replaced)
 
-<a id="ScopeSession.run_application_session"></a>
-### `ScopeSession.run_application_session`
+<a id="ScopeSession.run_startup_motion"></a>
+### `ScopeSession.run_startup_motion`
 
 ```python
-def run_application_session(self, *, disable_homing: bool = False) -> None
+def run_startup_motion(self, *, skip_motion: bool = False) -> None
 ```
 
 Marks: in-process.
 
 Run the standard startup motion, and wait for it.
 
-`start_application_session`, waited for: returns when the startup
+`start_startup_motion`, waited for: returns when the startup
 motion has ended and the scope is free, and raises what its
 operation would.
 
 **Args**
 
-- `disable_homing`: If True, issue no startup motion at all.
+- `skip_motion`: If True, issue no startup motion at all.
 
 **Raises**
 
-- `BlockingCallRefusedError`: `'blocking_on_worker'`, called from an executor's worker. The motion runs on the diagnostics worker and waits on the MOTION lane, so a worker waiting for it can be waiting on itself; `start_application_session` is the form a worker uses. Still a `RuntimeError`. `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_application_session` too. Nothing was started.
-- `HardwareCommandRefusedError`: `'home_in_flight'` or `'exclusive_activity_running'`, as `start_application_session`; nothing was taken. `'scope_disconnected'`, the scope shut down before or during the startup motion.
-- `SessionClosingError`: `'session_closing'`, as `start_application_session`.
+- `BlockingCallRefusedError`: `'blocking_on_worker'`, called from an executor's worker. The motion runs on the diagnostics worker and waits on the MOTION lane, so a worker waiting for it can be waiting on itself; `start_startup_motion` is the form a worker uses. Still a `RuntimeError`. `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_startup_motion` too. Nothing was started.
+- `HardwareCommandRefusedError`: `'home_in_flight'` or `'exclusive_activity_running'`, as `start_startup_motion`; nothing was taken. `'scope_disconnected'`, the scope shut down before or during the startup motion.
+- `SessionClosingError`: `'session_closing'`, as `start_startup_motion`.
 
 **Outcomes**
 
@@ -3546,77 +3546,6 @@ Raises nothing.
 
 The data folder this session runs on: its scope's, never a copy.
 
-<a id="ScopeSession.start_application_session"></a>
-### `ScopeSession.start_application_session`
-
-```python
-def start_application_session(self, *, disable_homing: bool = False) -> Operation[None]
-```
-
-Marks: in-process; stopped by [`Operation.stop`](#Operation.stop).
-
-Start the standard startup motion without waiting for it; returns its `Operation`.
-
-The motion, in order:
-
-1. home every axis (`MotionAPI.home`): Z, T, X, Y, each the board
-   has; a Z-only board homes Z alone.
-
-2. on a scope with a turret (`scope.capabilities.has_turret`),
-   move T to position 1; the active objective is then slot 1's
-   assignment.
-
-3. on the simulator, place the stage at its sample plane.
-
-The scope is the startup's from before this returns until the motion
-ends, as it is a home's: every other request, from any client, is
-refused naming the home, and the controls lock. So a turret pick made
-meanwhile is refused rather than undone by step 2. A logs zip or a
-support report started meanwhile is not refused: the motion runs on
-their lane, the diagnostics lane, so it waits for the motion to end.
-Asked under a live
-taking, the motion is that activity's work and takes nothing. The
-claim is released before the operation is done, so a caller told
-the motion has ended finds the scope free. Its `stop()` is
-`stop_motion` while the motion drives, refused `'home_not_stoppable'`
-while the home drives on a board that cannot stop one -- the home
-runs to its end and nothing after it moves -- and nothing once the
-motion has ended.
-
-A failed home is reported as an outcome (`add_outcome_listener`
-hears it) and ends the motion without the turret move -- an absolute
-move against a reference the home did not establish; the operation
-settles with None.
-
-`disable_homing=True` skips every step: no startup motion on any
-axis. The turret is left where it is, like the stage axes, in no
-known slot -- positioning it without a home would be an absolute
-move against a reference the caller asked not to establish. The
-skip is logged, and no outcome is told.
-
-A scope whose model has no motor board (`scope.has_motor_board`
-False) has nothing to home, so it issues no startup motion either;
-nor does one whose motor board bring-up recorded as missing, which
-bring-up's own report has already named. A skip takes nothing.
-
-The operation, a skip's as well, is done only once the session's
-host reading (`host_reading`) is kept, so a caller told the motion
-has ended reads it.
-
-**Args**
-
-- `disable_homing`: If True, issue no startup motion at all.
-
-**Raises**
-
-- `HardwareCommandRefusedError`: `'home_in_flight'` or `'exclusive_activity_running'`: something already holds the scope. Nothing was taken.
-- `SessionClosingError`: `'session_closing'`, the session's close has begun, so its diagnostics lane takes no motion and no skip. Nothing was started.
-
-**Outcomes**
-
-- [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`home_in_flight`](#reason-home_in_flight), [`exclusive_activity_running`](#reason-exclusive_activity_running)
-- [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
-
 <a id="ScopeSession.start_go_to_bookmark"></a>
 ### `ScopeSession.start_go_to_bookmark`
 
@@ -3701,6 +3630,77 @@ The route answers `202` with the operation's job. An outcome below is the route'
 - 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`channel_unknown`](#reason-channel_unknown); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent), [`activity_ended`](#reason-activity_ended); [`PositionOutOfRangeError`](#PositionOutOfRangeError): [`position_out_of_range`](#reason-position_out_of_range)
 - 500: [`MoveFaultError`](#MoveFaultError): [`driver_failed`](#reason-driver_failed), [`board_lost`](#reason-board_lost); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
 - 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`monitor_ended`](#reason-monitor_ended), [`scope_disconnected`](#reason-scope_disconnected)
+
+<a id="ScopeSession.start_startup_motion"></a>
+### `ScopeSession.start_startup_motion`
+
+```python
+def start_startup_motion(self, *, skip_motion: bool = False) -> Operation[None]
+```
+
+Marks: in-process; stopped by [`Operation.stop`](#Operation.stop).
+
+Start the standard startup motion without waiting for it; returns its `Operation`.
+
+The motion, in order:
+
+1. home every axis (`MotionAPI.home`): Z, T, X, Y, each the board
+   has; a Z-only board homes Z alone.
+
+2. on a scope with a turret (`scope.capabilities.has_turret`),
+   move T to position 1; the active objective is then slot 1's
+   assignment.
+
+3. on the simulator, place the stage at its sample plane.
+
+The scope is the startup's from before this returns until the motion
+ends, as it is a home's: every other request, from any client, is
+refused naming the home, and the controls lock. So a turret pick made
+meanwhile is refused rather than undone by step 2. A logs zip or a
+support report started meanwhile is not refused: the motion runs on
+their lane, the diagnostics lane, so it waits for the motion to end.
+Asked under a live
+taking, the motion is that activity's work and takes nothing. The
+claim is released before the operation is done, so a caller told
+the motion has ended finds the scope free. Its `stop()` is
+`stop_motion` while the motion drives, refused `'home_not_stoppable'`
+while the home drives on a board that cannot stop one -- the home
+runs to its end and nothing after it moves -- and nothing once the
+motion has ended.
+
+A failed home is reported as an outcome (`add_outcome_listener`
+hears it) and ends the motion without the turret move -- an absolute
+move against a reference the home did not establish; the operation
+settles with None.
+
+`skip_motion=True` skips every step: no startup motion on any
+axis. The turret is left where it is, like the stage axes, in no
+known slot -- positioning it without a home would be an absolute
+move against a reference the caller asked not to establish. The
+skip is logged, and no outcome is told.
+
+A scope whose model has no motor board (`scope.has_motor_board`
+False) has nothing to home, so it issues no startup motion either;
+nor does one whose motor board bring-up recorded as missing, which
+bring-up's own report has already named. A skip takes nothing.
+
+The operation, a skip's as well, is done only once the session's
+host reading (`host_reading`) is kept, so a caller told the motion
+has ended reads it.
+
+**Args**
+
+- `skip_motion`: If True, issue no startup motion at all.
+
+**Raises**
+
+- `HardwareCommandRefusedError`: `'home_in_flight'` or `'exclusive_activity_running'`: something already holds the scope. Nothing was taken.
+- `SessionClosingError`: `'session_closing'`, the session's close has begun, so its diagnostics lane takes no motion and no skip. Nothing was started.
+
+**Outcomes**
+
+- [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`home_in_flight`](#reason-home_in_flight), [`exclusive_activity_running`](#reason-exclusive_activity_running)
+- [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="ScopeSession.status"></a>
 ### `ScopeSession.status`
@@ -10844,7 +10844,7 @@ of assuming silently, and a host renders it however it likes. The answer goes ba
 <a id="Operation"></a>
 ## `lumascope.Operation`
 
-Returned by: [`ManualCaptureController.start_save_still`](#ManualCaptureController.start_save_still), [`ManualRecordingController.start`](#ManualRecordingController.start), [`MotionAPI.start_center_on`](#MotionAPI.start_center_on), [`MotionAPI.start_home`](#MotionAPI.start_home), [`MotionAPI.start_jog`](#MotionAPI.start_jog), [`MotionAPI.start_move_to_plate`](#MotionAPI.start_move_to_plate), [`MotionAPI.start_move_to_plate_nearest`](#MotionAPI.start_move_to_plate_nearest), [`MotionAPI.start_move_to_well`](#MotionAPI.start_move_to_well), [`MotionAPI.start_move_turret`](#MotionAPI.start_move_turret), [`MotionAPI.start_move_xy`](#MotionAPI.start_move_xy), [`MotionAPI.start_move_xy_by`](#MotionAPI.start_move_xy_by), [`MotionAPI.start_move_z`](#MotionAPI.start_move_z), [`MotionAPI.start_move_z_by`](#MotionAPI.start_move_z_by), [`PostProcessingAPI.start_build`](#PostProcessingAPI.start_build), [`PostProcessingAPI.start_count_cells`](#PostProcessingAPI.start_count_cells), [`PostProcessingAPI.start_enhance`](#PostProcessingAPI.start_enhance), [`ProtocolRunner.start_autofocus`](#ProtocolRunner.start_autofocus), [`ProtocolRunner.start_autofocus_all_steps`](#ProtocolRunner.start_autofocus_all_steps), [`ProtocolRunner.start_composite`](#ProtocolRunner.start_composite), [`ProtocolRunner.start_protocol`](#ProtocolRunner.start_protocol), [`ProtocolRunner.start_single_scan`](#ProtocolRunner.start_single_scan), [`ProtocolRunner.start_zstack`](#ProtocolRunner.start_zstack), [`ScopeSession.last_run`](#ScopeSession.last_run), [`ScopeSession.start_application_session`](#ScopeSession.start_application_session), [`ScopeSession.start_go_to_bookmark`](#ScopeSession.start_go_to_bookmark), [`ScopeSession.start_go_to_channel_focus`](#ScopeSession.start_go_to_channel_focus), [`ScopeSession.start_go_to_step`](#ScopeSession.start_go_to_step), [`ScopeSession.start_make_logs_zip`](#ScopeSession.start_make_logs_zip), [`ScopeSession.start_make_support_report`](#ScopeSession.start_make_support_report), [`ScopeSession.start_select_objective`](#ScopeSession.start_select_objective), [`SimulationAPI.hold_axis`](#SimulationAPI.hold_axis).  
+Returned by: [`ManualCaptureController.start_save_still`](#ManualCaptureController.start_save_still), [`ManualRecordingController.start`](#ManualRecordingController.start), [`MotionAPI.start_center_on`](#MotionAPI.start_center_on), [`MotionAPI.start_home`](#MotionAPI.start_home), [`MotionAPI.start_jog`](#MotionAPI.start_jog), [`MotionAPI.start_move_to_plate`](#MotionAPI.start_move_to_plate), [`MotionAPI.start_move_to_plate_nearest`](#MotionAPI.start_move_to_plate_nearest), [`MotionAPI.start_move_to_well`](#MotionAPI.start_move_to_well), [`MotionAPI.start_move_turret`](#MotionAPI.start_move_turret), [`MotionAPI.start_move_xy`](#MotionAPI.start_move_xy), [`MotionAPI.start_move_xy_by`](#MotionAPI.start_move_xy_by), [`MotionAPI.start_move_z`](#MotionAPI.start_move_z), [`MotionAPI.start_move_z_by`](#MotionAPI.start_move_z_by), [`PostProcessingAPI.start_build`](#PostProcessingAPI.start_build), [`PostProcessingAPI.start_count_cells`](#PostProcessingAPI.start_count_cells), [`PostProcessingAPI.start_enhance`](#PostProcessingAPI.start_enhance), [`ProtocolRunner.start_autofocus`](#ProtocolRunner.start_autofocus), [`ProtocolRunner.start_autofocus_all_steps`](#ProtocolRunner.start_autofocus_all_steps), [`ProtocolRunner.start_composite`](#ProtocolRunner.start_composite), [`ProtocolRunner.start_protocol`](#ProtocolRunner.start_protocol), [`ProtocolRunner.start_single_scan`](#ProtocolRunner.start_single_scan), [`ProtocolRunner.start_zstack`](#ProtocolRunner.start_zstack), [`ScopeSession.last_run`](#ScopeSession.last_run), [`ScopeSession.start_go_to_bookmark`](#ScopeSession.start_go_to_bookmark), [`ScopeSession.start_go_to_channel_focus`](#ScopeSession.start_go_to_channel_focus), [`ScopeSession.start_go_to_step`](#ScopeSession.start_go_to_step), [`ScopeSession.start_make_logs_zip`](#ScopeSession.start_make_logs_zip), [`ScopeSession.start_make_support_report`](#ScopeSession.start_make_support_report), [`ScopeSession.start_select_objective`](#ScopeSession.start_select_objective), [`ScopeSession.start_startup_motion`](#ScopeSession.start_startup_motion), [`SimulationAPI.hold_axis`](#SimulationAPI.hold_axis).  
 Taken by: [`ScopeSession.held_by_other`](#ScopeSession.held_by_other).
 
 One operation in flight: its outcome, its done-callbacks, its stop and its progress.
@@ -14890,7 +14890,7 @@ several-axis move reads as one.
 
 **Attributes**
 
-- `reason`: `'position_unknown'`; a home answers it (`MotionAPI.start_home`, or the startup motion, `ScopeSession.run_application_session`).
+- `reason`: `'position_unknown'`; a home answers it (`MotionAPI.start_home`, or the startup motion, `ScopeSession.run_startup_motion`).
 
 `axes_without_position` is published, so a REST problem carries the
 axes beside the words, as a run's `ProtocolRunRefusedError` does.

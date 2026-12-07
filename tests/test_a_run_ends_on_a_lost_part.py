@@ -157,7 +157,7 @@ def _session_on(tmp_path, tier, **settings_over):
     settings['simulator_tier'] = tier
     session = ScopeSession.create(settings, simulate=True)
     try:
-        session.run_application_session()
+        session.run_startup_motion()
         yield session, session.protocol_runner()
     finally:
         session.shutdown()

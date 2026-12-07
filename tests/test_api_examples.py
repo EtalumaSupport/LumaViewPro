@@ -140,7 +140,7 @@ def served(prepared_settings, tmp_path):
     thread = threading.Thread(target=server.run)
     try:
         # The startup motion first, as the command runs it before it serves.
-        session.run_application_session()
+        session.run_startup_motion()
         thread.start()
         while not server.serving:
             assert thread.is_alive(), 'the server ended before it served'

@@ -5537,7 +5537,7 @@ class AxisStateUnknownError(Refusal, Exception):
     Attributes:
         reason: ``'position_unknown'``; a home answers it
             (``MotionAPI.start_home``, or the startup motion,
-            ``ScopeSession.run_application_session``).
+            ``ScopeSession.run_startup_motion``).
         axes_without_position: Every refused axis, mapped to its
             ``AxisState``, in the scope's axis order; never empty.
 

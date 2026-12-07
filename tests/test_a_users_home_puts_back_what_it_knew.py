@@ -166,6 +166,6 @@ def test_the_startup_motion_starts_on_slot_1_whatever_the_setting(session):
     _on_slot_and_focused(scope)
     session.set_setting('motion.restore_after_home', True)
 
-    session.run_application_session()
+    session.run_startup_motion()
 
     assert scope.motion.turret_status.slot == 1
