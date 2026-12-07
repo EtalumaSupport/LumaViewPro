@@ -144,13 +144,13 @@ def process_logs_at(monkeypatch, root: pathlib.Path) -> pathlib.Path:
     A stand-in by design: the process's own log folder is fixed when the
     process starts (``get_log_dir()``), so a test that reads what the
     report collects from it names one of its own. The session's
-    installation, ``get_log_dir(source_path)``, is left as it is.
+    installation, ``get_log_dir(installation_path)``, is left as it is.
     Returns the process's log folder under ``root``, made.
     """
     from _lumascope.modules import path_utils, tech_support_report
 
-    def get_log_dir(source_path=None):
-        return path_utils.get_log_dir(root if source_path is None else source_path)
+    def get_log_dir(installation_path=None):
+        return path_utils.get_log_dir(root if installation_path is None else installation_path)
 
     monkeypatch.setattr(tech_support_report, 'get_log_dir', get_log_dir)
     log_dir = get_log_dir()

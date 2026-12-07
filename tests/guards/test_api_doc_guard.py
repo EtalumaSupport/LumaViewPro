@@ -1060,7 +1060,7 @@ _PLANTED_BRINGUP = Bringup(
     1,
     'from lumascope import ScopeSession\n'
     "settings = ScopeSession.load_user_settings('.')\n"
-    "session = ScopeSession.create(settings, source_path='.', simulate=True)\n"
+    "session = ScopeSession.create(settings, installation_path='.', simulate=True)\n"
     'session.run_startup_motion()\n'
     'scope = session.scope\n'
     'question = session.objective_question\n'

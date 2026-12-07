@@ -134,7 +134,7 @@ class TestTheLidOnAClassic:
     @pytest.fixture
     def classic(self):
         scope = build_scope(
-            simulate=True, sim_model='LS720', source_path='.', register_atexit=False
+            simulate=True, sim_model='LS720', installation_path='.', register_atexit=False
         )
         bind_settings_like_a_session(scope)
         assert isinstance(scope._motion_driver, Tmcm6110Board)

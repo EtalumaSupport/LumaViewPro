@@ -97,7 +97,7 @@ class TestSettingsHandedToAFactory:
         with pytest.raises(ArgumentRefusedError) as refused:
             ScopeSession.create(
                 ScopeSession.load_user_settings(str(tmp_path)),
-                source_path=str(tmp_path),
+                installation_path=str(tmp_path),
                 simulate=True,
             )
         assert (refused.value.reason, refused.value.value) == ('not_an_installation', str(tmp_path))
@@ -111,7 +111,7 @@ class TestSettingsHandedToAFactory:
         with pytest.raises(ArgumentRefusedError) as refused:
             ScopeSession.create(
                 complete_settings(live_folder=str(tmp_path)),
-                source_path=str(tmp_path),
+                installation_path=str(tmp_path),
                 simulate=True,
             )
         assert (refused.value.reason, refused.value.value) == ('not_an_installation', str(tmp_path))
@@ -206,7 +206,7 @@ class TestTheSimulatorStartsWhereItsSampleIs:
         s = ScopeSession.create(
             complete_settings(live_folder=str(tmp_path)),
             simulate=True,
-            simulated=SimulatedScope(focal_spread_um=25.0),
+            simulated_scope=SimulatedScope(focal_spread_um=25.0),
         )
         try:
             camera = s.scope._camera_driver
@@ -238,9 +238,9 @@ class TestTheSimulatorStartsWhereItsSampleIs:
         with pytest.raises(ArgumentRefusedError) as refused:
             ScopeSession.create(
                 complete_settings(live_folder=str(tmp_path)),
-                simulated=SimulatedScope(focal_spread_um=25.0),
+                simulated_scope=SimulatedScope(focal_spread_um=25.0),
             )
         assert (refused.value.reason, refused.value.argument) == (
             'needs_simulated_scope',
-            'simulated',
+            'simulated_scope',
         )

@@ -46,7 +46,7 @@ shuts down with the event stream open, and the stream's last event is
 folder, `capture/` under the source folder as shipped (`live_folder`
 `./capture`, a relative path being the source folder's).
 
-`--source-path FOLDER` runs it on another folder's `data/` instead: its
+`--installation FOLDER` runs it on another folder's `data/` instead: its
 settings, its catalogs, and the live folder they name. A simulated server
 on a copy of `data/` leaves your own settings and captures untouched. The
 copy carries the same single-instance lock, so one server still runs at a
@@ -58,7 +58,7 @@ A simulated server runs as the model its settings' `microscope` names
 
 ```bash
 mkdir -p /tmp/lvp-sim && cp -R data /tmp/lvp-sim/    # from the source folder
-venv/bin/python -m lumascope.rest --simulate --source-path /tmp/lvp-sim
+venv/bin/python -m lumascope.rest --simulate --installation /tmp/lvp-sim
 ```
 
 To serve a session your own program has brought up, its startup motion
@@ -516,7 +516,7 @@ The walkthrough confirms the objective before its run, and so must any
 client's first capture ([Before the first saved
 still](captures-and-files.md#saved-files)).
 
-Against a simulated server on a copy of `data/`, the `--source-path` form in
+Against a simulated server on a copy of `data/`, the `--installation` form in
 [Serving it](#serving-it): the walkthrough confirms an objective and writes a
 channel's settings, which a server on your own `data/` would keep. It runs in
 `bash` (on Windows, Git Bash or WSL:

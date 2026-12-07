@@ -45,11 +45,11 @@ class TestAStallIsRefusedWhereItCannotHappen:
             ScopeSession.create(
                 complete_settings(live_folder=str(tmp_path)),
                 simulate=False,
-                simulated=SimulatedScope(file_stall=SimulatedStall(0.0, 1.0)),
+                simulated_scope=SimulatedScope(file_stall=SimulatedStall(0.0, 1.0)),
             )
         assert (refused.value.reason, refused.value.argument) == (
             'needs_simulated_scope',
-            'simulated',
+            'simulated_scope',
         )
 
 
@@ -58,7 +58,7 @@ class TestTheLaneIsHeld:
         session = ScopeSession.create(
             complete_settings(live_folder=str(tmp_path)),
             simulate=True,
-            simulated=SimulatedScope(file_stall=SimulatedStall(after_s=0.3, for_s=0.8)),
+            simulated_scope=SimulatedScope(file_stall=SimulatedStall(after_s=0.3, for_s=0.8)),
         )
         try:
             assert not _held(session), 'held before its delay'
@@ -76,7 +76,7 @@ class TestTheLaneIsHeld:
         session = ScopeSession.create(
             complete_settings(live_folder=str(tmp_path)),
             simulate=True,
-            simulated=SimulatedScope(file_stall=SimulatedStall(after_s=0.0, for_s=5.0)),
+            simulated_scope=SimulatedScope(file_stall=SimulatedStall(after_s=0.0, for_s=5.0)),
         )
         try:
             assert _wait_for(lambda: _held(session), 3.0)

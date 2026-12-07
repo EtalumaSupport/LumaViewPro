@@ -227,8 +227,8 @@ def objective_short_name(objective_id: str) -> str:
 
 
 class ObjectiveLoader:
-    def __init__(self, *arg, source_path: str | pathlib.Path | None = None):
-        filepath = resolve_data_file('objectives.json', source_path=source_path)
+    def __init__(self, *arg, installation_path: str | pathlib.Path | None = None):
+        filepath = resolve_data_file('objectives.json', installation_path=installation_path)
         entries = read_installation_file(filepath)
         if not isinstance(entries, dict):
             raise InstallationFileError(filepath, 'is not a table of objectives')

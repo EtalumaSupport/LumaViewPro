@@ -111,7 +111,7 @@ def _bring_up(monkeypatch, tmp_path, *, motor=None, led=None, camera=None, **set
     # On an installation of its own: a real scope takes its lock.
     return ScopeSession.create(
         complete_settings(live_folder=str(tmp_path), **settings),
-        source_path=str(installation_of_its_own()),
+        installation_path=str(installation_of_its_own()),
         warn_pre_release=False,
     )
 
@@ -393,7 +393,7 @@ class TestASimulatedManualScope:
             s = ScopeSession.create(
                 settings,
                 simulate=True,
-                simulated=SimulatedScope(model=model),
+                simulated_scope=SimulatedScope(model=model),
                 warn_pre_release=False,
             )
             try:
@@ -423,7 +423,7 @@ class TestAClassicRefusedItsDriver:
         s = ScopeSession.create(
             complete_settings(live_folder=str(tmp_path), microscope='LS620'),
             simulate=True,
-            simulated=SimulatedScope(
+            simulated_scope=SimulatedScope(
                 camera_usb_bindings=(SimulatedUsbBinding(FX2_FIRMWARE, 'WinUSB', 31),)
             ),
             warn_pre_release=False,
@@ -460,7 +460,7 @@ class TestAClassicRefusedItsDriver:
             s = ScopeSession.create(
                 complete_settings(live_folder=str(tmp_path), microscope='LS620'),
                 simulate=True,
-                simulated=SimulatedScope(
+                simulated_scope=SimulatedScope(
                     camera_usb_bindings=(SimulatedUsbBinding(FX2_FIRMWARE, 'WinUSB', 31),)
                 ),
                 warn_pre_release=False,
@@ -511,7 +511,7 @@ def test_a_classic_still_running_lumaview_firmware_is_told_so_by_the_camera_alon
     s = ScopeSession.create(
         complete_settings(live_folder=str(tmp_path), microscope='LS620'),
         simulate=True,
-        simulated=SimulatedScope(classic_running_lumaview_firmware=True),
+        simulated_scope=SimulatedScope(classic_running_lumaview_firmware=True),
         warn_pre_release=False,
     )
     try:

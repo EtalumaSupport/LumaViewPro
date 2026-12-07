@@ -24,7 +24,7 @@ def test_a_simulated_classic_off_the_bus_logs_that_windows_lists_none(caplog):
         session = ScopeSession.create(
             complete_settings(microscope='LS620'),
             simulate=True,
-            simulated=SimulatedScope(camera_present=False),
+            simulated_scope=SimulatedScope(camera_present=False),
             warn_pre_release=False,
         )
         session.shutdown()

@@ -707,7 +707,7 @@ class TestTheBoardsChannelBlock:
         session = ScopeSession.create(
             complete_settings(microscope='LS850', simulator_tier='firmware'),
             simulate=True,
-            simulated=SimulatedScope(unit_config=unit),
+            simulated_scope=SimulatedScope(unit_config=unit),
             outcome_listener=heard.append,
             warn_pre_release=False,
         )

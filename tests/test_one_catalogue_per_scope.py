@@ -61,7 +61,7 @@ def test_every_part_of_the_session_reads_the_scopes_catalogues(tmp_path):
     root = _data_folder(tmp_path)
     _add_extra_entries(root)
     session = ScopeSession.create(
-        complete_settings(live_folder=str(tmp_path)), source_path=root, simulate=True
+        complete_settings(live_folder=str(tmp_path)), installation_path=root, simulate=True
     )
     try:
         scope = session.scope
@@ -72,7 +72,7 @@ def test_every_part_of_the_session_reads_the_scopes_catalogues(tmp_path):
         assert session.autofocus_runner._scope is scope
         assert session._sequenced_capture_runner._scope is scope
         assert session.select_labware(EXTRA_PLATE) is not None
-        assert session.source_path == root
+        assert session.installation_path == root
     finally:
         _shut(session)
 
@@ -83,7 +83,7 @@ def test_a_protocol_is_built_and_validated_against_the_scopes_catalogues(tmp_pat
     root = _data_folder(tmp_path)
     _add_extra_entries(root)
     session = ScopeSession.create(
-        complete_settings(live_folder=str(tmp_path)), source_path=root, simulate=True
+        complete_settings(live_folder=str(tmp_path)), installation_path=root, simulate=True
     )
     try:
         # The plate position is read only once the scope knows it.
@@ -155,7 +155,7 @@ def test_an_unusable_catalogue_stops_the_bring_up_before_anything_starts(
         with caplog.at_level(logging.DEBUG), pytest.raises(InstallationFileError) as failure:
             ScopeSession.create(
                 complete_settings(live_folder=str(tmp_path)),
-                source_path=root,
+                installation_path=root,
                 simulate=simulate,
                 warn_pre_release=False,
             )
@@ -174,6 +174,6 @@ class TestTheSessionsFolderIsTheScopes:
             complete_settings(live_folder=str(tmp_path)), simulate=True, warn_pre_release=False
         )
         try:
-            assert session.source_path == get_source_root(None)
+            assert session.installation_path == get_source_root(None)
         finally:
             _shut(session)

@@ -431,7 +431,7 @@ class TestProvisionalSettings:
         monkeypatch.setattr(settings_init, 'rejected_current_json', None)
         session = ScopeSession.create(
             ScopeSession.load_user_settings(str(tmp_path)),
-            source_path=str(tmp_path),
+            installation_path=str(tmp_path),
             simulate=True,
             settings_file=str(data / 'current.json'),
         )

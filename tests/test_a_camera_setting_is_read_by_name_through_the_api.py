@@ -90,7 +90,7 @@ def test_a_camera_with_no_named_settings_is_refused_before_anything_reaches_it()
 
 
 def test_a_scope_with_no_camera_is_refused_naming_the_camera():
-    session = _session(simulated=SimulatedScope(camera_present=False))
+    session = _session(simulated_scope=SimulatedScope(camera_present=False))
     try:
         with pytest.raises(HardwareCommandRefusedError) as refused:
             session.scope.diagnostics.read_camera_node('Gain')

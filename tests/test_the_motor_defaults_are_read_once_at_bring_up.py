@@ -31,7 +31,7 @@ def _session(root, model: str = 'LS850T') -> ScopeSession:
     return ScopeSession.create(
         complete_settings(microscope=model),
         simulate=True,
-        source_path=str(root),
+        installation_path=str(root),
         warn_pre_release=False,
     )
 

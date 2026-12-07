@@ -76,7 +76,7 @@ installed there. Run both steps below in the same one.
 
    ```
    mkdir -p /tmp/lvp-sim && cp -R data /tmp/lvp-sim/ && rm -f /tmp/lvp-sim/data/current.json
-   venv/bin/python -m lumascope.rest --simulate --source-path /tmp/lvp-sim
+   venv/bin/python -m lumascope.rest --simulate --installation /tmp/lvp-sim
    ```
 
    (`venv\Scripts\python` on Windows.) The copy has no `current.json`, so the

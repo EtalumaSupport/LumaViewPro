@@ -24,7 +24,7 @@ Each change is a row there. Every 4.x release serves the REST API at the same
 [setting paths](api-reference.md#settings) among them, and the plugin contract
 ([Plugins](#plugins)), with one exception: the simulator's surface --
 [`SimulationAPI`](api-reference.md#SimulationAPI),
-[`SimulatedScope`](api-reference.md#SimulatedScope) (the `simulated=` of
+[`SimulatedScope`](api-reference.md#SimulatedScope) (the `simulated_scope=` of
 `create`) and every type only those two take, hold or return -- may change in
 any 4.x release ([The simulator](guide/simulator.md#the-simulator)). Etaluma's
 bench and support members are not in the reference and are outside the freeze.

@@ -10,7 +10,7 @@ A report is made by ``ScopeSession.make_support_report``, the one way every
 client makes one: the GUI's "Generate Support Report" button, REST, the SDK
 and a script. The report is built on that session and its scope, and every
 folder it collects from is that session's: the captures from its live
-folder, the data and the logs from its installation (``scope.source_path``),
+folder, the data and the logs from its installation (``scope.installation_path``),
 the logs from this process's own log folder too. A script's session may run
 on an installation that is not the process's.
 
@@ -206,7 +206,7 @@ def _data_folder_not_copied(
                 name
                 for name in names
                 if name not in skipped
-                and resolve_data_file(name, source_path=root) != data_dir / name
+                and resolve_data_file(name, installation_path=root) != data_dir / name
             )
             unread.extend(elsewhere)
             skipped.update(elsewhere)
@@ -1683,7 +1683,7 @@ class TechSupportReport:
 
     def _data_folder(self) -> pathlib.Path:
         """The data folder of the session's installation."""
-        return self.scope.source_path / 'data'
+        return self.scope.installation_path / 'data'
 
     def generate(
         self,
@@ -2658,11 +2658,11 @@ class TechSupportReport:
             )
         # This process's log files are under its own installation; the
         # session's characterization runs and probes write under the
-        # session's (``get_log_dir(source_path)``). One folder unless a
+        # session's (``get_log_dir(installation_path)``). One folder unless a
         # script's session runs on another installation.
         process_logs = get_log_dir().parent
         self._copy_logs(process_logs, tmp / 'logs')
-        session_logs = get_log_dir(self.scope.source_path).parent
+        session_logs = get_log_dir(self.scope.installation_path).parent
         if session_logs.resolve() != process_logs.resolve():
             self._copy_logs(session_logs, tmp / 'session_installation_logs')
 

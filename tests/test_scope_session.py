@@ -44,7 +44,7 @@ from tests.settings_fixtures import complete_settings
 def headless_session(tmp_path):
     """A real headless session, torn down whatever the test does."""
     session = ScopeSession.create(
-        complete_settings(live_folder=str(tmp_path)), source_path='.', simulate=True
+        complete_settings(live_folder=str(tmp_path)), installation_path='.', simulate=True
     )
     try:
         yield session
@@ -109,7 +109,7 @@ class TestCreateHeadlessComposesARealSession:
         )
 
     def test_source_path_is_registered(self, headless_session):
-        assert headless_session.source_path == pathlib.Path('.')
+        assert headless_session.installation_path == pathlib.Path('.')
 
     def test_settings_are_a_read_only_mapping(self, headless_session):
         """Resolved from current.json, then settings.json, then empty.

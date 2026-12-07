@@ -157,7 +157,9 @@ def test_a_headless_session_gets_the_same_preparation(tmp_path, monkeypatch):
     _legacy_current(data_dir)
 
     session = ScopeSession.create(
-        ScopeSession.load_user_settings(str(tmp_path)), source_path=str(tmp_path), simulate=True
+        ScopeSession.load_user_settings(str(tmp_path)),
+        installation_path=str(tmp_path),
+        simulate=True,
     )
 
     assert session.settings['image_output_format']['sequenced'] == 'OME-TIFF Hyperstack'

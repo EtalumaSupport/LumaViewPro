@@ -35,7 +35,7 @@ handler = logging.Handler()
 handler.emit = lambda record: lines.append(record.getMessage())
 _lumascope.lvp_logger.logger.addHandler(handler)
 for _ in range(2):
-    session = ScopeSession.create(complete_settings(), source_path=sys.argv[1], simulate=True)
+    session = ScopeSession.create(complete_settings(), installation_path=sys.argv[1], simulate=True)
     session.shutdown()
 print(json.dumps({'lines': lines, 'sdk': camera_sdk_probe(), 'kivy': 'kivy' in sys.modules}))
 """
@@ -89,7 +89,7 @@ from _lumascope.drivers import registry
 from _lumascope.modules.scope_session import ScopeSession
 from tests.settings_fixtures import complete_settings
 at_import = list(heard)
-ScopeSession.create(complete_settings(), source_path=sys.argv[1], simulate=True).shutdown()
+ScopeSession.create(complete_settings(), installation_path=sys.argv[1], simulate=True).shutdown()
 fx2 = sys.modules.get('_lumascope.drivers.fx2driver')
 print(json.dumps({
     'at_import': at_import,

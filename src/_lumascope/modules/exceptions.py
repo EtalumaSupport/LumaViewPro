@@ -2115,7 +2115,7 @@ class CatalogNameRefusedError(Refusal, ConfigError):
         argument: Where the name came from, so the person who gave it can
             find it: the owner's parameter (``labware_id``,
             ``objective_id``, ``model``), or, for a model met at bring-up,
-            the stored setting ``microscope`` or the ``simulated`` scope
+            the stored setting ``microscope`` or the ``simulated_scope``
             ``ScopeSession.create`` was handed.
         value: What was given, as given.
         offered: The catalog's keys, in the catalog's order.

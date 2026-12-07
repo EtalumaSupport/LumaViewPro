@@ -55,7 +55,7 @@ root = '.'                                   # the LumaViewPro source folder, wh
 settings = ScopeSession.load_user_settings(root)
 session = ScopeSession.create(
     settings,
-    source_path=root,                        # the installation the scope is built from
+    installation_path=root,                        # the installation the scope is built from
     simulate=True,                           # False (the default) opens the real hardware
 )
 session.run_startup_motion()                 # the startup motion: home, then the turret
@@ -69,7 +69,7 @@ if question is not None:                     # until answered, a saved still and
 
 `root` is `'.'` here, so the program runs from the source folder, as the
 examples do. A script kept elsewhere names the source folder in full
-(`root = '/home/me/LumaViewPro'`). `create` may leave `source_path` out: None is
+(`root = '/home/me/LumaViewPro'`). `create` may leave `installation_path` out: None is
 the checkout `lumascope` is imported from, whatever folder the program runs
 in.
 
@@ -119,14 +119,14 @@ from lumascope import ScopeSession
 lumascope.configure_logging(log_files=False)        # before any session call: no log file
 session = ScopeSession.create(
     {'live_folder': '/tmp/my_run'},                     # stills and runs go here
-    source_path='.',
+    installation_path='.',
     simulate=True,
 )
 ```
 
 The settings handed to `create` need hold only what the script changes; the
 rest come from the shipped template. Add `'simulator_tier': 'fast'` for a
-simulated scope that takes no time, and `simulated=SimulatedScope(model='LS850T')`
+simulated scope that takes no time, and `simulated_scope=SimulatedScope(model='LS850T')`
 for a model other than the settings' ([The simulator](simulator.md)). End the
 script with `session.shutdown()` in a `finally`, as
 [Shutting down](#shutting-down) says.

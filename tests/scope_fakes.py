@@ -115,8 +115,8 @@ def build_scope(**kwargs):
     """
     from tests.settings_fixtures import complete_settings, installation_of_its_own
 
-    if not kwargs.get('simulate') and kwargs.get('source_path') is None:
-        kwargs['source_path'] = installation_of_its_own()
+    if not kwargs.get('simulate') and kwargs.get('installation_path') is None:
+        kwargs['installation_path'] = installation_of_its_own()
     # A simulated scope no test names a model for is the LS850T, the
     # model every bare test scope has been built on; a scope with no
     # session's settings would otherwise take the template's model, and
@@ -571,7 +571,7 @@ def spec_scope(**attrs):
         # the scope's own template, read from the scope's root: the
         # double answers both as the real scope does, not as a mock.
         double.settings_template = real.settings_template
-        double.source_path = real.source_path
+        double.installation_path = real.installation_path
         # The capabilities record's spec is taken from the real one, its
         # fields being the instance's, while its drivers are up.
         _ = double.capabilities

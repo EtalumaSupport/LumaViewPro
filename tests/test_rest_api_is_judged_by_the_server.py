@@ -142,7 +142,7 @@ def test_a_save_writes_back_the_rest_api_the_user_wrote():
     settings_file = ScopeSession.user_settings_file(root)
     session = ScopeSession.create(
         ScopeSession.load_user_settings(str(root)),
-        source_path=str(root),
+        installation_path=str(root),
         simulate=True,
         warn_pre_release=False,
         settings_file=settings_file,

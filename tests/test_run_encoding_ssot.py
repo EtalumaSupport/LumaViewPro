@@ -125,7 +125,7 @@ def _build_protocol():
 def scope():
     # The data root is the scope's, given at construction; a runner over a
     # bare scope reads its catalogues and tiling config from it.
-    s = build_scope(simulate=True, source_path='.')
+    s = build_scope(simulate=True, installation_path='.')
     # A bare scope skipped bring-up, which fills the turret from the
     # persisted slots; an empty turret addresses no glass at all.
     configure_turret_like_bringup(s)
@@ -415,7 +415,7 @@ class TestSettingsDoNotOverrideRunConfig:
             settings_lock=threading.Lock(),
             # Real repo root so components that resolve data files from the
             # app context (e.g. the protocol's objective loader) keep working.
-            source_path=str(REPO_ROOT),
+            installation_path=str(REPO_ROOT),
         )
         monkeypatch.setattr('_lumascope.modules.app_context.ctx', ctx)
         recorded = _spy_save_image(monkeypatch, tmp_path)

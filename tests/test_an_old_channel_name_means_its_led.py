@@ -181,7 +181,7 @@ def old_session(run_folder, installation, tmp_path):
 
     session = ScopeSession.create(
         complete_settings(live_folder=str(tmp_path / 'live')),
-        source_path=str(installation),
+        installation_path=str(installation),
         simulate=True,
     )
     yield session

@@ -11,6 +11,8 @@ renamed route, key or reason.
 
 from __future__ import annotations
 
+import inspect
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -440,6 +442,23 @@ RENAMED_VALUES = [
     (lumascope.Trendline, 'Logarithmic', 'logarithmic'),
 ]
 
+# (in-process callable, old parameter, new parameter): no route serves these,
+# so the signature is what a caller meets. None on one side is a parameter
+# that left the callable or came to it: `no_engineering` moved from `create`
+# to the call it governs.
+RENAMED_PARAMETERS = [
+    (lumascope.ScopeSession.create, 'source_path', 'installation_path'),
+    (lumascope.ScopeSession.create, 'simulated', 'simulated_scope'),
+    (lumascope.ScopeSession.create, 'no_engineering', None),
+    (lumascope.ScopeSession.load_plugins, None, 'no_engineering'),
+    (lumascope.ScopeSession.load_user_settings, 'source_path', 'installation_path'),
+    (lumascope.ScopeSession.user_settings_file, 'source_path', 'installation_path'),
+    (lumascope.Lumascope, 'source_path', 'installation_path'),
+]
+
+# (old command-line flag, new flag) of `python -m lumascope.rest`.
+RENAMED_FLAGS = [('--source-path', '--installation')]
+
 
 @pytest.fixture
 def client(tmp_path):
@@ -529,3 +548,46 @@ def test_each_renamed_value_is_its_closed_sets_under_its_new_string_only():
         if old in {*closed} or new not in {*closed}
     ]
     assert not wrong, wrong
+
+
+def test_each_renamed_parameter_is_taken_under_its_new_name_only():
+    # A keyword a caller still passes under its old name raises TypeError
+    # at the call, never lands in **kwargs or a default.
+    wrong = []
+    for owner, old, new in RENAMED_PARAMETERS:
+        taken = inspect.signature(owner).parameters
+        if (old is not None and old in taken) or (new is not None and new not in taken):
+            wrong.append(f'{owner.__qualname__}: {old} -> {new}, takes {sorted(taken)}')
+    assert not wrong, wrong
+
+
+def test_a_session_and_its_scope_answer_their_installation_under_its_new_name_only(tmp_path):
+    session = ScopeSession.create(complete_settings(live_folder=str(tmp_path)), simulate=True)
+    try:
+        held = {
+            'session': (session, 'source_path', 'installation_path'),
+            'scope': (session.scope, 'source_path', 'installation_path'),
+            'session (flag)': (session, 'no_engineering', None),
+        }
+        wrong = [
+            f'{label}: {old} -> {new}'
+            for label, (holder, old, new) in held.items()
+            if hasattr(holder, old) or (new is not None and not hasattr(holder, new))
+        ]
+    finally:
+        session.shutdown()
+    assert not wrong, wrong
+
+
+def test_each_renamed_flag_is_taken_under_its_new_name_only(capsys):
+    from _lumascope.rest.headless import main
+
+    # The parser's own help lists every flag it takes; one it does not list,
+    # argparse refuses before anything starts.
+    with pytest.raises(SystemExit):
+        main(['--help'])
+    offered = capsys.readouterr().out
+    wrong = [
+        f'{old} -> {new}' for old, new in RENAMED_FLAGS if old in offered or new not in offered
+    ]
+    assert not wrong, offered

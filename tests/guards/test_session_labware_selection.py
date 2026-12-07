@@ -63,7 +63,7 @@ def _runtime_plate(session):
 
 
 def _expected_plate(plate_name):
-    return labware_loader.WellPlateLoader(source_path='.').get_plate(labware_id=plate_name).id
+    return labware_loader.WellPlateLoader(installation_path='.').get_plate(labware_id=plate_name).id
 
 
 class TestSelectingAPlate:

@@ -239,7 +239,7 @@ type BoardConfigValue = str | int | float | bool | list | dict | None
 class SimulatedScope:
     """The scope a simulated session is built as, and what it shows from bring-up on.
 
-    Handed to ``ScopeSession.create(simulate=True, simulated=...)``, which
+    Handed to ``ScopeSession.create(simulate=True, simulated_scope=...)``, which
     builds the scope from it and arms each fault before bring-up, so what
     bring-up does with a fault is what a caller sees. Each part's default
     is the declared scope with no fault. A fault is refused where the

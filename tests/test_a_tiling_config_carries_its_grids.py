@@ -98,7 +98,7 @@ def test_a_tiling_file_no_reader_can_use_refuses_the_bring_up_naming_it(tmp_path
     (data / 'tiling.json').write_text('{"data": ', encoding='utf-8')
 
     with pytest.raises(InstallationFileError) as refused:
-        ScopeSession.create(complete_settings(), source_path=str(tmp_path), simulate=True)
+        ScopeSession.create(complete_settings(), installation_path=str(tmp_path), simulate=True)
 
     assert 'tiling.json' in str(refused.value)
 
@@ -107,7 +107,9 @@ def test_the_grids_a_session_offers_are_the_ones_its_scope_read_at_bring_up(tmp_
     """Read once with the other catalogues: an edit while the program runs
     is seen at the next start, so every caller in one session agrees."""
     data = _installation(tmp_path)
-    session = ScopeSession.create(complete_settings(), source_path=str(tmp_path), simulate=True)
+    session = ScopeSession.create(
+        complete_settings(), installation_path=str(tmp_path), simulate=True
+    )
     try:
         offered = session.tiling_config.available
         _write(data, {'data': {'13x17': {'m': 13, 'n': 17}}, 'metadata': {'default': '13x17'}})
@@ -121,7 +123,9 @@ def test_the_grids_a_session_offers_are_the_ones_its_scope_read_at_bring_up(tmp_
 
 def test_a_caller_cannot_change_the_grids_a_session_offers(tmp_path):
     _installation(tmp_path)
-    session = ScopeSession.create(complete_settings(), source_path=str(tmp_path), simulate=True)
+    session = ScopeSession.create(
+        complete_settings(), installation_path=str(tmp_path), simulate=True
+    )
     try:
         offered = session.tiling_config
         with pytest.raises(dataclasses.FrozenInstanceError):
@@ -146,7 +150,7 @@ def test_a_protocol_built_after_an_edit_takes_the_grids_the_session_offers(tmp_p
     """A tiling.json edited mid-session reaches no protocol: one session, one set of grids."""
     data = _installation(tmp_path)
     session = ScopeSession.create(
-        complete_settings(BF={'acquire': 'image'}), source_path=str(tmp_path), simulate=True
+        complete_settings(BF={'acquire': 'image'}), installation_path=str(tmp_path), simulate=True
     )
     try:
         home_sim_scope(session.scope)

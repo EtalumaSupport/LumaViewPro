@@ -86,7 +86,7 @@ def _fluorescence(session) -> list[str]:
 )
 def test_each_unit_has_a_block_and_a_colour_for_every_channel(installation, model, expected):
     settings = _prepared(installation, model)
-    with open_composite_session(settings, source_path=installation) as (session, _):
+    with open_composite_session(settings, installation_path=installation) as (session, _):
         assert _fluorescence(session) == expected
         keys = channel_record.release_catalog()
         assert set(_ADDED) <= set(keys)
@@ -124,7 +124,7 @@ def _sum(frames: dict[str, np.ndarray], colors: dict) -> np.ndarray:
 @pytest.mark.parametrize('model', ['LS850-F2', 'LS850-F5'])
 def test_a_composite_takes_every_channel_in_its_colour(installation, model):
     settings = _prepared(installation, model)
-    with open_composite_session(settings, source_path=installation) as (session, runner):
+    with open_composite_session(settings, installation_path=installation) as (session, runner):
         channels = _fluorescence(session)
         for key in channel_record.release_catalog():
             session.set_channel_settings(key, acquire='image' if key in channels else None)

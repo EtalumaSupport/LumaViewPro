@@ -27,7 +27,7 @@ _REPO_ROOT = pathlib.Path(__file__).parent.parent
 
 @pytest.fixture
 def sim_scope():
-    scope = build_scope(simulate=True, source_path=_REPO_ROOT)
+    scope = build_scope(simulate=True, installation_path=_REPO_ROOT)
     try:
         yield scope
     finally:

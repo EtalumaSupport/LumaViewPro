@@ -19,7 +19,7 @@ from lumascope import ScopeSession
 
 def main():
     session = ScopeSession.create(
-        ScopeSession.load_user_settings('.'), source_path='.', simulate=True
+        ScopeSession.load_user_settings('.'), installation_path='.', simulate=True
     )
     try:
         # The startup motion: every axis homed, then the turret. A move

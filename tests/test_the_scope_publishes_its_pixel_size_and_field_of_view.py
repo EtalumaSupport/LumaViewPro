@@ -157,7 +157,7 @@ def test_with_no_camera_each_is_refused_naming_it(tmp_path):
     session = ScopeSession.create(
         complete_settings(live_folder=str(tmp_path), microscope='LS850'),
         simulate=True,
-        simulated=SimulatedScope(camera_present=False),
+        simulated_scope=SimulatedScope(camera_present=False),
     )
     try:
         assert session.objective_id

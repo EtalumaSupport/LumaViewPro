@@ -443,7 +443,9 @@ def hardware_session(objective=None, needs=()):
         flush=True,
     )
 
-    session = ScopeSession.create(ScopeSession.load_user_settings(str(root)), source_path=str(root))
+    session = ScopeSession.create(
+        ScopeSession.load_user_settings(str(root)), installation_path=str(root)
+    )
     try:
         session.run_startup_motion()
         scope = session.scope

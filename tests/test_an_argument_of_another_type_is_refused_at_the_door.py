@@ -212,7 +212,9 @@ def test_a_static_and_a_class_member_are_still_reached_through_the_class(tmp_pat
         ScopeSession.load_user_settings(tmp_path)
     assert refused.value.reason == 'not_an_installation'
     _refused(
-        lambda: ScopeSession.load_user_settings(7), 'ScopeSession.load_user_settings', 'source_path'
+        lambda: ScopeSession.load_user_settings(7),
+        'ScopeSession.load_user_settings',
+        'installation_path',
     )
     _refused(
         lambda: ScopeSession.create(settings=7, simulate=True), 'ScopeSession.create', 'settings'

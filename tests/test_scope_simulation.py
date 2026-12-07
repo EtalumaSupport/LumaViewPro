@@ -567,7 +567,9 @@ def test_a_held_control_session_refuses_another_callers_fault_and_admits_its_hol
 
 def test_a_real_scope_refuses_a_fault_over_the_wire_before_a_held_session_is_asked(no_hardware):
     session = ScopeSession.create(
-        complete_settings(), source_path=str(installation_of_its_own()), warn_pre_release=False
+        complete_settings(),
+        installation_path=str(installation_of_its_own()),
+        warn_pre_release=False,
     )
     try:
         with calling(Caller.GUI):

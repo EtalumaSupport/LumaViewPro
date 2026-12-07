@@ -416,6 +416,7 @@ Session things are its members; hardware is `scope`
 | [`held_by_other`](#ScopeSession.held_by_other) | Whether the scope is held by anything but `run`, the operation a run member returned. |
 | [`host_reading`](#ScopeSession.host_reading) | This PC's resources as read over the session's startup; None until its startup motion has ended. |
 | [`host_steady_ns`](#ScopeSession.host_steady_ns) | The host's steady time now, in nanoseconds. |
+| [`installation_path`](#ScopeSession.installation_path) | The installation folder this session runs on, the one holding `data/`: its scope's, never a copy. |
 | [`labware_id`](#ScopeSession.labware_id) | The current plate's catalog key, the one `select_labware` selected. |
 | [`last_run`](#ScopeSession.last_run) | The last run's operation, live or ended, whoever started it; None before any run. |
 | [`last_save_folder`](#ScopeSession.last_save_folder) | The folder of the last file saved, whoever asked for the save. |
@@ -474,7 +475,6 @@ Session things are its members; hardware is `scope`
 | [`shown_channel`](#ScopeSession.shown_channel) | The channel the scope shows: its channel, and whether its LED is lit. |
 | [`shutdown`](#ScopeSession.shutdown) | Finish what the session is doing, then tear down everything it constructed. |
 | [`something_to_stop`](#ScopeSession.something_to_stop) | Whether `MotionAPI.stop_motion` has anything to stop now (the window's STOP lights on it). |
-| [`source_path`](#ScopeSession.source_path) | The installation folder this session runs on, the one holding `data/`: its scope's, never a copy. |
 | [`start_go_to_bookmark`](#ScopeSession.start_go_to_bookmark) | Start `axes` moving to the bookmark; return the started moves (the window's go-to-bookmark buttons). |
 | [`start_go_to_channel_focus`](#ScopeSession.start_go_to_channel_focus) | Start Z moving to `channel`'s saved focus; return the started move (the window's Go To Focus). |
 | [`start_startup_motion`](#ScopeSession.start_startup_motion) | Start the standard startup motion without waiting for it; returns its `Operation`. |
@@ -486,7 +486,7 @@ Session things are its members; hardware is `scope`
 | [`turret_slot_questions`](#ScopeSession.turret_slot_questions) | What to ask about `protocol`'s turret slots: one question per objective, or none. |
 | [`unload_plugins`](#ScopeSession.unload_plugins) | Unload each loaded plugin, last loaded first. |
 | [`update_step`](#ScopeSession.update_step) | Rewrite a step of `protocol` from this session's settings and live position. |
-| [`user_settings_file`](#ScopeSession.user_settings_file) | The file the installation at `source_path` keeps its user configuration in. |
+| [`user_settings_file`](#ScopeSession.user_settings_file) | The file the installation at `installation_path` keeps its user configuration in. |
 | [`zstack_slice_count`](#ScopeSession.zstack_slice_count) | How many slices the stored z-stack takes at each position: 0 when it takes none. |
 
 **Fields**
@@ -1227,13 +1227,12 @@ it is the GUI's editing policy, and the GUI is never the holder.
 def create(
     cls,
     settings: dict,
-    source_path: FilePath | None = None,
+    installation_path: FilePath | None = None,
     *,
     simulate: bool = False,
     warn_pre_release: bool = True,
     engineering_mode: bool = False,
-    no_engineering: bool = False,
-    simulated: SimulatedScope | None = None,
+    simulated_scope: SimulatedScope | None = None,
     outcome_listener: Callable[[Notification], None] | None = None,
     settings_file: FilePath | None = None,
     on_progress: ProgressCallback | None = None,
@@ -1262,23 +1261,22 @@ settings, then the camera start gate released) and is torn down by
 **Args**
 
 - `settings`: The user configuration the session configures the scope from (`load_user_settings` reads the installation's). The session holds its own copy: the dict stays the caller's, unchanged, and a write into it afterwards changes no setting (`set_setting` does). The copy is completed from the shipped template as a stored file is, and every value in it is held to the ranges a write is.
-- `source_path`: The installation folder the factory builds the scope on, the one holding `data/`; None (the default) is the installation LumaViewPro runs from: for a program run from the source, the checkout it imports `lumascope` from, whatever folder it runs in.
+- `installation_path`: The installation folder the factory builds the scope on, the one holding `data/`; None (the default) is the installation LumaViewPro runs from: for a program run from the source, the checkout it imports `lumascope` from, whatever folder it runs in.
 - `simulate`: Build a simulated scope (the model from `settings['microscope']`, the motor board's tier from `settings['simulator_tier']`, the firmware it runs there from `settings['simulator_firmware']`, the LED board's from `settings['simulator_led_firmware']`).
 - `warn_pre_release`: Whether this construction fires the pre-release FutureWarning -- the factory's own call and the scope constructor's. A host that ships with the API passes False; a separately shipped caller leaves the default.
 - `engineering_mode`: The session's engineering mode to begin with; a plugin may turn it on when the host loads plugins.
-- `no_engineering`: For Etaluma's own builds; a caller leaves it False. True makes `load_plugins` leave out the installed plugin named `etaluma_engineering`, as if it were not installed.
-- `simulated`: The scope a simulated session is built as and the faults it shows from bring-up on (`SimulatedScope`, the simulator surface's); None (the default) is the declared model with no fault. Refused unless `simulate`.
+- `simulated_scope`: The scope a simulated session is built as and the faults it shows from bring-up on (`SimulatedScope`, the simulator surface's); None (the default) is the declared model with no fault. Refused unless `simulate`.
 - `outcome_listener`: Heard from before the scope is built, so it hears what bring-up reports; the session's `add_outcome_listener` says what it receives. A factory that raises takes it back; otherwise the session's `shutdown()` does.
-- `settings_file`: The file the session saves its settings to, one second after the first unsaved write and once at `shutdown()`, whole or not at all; the hosts name the installation's `user_settings_file(source_path)`. None (the default) saves nothing: a script's or a test's handed dict stays in memory. Writes are kept unsaved, and the session says so once (`'settings_provisional'` or `'settings_unmeasured'`), while the settings are provisional or when the scope found no hardware at bring-up. Saving starts once the scope is up, so a factory that raises writes no file.
+- `settings_file`: The file the session saves its settings to, one second after the first unsaved write and once at `shutdown()`, whole or not at all; the hosts name the installation's `user_settings_file(installation_path)`. None (the default) saves nothing: a script's or a test's handed dict stays in memory. Writes are kept unsaved, and the session says so once (`'settings_provisional'` or `'settings_unmeasured'`), while the settings are provisional or when the scope found no hardware at bring-up. Saving starts once the scope is up, so a factory that raises writes no file.
 - `on_progress`: Told before each of bring-up's steps (each part connected, then the scope configured), with the share of the steps already done, 0 to 75, and the step's words, on this call's thread, so a caller running this off its UI thread can say what bring-up is doing. A raise from it is a raise from here, and the teardown runs as for any other. None (the default) reports the steps to the log only.
 - `drawing_gpu`: The GPU the host's window draws on, as its OpenGL context names it, read on the thread that owns the context; the startup reading judges it against the discrete GPU of a PC Windows types as hybrid. None (the default) for a host with no window: nothing drawn is judged.
 
 **Raises**
 
-- `ArgumentRefusedError`: `'not_an_installation'`, a `source_path` that holds no `data/settings.json` template. `'needs_simulated_scope'`, `simulated` without `simulate`: a real scope's file lane writes to a real drive, and only a simulated scope's boards and camera take a fault. `'needs_simulated_camera'`, the record's `camera_stall`, `focal_spread_um` or `camera_supports_high_conversion_gain` for a model simulated with an FX2 or with `camera_present` False (`argument` names the scope's `sim_camera_stall`, `sim_focal_spread_um` or `sim_camera_supports_high_conversion_gain`). `'not_injectable_on_board'`, its `model_answer`, `refused_stream_starts`, `refused_camera_writes`, `refused_camera_reads`, `camera_usb_bindings` or `classic_running_lumaview_firmware` for a scope whose board or camera cannot show it; `'fault_unknown'`, its `refused_stream_starts`, `refused_camera_writes` or `refused_camera_reads` with `camera_present` False, a camera the scope does not have; `'fault_bound'`, a negative `refused_stream_starts` or a refusal's count below 1; `'not_offered'`, a node or an answer the camera's write does not give. `'wrong_kind'`, a block of `settings` that is not the kind the shipped template holds (`argument` names it). `'gain_range_inverted'`, the auto-gain range in `settings` with its minimum gain above its maximum (`argument` names `protocol.autogain`). `'needs_simulated_firmware'`, the record's `unit_config` for a scope whose motor board is not the simulated field motor firmware: the `fast` simulator tier (chosen, or run where this machine has no MicroPython runtime, which the words then say), a model with no EL-0940 motor board, or the `simulator_firmware` setting `5.0`; `'missing_key'` or `'wrong_kind'`, a `unit_config` without the `Microscope`, `Axis Present` or `IniFiles` the simulator boots it by, or one marking no axis present; `'not_offered'`, a register table its `IniFiles` names that the simulated firmware does not carry (`argument` names the scope's `sim_unit_config` throughout).
+- `ArgumentRefusedError`: `'not_an_installation'`, an `installation_path` that holds no `data/settings.json` template. `'needs_simulated_scope'`, `simulated_scope` without `simulate`: a real scope's file lane writes to a real drive, and only a simulated scope's boards and camera take a fault. `'needs_simulated_camera'`, the record's `camera_stall`, `focal_spread_um` or `camera_supports_high_conversion_gain` for a model simulated with an FX2 or with `camera_present` False (`argument` names the scope's `sim_camera_stall`, `sim_focal_spread_um` or `sim_camera_supports_high_conversion_gain`). `'not_injectable_on_board'`, its `model_answer`, `refused_stream_starts`, `refused_camera_writes`, `refused_camera_reads`, `camera_usb_bindings` or `classic_running_lumaview_firmware` for a scope whose board or camera cannot show it; `'fault_unknown'`, its `refused_stream_starts`, `refused_camera_writes` or `refused_camera_reads` with `camera_present` False, a camera the scope does not have; `'fault_bound'`, a negative `refused_stream_starts` or a refusal's count below 1; `'not_offered'`, a node or an answer the camera's write does not give. `'wrong_kind'`, a block of `settings` that is not the kind the shipped template holds (`argument` names it). `'gain_range_inverted'`, the auto-gain range in `settings` with its minimum gain above its maximum (`argument` names `protocol.autogain`). `'needs_simulated_firmware'`, the record's `unit_config` for a scope whose motor board is not the simulated field motor firmware: the `fast` simulator tier (chosen, or run where this machine has no MicroPython runtime, which the words then say), a model with no EL-0940 motor board, or the `simulator_firmware` setting `5.0`; `'missing_key'` or `'wrong_kind'`, a `unit_config` without the `Microscope`, `Axis Present` or `IniFiles` the simulator boots it by, or one marking no axis present; `'not_offered'`, a register table its `IniFiles` names that the simulated firmware does not carry (`argument` names the scope's `sim_unit_config` throughout).
 - `SettingRefusedError`: `'wrong_kind'` or `'out_of_range'`, a value in `settings` the writer refuses: a dict handed to a session is a write of every key at once, held to the same ranges.
 - `ScopeInUseError`: `'scope_in_use'`, a session with `simulate=False` asked for while another LumaViewPro, REST server or script drives the microscope, or while another real scope in this process is open. Nothing was opened.
-- `CatalogNameRefusedError`: `'model_unknown'`, the scope is to be built as a model the catalog does not list: the stored `microscope` with no motor board reporting a model to stand in its place, or, for a simulated scope, `simulated.model` (`argument` names the stored setting or `simulated`). Nothing it started is left running.
+- `CatalogNameRefusedError`: `'model_unknown'`, the scope is to be built as a model the catalog does not list: the stored `microscope` with no motor board reporting a model to stand in its place, or, for a simulated scope, `simulated_scope.model` (`argument` names the stored setting or `simulated_scope`). Nothing it started is left running.
 - `InstallationFileError`: an installation data file the scope is built from is missing, unreadable, or not the shape its reader needs; `file_path` names it. The installation is at fault, not `settings`. Nothing it started is left running.
 - `DriverNotLiveError`: with `simulate`, a simulated board that never answered as the scope came up. Nothing it started is left running.
 
@@ -1703,6 +1701,18 @@ The host's steady time now, in nanoseconds.
 The clock every steady stamp the scope takes is on, for an
 in-process caller setting its own "now" against them.
 
+<a id="ScopeSession.installation_path"></a>
+### `ScopeSession.installation_path`
+
+```python
+installation_path: Path  # property
+```
+
+Marks: in-process; reads (changes nothing).  
+Raises nothing.
+
+The installation folder this session runs on, the one holding `data/`: its scope's, never a copy.
+
 <a id="ScopeSession.labware_id"></a>
 ### `ScopeSession.labware_id`
 
@@ -1891,7 +1901,7 @@ shut down. A wire client reads it in `status`.
 ### `ScopeSession.load_plugins`
 
 ```python
-def load_plugins(self) -> None
+def load_plugins(self, *, no_engineering: bool = False) -> None
 ```
 
 Marks: in-process.
@@ -1901,10 +1911,12 @@ Load the installed plugins and the built-ins into this session.
 The host's one call to have plugins; a session it is never made on
 has none. Each plugin's `register` is handed this session as its
 ctx. A plugin that does not load is reported and the rest load;
-nothing here raises for a plugin. Under `no_engineering` the
-plugin named `etaluma_engineering` is left out, unreported, as if
-not installed.
+nothing here raises for a plugin.
 Call it once, after `create`.
+
+**Args**
+
+- `no_engineering`: For Etaluma's own builds; a caller leaves it False. True leaves out the installed plugin named `etaluma_engineering`, unreported, as if it were not installed.
 
 **Raises**
 
@@ -1965,7 +1977,7 @@ The protocol comes back with no unsaved changes, its file this one
 
 ```python
 @staticmethod
-def load_user_settings(source_path: FilePath) -> dict
+def load_user_settings(installation_path: FilePath) -> dict
 ```
 
 Marks: in-process.
@@ -1974,7 +1986,7 @@ The user's configuration, as the GUI would configure a scope from it.
 
 For a host with no GUI -- a script, a server -- to pass to
 `create`: `create(ScopeSession.load_user_settings(root),
-source_path=root, simulate=...)`, the settings and the scope from
+installation_path=root, simulate=...)`, the settings and the scope from
 one installation. Reading is its own call rather than a default of
 `create` so a caller that meant to pass settings and forgot is
 refused for the missing argument instead of quietly configured
@@ -1984,11 +1996,11 @@ called first opens no file.
 
 **Args**
 
-- `source_path`: The installation folder whose settings are read: its `current.json` first, else its shipped `settings.json`. Each call prepares them afresh, so the dict is the caller's; a running session's values are its `setting`'s.
+- `installation_path`: The installation folder whose settings are read: its `current.json` first, else its shipped `settings.json`. Each call prepares them afresh, so the dict is the caller's; a running session's values are its `setting`'s.
 
 **Raises**
 
-- `ArgumentRefusedError`: `'not_an_installation'`, `source_path` holds no `settings.json` template, whatever else it holds.
+- `ArgumentRefusedError`: `'not_an_installation'`, `installation_path` holds no `settings.json` template, whatever else it holds.
 - `SettingsFileError`: the user's `current.json` is unusable.
 - `InstallationFileError`: the installation's own `scopes.json`, whose channel vocabulary the settings are checked against, or its `settings.json` template, is missing or unusable.
 
@@ -3519,18 +3531,6 @@ run's files, a build, a still), and with the motor board lost and
 nothing running, when a press would only be refused. A wire client
 reads it in `status`.
 
-<a id="ScopeSession.source_path"></a>
-### `ScopeSession.source_path`
-
-```python
-source_path: Path  # property
-```
-
-Marks: in-process; reads (changes nothing).  
-Raises nothing.
-
-The installation folder this session runs on, the one holding `data/`: its scope's, never a copy.
-
 <a id="ScopeSession.start_go_to_bookmark"></a>
 ### `ScopeSession.start_go_to_bookmark`
 
@@ -3928,23 +3928,23 @@ Returns the step's name after the update.
 
 ```python
 @staticmethod
-def user_settings_file(source_path: FilePath) -> Path
+def user_settings_file(installation_path: FilePath) -> Path
 ```
 
 Marks: in-process.  
 Raises nothing.
 
-The file the installation at `source_path` keeps its user configuration in.
+The file the installation at `installation_path` keeps its user configuration in.
 
 For a host that saves accepted writes, to pass to `create`:
-`create(settings, source_path=root,
+`create(settings, installation_path=root,
 settings_file=ScopeSession.user_settings_file(root))`, as the GUI
 and the REST server do. `load_user_settings` reads this file
 first. Nothing is read or created here.
 
 **Args**
 
-- `source_path`: The installation folder, as `create` and `load_user_settings` take it.
+- `installation_path`: The installation folder, as `create` and `load_user_settings` take it.
 
 <a id="ScopeSession.zstack_slice_count"></a>
 ### `ScopeSession.zstack_slice_count`
@@ -12937,7 +12937,7 @@ Taken by: [`ScopeSession.create`](#ScopeSession.create).
 
 The scope a simulated session is built as, and what it shows from bring-up on.
 
-Handed to `ScopeSession.create(simulate=True, simulated=...)`, which
+Handed to `ScopeSession.create(simulate=True, simulated_scope=...)`, which
 builds the scope from it and arms each fault before bring-up, so what
 bring-up does with a fault is what a caller sees. Each part's default
 is the declared scope with no fault. A fault is refused where the
@@ -15281,7 +15281,7 @@ same fact for a protocol's steps; `argument` is on this type only.
 
 **Fields**
 
-- <a id="CatalogNameRefusedError.argument"></a>`argument`: `str` -- Where the name came from, so the person who gave it can find it: the owner's parameter (`labware_id`, `objective_id`, `model`), or, for a model met at bring-up, the stored setting `microscope` or the `simulated` scope `ScopeSession.create` was handed.
+- <a id="CatalogNameRefusedError.argument"></a>`argument`: `str` -- Where the name came from, so the person who gave it can find it: the owner's parameter (`labware_id`, `objective_id`, `model`), or, for a model met at bring-up, the stored setting `microscope` or the `simulated_scope` `ScopeSession.create` was handed.
 - <a id="CatalogNameRefusedError.offered"></a>`offered`: `tuple[str, ...]` -- The catalog's keys, in the catalog's order.
 
 Reasons `labware_unknown`, `model_unknown`, `objective_not_in_catalog`: cause request, REST 422.

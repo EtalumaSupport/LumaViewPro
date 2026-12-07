@@ -61,7 +61,7 @@ def test_the_hardware_door_refuses_an_installation_with_no_current_json(tmp_path
         "sys.argv = ['door_probe', '--hardware']\n"
         'import pathlib, harness\n'
         'import _lumascope.modules.path_utils as path_utils\n'
-        f'path_utils.get_source_root = lambda source_path=None: pathlib.Path({str(root)!r})\n'
+        f'path_utils.get_source_root = lambda installation_path=None: pathlib.Path({str(root)!r})\n'
         'import _lumascope.modules.scope_session as scope_session\n'
         "scope_session.ScopeSession.create = lambda *a, **k: sys.exit('CREATE REACHED')\n"
         'with harness.hardware_session():\n'

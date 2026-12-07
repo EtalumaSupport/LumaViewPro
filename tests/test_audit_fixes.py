@@ -431,9 +431,9 @@ class TestLvpLock:
         # pin-justified: lock-before-kivy-import ordering within the file
         # is the contract; textual position is the only observable.
         src = pathlib.Path('lumaviewpro.py').read_text(encoding='utf-8')
-        lock_idx = src.find('take_instance_lock(source_path)')
+        lock_idx = src.find('take_instance_lock(installation_path)')
         assert lock_idx >= 0, (
-            'lumaviewpro.py must invoke take_instance_lock(source_path) '
+            'lumaviewpro.py must invoke take_instance_lock(installation_path) '
             'in __main__ block; structural fix for issue #559.'
         )
         first_kivy_import = src.find('from kivy.')
@@ -454,7 +454,7 @@ class TestLvpLock:
 
         src = pathlib.Path('lumaviewpro.py').read_text(encoding='utf-8')
         # Slice the __main__ block lock-check region.
-        start = src.find('take_instance_lock(source_path)')
+        start = src.find('take_instance_lock(installation_path)')
         end = src.find('Kivy configurations', start)
         assert end > start
         region = src[start:end]
@@ -7354,7 +7354,9 @@ class TestHeadlessSettingsResolutionMatchesGui:
         (tmp_path / 'data' / 'current.json').write_text(json.dumps(from_current))
         (tmp_path / 'data' / 'settings.json').write_text(json.dumps(from_settings))
         session = ScopeSession.create(
-            ScopeSession.load_user_settings(str(tmp_path)), source_path=str(tmp_path), simulate=True
+            ScopeSession.load_user_settings(str(tmp_path)),
+            installation_path=str(tmp_path),
+            simulate=True,
         )
         assert session.settings.get('marker') == 'from-current', (
             'the headless fallback must pick current.json (live state) over '

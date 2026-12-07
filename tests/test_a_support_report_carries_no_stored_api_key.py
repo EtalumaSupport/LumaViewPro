@@ -67,7 +67,7 @@ _FILES = {
 @pytest.fixture
 def data(sim_session_on_its_own_installation):
     """The data folder of the session's installation, holding ``_FILES``."""
-    folder = sim_session_on_its_own_installation.scope.source_path / 'data'
+    folder = sim_session_on_its_own_installation.scope.installation_path / 'data'
     for name, (stored, _) in _FILES.items():
         (folder / name).parent.mkdir(parents=True, exist_ok=True)
         (folder / name).write_bytes(stored)
@@ -110,7 +110,7 @@ def test_an_installed_builds_report_names_the_copies_it_does_not_read(
     them as if read; the user's files there (their settings, their plates,
     anything else they keep) are carried.
     """
-    root = session.scope.source_path
+    root = session.scope.installation_path
     bundle = tmp_path / 'bundle'
     (bundle / 'data').mkdir(parents=True)
     copy_installation_files(bundle / 'data')

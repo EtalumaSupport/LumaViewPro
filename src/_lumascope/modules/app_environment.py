@@ -19,7 +19,7 @@ _logger = logging.getLogger('LVP.app_environment')
 class AppEnvironment:
     """Immutable snapshot of application environment determined at startup."""
 
-    source_path: str
+    installation_path: str
     version: str
     build_timestamp: str
     windows_machine: bool
@@ -39,12 +39,12 @@ def init_environment() -> AppEnvironment:
 
     # The data root is path_utils'; an installed build's is seeded by the
     # program's logging start, which runs before this.
-    source_path = str(get_source_root())
+    installation_path = str(get_source_root())
 
     num_cores = os.cpu_count()
 
     return AppEnvironment(
-        source_path=source_path,
+        installation_path=installation_path,
         version=version,
         build_timestamp=build_timestamp,
         windows_machine=windows_machine,

@@ -22,7 +22,7 @@ def test_a_real_scope_swallows_the_refusal_into_null_boards(monkeypatch):
         raise _NoLiveDriverError('camera', DriverFallback('not_detected', ()))
 
     monkeypatch.setattr(_lumascope.camera_registry, 'create', no_camera)
-    instance = construct_scope(source_path=installation_of_its_own(), warn_pre_release=False)
+    instance = construct_scope(installation_path=installation_of_its_own(), warn_pre_release=False)
     try:
         assert instance._motion_driver is not None
     finally:

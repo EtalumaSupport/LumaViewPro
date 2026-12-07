@@ -298,7 +298,7 @@ class TestOnlyALoadedPluginIsHandedTheFolder:
         with patch(
             'importlib.metadata.entry_points', return_value=[_EntryPoint(m) for m in modules]
         ):
-            host.plugins.load(host, '4.0.0')
+            host.plugins.load(host, '4.0.0', no_engineering=False)
         return host
 
     def test_an_unloaded_plugins_processor_is_not_run(self, tmp_path):
@@ -431,7 +431,7 @@ class TestOneEngineeringMode:
 
 class TestNoEngineering:
     def test_the_engineering_plugin_is_left_out_as_if_not_installed(self, tmp_path):
-        """A host started with no_engineering never imports the engineering
+        """A host that loads its plugins with no_engineering never imports the engineering
         plugin: no version check, no register, no report, nothing in health;
         another installed plugin still loads."""
         imported = []
@@ -449,13 +449,12 @@ class TestNoEngineering:
         session = ScopeSession.create(
             complete_settings(live_folder=str(live)),
             simulate=True,
-            no_engineering=True,
             outcome_listener=heard.append,
         )
         try:
             entry_points = [_Imported(engineering), _Imported(other)]
             with patch('importlib.metadata.entry_points', return_value=entry_points):
-                session.load_plugins()
+                session.load_plugins(no_engineering=True)
             health = session.plugin_health
             named = [s.name for ns in health.namespaces for s in ns.loaded]
             named += [p.name for p in session.plugins.not_loaded()]
@@ -473,7 +472,7 @@ def test_a_session_loads_its_plugins_once(tmp_path):
     from _lumascope.modules.exceptions import AlreadyStartedError, RefusalCause
 
     plugin = _plugin('once')
-    session = ScopeSession.create(complete_settings(), simulate=True, no_engineering=True)
+    session = ScopeSession.create(complete_settings(), simulate=True)
     try:
         _load(session, plugin)
         with pytest.raises(AlreadyStartedError) as refused:
@@ -496,14 +495,14 @@ def test_the_registry_itself_refuses_a_second_load(tmp_path):
     from _lumascope.modules.exceptions import AlreadyStartedError
 
     plugin = _plugin('once')
-    session = ScopeSession.create(complete_settings(), simulate=True, no_engineering=True)
+    session = ScopeSession.create(complete_settings(), simulate=True)
     try:
         _load(session, plugin)
         with (
             patch('importlib.metadata.entry_points', return_value=[_EntryPoint(plugin)]),
             pytest.raises(AlreadyStartedError) as refused,
         ):
-            session.plugins.load(session, '4.0.0')
+            session.plugins.load(session, '4.0.0', no_engineering=False)
         not_loaded = session.plugin_health.not_loaded
     finally:
         session.shutdown()

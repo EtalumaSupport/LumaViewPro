@@ -593,8 +593,8 @@ class Lumascope:
         logger.info(f'[SCOPE API ] Camera timing record {path} checked')
         return record
 
-    def _read_catalogs(self, source_path: 'str | os.PathLike') -> dict:
-        """Read the installation's files once, from ``source_path``; return the motor defaults.
+    def _read_catalogs(self, installation_path: 'str | os.PathLike') -> dict:
+        """Read the installation's files once, from ``installation_path``; return the motor defaults.
 
         The scope is the one owner of the labware, objective, model and
         tiling catalogs. Its runtime state, protocol construction, the session,
@@ -611,18 +611,22 @@ class Lumascope:
         """
         from _lumascope.modules import labware_loader, channel_record, objectives_loader
 
-        self.source_path = pathlib.Path(source_path)
-        self.wellplate_loader = labware_loader.WellPlateLoader(source_path=source_path)
-        self.objective_helper = objectives_loader.ObjectiveLoader(source_path=source_path)
+        self.installation_path = pathlib.Path(installation_path)
+        self.wellplate_loader = labware_loader.WellPlateLoader(installation_path=installation_path)
+        self.objective_helper = objectives_loader.ObjectiveLoader(
+            installation_path=installation_path
+        )
         # Kept so a refusal of one of its rows names the file it came from.
-        self._scope_models_path = resolve_data_file('scopes.json', source_path=source_path)
+        self._scope_models_path = resolve_data_file(
+            'scopes.json', installation_path=installation_path
+        )
         self._scope_models = channel_record.load_scope_models(self._scope_models_path)
         # The release's channel vocabulary is process-wide, not this folder's,
         # but the identity resolved after the lanes start needs it: asked
         # here, a broken one refuses before anything is started.
         channel_record.release_catalog()
         motorconfig_defaults = read_motor_defaults(
-            resolve_data_file('motorconfig_defaults.json', source_path=source_path)
+            resolve_data_file('motorconfig_defaults.json', installation_path=installation_path)
         )
         # What every setting is: the shipped template, which the Session's
         # settings writer checks a path and a value's kind against. Read
@@ -631,7 +635,7 @@ class Lumascope:
         from _lumascope.modules.settings_init import load_template
 
         self._settings_template = load_template(
-            logger, str(resolve_data_file('settings.json', source_path=source_path))
+            logger, str(resolve_data_file('settings.json', installation_path=installation_path))
         )
         # The grids ProtocolsAPI.tiling_config answers and every protocol lays
         # its tiles out against. A tiling.json edited while the program runs
@@ -640,7 +644,9 @@ class Lumascope:
         from _lumascope.modules.tiling_config import TilingGrids
 
         self._tiling_grids = TilingGrids(
-            tiling_configs_file_loc=resolve_data_file('tiling.json', source_path=source_path)
+            tiling_configs_file_loc=resolve_data_file(
+                'tiling.json', installation_path=installation_path
+            )
         )
         return motorconfig_defaults
 
@@ -661,7 +667,7 @@ class Lumascope:
             ScopeInUseError: another process, or another real scope in this
                 one, holds the lock.
         """
-        self._instance_lock = None if simulated else take_scope_lock(self.source_path)
+        self._instance_lock = None if simulated else take_scope_lock(self.installation_path)
         # One disconnect() at a time. Re-entrant: the exit hook holds it
         # while it calls disconnect().
         self._disconnect_lock = threading.RLock()
@@ -920,7 +926,7 @@ class Lumascope:
         configured_model: str | None = None,
         sim_tier: str = 'fast',
         *,
-        source_path: 'str | os.PathLike | None' = None,
+        installation_path: 'str | os.PathLike | None' = None,
         sim_camera_stall: 'SimulatedStall | None' = None,
         sim_focal_spread_um: float = 0.0,
         sim_camera_present: bool = True,
@@ -941,7 +947,7 @@ class Lumascope:
         Args:
             _composition: ``COMPOSED_BY_CREATE``, which only
                 ``ScopeSession.create`` holds; a scope is made nowhere else.
-            source_path: The installation folder this scope is started
+            installation_path: The installation folder this scope is started
                 on -- the folder holding ``data/``. The scope reads the labware and
                 objective catalogs from it once, here, and everything
                 that asks about plates or objectives reads those copies.
@@ -1140,7 +1146,7 @@ class Lumascope:
         # installation file stops the bring-up with nothing to tear down.
         # The motor defaults are read on every model: the motor probe below
         # runs on every model, and a board it finds takes them.
-        motorconfig_defaults = self._read_catalogs(get_source_root(source_path))
+        motorconfig_defaults = self._read_catalogs(get_source_root(installation_path))
         from _lumascope.modules.channel_record import entry_expects_motion, model_axes
 
         # Decided here, before anything is started, for the same reason: a
@@ -1155,7 +1161,7 @@ class Lumascope:
             selected_model = configured_model if board_names_its_model else model
             # The refusal names where the model came from: the simulated
             # scope asked for, else the stored setting (or the template's).
-            source = 'simulated' if sim_model else 'microscope'
+            source = 'simulated_scope' if sim_model else 'microscope'
             sim_axes = model_axes(self._scope_models, model, argument=source)
             sim_led_board, sim_motor_board = self._simulated_boards(model, sim_axes)
             if sim_led_board == LedBoardFamily.FX2 or not sim_camera_present:

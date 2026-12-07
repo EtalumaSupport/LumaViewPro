@@ -145,7 +145,7 @@ class TestTheRead:
         assert 'start the sweep' in str(refused.value)
 
     def test_an_axis_the_scope_has_no_motor_for_is_refused_not_answered_zero(self, tmp_path):
-        z_only = _session(tmp_path, simulated=SimulatedScope(model='LS820'))
+        z_only = _session(tmp_path, simulated_scope=SimulatedScope(model='LS820'))
         try:
             motion = z_only.scope.motion
             assert 'X' not in z_only.scope.capabilities.axes

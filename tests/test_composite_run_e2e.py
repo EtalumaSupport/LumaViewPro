@@ -88,7 +88,7 @@ def headless_settings(
 
 
 @contextlib.contextmanager
-def open_composite_session(settings, source_path='.', engineering_mode=False):
+def open_composite_session(settings, installation_path='.', engineering_mode=False):
     """A headless session on simulated hardware, ready to run a composite.
 
     Yields ``(session, runner)`` with the executors started and the scope
@@ -96,7 +96,7 @@ def open_composite_session(settings, source_path='.', engineering_mode=False):
     build their own settings and open the session through this, so there
     is exactly one description of what a ready headless scope is.
 
-    ``source_path`` is the installation root the session resolves its data
+    ``installation_path`` is the installation root the session resolves its data
     files against, and ``engineering_mode`` the mode the session records
     itself as built in; both default to what ``create`` defaults
     to, so a caller with no opinion is unaffected. A caller that HAS one
@@ -106,7 +106,10 @@ def open_composite_session(settings, source_path='.', engineering_mode=False):
     from _lumascope.modules.scope_session import ScopeSession
 
     session = ScopeSession.create(
-        settings, source_path=source_path, engineering_mode=engineering_mode, simulate=True
+        settings,
+        installation_path=installation_path,
+        engineering_mode=engineering_mode,
+        simulate=True,
     )
 
     scope = session.scope
@@ -500,7 +503,7 @@ class TestTheMergeReadsTheSessionsOwnDataRoot:
         )
 
         settings = headless_settings(tmp_path)
-        with open_composite_session(settings, source_path=str(tmp_path)) as (session, runner):
+        with open_composite_session(settings, installation_path=str(tmp_path)) as (session, runner):
             runner.run_composite(parent_dir=str(tmp_path))
             grids = session.scope.protocols.tiling_grids()
 

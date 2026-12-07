@@ -28,7 +28,9 @@ def test_the_session_answers_from_the_folder_its_scope_was_started_on(tmp_path):
     tiling['metadata']['default'] = '2x2'
     tiling_file.write_text(json.dumps(tiling))
 
-    session = ScopeSession.create(complete_settings(), source_path=str(tmp_path), simulate=True)
+    session = ScopeSession.create(
+        complete_settings(), installation_path=str(tmp_path), simulate=True
+    )
     try:
         config = session.tiling_config
     finally:

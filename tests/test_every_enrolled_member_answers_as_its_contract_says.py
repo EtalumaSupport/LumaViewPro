@@ -978,7 +978,7 @@ def _fault_rows() -> list[Fault]:
             lambda s: None,
             lambda s: _create(
                 complete_settings(),
-                source_path=_broken_installation('objectives.json', '{"not": "objectives"}'),
+                installation_path=_broken_installation('objectives.json', '{"not": "objectives"}'),
             ),
             InstallationFileError,
             None,
@@ -989,7 +989,7 @@ def _fault_rows() -> list[Fault]:
             'LS850',
             lambda s: None,
             lambda s: _create(
-                complete_settings(), source_path=_broken_installation('labware.json', '[]')
+                complete_settings(), installation_path=_broken_installation('labware.json', '[]')
             ),
             InstallationFileError,
             None,

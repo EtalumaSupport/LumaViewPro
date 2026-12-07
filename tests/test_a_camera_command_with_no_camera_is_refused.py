@@ -111,7 +111,7 @@ DIAGNOSTIC_RUNNERS = {
 def _camera_less(make_session, model: str, **kwargs):
     """A session on ``model`` whose camera was not on the bus at bring-up:
     on an FX2 model the FX2, and so its LED board with it."""
-    session = make_session(model, simulated=SimulatedScope(camera_present=False), **kwargs)
+    session = make_session(model, simulated_scope=SimulatedScope(camera_present=False), **kwargs)
     assert not session.scope.camera_connected
     return session
 

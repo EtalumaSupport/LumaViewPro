@@ -2,7 +2,7 @@
 """A support report collects from the folders of the session that made it.
 
 The captures come from the session's live folder, the data folder from the
-session's installation (``scope.source_path``). When the live folder is not
+session's installation (``scope.installation_path``). When the live folder is not
 there (an unplugged drive, a deleted folder), each section that reads it
 names the folder and why, and collects nothing in its place: the report
 once re-read ``current.json`` from the process's installation and, failing
@@ -106,7 +106,7 @@ def test_the_data_folder_is_the_sessions_installations_without_its_icons(
     sim_session_on_its_own_installation, tmp_path, monkeypatch
 ):
     session = sim_session_on_its_own_installation
-    data = session.scope.source_path / 'data'
+    data = session.scope.installation_path / 'data'
     (data / 'this_installation.txt').write_text('mine\n')
     (data / 'icons').mkdir()
     (data / 'icons' / 'button.png').write_bytes(b'\x89PNG')
@@ -129,7 +129,7 @@ def test_the_report_carries_the_settings_the_session_runs_on(tmp_path, monkeypat
     settings = complete_settings(
         live_folder=str(live), plugins={'x': {'api_key': 's3cr3t', 'marker': 'live'}}
     )
-    session = ScopeSession.create(settings, simulate=True, source_path=str(root))
+    session = ScopeSession.create(settings, simulate=True, installation_path=str(root))
     try:
         report = _logs_zip(session, tmp_path, monkeypatch)
     finally:

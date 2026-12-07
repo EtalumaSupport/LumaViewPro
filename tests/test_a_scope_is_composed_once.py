@@ -22,7 +22,7 @@ from tests.settings_fixtures import complete_settings
 
 @pytest.fixture
 def session():
-    s = ScopeSession.create(complete_settings(), simulate=True, no_engineering=True)
+    s = ScopeSession.create(complete_settings(), simulate=True)
     yield s
     s.shutdown()
 

@@ -18,7 +18,7 @@ at 100 mA, 100 ms and 10 dB about 75. A dark fluorescence frame is the
 specimen, not a fault; raise the current, the exposure or the gain to see it.
 
 The simulator's surface -- `SimulationAPI` (`scope.simulation`),
-`SimulatedScope` (the `simulated=` of `create`) and every type only those two
+`SimulatedScope` (the `simulated_scope=` of `create`) and every type only those two
 take, hold or return -- is outside what `4.0.0` freezes: it may change in any
 4.x release ([the hub](../api-guide.md)). It carries no version of its own: it
 ships with the release.
@@ -154,7 +154,7 @@ scope.camera.set_gain_db(2.0)               # not_connected, until a restart
 ```
 
 ```python model=LS720
-# A Classic's TMCM-6110: the simulated LS720, simulated=SimulatedScope(model='LS720').
+# A Classic's TMCM-6110: the simulated LS720, simulated_scope=SimulatedScope(model='LS720').
 scope.simulation.interlock(lid_open=True)
 print(scope.motion.read_interlocks())
 ```
@@ -168,7 +168,7 @@ scope.motion.move_xy(x_um=1000.0)           # lid_open_before_motion
 `create` also arms a fault before bring-up, so what bring-up does with it is
 what a test sees. The simulated scope is one record,
 [`SimulatedScope`](../api-reference.md#SimulatedScope), passed as
-`create(settings, simulate=True, simulated=SimulatedScope(model='LS850T'))`.
+`create(settings, simulate=True, simulated_scope=SimulatedScope(model='LS850T'))`.
 Its fields, each with its reference entry:
 
 - `model` builds the scope as another model than the settings declare. A

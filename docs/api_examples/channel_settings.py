@@ -43,7 +43,7 @@ def main():
     # No settings_file is passed, so these writes are not saved to the
     # user's configuration.
     session = ScopeSession.create(
-        ScopeSession.load_user_settings('.'), source_path='.', simulate=True
+        ScopeSession.load_user_settings('.'), installation_path='.', simulate=True
     )
     try:
         session.run_startup_motion()

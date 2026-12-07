@@ -82,7 +82,7 @@ if __name__ == '__main__':
     from _lumascope.modules.app_environment import init_environment
 
     _env = init_environment()
-    source_path = _env.source_path
+    installation_path = _env.installation_path
     version = _env.version
     windows_machine = _env.windows_machine
     num_cores = _env.num_cores
@@ -115,7 +115,7 @@ if __name__ == '__main__':
     # as a deliberate stop and shows nothing for.
     from _lumascope.modules.settings_init import load_lvp_settings
 
-    settings = load_lvp_settings(logger, source_path)
+    settings = load_lvp_settings(logger, installation_path)
 
     import _lumascope.modules.app_context as app_context
     import _lumascope.modules.common_utils as common_utils
@@ -140,7 +140,7 @@ if __name__ == '__main__':
     # loser reached sys.exit, producing duplicate visible Kivy
     # windows on double-launch. Run the check now while only
     # tkinter is alive (used above for the Python-version dialog).
-    _lvp_lock_singleton = lvp_lock.take_instance_lock(source_path)
+    _lvp_lock_singleton = lvp_lock.take_instance_lock(installation_path)
     if _lvp_lock_singleton is None:
         _msg = 'Another instance of LVP may already be running. Exiting.'
         logger.error(f'[LVP Lock ] {_msg}')
@@ -874,14 +874,13 @@ class LumaViewProApp(TooltipMixin, App):
         def _compose(from_settings: dict) -> ScopeSession:
             return ScopeSession.create(
                 settings=from_settings,
-                source_path=source_path,
+                installation_path=installation_path,
                 simulate=simulate_mode,
                 warn_pre_release=False,
                 engineering_mode=engineering_mode,
-                no_engineering=no_engineering,
-                simulated=simulated_scope,
+                simulated_scope=simulated_scope,
                 outcome_listener=notification_popup_bridge,
-                settings_file=ScopeSession.user_settings_file(source_path),
+                settings_file=ScopeSession.user_settings_file(installation_path),
                 on_progress=on_progress,
                 drawing_gpu=self._drawing_gpu,
             )
@@ -907,7 +906,7 @@ class LumaViewProApp(TooltipMixin, App):
         ) as unusable:
             # The template, with the session marked provisional, so every
             # save raises until the user resolves it.
-            return _compose(fall_back_to_template(logger, source_path, str(unusable)))
+            return _compose(fall_back_to_template(logger, installation_path, str(unusable)))
 
     def _show_bring_up_step(self, percent: float, step: str | None) -> None:
         """Show bring-up's step on the bring-up view, and in the close's popup while a close waits on it."""
@@ -993,7 +992,7 @@ class LumaViewProApp(TooltipMixin, App):
             session,
             lumaview=lumaview,
             version=version,
-            source_path=source_path,
+            installation_path=installation_path,
             stage=stage,
             cell_count_content=cell_count_content,
             graphing_controls=graphing_controls,
@@ -1030,7 +1029,7 @@ class LumaViewProApp(TooltipMixin, App):
         # The session's plugins: the installed ones (the engineering plugin,
         # dev/bench-only; customer installs find nothing in the group), then
         # the built-ins. Each is handed the session.
-        ctx.session.load_plugins()
+        ctx.session.load_plugins(no_engineering=no_engineering)
 
         # The Kivy event loop's one exception handler: what no call caught.
         # A plugin exception must not take down the host: plugins are

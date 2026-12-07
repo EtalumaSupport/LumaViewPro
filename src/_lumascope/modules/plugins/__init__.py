@@ -63,7 +63,7 @@ ENTRY_POINT_GROUP = 'lvp.plugins'
 # fail mid-use. A host change the plugin must follow raises the value
 # here, in the same commit, to the plugin version that follows it.
 MINIMUM_PLUGIN_VERSIONS = {
-    'etaluma_engineering': '1.0.253',
+    'etaluma_engineering': '1.0.254',
 }
 
 # Etaluma's bench tool. Once installed it cannot be disabled any other way,
@@ -79,7 +79,7 @@ ENGINEERING_PLUGIN = 'etaluma_engineering'
 # reads it at its own entry through session.plugin_api_level and refuses
 # below what it needs; a host older than the level has no such member,
 # which the plugin reads as 0.
-PLUGIN_API_LEVEL = 262
+PLUGIN_API_LEVEL = 263
 
 
 class UIMountPoint(enum.StrEnum):
@@ -747,7 +747,7 @@ class PluginRegistry:
         """Return per-namespace health snapshots for tech-support reports."""
         return tuple(ns.health() for ns in self._namespaces())
 
-    def load(self, host: Any, host_version: str) -> None:
+    def load(self, host: Any, host_version: str, *, no_engineering: bool) -> None:
         """Discover the installed plugins, then the built-ins, and register each.
 
         Entry points (group 'lvp.plugins') go first and the built-ins after
@@ -755,15 +755,16 @@ class PluginRegistry:
         the built-in is the one reported as not loaded. Each plugin's
         register(host) is wrapped; a plugin that does not load, for any
         reason, is recorded and the rest still load; every one recorded is
-        reported together, once, when discovery ends. With the
-        host's ``no_engineering``, the engineering plugin is left out
-        before it is imported: not checked, not registered, not reported.
+        reported together, once, when discovery ends.
 
         Args:
             host: The session hosting the plugins, handed to each plugin as
                 its ctx.
             host_version: This LumaViewPro's version, checked against each
                 plugin's requires_lvp_version.
+            no_engineering: The host's word that the engineering plugin is
+                left out before it is imported: not checked, not
+                registered, not reported.
 
         Raises:
             AlreadyStartedError: ``'plugins_loaded'``, this registry already
@@ -787,8 +788,8 @@ class PluginRegistry:
         try:
             for ep in discovered:
                 ep_name = getattr(ep, 'name', '<unknown>')
-                if ep_name == ENGINEERING_PLUGIN and host.no_engineering:
-                    logger.info(f'[Plugins ] {ep_name} left out: the host has no_engineering')
+                if ep_name == ENGINEERING_PLUGIN and no_engineering:
+                    logger.info(f'[Plugins ] {ep_name} left out: the host passed no_engineering')
                     continue
                 try:
                     module = ep.load()

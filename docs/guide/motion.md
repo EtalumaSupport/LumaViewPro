@@ -186,7 +186,7 @@ none, or whose slot now holds another objective, is refused by a run until its
 question is answered (`point_steps_at_turret_slot`).
 
 ```python model=LS850T
-# A scope with a turret: the simulated LS850T, simulated=SimulatedScope(model='LS850T').
+# A scope with a turret: the simulated LS850T, simulated_scope=SimulatedScope(model='LS850T').
 session.assign_turret_objective(2, '10x Oly')
 scope.motion.move_turret(2)
 print(scope.motion.turret_status)

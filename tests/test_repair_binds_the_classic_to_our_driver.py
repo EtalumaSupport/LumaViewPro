@@ -54,7 +54,7 @@ def refused_session():
     session = ScopeSession.create(
         complete_settings(microscope='LS620'),
         simulate=True,
-        simulated=SimulatedScope(
+        simulated_scope=SimulatedScope(
             camera_usb_bindings=(SimulatedUsbBinding(FX2_FIRMWARE, 'libusbK', None),)
         ),
         warn_pre_release=False,
@@ -168,7 +168,7 @@ def test_no_classic_plugged_in_is_refused_as_not_plugged_in(on_installed_windows
     session = ScopeSession.create(
         complete_settings(microscope='LS620'),
         simulate=True,
-        simulated=SimulatedScope(camera_present=False),
+        simulated_scope=SimulatedScope(camera_present=False),
         warn_pre_release=False,
     )
     runs = []

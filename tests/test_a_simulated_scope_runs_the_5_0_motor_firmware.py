@@ -80,7 +80,7 @@ def test_a_units_motorconfig_is_refused_on_a_5_0_board(tmp_path):
                 simulator_tier='firmware', simulator_firmware='5.0', live_folder=str(tmp_path)
             ),
             simulate=True,
-            simulated=SimulatedScope(unit_config=unit_config('Z')),
+            simulated_scope=SimulatedScope(unit_config=unit_config('Z')),
             warn_pre_release=False,
         )
     assert (refused.value.reason, refused.value.argument) == (

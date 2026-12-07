@@ -137,7 +137,7 @@ def test_a_session_naming_no_file_writes_none_not_even_the_one_it_was_read_from(
     settings = ScopeSession.load_user_settings(str(tmp_path))
     # The shipped template's firmware tier costs seconds and is not the claim.
     settings['simulator_tier'] = 'fast'
-    session = ScopeSession.create(settings, source_path=str(tmp_path), simulate=True)
+    session = ScopeSession.create(settings, installation_path=str(tmp_path), simulate=True)
 
     _change_the_frame_rate(session)
     session.shutdown()
@@ -157,7 +157,7 @@ def test_the_named_user_settings_file_is_the_one_the_next_launch_reads(tmp_path,
     settings['simulator_tier'] = 'fast'
     session = ScopeSession.create(
         settings,
-        source_path=str(tmp_path),
+        installation_path=str(tmp_path),
         simulate=True,
         settings_file=ScopeSession.user_settings_file(str(tmp_path)),
     )

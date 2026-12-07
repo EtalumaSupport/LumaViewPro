@@ -11,7 +11,7 @@ import dataclasses
 from _lumascope.modules.objectives_loader import Objective, ObjectiveLoader
 from tests.installation_fixtures import SHIPPED_DATA
 
-SHIPPED_OBJECTIVES = ObjectiveLoader(source_path=SHIPPED_DATA.parent).objectives
+SHIPPED_OBJECTIVES = ObjectiveLoader(installation_path=SHIPPED_DATA.parent).objectives
 
 
 def objective(objective_id: str = '10x Oly', **fields) -> Objective:

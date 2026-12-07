@@ -61,7 +61,7 @@ def _create(
         complete_settings(microscope=microscope, BF={**_BF, **(bf or {})}),
         simulate=True,
         warn_pre_release=False,
-        simulated=SimulatedScope(
+        simulated_scope=SimulatedScope(
             refused_camera_writes=refusals,
             refused_camera_reads=read_failures,
             refused_stream_starts=refused_stream_starts,

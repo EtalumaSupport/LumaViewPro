@@ -361,11 +361,11 @@ def _install_shipped_lock_recorder():
     real_take = lumascope_module.take_scope_lock
 
     @functools.wraps(real_take)
-    def recorded_take(source_path):
-        port = get_lvp_lock_port(source_path)
+    def recorded_take(installation_path):
+        port = get_lvp_lock_port(installation_path)
         if port in held_here:
             _shipped_lock_takes.append(port)
-        return real_take(source_path)
+        return real_take(installation_path)
 
     lumascope_module.take_scope_lock = recorded_take
 
@@ -1008,7 +1008,7 @@ def no_hardware_scope(no_hardware):
     """
     from tests.settings_fixtures import installation_of_its_own
 
-    instance = construct_scope(source_path=installation_of_its_own(), warn_pre_release=False)
+    instance = construct_scope(installation_path=installation_of_its_own(), warn_pre_release=False)
     try:
         yield instance
     finally:
@@ -1532,7 +1532,7 @@ def sim_session_on_its_own_installation(tmp_path):
     live = tmp_path / 'live'
     live.mkdir()
     session = ScopeSession.create(
-        complete_settings(live_folder=str(live)), simulate=True, source_path=str(root)
+        complete_settings(live_folder=str(live)), simulate=True, installation_path=str(root)
     )
     yield session
     session.shutdown()

@@ -361,7 +361,7 @@ def _session_on_this_scope(serial_filter: str | None):
         sys.exit(2)
     session = ScopeSession.create(
         ScopeSession.load_user_settings(str(root)),
-        source_path=str(root),
+        installation_path=str(root),
         warn_pre_release=False,
     )
     try:

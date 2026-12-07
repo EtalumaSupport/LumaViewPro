@@ -199,7 +199,7 @@ from tests.settings_fixtures import complete_settings
 stand_in_null_boards()
 
 with tempfile.TemporaryDirectory() as folder:
-    session = ScopeSession.create(complete_settings(live_folder=folder), source_path=sys.argv[1])
+    session = ScopeSession.create(complete_settings(live_folder=folder), installation_path=sys.argv[1])
     try:
         if not session.scope.camera_connected:
             print(json.dumps({'sdk': True, 'connected': False})); sys.exit(0)
