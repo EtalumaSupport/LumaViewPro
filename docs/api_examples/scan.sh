@@ -47,6 +47,10 @@ FILES=$(call -H 'Prefer: wait=60' $API/jobs/$JOB | jq -r "$COMPLETED | .files.id
 call -H 'Prefer: wait=60' $API/jobs/$FILES | jq -c "$COMPLETED"   # 200: "result" the RunFiles, once the images are on disk
 
 # The run's folder, by its name under the live folder, and its first image.
+# An image's name is the run's to choose (on a scope with a turret it
+# carries the objective), so it is read from the listing, never built.
 RUN_DIR=$(call $API/jobs/$JOB | jq -r .progress.run_dir.name)   # 200
-call "$API/live_folder_listing?name=$RUN_DIR"            # 200: the images, the protocol, the record
-curl --fail -sS -o first.tiff "$API/files/$RUN_DIR/custom0000_BF_0000.tiff"   # 200
+LISTING=$(call "$API/live_folder_listing?name=$RUN_DIR")   # 200: the images, the protocol, the record
+printf '%s\n' "$LISTING"
+FIRST=$(printf '%s\n' "$LISTING" | jq -r '[.[] | select(.name | endswith(".tiff"))][0].name')
+curl --fail -sS -o first.tiff "$API/files/$FIRST"   # 200

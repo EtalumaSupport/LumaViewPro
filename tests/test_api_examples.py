@@ -368,6 +368,15 @@ def test_scan_over_rest_completes_and_keeps_its_images(served):
     )
 
 
+@pytest.mark.parametrize('microscope', ['LS850T'])
+def test_scan_over_rest_on_a_turret_scope_downloads_the_image_its_run_named(served, microscope):
+    """On a turret scope a run's image names carry the objective; the twin takes the name from the run's listing, not by hand."""
+    client, folder = served('scan')
+    [job] = _jobs_of(client, 'start_single_scan')
+    assert job['result']['status'] == 'completed', job
+    assert (folder / 'first.tiff').is_file()
+
+
 def _slice_steps_um(paths):
     from _lumascope.modules.image_utils import read_file_record
 

@@ -52,11 +52,17 @@ run_dir = job.progress.run_dir.name;
 fprintf('Ended: %s (%s) -- %s\n', outcome.status, outcome.reason, outcome.message);
 fprintf('Captured %d of %d\n', outcome.captures.captured, outcome.captures.asked);
 fprintf('Images written: %d, in %s\n', files.result.written, run_dir);
+% An image's name is the run's to choose (on a scope with a turret it
+% carries the objective), so it is read from the listing, never built.
 listing = call('GET', ['/live_folder_listing?name=' run_dir]);
+first = '';
 for k = 1:numel(listing)
     fprintf('  %s\n', listing(k).name);
+    if isempty(first) && endsWith(listing(k).name, '.tiff')
+        first = listing(k).name;
+    end
 end
-download(['/files/' run_dir '/custom0000_BF_0000.tiff'], 'first.tiff');
+download(['/files/' first], 'first.tiff');
 
 
 function answer = call(method, path, body, varargin)
