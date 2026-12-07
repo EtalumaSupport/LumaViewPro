@@ -40,6 +40,9 @@ _serial_log = logging.getLogger('LVP.serial')
 class SimulatedLEDBoard:
     # Whether the diagnostic door may send it text commands.
     takes_text_commands: ClassVar[bool] = True
+    # What the board is when it is another driver's (`LEDBoard`'s member,
+    # which the registry reads): the simulated board is always this driver's.
+    another_drivers_board: ClassVar[None] = None
     TIMING_INSTANT: ClassVar[dict] = {'delay': 0.0}  # Zero delay -- for unit tests only
     TIMING_FAST: ClassVar[dict] = {'delay': 0.001}  # 1ms minimum -- nothing returns instantly
     TIMING_REALISTIC: ClassVar[dict] = {

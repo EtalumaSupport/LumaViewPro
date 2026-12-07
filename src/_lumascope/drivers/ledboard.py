@@ -49,6 +49,8 @@ _serial_log = logging.getLogger('LVP.serial')
 
 @led_registry.register('rp2040', priority=100)
 class LEDBoard(SerialBoard):
+    _board_word = 'an LED board'
+
     # ----------------------------------------------------------
     # Initialize connection through microcontroller
     # ----------------------------------------------------------

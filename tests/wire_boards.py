@@ -30,7 +30,7 @@ from serial.serialutil import SerialException
 from _lumascope.drivers.el0940_motorboard import El0940MotorBoard
 from _lumascope.drivers.ledboard import LEDBoard
 from _lumascope.drivers.motorboard import MotorBoard
-from _lumascope.drivers.registry import motor_registry
+from _lumascope.drivers.registry import led_registry, motor_registry
 from _lumascope.drivers.sim_wire.backend import (
     LED_DEVICE,
     MOTOR_DEVICE,
@@ -164,3 +164,31 @@ def led_on_the_wire(model: str = 'LS850T', **spec):
     board = LEDBoard(backend=backend)
     _TEARDOWNS.append(board.disconnect)
     return board, backend.led_board
+
+
+def led_by_auto_on_the_wire(spec: LedBoardSpec):
+    """(the driver the registry's auto path chose, its fallback, the backend)
+    for a host whose LED port holds *spec*'s board.
+
+    The backend holds every port a driver opened (``opened``, oldest first),
+    each with what was ``written`` to it.
+    """
+    backend = _WatchedBackend(None, led=spec)
+    driver, fallback = led_registry.create_with_fallback('auto', backend=backend)
+    _TEARDOWNS.append(driver.disconnect)
+    return driver, fallback, backend
+
+
+def field_led_driver_over(board):
+    """(LEDBoard, its backend) for an LED port holding *board*, an
+    `EmulatedBoard` on any firmware: the field driver alone, with no
+    registry choosing after it.
+
+    The backend holds every port the driver opened (``opened``), each with
+    what was ``written`` to it.
+    """
+    backend = _WatchedBackend(None)
+    backend.led_board = board
+    driver = LEDBoard(backend=backend)
+    _TEARDOWNS.append(driver.disconnect)
+    return driver, backend
