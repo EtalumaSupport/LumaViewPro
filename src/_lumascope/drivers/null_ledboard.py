@@ -93,6 +93,10 @@ class NullLEDBoard:
         guard runs."""
         return 0
 
+    def max_total_ma(self) -> int | None:
+        """No board, so no limit across its channels."""
+        return None
+
     def commanded_ma(self, mA: float) -> float:
         """No board, so nothing is commanded. Unreached for the same reason
         as ``max_ma``."""

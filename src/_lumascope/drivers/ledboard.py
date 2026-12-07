@@ -252,6 +252,10 @@ class LEDBoard(SerialBoard):
     def max_ma(self) -> int:
         return self._MAX_MA
 
+    def max_total_ma(self) -> int | None:
+        # The field firmware limits each channel and nothing across them.
+        return None
+
     def commanded_ma(self, mA: float) -> float:
         return firmware_commanded_ma(mA)
 

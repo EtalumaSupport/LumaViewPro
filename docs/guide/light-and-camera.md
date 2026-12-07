@@ -31,7 +31,10 @@ answers the current commanded ([Intent and what was delivered](concepts.md#inten
 below one of the board's steps is raised to one step, and one above the board's
 ceiling, `scope.capabilities.max_led_ma`, is lit at the ceiling and reported
 (`'value_clamped'`). One below zero is refused
-(`'out_of_range'`). A channel this scope lacks, or one with no LED
+(`'out_of_range'`). A board that limits the current across all its channels
+states it in `scope.capabilities.max_led_total_ma` (None for a board with no
+such limit), and a light that would take the currents lit past it is refused
+`'led_total_exceeded'` with nothing written. A channel this scope lacks, or one with no LED
 (`Lumi`), is refused `'not_on_this_scope'`. One the release does not know is
 refused `'channel_unknown'`. A write the LED board does not answer raises
 `BoardNoReplyError`, and the LED then reads `LedState.UNKNOWN` until it is

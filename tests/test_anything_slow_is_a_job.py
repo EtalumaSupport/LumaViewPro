@@ -640,33 +640,43 @@ def test_a_still_job_stopped_while_it_runs_is_accepted_and_ends_as_it_would_have
 
 
 def test_a_stop_the_scope_refuses_is_the_stops_answer(tmp_path, monkeypatch):
-    """A home on the EL-0940, whose board takes no stop while it homes."""
+    """A home on the EL-0940, whose board takes no stop while it homes.
+
+    The firmware tier, for the real ``MotorBoard``'s answer that it cannot
+    stop a home.
+    """
     session = ScopeSession.create(
         complete_settings(live_folder=str(tmp_path), microscope='LS850', simulator_tier='firmware'),
         simulate=True,
     )
     scope = session.scope
     homing = threading.Event()
+    release = threading.Event()
     real = scope._motion_driver.zhome
 
-    def announced(*args, **kwargs):
+    def held(*args, **kwargs):
         homing.set()
+        assert release.wait(30)
         return real(*args, **kwargs)
 
-    # a stand-in by design: tells the test the board has begun the home, a
-    # moment the simulated board does not announce.
-    monkeypatch.setattr(scope._motion_driver, 'zhome', announced)
+    # a stand-in by design: holds the home on the board until the stop is
+    # answered, so the stop meets it driving; the simulated board homes at
+    # once, and a stop that came after the home had ended would be answered
+    # as nothing to stop.
+    monkeypatch.setattr(scope._motion_driver, 'zhome', held)
     try:
         with TestClient(build_app(session)) as client:
             job = client.post('/api/v1/scope/motion/start_home', json={'target': 'Z'}).json()
             assert homing.wait(30)
 
             refused = client.post(f'/api/v1/jobs/{job["id"]}/stop')
+            release.set()
 
             assert (refused.status_code, refused.json()['reason']) == (409, 'home_not_stoppable')
             ended = client.get(f'/api/v1/jobs/{job["id"]}', headers={'Prefer': 'wait=60'})
             assert ended.json()['status'] == 'completed'
     finally:
+        release.set()
         session.shutdown()
 
 

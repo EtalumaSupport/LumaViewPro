@@ -198,7 +198,7 @@ another:
 | a scan or a protocol | `ProtocolData/<date>_<time>`: an image per step and channel, the protocol it ran, a record of each capture |
 | a z-stack | `Manual/Z-Stacks/<date>_<time>` |
 | a composite | `Manual/Composites/<date>_<time>`; the merged image is `RunOutcome.artifact_path` |
-| an autofocus | nothing, unless `save_characterization_data` asks: `Autofocus Characterization/<date>_<time>`, the file `RunOutcome.autofocus_data_path` |
+| an autofocus | nothing, unless `save_characterization_data` asks or, left unsaid, the session is in engineering mode: `Autofocus Characterization/<date>_<time>`, the file `RunOutcome.autofocus_data_path` |
 
 A run's video steps record as a manual recording does
 ([Saved files](captures-and-files.md#saved-files)), and its hyperstacks are built once the run ends.

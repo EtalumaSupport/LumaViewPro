@@ -342,7 +342,6 @@ class VerticalControl(BoxLayout):
 
         member = ctx.session.protocol_runner
         channel = ctx.session.shown_channel.channel
-        engineering_mode = ctx.session.engineering_mode
         events = RunEvents(
             frame_captured=show_captured_frame,
             run_ended=lambda _ended: self._focus_run_ended(channel),
@@ -352,7 +351,6 @@ class VerticalControl(BoxLayout):
         def _start():
             started = member.start_autofocus(
                 channel=channel,
-                save_characterization_data=engineering_mode,
                 from_the_floor=focus.from_the_floor,
                 events=events,
             )

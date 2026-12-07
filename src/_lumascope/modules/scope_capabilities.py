@@ -303,6 +303,7 @@ class CameraShutter(enum.StrEnum):
     'led_addresses',
     'led_channels',
     'max_led_ma',
+    'max_led_total_ma',
     'lens_focal_length_mm',
     'sensor_pitch_um',
 )
@@ -345,6 +346,11 @@ class ScopeCapabilities:
         max_led_ma: The most current, in mA, the connected LED board
             drives a channel at; None when the scope came up without its
             LED board.
+        max_led_total_ma: The most current, in mA, the connected LED board
+            drives across all its channels at once; None for a board with
+            no such limit, and when the scope came up without its LED
+            board. A light that would pass it is refused
+            (``'led_total_exceeded'``).
         camera_model: The model the camera reports at connect; None with no
             camera, or one that did not say.
         camera_serial_number: The serial number the camera reports at
@@ -455,6 +461,7 @@ class ScopeCapabilities:
     led_addresses: tuple[int, ...] | None
     led_channels: tuple[str, ...]
     max_led_ma: int | None
+    max_led_total_ma: int | None
 
     # ---- Camera ----
     camera_model: str | None
@@ -568,6 +575,9 @@ class ScopeCapabilities:
         # constant of its class, and a stand-in for a failed read would be
         # a limit no board declared, every light above it set at it.
         max_led_ma = int(led.max_ma()) if led_present else None
+        # Read as the cap is. A board with no limit across its channels
+        # answers None, so there is no number to make of it.
+        max_led_total_ma = led.max_total_ma() if led_present else None
 
         # Camera
         camera_model: str | None = None
@@ -692,6 +702,7 @@ class ScopeCapabilities:
             led_addresses=led_addresses,
             led_channels=led_channels,
             max_led_ma=max_led_ma,
+            max_led_total_ma=max_led_total_ma,
             has_firmware_stim=has_firmware_stim,
             camera_model=camera_model,
             camera_serial_number=camera_serial_number,

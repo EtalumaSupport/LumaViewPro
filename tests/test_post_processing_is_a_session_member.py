@@ -217,7 +217,7 @@ def test_no_playback_rate_leaves_the_recordings_own_rate_to_the_build(
     seen = _spy_build(monkeypatch, VideoBuilder, 'build_from_folder')
     session.post_processing.video(tmp_path)
     assert seen['frame_rate_fps'] is None
-    assert seen['enable_timestamp_overlay'] is False
+    assert seen['enable_timestamp_overlay'] is True
 
 
 def test_a_cell_count_takes_the_callers_method_channel_and_progress(session, monkeypatch, tmp_path):

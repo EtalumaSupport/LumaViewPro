@@ -314,7 +314,7 @@ class ProtocolRunner:
         channel: str | None,
         *,
         from_the_floor: bool = False,
-        save_characterization_data: bool = False,
+        save_characterization_data: bool | None = None,
         parent_dir: FilePath | None = None,
         events: RunEvents | None = None,
         claim: HeldClaim | None = None,
@@ -355,8 +355,10 @@ class ProtocolRunner:
                 stage goes back to where the run found it. False
                 autofocuses about the Z the stage stands at.
             save_characterization_data: Whether to write the per-position
-                focus scores this sweep measured. Off by default: a caller
-                that does not ask for data gets no folder. When on, the
+                focus scores this sweep measured; None follows the session's
+                ``engineering_mode``, read once when the run starts, so a
+                caller outside engineering mode that does not ask gets no
+                folder. When the data is saved, the
                 run's outcome names the file once it was written
                 (autofocus_data_path), which is the only way a headless caller
                 can tell a delivered file from a requested one.
@@ -451,7 +453,10 @@ class ProtocolRunner:
         # suppression while the parent directory is still taken from the
         # plan. A run that saves nothing is given no directory at all, so
         # prepare()'s save-location gate never refuses it over a folder it
-        # would never write to.
+        # would never write to. The session's engineering mode is read once
+        # here, so the folder and the save are decided by one answer.
+        if save_characterization_data is None:
+            save_characterization_data = self.session.engineering_mode
         if not save_characterization_data:
             parent_dir = None
         elif parent_dir is None:
@@ -845,7 +850,7 @@ class ProtocolRunner:
         channel: str | None,
         *,
         from_the_floor: bool = False,
-        save_characterization_data: bool = False,
+        save_characterization_data: bool | None = None,
         parent_dir: FilePath | None = None,
         events: RunEvents | None = None,
         claim: HeldClaim | None = None,
@@ -861,8 +866,9 @@ class ProtocolRunner:
                 floor focus to the objective's safe maximum Z, then autofocus
                 at the best of that sweep.
             save_characterization_data: Whether to write the focus scores the
-                sweep measured; the outcome says whether the file was written
-                and names it.
+                sweep measured; None follows the session's
+                ``engineering_mode``, as ``start_autofocus``. The outcome says
+                whether the file was written and names it.
             parent_dir: Where characterization data goes; None for
                 ``Autofocus Characterization`` under the live folder. Unused
                 when no data is saved.

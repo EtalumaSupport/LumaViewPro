@@ -3519,6 +3519,10 @@ class FX2LEDController:
     def max_ma(self) -> int:
         return self._MAX_MA
 
+    def max_total_ma(self) -> int | None:
+        # The peripheral limits each channel and nothing across them.
+        return None
+
     def commanded_ma(self, mA: float) -> float:
         return self._ma_to_brightness(mA) * self._MAX_MA / 255.0
 

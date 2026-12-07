@@ -15,20 +15,23 @@ Z-stack at each tile, BF and LED 0 (``LED0``) -- 24 images.
 
 from __future__ import annotations
 
+import contextlib
 import datetime
 import pathlib
 
 import numpy as np
 import pytest
 
-from _lumascope.modules import image_utils
+from _lumascope.modules import image_utils, post_derivation
 from _lumascope.modules.exceptions import (
     PostProcessingFailedError,
     PostProcessingOperation,
     PostProcessingRefusedError,
 )
 from _lumascope.modules.channel_record import release_color
+from _lumascope.modules.common_utils import PostFunction
 from _lumascope.modules.post_processing_api import Stitch, Video, ZProject
+from _lumascope.modules.protocol_post_record import ProtocolPostRecord
 from tests.test_a_derived_image_says_how_it_was_made import (  # noqa: F401 -- fixtures
     run_folder,
     session,
@@ -238,11 +241,10 @@ def _stills_and_a_recording():
     return steps
 
 
-def test_a_recordings_frames_pass_the_stills_builds_to_the_video(tmp_path):
-    """A run's recording, saved as frames beside two stills, built composite
-    then video in one call: the composite leaves none of the recording's
-    frames out -- it carries them forward -- and the video is made from
-    them."""
+@contextlib.contextmanager
+def _a_recorded_run(tmp_path):
+    """A session and the folder of a run whose recording is saved as frames
+    beside two stills: a folder a video is built from."""
     from tests.test_a_late_write_records_its_frame import _protocol
     from tests.test_composite_run_e2e import headless_settings, open_composite_session
 
@@ -255,10 +257,32 @@ def test_a_recordings_frames_pass_the_stills_builds_to_the_video(tmp_path):
         assert pending.result(timeout=60).status == 'completed'
         assert pending.files.result(timeout=60) is not None, "the run's files never finished"
         (record,) = (tmp_path / 'runs').rglob('protocol_record.tsv')
+        yield session, record.parent
 
-        result = session.post_processing.build(record.parent, composite=True, video=Video())
+
+def test_a_recordings_frames_pass_the_stills_builds_to_the_video(tmp_path):
+    """A run's recording, saved as frames beside two stills, built composite
+    then video in one call: the composite leaves none of the recording's
+    frames out -- it carries them forward -- and the video is made from
+    them."""
+    with _a_recorded_run(tmp_path) as (session, folder):
+        result = session.post_processing.build(folder, composite=True, video=Video())
 
     composite, _video = result.built
     assert composite.result.excluded_inputs == ()
     (video,) = _made(result)[PostProcessingOperation.VIDEO]
     assert video.startswith(f'Video/P1_{LED0}_10xOly_Z0_0000_video'), video
+
+
+def test_a_video_shows_each_frames_time_unless_the_caller_says_not_to(tmp_path):
+    """A video built with the default ``Video()`` is recorded as built with
+    each frame's time shown, as every GUI builds it; one that declines the
+    overlay is recorded without it."""
+    with _a_recorded_run(tmp_path) as (session, folder):
+        session.post_processing.build(folder, video=Video())
+        session.post_processing.build(folder, video=Video(timestamp_overlay=False))
+
+    rows = ProtocolPostRecord.read_rows(folder / 'protocol_post_record.tsv')
+    lasts = [post_derivation.steps(derivation)[-1:] for derivation in rows['Derivation']]
+    videos = [step for (step,) in filter(None, lasts) if step.kind == PostFunction.VIDEO]
+    assert sorted(step.setting('timestamp') for step in videos) == ['off', 'on'], videos

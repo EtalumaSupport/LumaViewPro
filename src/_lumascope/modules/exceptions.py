@@ -5041,6 +5041,13 @@ class ArgumentRefusedError(Refusal, ValueError):
             - ``'led_address_unknown'`` -- an LED address that is not one of
               the attached LED board's addresses (``offered``). A ``bool`` is
               not an address.
+            - ``'led_total_exceeded'`` -- a light that would take the
+              currents lit across the LED board past the most the board
+              drives at once (``takes``, ``capabilities.max_led_total_ma``
+              in words); ``value`` is the total it would light, in mA.
+              Nothing was written. The lights already on count, so REST
+              answers it 409: lower or turn off another LED, or ask for
+              less.
             - ``'missing_key'`` -- an argument its member reads with the
               others given was not given, or a dictionary argument lacks a
               key its member reads; ``argument`` names it, or the key's path.
@@ -5116,7 +5123,8 @@ class ArgumentRefusedError(Refusal, ValueError):
             (``'above 0 and at most 1'``) said in ``takes`` alone.
         takes: The value the argument takes, in words, for
             ``'out_of_range'``, ``'wrong_kind'``, ``'fault_bound'`` and
-            ``'argument_not_on_board'``, and when it is read, for
+            ``'argument_not_on_board'``, the board's total for
+            ``'led_total_exceeded'``, and when it is read, for
             ``'not_read'``; None otherwise.
         board: The simulated board, in words, for
             ``'not_injectable_on_board'``, ``'argument_not_on_board'`` and
@@ -5170,6 +5178,11 @@ class ArgumentRefusedError(Refusal, ValueError):
         'led_address_unknown': (
             'Not an LED Address',
             "{argument} must be one of the LED board's addresses, {offered}; {value!r} is not one.",
+        ),
+        'led_total_exceeded': (
+            'LED Total Too High',
+            'The LED board drives at most {takes} across all its channels; {argument} '
+            'would bring the total lit to {value} mA.',
         ),
         'missing_key': (
             'Value Missing',
@@ -5264,12 +5277,14 @@ class ArgumentRefusedError(Refusal, ValueError):
         ),
     }
     titles: ClassVar[dict[str, str]] = {reason: title for reason, (title, _) in _WORDS.items()}
-    # Every reason is the request's but two: an objective no slot holds, or
+    # Every reason is the request's but three: an objective no slot holds, or
     # two or more hold, is the turret's assignment, which the scope's state
     # holds and a retry after assigning it meets, as a run's start is
-    # refused for it.
+    # refused for it; and a light past the LED board's total is refused for
+    # the lights already on, which a retry after lowering one meets.
     causes: ClassVar[dict[str, RefusalCause | None]] = {
         **dict.fromkeys(_WORDS, RefusalCause.REQUEST),
+        'led_total_exceeded': RefusalCause.STATE,
         'objective_in_several_slots': RefusalCause.STATE,
         'turret_objectives_unassigned': RefusalCause.STATE,
     }

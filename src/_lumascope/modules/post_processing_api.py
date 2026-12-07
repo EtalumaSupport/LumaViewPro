@@ -378,11 +378,12 @@ class Video:
             the time it was taken, so a lost frame is a gap, or evenly at its
             measured rate when its first frame states no time; a protocol's
             stills then play at 5 frames a second.
-        timestamp_overlay: Whether each frame shows its time.
+        timestamp_overlay: Whether each frame shows its time; shown unless
+            the caller says not to, from every client alike.
     """
 
     frame_rate_fps: float | str | None = None
-    timestamp_overlay: bool = False
+    timestamp_overlay: bool = True
 
 
 @api_fields('operation', 'result')

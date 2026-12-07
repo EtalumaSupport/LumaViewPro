@@ -184,6 +184,11 @@ class LEDBoardProtocol(Protocol):
     # range guard and every UI bound read it from capabilities.
     def max_ma(self) -> int: ...
 
+    # The most current the board drives across all its channels at once, in
+    # mA; None for a board with no such limit. The API refuses a light that
+    # would pass it before anything is written.
+    def max_total_ma(self) -> int | None: ...
+
     # The current the board would command for a request, in mA: the request
     # on the board's own step (the Classic peripheral's byte, the EL-0940
     # firmware's whole mA), a non-zero request below one step at one step,

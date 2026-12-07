@@ -131,14 +131,11 @@ def test_the_button_states_only_what_the_gui_knows(homed):
 
     ((kwargs, starter),) = homed.asked
     assert kwargs['channel'] == homed.session.shown_channel.channel
-    assert kwargs['save_characterization_data'] is True, (
-        'in engineering mode the sweep saves its characterization data'
-    )
-    # Nothing else about the run is the button's to say; who started it is
-    # the GUI's stamp on the thread that starts it.
+    # Nothing else about the run is the button's to say: whether the sweep
+    # saves its data is the session's engineering mode, read by the member;
+    # who started it is the GUI's stamp on the thread that starts it.
     assert set(kwargs) == {
         'channel',
-        'save_characterization_data',
         'from_the_floor',
         'events',
     }

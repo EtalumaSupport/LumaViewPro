@@ -149,6 +149,27 @@ class Reach:
         return f'{self._host}:{self.port}, {self.scheme.upper()}, {guard}'
 
 
+def turned_on(section: object) -> bool:
+    """Whether a host with a window serves the API beside it: only when ``enabled`` is true.
+
+    Off unless turned on: the shipped value is false, and nothing but true
+    serves, since a server answers whoever reaches it. A value neither true
+    nor false is refused rather than read as on or off, so a person who
+    mistyped the switch is told.
+
+    Raises:
+        RestServerNotStartedError: ``enabled`` is neither true nor false, or
+            the section is not a block of settings, naming each value that
+            cannot be used, as ``judged`` names them.
+    """
+    enabled = section.get('enabled') if type(section) is dict else None
+    if type(enabled) is not bool:
+        # Refuses every section whose enabled is not a bool, naming the
+        # section's other unusable values with it.
+        judged(section)
+    return enabled is True
+
+
 def judged(section: object) -> Served:
     """What to serve, read from the ``rest_api`` settings, or the refusal of every value that cannot be used.
 

@@ -38,6 +38,9 @@ def _runner(acquiring=('BF',)):
     from _lumascope.modules.protocol_runner import ProtocolRunner
 
     session = MagicMock()
+    # Outside engineering mode, so a run whose caller says nothing saves no
+    # data, as a session that never turned it on does.
+    session.engineering_mode = False
     session.settings = _settings(acquiring=acquiring)
     session.capture_settings_snapshot.return_value = session.settings
     session.settings_snapshot = session.settings
@@ -97,18 +100,40 @@ class TestTheRunIsAnAutofocusOfItsOwn:
         assert _prepared(runner)['run_mode'].led_end_policy is LedEndPolicy.RETURN_TO_ORIGINAL
 
 
-class TestCharacterizationDataIsOptIn:
-    def test_no_data_is_requested_by_default(self):
-        """A caller that does not ask for data does not get a folder."""
-        runner = _runner()
-        runner.start_autofocus(channel='BF')
-        assert _prepared(runner)['save_autofocus_data'] is False
+# parametrize-justified: each case is its own rule of the argument, on a session of its own
+@pytest.mark.parametrize(
+    ('engineering_mode', 'asked', 'saves'),
+    [
+        (True, None, True),
+        (False, None, False),
+        (True, False, False),
+        (False, True, True),
+    ],
+    ids=['unsaid-in-engineering', 'unsaid-outside', 'declined-in-engineering', 'asked-outside'],
+)
+def test_an_autofocus_saves_its_data_as_its_caller_or_else_the_session_says(
+    sim_session, tmp_path, engineering_mode, asked, saves
+):
+    """Unsaid, the session's engineering mode decides whether the sweep's
+    focus scores are written; a caller's True or False decides over it, and
+    a run that saves nothing writes no folder."""
+    sim_session.run_startup_motion()
+    sim_session.set_engineering_mode(engineering_mode)
 
-    def test_asking_for_data_reaches_the_boundary(self):
-        runner = _runner()
-        runner.start_autofocus(channel='BF', save_characterization_data=True)
-        assert _prepared(runner)['save_autofocus_data'] is True
+    said = {} if asked is None else {'save_characterization_data': asked}
+    outcome = sim_session.protocol_runner.run_autofocus('BF', timeout_s=60, **said)
 
+    assert outcome.status == 'completed', outcome
+    if saves:
+        assert outcome.autofocus_data_path is not None, outcome
+        assert outcome.autofocus_data_path.is_file(), outcome.autofocus_data_path
+        assert (tmp_path / 'Autofocus Characterization') in outcome.autofocus_data_path.parents
+    else:
+        assert outcome.autofocus_data_path is None, outcome
+        assert not (tmp_path / 'Autofocus Characterization').exists()
+
+
+class TestCharacterizationDataGoesWhereItIsSent:
     def test_the_data_lands_under_the_characterization_folder(self):
         runner = _runner()
         runner.start_autofocus(channel='BF', save_characterization_data=True)

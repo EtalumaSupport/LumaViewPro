@@ -58,6 +58,10 @@ class SimulatedLEDBoard:
     def max_ma(self) -> int:
         return self._MAX_MA
 
+    def max_total_ma(self) -> int | None:
+        # As the field firmware it emulates: no limit across the channels.
+        return None
+
     def commanded_ma(self, mA: float) -> float:
         return firmware_commanded_ma(mA)
 
