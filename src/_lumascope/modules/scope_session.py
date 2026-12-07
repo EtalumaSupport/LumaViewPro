@@ -4298,6 +4298,31 @@ class ScopeSession:
             z_reference=stack['z_reference'],
         )
 
+    @api
+    @property
+    def zstack_slice_count(self) -> int:
+        """How many slices the stored z-stack takes at each position: 0 when it takes none.
+
+        The count ``start_zstack``, ``apply_zstacking`` and a step added with
+        ``use_zstacking`` lay down from ``zstack.range`` and
+        ``zstack.step_size``: a slice at each end and one every step between.
+        0 while either is not greater than zero (the shipped stack), which
+        those members refuse as ``'zstack_not_configured'``.
+
+        Raises:
+            Nothing.
+        """
+        import _lumascope.modules.config_helpers as config_helpers
+        from _lumascope.modules.zstack_config import ZStackConfig
+
+        with self.settings_lock:
+            stack = config_helpers.get_zstack_params_from_settings(self._settings)
+        return ZStackConfig(
+            range=stack['range'],
+            step_size=stack['step_size'],
+            current_z_reference=stack['z_reference'],
+        ).number_of_steps()
+
     @api(in_process=True, admitted_by=(Admission.LANE_CALL, Admission.GUARDED_WRITE))
     @_guarded_write
     def go_to_step(self, protocol: 'Protocol', step_index: int) -> None:

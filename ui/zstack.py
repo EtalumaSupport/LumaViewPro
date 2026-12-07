@@ -24,7 +24,6 @@ from ui.ui_helpers import (
     sync_channel_widgets_from_settings,
     typed_number,
 )
-from _lumascope.modules.zstack_config import ZStackConfig, ZStackReference
 
 logger = logging.getLogger('LVP.ui.zstack')
 
@@ -86,14 +85,7 @@ class ZStack(FloatLayout, SettingControls):
             if self.ids[wid].text != typed[wid]:
                 gui_logger.text_input(f'{name}_APPLIED', self.ids[wid].text)
 
-        zstack_config = ZStackConfig(
-            range=settings['zstack']['range'],
-            step_size=settings['zstack']['step_size'],
-            current_z_reference=ZStackReference(settings['zstack']['position']),
-            current_z_value=None,
-        )
-
-        self.ids['zstack_steps_id'].text = str(zstack_config.number_of_steps())
+        self.ids['zstack_steps_id'].text = str(_app_ctx.ctx.session.zstack_slice_count)
 
     def log_step_field(self, name: str, widget_id: str) -> None:
         """Record a typed commit in one of the two z-stack extent fields.
@@ -112,17 +104,10 @@ class ZStack(FloatLayout, SettingControls):
     def show_settings(self) -> None:
         """Show the stored z-stack: its reference, step, range and the steps they make."""
         settings = _app_ctx.ctx.settings['zstack']
-        reference = ZStackReference(settings['position'])
         self.show_controls()
         self.ids['zstack_stepsize_id'].text = str(settings['step_size'])
         self.ids['zstack_range_id'].text = str(settings['range'])
-        zstack_config = ZStackConfig(
-            range=settings['range'],
-            step_size=settings['step_size'],
-            current_z_reference=reference,
-            current_z_value=None,
-        )
-        self.ids['zstack_steps_id'].text = str(zstack_config.number_of_steps())
+        self.ids['zstack_steps_id'].text = str(_app_ctx.ctx.session.zstack_slice_count)
 
     def run_zstack_acquire_from_ui(self):
         """Start a z-stack, or stop the one this button started.

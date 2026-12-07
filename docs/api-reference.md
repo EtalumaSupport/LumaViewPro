@@ -484,6 +484,7 @@ Session things are its members; hardware is `scope`
 | [`unload_plugins`](#ScopeSession.unload_plugins) | Unload each loaded plugin, last loaded first. |
 | [`update_step`](#ScopeSession.update_step) | Rewrite a step of `protocol` from this session's settings and live position. |
 | [`user_settings_file`](#ScopeSession.user_settings_file) | The file the installation at `source_path` keeps its user configuration in. |
+| [`zstack_slice_count`](#ScopeSession.zstack_slice_count) | How many slices the stored z-stack takes at each position: 0 when it takes none. |
 
 **Fields**
 
@@ -3958,6 +3959,25 @@ first. Nothing is read or created here.
 **Args**
 
 - `source_path`: The installation folder, as `create` and `load_user_settings` take it.
+
+<a id="ScopeSession.zstack_slice_count"></a>
+### `ScopeSession.zstack_slice_count`
+
+```python
+zstack_slice_count: int  # property
+```
+
+Marks: reads (changes nothing).  
+Route: `GET /api/v1/zstack_slice_count`.  
+Raises nothing.
+
+How many slices the stored z-stack takes at each position: 0 when it takes none.
+
+The count `start_zstack`, `apply_zstacking` and a step added with
+`use_zstacking` lay down from `zstack.range` and
+`zstack.step_size`: a slice at each end and one every step between.
+0 while either is not greater than zero (the shipped stack), which
+those members refuse as `'zstack_not_configured'`.
 
 <a id="ManualCaptureController"></a>
 ## `lumascope.ManualCaptureController`
@@ -17143,6 +17163,7 @@ Each member's route. The server's own (jobs, handles, events, the live view, fil
 | `PUT` | `/api/v1/turret_objective` | [`ScopeSession.assign_turret_objective`](#ScopeSession.assign_turret_objective) |
 | `GET` | `/api/v1/turret_slot_questions` | [`ScopeSession.turret_slot_questions`](#ScopeSession.turret_slot_questions) |
 | `POST` | `/api/v1/update_step` | [`ScopeSession.update_step`](#ScopeSession.update_step) |
+| `GET` | `/api/v1/zstack_slice_count` | [`ScopeSession.zstack_slice_count`](#ScopeSession.zstack_slice_count) |
 
 ## Events
 
