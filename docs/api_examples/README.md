@@ -14,6 +14,7 @@ and four of them in a third:
 |---|---|---|---|
 | A first saved still | [`first_still.py`](first_still.py) | [`first_still.sh`](first_still.sh) | [`first_still.m`](first_still.m) |
 | Moving the focus, the stage and the turret; stopping a move | [`motion.py`](motion.py) | [`motion.sh`](motion.sh) | |
+| A still as an array, saved nowhere: its pixels, depth and record | [`still_as_array.py`](still_as_array.py) | [`still_as_array.sh`](still_as_array.sh) | |
 | Channels with their own current, exposure and gain | [`channel_settings.py`](channel_settings.py) | [`channel_settings.sh`](channel_settings.sh) | |
 | A scan of two wells, its images kept | [`scan.py`](scan.py) | [`scan.sh`](scan.sh) | [`scan.m`](scan.m) |
 | Stopping a run | [`stop_a_run.py`](stop_a_run.py) | [`stop_a_run.sh`](stop_a_run.sh) | [`stop_a_run.m`](stop_a_run.m) |

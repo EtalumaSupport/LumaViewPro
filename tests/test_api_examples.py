@@ -460,6 +460,36 @@ def test_motion_over_rest_moves_stops_and_turns_the_turret(served, microscope):
     assert client.get('/api/v1/scope/motion/turret_status').json()['slot'] == 2
 
 
+def test_still_as_array_takes_a_lit_unsaturated_still_at_the_cameras_depth():
+    still = _run_example('still_as_array')
+    assert still.image.ndim == 2
+    assert (still.record.held_channel, still.record.dark) == ('BF', False)
+    assert 0 < still.image.max() < _full_scale(still.significant_bits)
+
+
+def test_still_as_array_over_rest_downloads_the_record_and_pixels_the_headers_describe(served):
+    """The twin keeps the answer whole: its record, then exactly the pixels its headers shape."""
+    import numpy as np
+
+    _, folder = served('still_as_array')
+    headers = {
+        name.strip().lower(): value.strip()
+        for name, _, value in (
+            line.partition(':')
+            for line in (folder / 'still.headers').read_text().splitlines()
+            if ':' in line
+        )
+    }
+    body = (folder / 'still.bin').read_bytes()
+    size = int(headers['x-record-length'])
+    record = json.loads(body[:size])
+    rows, columns = (int(n) for n in headers['x-image-shape'].split(','))
+    pixels = np.frombuffer(body[size:], dtype=np.dtype(headers['x-image-dtype']).newbyteorder('<'))
+    assert pixels.size == rows * columns
+    assert (record['held_channel'], record['dark']) == ('BF', False)
+    assert 0 < pixels.max() < _full_scale(int(headers['x-significant-bits']))
+
+
 def test_refusals_and_faults_meets_one_refusal_of_each_cause():
     from _lumascope.modules.exceptions import RefusalCause
 
