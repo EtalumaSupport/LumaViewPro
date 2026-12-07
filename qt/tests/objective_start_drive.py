@@ -7,7 +7,7 @@ turreted model, with no PYTHONPATH:
     python -m qt.tests.objective_start_drive
 
 It starts the real host (``lumaviewpro_qt.main``) on the simulator with the
-startup home skipped, so the turret's slot is unknown and the Session's
+startup motion skipped, so the turret's slot is unknown and the Session's
 question raises. Once the start has finished it asks the question again as a
 resolved settings question does (``_after_retire``), and prints, on one line
 after the mark, what the notification centre heard under
@@ -82,7 +82,7 @@ def _drive(host, arguments) -> None:
 if __name__ == '__main__':
     lumaviewpro_qt._finish_automatically = _drive
     code = lumaviewpro_qt.main(
-        ['--simulate', '--no-engineering', '--disable-homing', '--quit-after=0']
+        ['--simulate', '--no-engineering', '--skip-startup-motion', '--quit-after=0']
     )
     print(REPORT_MARK + json.dumps({'exit': code, **_report}))
     sys.exit(0)

@@ -94,7 +94,7 @@ def bring_up() -> ScopeSession:
     worker.start()
     assert pump_until(lambda: not worker.is_alive(), 120), 'bring-up did not finish'
     session = made['session']
-    started = session.start_application_session(disable_homing=True)
+    started = session.start_startup_motion(skip_motion=True)
     assert pump_until(started.done, 120), 'the startup motion did not finish'
     started.result()
     return session

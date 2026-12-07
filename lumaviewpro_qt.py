@@ -42,7 +42,9 @@ def _arguments(argv: list[str]) -> argparse.Namespace:
     parser.add_argument(
         '--no-engineering', action='store_true', help='leave the engineering plugin out'
     )
-    parser.add_argument('--disable-homing', action='store_true', help='skip the startup home')
+    parser.add_argument(
+        '--skip-startup-motion', action='store_true', help='run no startup motion (home, turret)'
+    )
     parser.add_argument(
         '--sim-scene',
         choices=('still', 'drift'),
@@ -219,7 +221,7 @@ def main(argv: list[str]) -> int:
             simulate=arguments.simulate,
             simulated=simulated,
             no_engineering=arguments.no_engineering,
-            disable_homing=arguments.disable_homing,
+            skip_motion=arguments.skip_startup_motion,
         )
     )
     if arguments.quit_after is not None:

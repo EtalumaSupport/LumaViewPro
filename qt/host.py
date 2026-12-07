@@ -2,7 +2,7 @@
 """The Qt host's duties: bring the scope up, start the window over it, and close it.
 
 Every host brings its scope up through ``ScopeSession.create`` and runs the
-startup motion through ``start_application_session``; this is the Qt
+startup motion through ``start_startup_motion``; this is the Qt
 host's, the shape of the Kivy host's:
 
 1. On the Qt main thread, before anything is built: the process's UI
@@ -68,7 +68,7 @@ class HostOptions:
         simulated: The simulated scope's record and faults; None for the
             declared model with none.
         no_engineering: Leave the engineering plugin out.
-        disable_homing: Skip the startup home.
+        skip_motion: Run no startup motion.
     """
 
     source_path: str
@@ -77,7 +77,7 @@ class HostOptions:
     simulate: bool = False
     simulated: SimulatedScope | None = None
     no_engineering: bool = False
-    disable_homing: bool = False
+    skip_motion: bool = False
 
 
 def drawing_gpu() -> DrawingGpu:
@@ -207,7 +207,7 @@ class QtHost:
         # the live folder; swept before anything records.
         sweep_recording_scratch(session.setting('live_folder'))
         self.window.fit(session)
-        started = session.start_application_session(disable_homing=self.options.disable_homing)
+        started = session.start_startup_motion(skip_motion=self.options.skip_motion)
         started.add_done_callback(
             lambda motion: schedule_ui(lambda dt: self._startup_motion_settled(session, motion))
         )

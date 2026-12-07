@@ -182,7 +182,7 @@ def isolated_session(installation: Installation, *, run_startup: bool = True) ->
     )
     try:
         if run_startup:
-            session.run_application_session()
+            session.run_startup_motion()
         yield session
     finally:
         session.shutdown()

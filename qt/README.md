@@ -8,7 +8,7 @@ use. It displays; the API decides. Nothing under `qt/` imports Kivy or
 .venv-qt/bin/python lumaviewpro_qt.py --simulate --no-engineering
 ```
 
-Flags: `--simulate`, `--no-engineering`, `--disable-homing`,
+Flags: `--simulate`, `--no-engineering`, `--skip-startup-motion`,
 `--sim-scene=still|drift`, `--sim-camera=absent|hcg`,
 `--sim-slide=cells|ronchi[:N]|images:<folder>`; for unattended checks
 `--light` (light the shown channel once started), `--quit-after=S`,
