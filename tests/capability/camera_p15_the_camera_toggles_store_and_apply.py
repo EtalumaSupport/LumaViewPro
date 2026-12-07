@@ -63,10 +63,16 @@ def _toggle(session, name, setter, held, stored_path):
 
 
 def _toggle_while_live(session, name, setter, held, stored_path):
-    """On and off once while live view grabs: held and stored, and the grab goes on."""
+    """On and off once while live view grabs: held and stored, and the grab goes on.
+
+    The grab is left as it was found: a hardware session comes up grabbing,
+    and the stills after this need the grab running.
+    """
     imaging = session.scope.imaging
     camera = session.scope.camera
-    imaging.enable_streaming()
+    was_grabbing = imaging.read_streaming()
+    if not was_grabbing:
+        imaging.enable_streaming()
     try:
         for enabled in (True, False):
             state = 'on' if enabled else 'off'
@@ -87,7 +93,8 @@ def _toggle_while_live(session, name, setter, held, stored_path):
             )
         check(f'{name}: live view still grabs after the toggles', imaging.read_streaming())
     finally:
-        imaging.disable_streaming()
+        if not was_grabbing:
+            imaging.disable_streaming()
 
 
 def _conversion_gain_brightens(session):
