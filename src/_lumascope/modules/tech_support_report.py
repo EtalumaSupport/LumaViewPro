@@ -863,6 +863,15 @@ NO_MOTOR_TEXT = 'Not supported on this motor board (no text command channel)'
 NOT_OFFERED = 'not offered by this motor firmware'
 
 
+def _firmware_version_line(version: str | None) -> str:
+    """A board file's firmware version line: the version the board stated at connect.
+
+    Read at connect, so a board with no text command channel, which the
+    report cannot send INFO, still has its firmware named.
+    """
+    return f'Firmware version (read at connect): {version or "not known"}\n'
+
+
 def _serial_line(serial: str | None) -> str:
     """The motor file's serial number line: the one the board stated at connect, or that it stated none."""
     if serial is None:
@@ -1749,7 +1758,8 @@ class TechSupportReport:
 
         led_info = self.diag.get_led_info()
         with open(d / 'led_info.txt', 'w', encoding='utf-8') as f:
-            f.write(f'{Board.LED.label} INFO:\n{led_info}\n')
+            f.write(f'{Board.LED.label} INFO:\n{led_info}\n\n')
+            f.write(_firmware_version_line(self.scope.diagnostics.led_info.firmware_version))
 
         if self._no_motor_board_on_this_model():
             motor_info = fan = MotorBoardPresence.NOT_ON_THIS_MODEL.value
@@ -1762,11 +1772,10 @@ class TechSupportReport:
             # and FULLINFO cannot ask, still states its firmware and serial.
             identity = self.scope.diagnostics.motor_info
             sn = identity.serial_number
-            version = identity.firmware_version
             with open(d / 'motor_info.txt', 'w', encoding='utf-8') as f:
                 f.write(f'{Board.MOTOR.label} INFO:\n{motor_info}\n\n')
                 f.write(f'{Board.MOTOR.label} FULLINFO:\n{fullinfo}\n\n')
-                f.write(f'Firmware version (read at connect): {version or "not known"}\n')
+                f.write(_firmware_version_line(identity.firmware_version))
                 f.write(_serial_line(sn))
 
             positions = self.diag.get_motor_positions_all()
