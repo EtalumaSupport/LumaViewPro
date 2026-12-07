@@ -18,6 +18,7 @@ the USB census plan gives before it is simulated.
 
 from __future__ import annotations
 
+from _lumascope.drivers.serial_backend import EL0940_LED_USB_ID, EL0940_MOTOR_USB_ID
 from _lumascope.drivers.simulated_fx2 import SimulatedFX2Transport
 from _lumascope.drivers.usb_census import CensusDevice, UsbCensus, ids_of
 from _lumascope.drivers.usb_driver_binding import (
@@ -28,10 +29,9 @@ from _lumascope.drivers.usb_driver_binding import (
     BoundDriver,
 )
 
-# The IDs each EL-0940 board's driver finds it by (``ledboard.py``,
-# ``motorboard.py``).
-_LED_BOARD = ('0424', '704C')
-_MOTOR_BOARD = ('2E8A', '0005')
+# The IDs each EL-0940 board's driver finds it by, as a census writes them.
+_LED_BOARD = tuple(f'{part:04X}' for part in EL0940_LED_USB_ID)
+_MOTOR_BOARD = tuple(f'{part:04X}' for part in EL0940_MOTOR_USB_ID)
 # What Windows lists for a device whose descriptor request failed: Device
 # Manager's "Unknown USB Device (Device Descriptor Request Failed)".
 _UNIDENTIFIED = ('0000', '0002')

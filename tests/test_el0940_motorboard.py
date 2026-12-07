@@ -14,7 +14,6 @@ import time
 import pytest
 from serial.tools.list_ports_common import ListPortInfo
 
-from _lumascope.drivers import el0940_motorboard
 from _lumascope.drivers.el0940_motorboard import El0940MotorBoard
 from _lumascope.drivers.exceptions import (
     BoardPortFailedError,
@@ -22,6 +21,7 @@ from _lumascope.drivers.exceptions import (
     MotionNotCompletedError,
 )
 from _lumascope.drivers.registry import DriverNotLiveError, motor_registry
+from _lumascope.drivers.serial_backend import EL0940_MOTOR_USB_ID
 from _lumascope.drivers.sim_wire.backend import (
     MOTOR_DEVICE,
     El0940BuildSpec,
@@ -290,7 +290,7 @@ class _OnePortBackend:
 
     def comports(self):
         info = ListPortInfo('scripted:motor')
-        info.vid, info.pid = el0940_motorboard.USB_ID
+        info.vid, info.pid = EL0940_MOTOR_USB_ID
         return [info]
 
     def open(self, **kwargs):

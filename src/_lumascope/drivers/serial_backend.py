@@ -54,3 +54,11 @@ class PyserialBackend:
 
 
 PYSERIAL = PyserialBackend()
+
+# The USB identity each EL-0940 board answers discovery with, as (vendor
+# ID, product ID): the Pico the motor board carries, on any firmware, and
+# the hub's UART bridge the LED board is reached through. Stated here
+# alone: the drivers, the updater, the simulator, the USB census and the
+# tools read these.
+EL0940_MOTOR_USB_ID = (0x2E8A, 0x0005)
+EL0940_LED_USB_ID = (0x0424, 0x704C)

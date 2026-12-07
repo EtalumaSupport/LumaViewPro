@@ -10,7 +10,7 @@ from _lumascope.lib.log_helpers import logger
 from _lumascope.lib.real_numbers import whole_number_in
 
 from _lumascope.drivers.serialboard import CONNECT_FAILURES, SerialBoard
-from _lumascope.drivers.serial_backend import PYSERIAL, SerialBackend
+from _lumascope.drivers.serial_backend import EL0940_MOTOR_USB_ID, PYSERIAL, SerialBackend
 from _lumascope.drivers.registry import motor_registry
 from _lumascope.drivers.exceptions import (
     BoardNoReplyError,
@@ -149,8 +149,8 @@ class MotorBoard(SerialBoard):
         # Default timeout 5s for regular commands. Long-running commands
         # (HOME, CALIBRATE) pass explicit timeout overrides (H15).
         super().__init__(
-            vid=0x2E8A,
-            pid=0x0005,
+            vid=EL0940_MOTOR_USB_ID[0],
+            pid=EL0940_MOTOR_USB_ID[1],
             label='[XYZ Class ]',
             timeout=5,
             write_timeout=5,

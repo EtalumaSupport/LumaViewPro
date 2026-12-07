@@ -17,7 +17,7 @@ from _lumascope.drivers.exceptions import (
 )
 from _lumascope.drivers import host_clock
 from _lumascope.drivers.serialboard import SerialBoard
-from _lumascope.drivers.serial_backend import PYSERIAL, SerialBackend
+from _lumascope.drivers.serial_backend import EL0940_LED_USB_ID, PYSERIAL, SerialBackend
 from _lumascope.drivers.registry import led_registry
 
 # The firmware's CH_MAX: the absolute per-channel current limit the
@@ -57,7 +57,8 @@ class LEDBoard(SerialBoard):
     def __init__(self, backend: SerialBackend = PYSERIAL):
         # The slowest shipped LED firmware (2024-06-05) answers a 1000 mA
         # write in about 150 ms; the motor board's 0.1 s would give up first.
-        super().__init__(vid=0x0424, pid=0x704C, label='[LED Class ]', timeout=0.3, backend=backend)
+        vid, pid = EL0940_LED_USB_ID
+        super().__init__(vid=vid, pid=pid, label='[LED Class ]', timeout=0.3, backend=backend)
 
         # A board the port search did not find, or whose connect failed, is
         # sent nothing: the registry judges it and bring-up reports it once.

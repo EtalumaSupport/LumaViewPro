@@ -25,6 +25,7 @@ from dataclasses import dataclass, fields
 from typing import ClassVar
 
 from _lumascope.drivers.exceptions import CameraUsbDriverUnusableError, CameraUsbLookupFailedError
+from _lumascope.drivers.serial_backend import EL0940_LED_USB_ID, EL0940_MOTOR_USB_ID
 from _lumascope.lib.lumascope_error import RefusalCause
 
 # The USB vendors a Lumascope is built from, by vendor ID as Windows writes
@@ -33,8 +34,8 @@ CENSUS_VENDORS = {
     '04B4': 'Cypress (the Lumascope Classic)',
     '2676': 'Basler',
     '1409': 'IDS',
-    '0424': 'Microchip (the EL-0940 LED board)',
-    '2E8A': 'Raspberry Pi (the EL-0940 motor board)',
+    f'{EL0940_LED_USB_ID[0]:04X}': 'Microchip (the EL-0940 LED board)',
+    f'{EL0940_MOTOR_USB_ID[0]:04X}': 'Raspberry Pi (the EL-0940 motor board)',
 }
 FX2_BOOTLOADER = 'USB\\VID_04B4&PID_8613'
 FX2_FIRMWARE = 'USB\\VID_04B4&PID_EA17'
