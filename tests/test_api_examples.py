@@ -490,6 +490,41 @@ def test_still_as_array_over_rest_downloads_the_record_and_pixels_the_headers_de
     assert 0 < pixels.max() < _full_scale(int(headers['x-significant-bits']))
 
 
+def test_listen_hears_the_clamp_the_stage_and_every_event_of_its_scan():
+    outcomes, positions, heard, steps_seen = _run_example('listen')
+    assert 'value_clamped' in [note.reason for note in outcomes]
+    assert {'X', 'Y'} <= set(positions)
+    # Up to the scan's end in order, a frame after each step's start; the
+    # run's end and its files' after it, in no fixed order.
+    assert heard[:6] == [
+        ('scan_started', 0),
+        ('step_started', 0),
+        ('frame_captured', 'BF'),
+        ('step_started', 1),
+        ('frame_captured', 'BF'),
+        ('scan_ended', 0),
+    ]
+    assert sorted(heard[6:]) == [('files_written', 'written'), ('run_ended', 'completed')]
+    # A poll sees only where the run is when it reads, so it may miss a step.
+    assert set(steps_seen) <= {0, 1} and steps_seen == sorted(steps_seen)
+
+
+def test_listen_over_rest_hears_the_clamp_the_stage_and_its_runs_events_on_the_stream(served):
+    """The stream sends the clamp as an outcome, the stage's moves, and the run's events but its frames."""
+    client, folder = served('listen')
+    [job] = _jobs_of(client, 'start_single_scan')
+    events = [json.loads(line) for line in (folder / 'events.jsonl').read_text().splitlines()]
+    assert 'value_clamped' in [e['data']['reason'] for e in events if e['event'] == 'outcome']
+    assert {'X', 'Y'} <= {e['data']['axis'] for e in events if e['event'] == 'position'}
+    run_events = [
+        e['event']
+        for e in events
+        if isinstance(e['data'], dict) and (e['data'].get('run') or {}).get('job') == job['id']
+    ]
+    assert run_events[:4] == ['scan_started', 'step_started', 'step_started', 'scan_ended']
+    assert sorted(run_events[4:]) == ['files_written', 'run_ended']
+
+
 def test_refusals_and_faults_meets_one_refusal_of_each_cause():
     from _lumascope.modules.exceptions import RefusalCause
 
