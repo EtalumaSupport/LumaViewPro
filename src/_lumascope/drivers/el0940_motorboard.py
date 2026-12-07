@@ -30,13 +30,9 @@ import time
 from collections.abc import Mapping
 from typing import ClassVar, NamedTuple
 
-import serial
-
 from _lumascope.drivers import motion_units
-from _lumascope.drivers.board_link import BoardLink
+from _lumascope.drivers.board_link import LinkedBoard, key_values
 from _lumascope.drivers.exceptions import (
-    BoardNoReplyError,
-    BoardPortFailedError,
     BoardReplyUnreadableError,
     HardwareError,
     MotionNotCompletedError,
@@ -53,15 +49,6 @@ from _lumascope.drivers.registry import motor_registry
 from _lumascope.drivers.serial_backend import EL0940_MOTOR_USB_ID, PYSERIAL, SerialBackend
 
 logger = logging.getLogger('LVP.drivers.el0940_motorboard')
-
-_LABEL = '[Motor 5.0 ]'
-
-# The versions of the language this driver speaks (``INFO``'s ``proto``).
-PROTOCOL_VERSIONS = frozenset({'1'})
-
-# How long one reply may take. An exchange as built is a few milliseconds on
-# a bare Pico; the bound is for a board that has stopped answering.
-REPLY_TIMEOUT_S = 1.0
 
 # How often a home asks the board whether it has ended.
 HOME_POLL_S = 0.05
@@ -122,11 +109,6 @@ class AxisPart(NamedTuple):
     vstop: int
 
 
-def _stated(words: str) -> dict[str, str]:
-    """``key=value`` words by key."""
-    return dict(word.split('=', 1) for word in words.split())
-
-
 def read_positions(values: str) -> dict[str, AxisNow]:
     """``POS``'s status line as each stated axis's `AxisNow`.
 
@@ -135,7 +117,7 @@ def read_positions(values: str) -> dict[str, AxisNow]:
     """
     try:
         axes = {}
-        for axis, stated in _stated(values).items():
+        for axis, stated in key_values(values).items():
             count, target, flags, *ended = stated.split(',')
             (ended_short,) = ended or (None,)
             axes[axis] = AxisNow(int(count), int(target), int(flags, 16), ended_short)
@@ -154,7 +136,7 @@ def read_parts(data: tuple[str, ...]) -> dict[str, AxisPart]:
         parts = {}
         for line in data:
             axis, _, words = line.partition(' ')
-            stated = _stated(words)
+            stated = key_values(words)
             if stated['present'] != '1':
                 continue
             parts[axis] = AxisPart(
@@ -173,14 +155,11 @@ def read_parts(data: tuple[str, ...]) -> dict[str, AxisPart]:
 # Tried after the field driver, which meets every EL-0940 motor board first,
 # and before the TMCM-6110's.
 @motor_registry.register('el0940', priority=90)
-class El0940MotorBoard:
+class El0940MotorBoard(LinkedBoard):
     """The motor board of an EL-0940 running the 5.0 firmware.
 
-    Constructed on every host the registry tries it on, so it opens only a
-    port with the motor board's USB identity, closes one whose ``INFO`` is
-    not a 5.0 motor board's, and never raises for finding none: it answers
-    ``found = False``, and names in ``another_drivers_board`` a 5.0 board
-    that is not a motor board in a language version known here.
+    Found, asked and closed as `LinkedBoard` says: it never raises for
+    finding none.
 
     Raises:
         HardwareError: a 5.0 motor board was found and did not state its
@@ -192,22 +171,17 @@ class El0940MotorBoard:
     # The text-command door speaks the field firmware's verbs.
     takes_text_commands: ClassVar[bool] = False
 
+    USB_ID = EL0940_MOTOR_USB_ID
+    BOARD_WORD = 'motor'
+    LABEL = '[Motor 5.0 ]'
+
     def __init__(self, *, motorconfig_defaults: Mapping, backend: SerialBackend = PYSERIAL):
-        self._backend = backend
-        self._port: serial.SerialBase | None = None
-        self._link: BoardLink | None = None
-        self.port: str | None = None
-        self.firmware_version: str | None = None
         self.firmware_date: str | None = None
         self.motorconfig = MotorConfig(motorconfig_defaults)
         self._parts: dict[str, AxisPart] = {}
         self.axes_config = read_only_axes_config({})
-        # What a 5.0 board met here is when it is not a motor board in a
-        # language version known here: the registry passes it on.
-        self.another_drivers_board: str | None = None
 
-        self.found = self._open_identified()
-        self.firmware_responding = self.found
+        super().__init__(backend)
         if not self.found:
             return
         try:
@@ -235,88 +209,9 @@ class El0940MotorBoard:
             }
         )
         logger.info(
-            f'{_LABEL} Connected on {self.port}: firmware {self.firmware_version}, '
+            f'{self.LABEL} Connected on {self.port}: firmware {self.firmware_version}, '
             f'axes {"".join(self._parts)}'
         )
-
-    # ------------------------------------------------------------------
-    # The port
-    # ------------------------------------------------------------------
-
-    def _open_identified(self) -> bool:
-        """Open the first port with the motor board's USB identity whose
-        ``INFO`` is a 5.0 motor board's; whether one was found."""
-        for info in self._backend.comports():
-            if (info.vid, info.pid) != EL0940_MOTOR_USB_ID:
-                continue
-            try:
-                port = self._backend.open(
-                    port=info.device,
-                    baudrate=115200,
-                    timeout=REPLY_TIMEOUT_S,
-                    write_timeout=REPLY_TIMEOUT_S,
-                )
-            except serial.SerialException as ex:
-                logger.warning(f'{_LABEL} {info.device} could not be opened: {ex}')
-                continue
-            link = BoardLink(port, _LABEL)
-            try:
-                stated = _stated(link.ask('INFO', timeout_s=REPLY_TIMEOUT_S).values)
-            except (BoardNoReplyError, BoardReplyUnreadableError) as ex:
-                # Not this language: a field board, or a board answering
-                # nothing. The field driver is the one that judges those.
-                port.close()
-                logger.info(f'{_LABEL} {info.device} is not a 5.0 board; closed ({ex})')
-                continue
-            except HardwareError:
-                port.close()
-                raise
-            if stated.get('board') != 'motor' or stated.get('proto') not in PROTOCOL_VERSIONS:
-                port.close()
-                self.another_drivers_board = (
-                    f'a 5.0 board stating board={stated.get("board")} proto={stated.get("proto")}'
-                )
-                logger.info(
-                    f'{_LABEL} {info.device} is a 5.0 board and not a motor board in a '
-                    f'language version known here ({stated}); closed'
-                )
-                continue
-            self._port, self._link, self.port = port, link, info.device
-            self.firmware_version = stated.get('fw')
-            logger.info(f'{_LABEL} {info.device} answered INFO: {stated}')
-            return True
-        logger.info(f'{_LABEL} No 5.0 motor board found')
-        return False
-
-    def _ask(self, verb: str, *arguments: str):
-        """One exchange with the board; `BoardLink.ask`'s reply.
-
-        A port that fails is dropped and stays gone: nothing reopens a
-        board during a session, and ``is_connected`` then says so.
-
-        Raises:
-            BoardPortFailedError: no board is connected, or the port failed.
-            HardwareError: as `BoardLink.ask` raises.
-        """
-        link = self._link
-        if link is None:
-            raise BoardPortFailedError(f'{verb}: the 5.0 motor board is not connected')
-        try:
-            return link.ask(verb, *arguments, timeout_s=REPLY_TIMEOUT_S)
-        except BoardPortFailedError:
-            self.disconnect()
-            raise
-
-    def disconnect(self) -> None:
-        port, self._port, self._link = self._port, None, None
-        if port is not None:
-            try:
-                port.close()
-            except serial.SerialException as ex:
-                logger.warning(f'{_LABEL} Closing {self.port} failed: {ex}')
-
-    def is_connected(self) -> bool:
-        return self._port is not None
 
     # ------------------------------------------------------------------
     # The unit
@@ -544,7 +439,7 @@ class El0940MotorBoard:
         named, and wait for the board to say how it ended."""
         what = f'HOME {" ".join(axes)}'.rstrip()
         try:
-            bound_s = int(_stated(self._ask('HOME', *axes).values)['bound_ms']) / 1000
+            bound_s = int(key_values(self._ask('HOME', *axes).values)['bound_ms']) / 1000
         except (KeyError, ValueError) as ex:
             raise BoardReplyUnreadableError(f'{what}: the board stated no bound') from ex
         deadline = time.monotonic() + bound_s
@@ -571,7 +466,7 @@ class El0940MotorBoard:
                 f'{what}: the home ended short ({ended or "no reason stated"}); '
                 f'not homed: {", ".join(not_homed) or "none"}'
             )
-        logger.info(f'{_LABEL} {what}: homed {"".join(now)}')
+        logger.info(f'{self.LABEL} {what}: homed {"".join(now)}')
 
     # ------------------------------------------------------------------
     # What goes with a capability the board does not have here

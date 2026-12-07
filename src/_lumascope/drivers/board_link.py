@@ -28,6 +28,11 @@ request was given up on carries that request's id, and is dropped by name
 where a flush before each write would miss one that lands after it; so
 nothing is flushed, and bytes the port holds are read as the lines they are.
 
+A board is found the same way whichever it is: by its USB pair, asked
+``INFO``, and taken when it states the driver's own board word in a version
+of the language known here. `LinkedBoard` is that, with the port's close;
+each 5.0 driver states its pair, its word and its label.
+
 The field and 3.0 firmwares speak another language through `serialboard`,
 which shares nothing with this module.
 """
@@ -37,6 +42,7 @@ import logging
 import threading
 import time
 from dataclasses import dataclass
+from typing import ClassVar
 
 import serial
 
@@ -47,9 +53,18 @@ from _lumascope.drivers.exceptions import (
     BoardReportedError,
     HardwareError,
 )
+from _lumascope.drivers.serial_backend import SerialBackend
 from _lumascope.lib.log_helpers import VERBOSE
 
+logger = logging.getLogger('LVP.drivers.board_link')
 _serial_log = logging.getLogger('LVP.serial')
+
+# The versions of the language spoken here (``INFO``'s ``proto``).
+PROTOCOL_VERSIONS = frozenset({'1'})
+
+# How long one reply may take. An exchange as built is a few milliseconds on
+# a bare Pico; the bound is for a board that has stopped answering.
+REPLY_TIMEOUT_S = 1.0
 
 # The longest line a board takes, its start character and its line feed
 # included; a longer one is refused whole by the board.
@@ -144,6 +159,11 @@ def is_a_status_line_of_this_language(text: str) -> bool:
     if line.kind == OK:
         return any(word.startswith('board=') for word in line.words.split())
     return line.kind == ERR and line.words.partition(' ')[0] in ERROR_CODES
+
+
+def key_values(words: str) -> dict[str, str]:
+    """``key=value`` words by key."""
+    return dict(word.split('=', 1) for word in words.split())
 
 
 @dataclass(frozen=True)
@@ -283,3 +303,119 @@ class BoardLink:
                 return None
             self._port.timeout = remaining
             self._unread += self._port.read(max(1, self._port.in_waiting))
+
+
+class LinkedBoard:
+    """One 5.0 board, from the search for it to its port's close.
+
+    Constructed on every host the registry tries its driver on, so it opens
+    only a port with its board's USB identity, closes one whose ``INFO`` is
+    not its board's, and never raises for finding none: it answers
+    ``found = False``, and names in ``another_drivers_board`` a 5.0 board
+    that does not state its board word in a language version known here,
+    which the registry passes on.
+
+    Attributes:
+        USB_ID: The (vendor ID, product ID) the board answers discovery with.
+        BOARD_WORD: What its ``INFO`` states as ``board=``.
+        LABEL: The name it goes by in the log and in what is raised.
+        found: Whether a board of this kind was taken.
+        port: The device it was found on, None when none was.
+        firmware_version: What its ``INFO`` stated as ``fw=``.
+
+    Raises:
+        HardwareError: a port with the board's identity failed while it was
+            asked, or its board refused ``INFO``; the port is closed first.
+    """
+
+    USB_ID: ClassVar[tuple[int, int]]
+    BOARD_WORD: ClassVar[str]
+    LABEL: ClassVar[str]
+
+    def __init__(self, backend: SerialBackend):
+        self._backend = backend
+        self._port: serial.SerialBase | None = None
+        self._link: BoardLink | None = None
+        self.port: str | None = None
+        self.firmware_version: str | None = None
+        self.another_drivers_board: str | None = None
+        self.found = self._open_identified()
+        self.firmware_responding = self.found
+
+    def _open_identified(self) -> bool:
+        """Open the first port with the board's USB identity whose ``INFO``
+        is this board's; whether one was found."""
+        for info in self._backend.comports():
+            if (info.vid, info.pid) != self.USB_ID:
+                continue
+            try:
+                port = self._backend.open(
+                    port=info.device,
+                    baudrate=115200,
+                    timeout=REPLY_TIMEOUT_S,
+                    write_timeout=REPLY_TIMEOUT_S,
+                )
+            except serial.SerialException as ex:
+                logger.warning(f'{self.LABEL} {info.device} could not be opened: {ex}')
+                continue
+            link = BoardLink(port, self.LABEL)
+            try:
+                stated = key_values(link.ask('INFO', timeout_s=REPLY_TIMEOUT_S).values)
+            except (BoardNoReplyError, BoardReplyUnreadableError) as ex:
+                # Not this language: a field board, or a board answering
+                # nothing. The field driver is the one that judges those.
+                port.close()
+                logger.info(f'{self.LABEL} {info.device} is not a 5.0 board; closed ({ex})')
+                continue
+            except HardwareError:
+                port.close()
+                raise
+            if (
+                stated.get('board') != self.BOARD_WORD
+                or stated.get('proto') not in PROTOCOL_VERSIONS
+            ):
+                port.close()
+                self.another_drivers_board = (
+                    f'a 5.0 board stating board={stated.get("board")} proto={stated.get("proto")}'
+                )
+                logger.info(
+                    f'{self.LABEL} {info.device} is a 5.0 board and not a {self.BOARD_WORD} '
+                    f'board in a language version known here ({stated}); closed'
+                )
+                continue
+            self._port, self._link, self.port = port, link, info.device
+            self.firmware_version = stated.get('fw')
+            logger.info(f'{self.LABEL} {info.device} answered INFO: {stated}')
+            return True
+        logger.info(f'{self.LABEL} No 5.0 {self.BOARD_WORD} board found')
+        return False
+
+    def _ask(self, verb: str, *arguments: str) -> Reply:
+        """One exchange with the board; `BoardLink.ask`'s reply.
+
+        A port that fails is dropped and stays gone: nothing reopens a
+        board during a session, and ``is_connected`` then says so.
+
+        Raises:
+            BoardPortFailedError: no board is connected, or the port failed.
+            HardwareError: as `BoardLink.ask` raises.
+        """
+        link = self._link
+        if link is None:
+            raise BoardPortFailedError(f'{verb}: the 5.0 {self.BOARD_WORD} board is not connected')
+        try:
+            return link.ask(verb, *arguments, timeout_s=REPLY_TIMEOUT_S)
+        except BoardPortFailedError:
+            self.disconnect()
+            raise
+
+    def disconnect(self) -> None:
+        port, self._port, self._link = self._port, None, None
+        if port is not None:
+            try:
+                port.close()
+            except serial.SerialException as ex:
+                logger.warning(f'{self.LABEL} Closing {self.port} failed: {ex}')
+
+    def is_connected(self) -> bool:
+        return self._port is not None
