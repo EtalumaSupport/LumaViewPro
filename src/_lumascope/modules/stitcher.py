@@ -40,7 +40,7 @@ class Stitcher(ProtocolPostProcessor):
         # chain, so its degraded outputs are the montages that dropped to
         # unregistered edge-to-edge placement.
         return (
-            f'{len(degraded_outputs)} {self.operation_label} artifact(s) used geometry-only '
+            f'{len(degraded_outputs)} {self.operation.label} artifact(s) used geometry-only '
             f'fallback stitching: {self._fallback_messages(degraded_outputs)}. Review the '
             'mosaic geometry.'
         )

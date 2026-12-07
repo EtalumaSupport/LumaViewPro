@@ -14363,22 +14363,22 @@ Z has a position but no plate coordinate: a `PlateLocation`'s
 Held in: [`BuildStep.operation`](#BuildStep.operation), [`ExcludedInput.operation`](#ExcludedInput.operation), [`SkippedBuild.operation`](#SkippedBuild.operation).  
 Taken by: [`PostProcessingAPI.folder_to_choose_from`](#PostProcessingAPI.folder_to_choose_from).
 
-Every post-processing operation, by the name a person reads.
+Every post-processing operation: a code's value, and the name a person reads (`label`).
 
-A post-processing outcome's words lead with its operation, so the
-operations are a closed set: an operation outside it fails where its
-outcome is built.
+A post-processing outcome's words lead with its operation's label, so
+the operations are a closed set: an operation outside it fails where
+its outcome is built, and no operation is declared without its label.
 
-- `Composite`
-- `Stitch`
-- `Z-Projection` (`Z_PROJECTION`)
-- `Video`
-- `Hyperstack`
-- `Cell Count` (`CELL_COUNT`)
-- `Graphing`
-- `Trendline`
-- `Quick Enhance` (`QUICK_ENHANCE`)
-- `Post-Processing` (`POST_PROCESSING`)
+- `composite`
+- `stitch`
+- `z_projection`
+- `video`
+- `hyperstack`
+- `cell_count`
+- `graphing`
+- `trendline`
+- `quick_enhance`
+- `post_processing`
 
 <a id="RecordingEndReason"></a>
 ### `lumascope.RecordingEndReason`
@@ -16076,7 +16076,7 @@ incomplete build as a complete one.
 
 **Attributes**
 
-- `operation`: The operation's name as a person reads it ("Stitch").
+- `operation`: The operation that fell short (`STITCH`); its `label` leads the words.
 - `produced_paths`: Every artifact that was written.
 - `output_folder`: The folder the artifacts went under, or None.
 - `errors`: Every item that failed and why, in order, as (item, cause) pairs; the message states each cause once.
@@ -16113,7 +16113,7 @@ has less free than a run needs to start (`'disk_space_insufficient'`).
 
 **Attributes**
 
-- `operation`: The operation's name as a person reads it ("Stitch").
+- `operation`: The operation refused (`STITCH`); its `label` leads the words.
 - `reason`: Machine-readable refusal code. `'axis_not_plottable'` -- a graph's X or Y names a column of the results file that axis cannot take. `'collision'` -- every image group would write an output under a name another group's output shares, so nothing could be built. `'excluded_inputs'` -- the folder holds only derived outputs, which the build does not take as input. `'fit_impossible'` -- the graphed values cannot give the trendline asked for. `'graph_incomplete'` -- a graph was asked for without a results file, an X axis and a Y axis. `'invalid_path'` -- no folder was given to process. `'invalid_setting'` -- a setting of the build is not one it can use: no build chosen, or a playback rate below 1 frame per second. `'manifest_unreadable'` -- a recording's details file is there but cannot be opened, is not JSON, or holds a fact that is not its kind, so the video would build without the color and rate it records. `'method_invalid'` -- the cell-count method holds something the count cannot use. `'method_unreadable'` -- the cell-count method file cannot be read, is not JSON, or has no metadata naming its type and version. `'no_data'` -- the folder holds images, but not the data this operation needs: no Z-stack for a z-projection, no recording frames for a video, nothing a count could count, or a recording where stills are needed. `'no_images'` -- the folder holds no image files. `'no_scale'` -- the image states no scale, so it is counted in pixels, and the method filters a size in um; the method's `pixels_per_um` gives it one. `'output_outside_folder'` -- the folder's protocol names a step whose output would be written outside the folder. `'protocol_data_unreadable'` -- the folder's protocol data could not be loaded. `'results_unreadable'` -- the cell-count results file cannot be read as one LumaViewPro writes. `'unsupported_source_format'` -- the source images are not TIFF or OME-TIFF, which the build re-reads. `'exclusive_activity_running'`, `'files_writing'`, `'files_writing_stalled'` and `'disk_space_insufficient'` (the drive the build writes on has less free than a run needs to start), as `ProtocolRunRefusedError` explains them, `'capture_location_unusable'` (the free space where the build would write cannot be read), `'image_unreadable'` (a source frame that is missing or will not decode), and `'names_exhausted'` (a cell count's results and every numbered name after them are taken), are the same facts.
 - `remedy`: The file writer's recovery, for `'files_writing_stalled'`; else None.
 

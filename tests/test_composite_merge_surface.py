@@ -20,7 +20,11 @@ import time
 
 import pytest
 
-from _lumascope.modules.exceptions import CaptureError, PostProcessingRefusedError
+from _lumascope.modules.exceptions import (
+    CaptureError,
+    PostProcessingOperation,
+    PostProcessingRefusedError,
+)
 from _lumascope.modules.notification_center import Severity, notifications
 from tests.test_composite_run_e2e import headless_settings, open_composite_session
 from tests.test_composite_run_failures import _fail_these_channels
@@ -105,7 +109,9 @@ class TestAFailedMergeTellsTheUserOnce:
         # channel present builds, one missing fails), so the merge refuses here.
         def _refuse(self, path, **kwargs):
             raise PostProcessingRefusedError(
-                operation='Composite', reason='no_data', message='Nothing to merge.'
+                operation=PostProcessingOperation.COMPOSITE,
+                reason='no_data',
+                message='Nothing to merge.',
             )
 
         monkeypatch.setattr(CompositeGeneration, 'load_folder', _refuse)
