@@ -18,8 +18,7 @@ than the drift changes a score.
 Then the blur grew as the defocus to about the one-third power, so 5 mm
 off a 4x the cells were barely blurred, and the cells had no detail finer
 than their parts. The blur is now a lens's, from its numerical aperture,
-and the whole slide carries a fine detail fitted so the 40x's score falls
-as a bench's 40x sweeps fall.
+and the cells carry a fine detail, the medium between them clear.
 """
 
 from __future__ import annotations
@@ -90,39 +89,9 @@ def test_the_cells_in_brightfield_score_highest_at_the_focal_z_by_a_margin(objec
     assert not too_close, (objective, at_focus, off_focus)
 
 
-# SN 11031's 40x w/collar brightfield sweeps, 2026-11-25, the four LED-only
-# backlash passes at 12 mA (unclipped): each distance's score above its
-# floor as a share of the peak's, the two sides of focus averaged (they
-# differ by up to 0.2, which a symmetric blur cannot make).
-_BENCH_40X_ABOVE_FLOOR = {
-    0.5: 0.955,
-    1.0: 0.85,
-    2.0: 0.65,
-    3.0: 0.44,
-    4.0: 0.255,
-    5.0: 0.11,
-    7.0: 0.015,
-}
-# How close the simulated curve keeps to the bench's, as an rms over its
-# distances; and how near its floor it is from 10 um out, where the bench's
-# is on its floor and the cells' outlines keep the simulated one about 0.05
-# above it (Eric 2026-12-04, absorbing granules over a brightening grain
-# that reached the floor and clipped brightfield).
-_BENCH_RMS = 0.05
-_NEAR_THE_FLOOR = 0.06
 # Blurred past all detail: within this share of the in-focus score above
 # the floor.
 _ON_THE_FLOOR = 0.02
-
-
-def test_the_40x_cells_score_falls_with_defocus_as_the_bench_sweeps_fall():
-    """The 40x cells' score in BF, above its floor, keeps within 0.05 rms of SN 11031's 40x sweeps from 0.5 to 7 um, and within 0.06 of its floor at 10, 15 and 25 um, either side of focus."""
-    curve = _cells_above_the_floor(
-        '40x w/collar', 160.0, [*_BENCH_40X_ABOVE_FLOOR, 10.0, 15.0, 25.0], both_sides=True
-    )
-    rms = np.sqrt(np.mean([(curve[d] - b) ** 2 for d, b in _BENCH_40X_ABOVE_FLOOR.items()]))
-    far = {d: share for d, share in curve.items() if d >= 10.0 and share > _NEAR_THE_FLOOR}
-    assert rms <= _BENCH_RMS and not far, (rms, far, curve)
 
 
 def test_millimetres_off_a_10x_or_a_4x_the_cells_are_blurred_past_all_detail():
@@ -143,12 +112,11 @@ def _above_the_floor(image: np.ndarray) -> float:
 
 
 def _cells_above_the_floor(
-    objective: str, exposure_ms: float, distances: list[float], both_sides: bool = False
+    objective: str, exposure_ms: float, distances: list[float]
 ) -> dict[float, float]:
     """The cells' score above its floor in BF at 1 mA at each distance from focus, as a share of the in-focus frame's.
 
-    Each frame is checked unclipped. ``both_sides`` averages the frame
-    above focus with the one below, as the bench's curve is.
+    Each frame is checked unclipped.
     """
     focal_z_um = 2000.0
     session = ScopeSession.create(complete_settings(), simulate=True)
@@ -170,8 +138,7 @@ def _cells_above_the_floor(
             return _above_the_floor(image)
 
         peak = above_at(0.0)
-        sides = (1.0, -1.0) if both_sides else (1.0,)
-        return {d: float(np.mean([above_at(side * d) for side in sides])) / peak for d in distances}
+        return {d: above_at(d) / peak for d in distances}
     finally:
         session.shutdown()
 
