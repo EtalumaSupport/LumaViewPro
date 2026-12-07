@@ -291,7 +291,6 @@ def _run_and_wait(executor, protocol, tmp_path, **run_kwargs):
     plan = executor.prepare(
         protocol=protocol,
         run_mode=run_kwargs.pop('run_mode', SequencedCaptureRunMode.SINGLE_SCAN),
-        sequence_name='test_run',
         image_capture_config=run_kwargs.pop('image_capture_config', _make_image_capture_config()),
         autogain_settings=run_kwargs.pop('autogain_settings', _make_autogain_settings()),
         parent_dir=tmp_path / 'output',
@@ -1503,7 +1502,6 @@ class TestCancellationMidRun:
         plan = executor.prepare(
             protocol=protocol,
             run_mode=SequencedCaptureRunMode.FULL_PROTOCOL,
-            sequence_name='test_cancel',
             image_capture_config=_make_image_capture_config(),
             autogain_settings=_make_autogain_settings(),
             parent_dir=tmp_path / 'output',
@@ -1534,7 +1532,6 @@ class TestCancellationMidRun:
         plan = executor.prepare(
             protocol=protocol,
             run_mode=SequencedCaptureRunMode.SINGLE_SCAN,
-            sequence_name='test_early_cancel',
             image_capture_config=_make_image_capture_config(),
             autogain_settings=_make_autogain_settings(),
             parent_dir=tmp_path / 'output',
@@ -1608,7 +1605,6 @@ class TestDisconnectedScope:
             executor.prepare(
                 protocol=protocol,
                 run_mode=SequencedCaptureRunMode.SINGLE_SCAN,
-                sequence_name='test_disconnected',
                 image_capture_config=_make_image_capture_config(),
                 autogain_settings=_make_autogain_settings(),
                 parent_dir=tmp_path / 'output',
@@ -1784,7 +1780,6 @@ class TestSavingWithNoneParentDir:
         plan = executor.prepare(
             protocol=protocol,
             run_mode=SequencedCaptureRunMode.SINGLE_SCAN,
-            sequence_name='test_no_parent',
             image_capture_config=_make_image_capture_config(),
             autogain_settings=_make_autogain_settings(),
             parent_dir=None,
@@ -1831,7 +1826,6 @@ class TestMinimalEvents:
         plan = executor.prepare(
             protocol=protocol,
             run_mode=SequencedCaptureRunMode.SINGLE_SCAN,
-            sequence_name='test_minimal_cb',
             image_capture_config=_make_image_capture_config(),
             autogain_settings=_make_autogain_settings(),
             parent_dir=tmp_path / 'output',
@@ -1898,7 +1892,6 @@ class TestCleanupConcurrency:
         plan = executor.prepare(
             protocol=protocol,
             run_mode=SequencedCaptureRunMode.SINGLE_SCAN,
-            sequence_name='test_concurrent',
             image_capture_config=_make_image_capture_config(),
             autogain_settings=_make_autogain_settings(),
             parent_dir=tmp_path / 'output',
@@ -2099,7 +2092,6 @@ class TestCameraStateRestoration:
         plan = executor.prepare(
             protocol=protocol,
             run_mode=SequencedCaptureRunMode.SINGLE_SCAN,
-            sequence_name='test_cancel_restore',
             image_capture_config=_make_image_capture_config(),
             autogain_settings=_make_autogain_settings(),
             parent_dir=tmp_path / 'output',
@@ -2154,7 +2146,6 @@ class TestCleanupCorrectness:
         plan = executor.prepare(
             protocol=protocol,
             run_mode=SequencedCaptureRunMode.SINGLE_SCAN,
-            sequence_name='test_abort_leds',
             image_capture_config=_make_image_capture_config(),
             autogain_settings=_make_autogain_settings(),
             parent_dir=tmp_path / 'output',
@@ -2301,7 +2292,6 @@ class TestRunReturnValueContract:
         return executor.prepare(
             protocol=protocol,
             run_mode=SequencedCaptureRunMode.SINGLE_SCAN,
-            sequence_name='run_contract_test',
             image_capture_config=_make_image_capture_config(),
             autogain_settings=_make_autogain_settings(),
             parent_dir=tmp_path / 'output',

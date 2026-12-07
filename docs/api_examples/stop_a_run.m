@@ -46,7 +46,7 @@ held = call('GET', '/events/held');
 after = held.next;
 runner = call('POST', '/protocol_runner', struct());
 job = call('POST', ['/handles/ProtocolRunner/' runner.handle '/start_protocol'], ...
-    struct('protocol', protocol.handle, 'sequence_name', 'stopped'));
+    struct('protocol', protocol.handle));
 
 % Poll until this run's first scan_ended: for a minute at most, then the run
 % is stopped all the same. A poll that fell more than 1024 events behind is

@@ -244,11 +244,10 @@ def executor(scope, executors):
     return exc
 
 
-def _prepare(executor, protocol, tmp_path, events=None, sequence_name='refusal_contract'):
+def _prepare(executor, protocol, tmp_path, events=None):
     return executor.prepare(
         protocol=protocol,
         run_mode=SequencedCaptureRunMode.SINGLE_SCAN,
-        sequence_name=sequence_name,
         image_capture_config=_make_image_capture_config(),
         autogain_settings=_make_autogain_settings(),
         parent_dir=tmp_path / 'output',
@@ -367,7 +366,6 @@ class TestHeadlessRefusalDoesNotHang:
             done = threading.Event()
             first = runner.start_single_scan(
                 protocol=_make_single_step_protocol(),
-                sequence_name='refusal_headless_first',
                 parent_dir=str(tmp_path),
                 events=RunEvents(run_ended=lambda *_ended: done.set()),
             )
@@ -387,7 +385,6 @@ class TestHeadlessRefusalDoesNotHang:
             with pytest.raises(ProtocolRunRefusedError) as excinfo:
                 runner.start_single_scan(
                     protocol=_build_real_protocol([]),
-                    sequence_name='refusal_headless_refused',
                     parent_dir=str(tmp_path),
                 )
             assert excinfo.value.reason == 'empty_protocol'
@@ -399,7 +396,6 @@ class TestHeadlessRefusalDoesNotHang:
             done2 = threading.Event()
             runner.start_single_scan(
                 protocol=_make_single_step_protocol(),
-                sequence_name='refusal_headless_second',
                 parent_dir=str(tmp_path),
                 events=RunEvents(run_ended=lambda *_ended: done2.set()),
             )
@@ -587,7 +583,6 @@ class TestTheCompositeChannelFloor:
         return executor.prepare(
             protocol=protocol,
             run_mode=SequencedCaptureRunMode.SINGLE_COMPOSITE,
-            sequence_name='composite_floor',
             image_capture_config=_make_image_capture_config(),
             autogain_settings=_make_autogain_settings(),
             parent_dir=tmp_path / 'output',
@@ -827,10 +822,6 @@ RUNNER_REFUSAL_COVERAGE = {
     ),
     'capture_location_unusable': (
         'tests/test_a_run_cannot_start_where_it_cannot_save.py::TestTheEngineRefuses'
-    ),
-    'sequence_name_invalid': (
-        'tests/test_a_run_name_is_a_name.py::'
-        'test_a_name_that_is_a_path_is_refused_and_nothing_is_written_or_posted'
     ),
     'disk_space_insufficient': (
         'tests/test_write_size.py::test_a_run_too_big_for_its_disk_is_refused_at_its_start'

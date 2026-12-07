@@ -118,7 +118,6 @@ class TestClaimRefusalLeavesNoState:
             first_done = threading.Event()
             first = runner.start_single_scan(
                 protocol=_make_single_step_protocol(),
-                sequence_name='pre_refusal_scan',
                 parent_dir=str(tmp_path),
                 events=RunEvents(run_ended=lambda *_: first_done.set()),
             )
@@ -151,7 +150,6 @@ class TestClaimRefusalLeavesNoState:
             with pytest.raises(ProtocolRunRefusedError) as excinfo:
                 runner.start_single_scan(
                     protocol=_make_single_step_protocol(),
-                    sequence_name='claim_refused_scan',
                     parent_dir=str(tmp_path),
                 )
             assert excinfo.value.reason == 'recording_active'
@@ -174,7 +172,6 @@ class TestClaimRefusalLeavesNoState:
             done = threading.Event()
             runner.start_single_scan(
                 protocol=_make_single_step_protocol(),
-                sequence_name='post_refusal_scan',
                 parent_dir=str(tmp_path),
                 events=RunEvents(run_ended=lambda *_: done.set()),
             )
@@ -219,7 +216,6 @@ class TestTheHolderIsTheLiveRun:
             with calling(Caller.REST):
                 run = runner.start_single_scan(
                     protocol=_make_single_step_protocol(),
-                    sequence_name='holder_scan',
                     parent_dir=str(tmp_path),
                     events=RunEvents(scan_started=_observe),
                 )

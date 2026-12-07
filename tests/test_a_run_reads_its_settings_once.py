@@ -136,7 +136,6 @@ def test_a_layers_autofocus_switched_during_a_run_is_still_switched_after_it(ses
         protocol=_build_real_protocol(
             [copy.deepcopy(_make_single_step_protocol().step_row(step_index=0))]
         ),
-        sequence_name='autofocus_switch',
         parent_dir=str(tmp_path),
         events=RunEvents(
             scan_started=users_switch,

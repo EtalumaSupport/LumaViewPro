@@ -115,9 +115,7 @@ def _refuse_video_layers(session):
 
 def _start(runner, protocol, parent, name):
     parent.mkdir(parents=True, exist_ok=True)
-    return runner.start_protocol(
-        protocol, sequence_name=name, parent_dir=str(parent), enable_image_saving=True
-    )
+    return runner.start_protocol(protocol, parent_dir=str(parent), enable_image_saving=True)
 
 
 def _finish(pending, started, parent):
@@ -218,7 +216,7 @@ def main():
             pending_a = _start(runner, protocol, live / 'A', 'probe_A')
         else:
             (live / 'A').mkdir(parents=True, exist_ok=True)
-            pending_a = runner.start_composite(sequence_name='probe_A', parent_dir=str(live / 'A'))
+            pending_a = runner.start_composite(parent_dir=str(live / 'A'))
 
         pending_b, start_b, refused = _start_when_admitted(runner, protocol, live / 'B', 'probe_B')
         steps_at_b = _post_run_steps(session)

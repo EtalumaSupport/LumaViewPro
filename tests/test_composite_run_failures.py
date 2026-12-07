@@ -133,7 +133,6 @@ class TestAChannelThatCapturesNothing:
         settings = headless_settings(tmp_path, acquiring=('BF', _FAILING))
         with open_composite_session(settings) as (_session, runner):
             outcome = runner.start_composite(
-                sequence_name='one_of_two',
                 parent_dir=str(tmp_path),
                 events=_fail_these_channels(
                     _session.scope._camera_driver, ('BF', _FAILING), {_FAILING}
@@ -183,7 +182,6 @@ class TestAChannelThatCapturesNothing:
         settings = headless_settings(tmp_path, acquiring=('BF', _FAILING))
         with open_composite_session(settings) as (_session, runner):
             runner.start_composite(
-                sequence_name='no_file',
                 parent_dir=str(tmp_path),
                 events=_fail_these_channels(
                     _session.scope._camera_driver, ('BF', _FAILING), {_FAILING}
@@ -210,7 +208,6 @@ class TestAChannelThatCapturesNothing:
         with open_composite_session(settings) as (_session, runner):
             with pytest.raises(CaptureError) as excinfo:
                 runner.run_composite(
-                    sequence_name='typed_raise',
                     parent_dir=str(tmp_path),
                     events=_fail_these_channels(
                         _session.scope._camera_driver, ('BF', _FAILING), {_FAILING}
@@ -232,7 +229,6 @@ class TestAChannelThatCapturesNothing:
         settings = headless_settings(tmp_path, acquiring=step_colors)
         with open_composite_session(settings) as (_session, runner):
             outcome = runner.start_composite(
-                sequence_name='two_of_three',
                 parent_dir=str(tmp_path),
                 events=_fail_these_channels(
                     _session.scope._camera_driver, get_composite_channels(settings), {_FAILING}
@@ -273,7 +269,7 @@ class TestTheThreeStrikeFatalAbort:
             # still produces the failures this abort counts.
             session.scope._camera_driver.grab_new_capture = lambda timeout_s: None
 
-            outcome = runner.start_composite(sequence_name='fatal', parent_dir=str(tmp_path))
+            outcome = runner.start_composite(parent_dir=str(tmp_path))
             settled = outcome.result(timeout=120)
 
             assert settled is not None, 'the aborted run never settled its outcome'
@@ -316,9 +312,7 @@ class TestTheThreeStrikeFatalAbort:
             # still produces the failures this abort counts.
             session.scope._camera_driver.grab_new_capture = lambda timeout_s: None
 
-            runner.start_composite(sequence_name='released', parent_dir=str(tmp_path)).result(
-                timeout=120
-            )
+            runner.start_composite(parent_dir=str(tmp_path)).result(timeout=120)
 
             assert session._activity_claim.run_holder is None, (
                 'the aborted run still held the activity claim after settling'
@@ -349,9 +343,7 @@ class TestTheThreeStrikeFatalAbort:
             # delivered and saved, so only a grab that returns nothing
             # still produces the failures this abort counts.
             session.scope._camera_driver.grab_new_capture = lambda timeout_s: None
-            runner.start_composite(sequence_name='dark', parent_dir=str(tmp_path)).result(
-                timeout=120
-            )
+            runner.start_composite(parent_dir=str(tmp_path)).result(timeout=120)
 
             lit = {
                 channel: led_board.read_led_current(channel)
@@ -379,9 +371,7 @@ class TestTheFormatTheCompositeFollows:
         with open_composite_session(settings) as (_session, runner):
             with caplog.at_level(logging.INFO):
                 artifact = pathlib.Path(
-                    runner.run_composite(
-                        sequence_name='live_jpg', parent_dir=str(tmp_path)
-                    ).artifact_path
+                    runner.run_composite(parent_dir=str(tmp_path)).artifact_path
                 )
 
             run_dir = single_run_dir(tmp_path)
@@ -409,9 +399,7 @@ class TestTheFormatTheCompositeFollows:
         with open_composite_session(settings) as (_session, runner):
             with caplog.at_level(logging.INFO):
                 artifact = pathlib.Path(
-                    runner.run_composite(
-                        sequence_name='coerced', parent_dir=str(tmp_path)
-                    ).artifact_path
+                    runner.run_composite(parent_dir=str(tmp_path)).artifact_path
                 )
 
             assert artifact.name.endswith('.ome.tiff'), (

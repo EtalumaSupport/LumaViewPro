@@ -123,9 +123,7 @@ def _video_step(session, runner, layer, parent, name, change, sources):
         change()
         protocol = session.create_empty_protocol()
         session.add_step(protocol)
-        outcome = runner.start_single_scan(
-            protocol, sequence_name=f'recording_p02_{name}', parent_dir=str(folder)
-        ).result(timeout=120)
+        outcome = runner.start_single_scan(protocol, parent_dir=str(folder)).result(timeout=120)
     finally:
         delivered.close()
     check(

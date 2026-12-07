@@ -36,7 +36,6 @@ def _prepare(executor, tmp_path, events, **overrides):
     plan_args = {
         'protocol': _make_single_step_protocol(),
         'run_mode': SequencedCaptureRunMode.SINGLE_SCAN,
-        'sequence_name': 'lets_go',
         'image_capture_config': _make_image_capture_config(),
         'autogain_settings': _make_autogain_settings(),
         'parent_dir': tmp_path / 'output',

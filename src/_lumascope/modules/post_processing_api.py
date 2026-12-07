@@ -42,7 +42,11 @@ from _lumascope.lib.real_numbers import is_integer_number, is_real_number
 from _lumascope.lvp_logger import logger
 from _lumascope.modules import channel_record, common_utils, graph_analysis, live_work, path_utils
 from _lumascope.modules.activity_claim import ActivityHolder, the_holder_named
-from _lumascope.modules.cell_count_method import CellCountMethod
+from _lumascope.modules.cell_count_method import (
+    CELL_COUNT_LIMITS,
+    CellCountLimits,
+    CellCountMethod,
+)
 from _lumascope.lib.real_numbers import is_finite_number
 from _lumascope.modules.graph_analysis import Trendline
 from _lumascope.modules.exceptions import (
@@ -1453,6 +1457,19 @@ class PostProcessingAPI:
             Nothing.
         """
         return CellCountMethod()
+
+    @api
+    @property
+    def cell_count_limits(self) -> CellCountLimits:
+        """The values a cell-count method's threshold, sphericity and intensity bounds may take.
+
+        A method holding a value outside them is refused as it is built
+        (``'method_invalid'``); a slider for one spans its range.
+
+        Raises:
+            Nothing.
+        """
+        return CELL_COUNT_LIMITS
 
     @api(reads=True)
     def load_cell_count_method(self, file_path: FilePath) -> CellCountMethod:

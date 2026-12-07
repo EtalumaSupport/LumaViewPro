@@ -42,7 +42,7 @@ def main():
             session.add_step(protocol, channels=('BF',))
 
         runner = session.protocol_runner()
-        started = runner.start_single_scan(protocol, sequence_name='example_scan')
+        started = runner.start_single_scan(protocol)
 
         # A run ends with an outcome; it does not raise. Its images keep
         # writing after it lets go of the scope, and the next run waits for

@@ -43,7 +43,7 @@ call --json "{\"protocol\": \"$PROTOCOL\", \"channels\": [\"BF\"]}" $API/add_ste
 # A run is answered 202 with its job, which ends as the run lets go of the
 # scope; the job's files job ends once the run's images are on disk.
 RUNNER=$(call --json '{}' $API/protocol_runner | jq -r .handle)         # 200
-JOB=$(call --json "{\"protocol\": \"$PROTOCOL\", \"sequence_name\": \"example_scan\"}" $API/handles/ProtocolRunner/$RUNNER/start_single_scan | jq -r .id)   # 202
+JOB=$(call --json "{\"protocol\": \"$PROTOCOL\"}" $API/handles/ProtocolRunner/$RUNNER/start_single_scan | jq -r .id)   # 202
 FILES=$(call -H 'Prefer: wait=60' $API/jobs/$JOB | jq -r "$COMPLETED | .files.id")   # 200: "result" the RunOutcome
 call -H 'Prefer: wait=60' $API/jobs/$FILES | jq -c "$COMPLETED"   # 200: "result" the RunFiles, once the images are on disk
 

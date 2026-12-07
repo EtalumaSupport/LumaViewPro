@@ -896,7 +896,6 @@ class TestSessionActivityClaim:
         with pytest.raises(ProtocolRunRefusedError):
             runner.start_single_scan(
                 protocol=_make_single_step_protocol(),
-                sequence_name='refused_while_recording',
                 parent_dir=str(tmp_path),
             )
         recording.release()

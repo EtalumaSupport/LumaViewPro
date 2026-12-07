@@ -381,7 +381,7 @@ runner = session.protocol_runner()
 
 ended = threading.Event()
 events = RunEvents(run_ended=lambda run_ended: ended.set())
-running = runner.start_protocol(protocol, sequence_name='guide_stopped', events=events)
+running = runner.start_protocol(protocol, events=events)
 running.stop()
 assert ended.wait(timeout=60)
 assert running.result().status is RunStatus.ABORTED

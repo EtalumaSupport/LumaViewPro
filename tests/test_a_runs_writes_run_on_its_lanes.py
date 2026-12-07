@@ -101,7 +101,6 @@ def _run_protocol(session, tmp_path, steps) -> None:
     files_written = threading.Event()
     run = runner.start_single_scan(
         protocol=_build_real_protocol(steps),
-        sequence_name='lanes',
         parent_dir=str(tmp_path),
         events=RunEvents(files_written=lambda *_written: files_written.set()),
     )
@@ -238,7 +237,7 @@ def test_a_camera_task_queued_as_run_is_pressed_is_refused_and_the_run_completes
     queued = session.camera_executor.put(IOTask(action=ran.set), return_future=True)
     assert queued is not None, 'the camera task was not queued before the run'
 
-    outcome = runner.start_composite(sequence_name='queued_camera_task', parent_dir=str(tmp_path))
+    outcome = runner.start_composite(parent_dir=str(tmp_path))
     hold.release()
 
     result = outcome.result(timeout=RESULT_TIMEOUT_S)

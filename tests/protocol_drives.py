@@ -284,7 +284,6 @@ def scr_run_kwargs(**overrides):
     kwargs = {
         'protocol': protocol,
         'run_mode': SequencedCaptureRunMode.FULL_PROTOCOL,
-        'sequence_name': 'seq',
         'image_capture_config': ImageCaptureConfig.from_image_mode('8bit'),
         'autogain_settings': STOCK_AUTO_GAIN,
         'parent_dir': None,

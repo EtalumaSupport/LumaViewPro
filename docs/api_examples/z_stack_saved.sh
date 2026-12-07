@@ -42,7 +42,7 @@ call -X PUT --json '{"channel": "BF", "illumination_ma": 5}' $API/channel_settin
 
 # A z-stack is a run: its job, then its files' job once the slices are on disk.
 RUNNER=$(call --json '{}' $API/protocol_runner | jq -r .handle)         # 200
-JOB=$(call --json '{"channel": "BF", "sequence_name": "example_stack"}' $API/handles/ProtocolRunner/$RUNNER/start_zstack | jq -r .id)   # 202
+JOB=$(call --json '{"channel": "BF"}' $API/handles/ProtocolRunner/$RUNNER/start_zstack | jq -r .id)   # 202
 FILES=$(call -H 'Prefer: wait=60' $API/jobs/$JOB | jq -r "$COMPLETED | .files.id")   # 200: "result" the RunOutcome
 call -H 'Prefer: wait=60' $API/jobs/$FILES | jq -c "$COMPLETED"   # 200: "result" the RunFiles, once the slices are on disk
 

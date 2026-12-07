@@ -104,7 +104,6 @@ def _run(session, tmp_path, protocol=None, scans=1):
     done = threading.Event()
     kwargs = {
         'protocol': protocol or _make_single_step_protocol(),
-        'sequence_name': 'position',
         'parent_dir': str(tmp_path),
         'events': RunEvents(run_ended=lambda *ended: done.set()),
     }

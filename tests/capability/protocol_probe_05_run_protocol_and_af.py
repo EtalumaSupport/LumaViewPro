@@ -47,7 +47,6 @@ try:
     print('period_s/duration_s:', protocol.period_s, protocol.duration_s)
     outcome = runner.start_protocol(
         protocol,
-        sequence_name='probe_full_protocol',
     )
     settled = outcome.result(timeout=300)
     print('status:', settled.status, settled.reason)

@@ -184,7 +184,6 @@ def aborted_composite(tmp_path):
             fired.set()
 
         outcome = runner.start_composite(
-            sequence_name='abort',
             parent_dir=str(tmp_path),
             events=RunEvents(step_started=_abort_after_the_first_step),
         )
@@ -292,9 +291,7 @@ class TestPreRunStateSurvivesACompleteRun:
                 'the pre-run setup did not light the channel under test'
             )
 
-            artifact = runner.run_composite(
-                sequence_name='restore', parent_dir=str(tmp_path)
-            ).artifact_path
+            artifact = runner.run_composite(parent_dir=str(tmp_path)).artifact_path
             assert pathlib.Path(artifact).exists(), 'the run under test did not complete'
 
             lit = _lit_channels(session)
@@ -310,7 +307,7 @@ class TestPreRunStateSurvivesACompleteRun:
         settings = headless_settings(tmp_path, acquiring=('BF', LED0))
         with open_composite_session(settings) as (session, runner):
             _light_pre_run_channel(session)
-            runner.run_composite(sequence_name='restore', parent_dir=str(tmp_path))
+            runner.run_composite(parent_dir=str(tmp_path))
             lit = _lit_channels(session)
 
         assert set(lit) == {_PRE_RUN_CHANNEL}, (
@@ -339,9 +336,7 @@ def ordered_composite(tmp_path, monkeypatch):
     expected = get_composite_channels(settings)
     with open_composite_session(settings) as (session, runner):
         events = _record_led_commands(monkeypatch, session)
-        artifact = runner.run_composite(
-            sequence_name='order', parent_dir=str(tmp_path)
-        ).artifact_path
+        artifact = runner.run_composite(parent_dir=str(tmp_path)).artifact_path
         yield {
             'expected': expected,
             'events': events,
@@ -399,7 +394,7 @@ def _sequenced_run(tmp_path, monkeypatch, settings):
     with open_composite_session(settings) as (session, runner):
         events = _record_led_commands(monkeypatch, session)
         _record_captures(monkeypatch, events)
-        runner.run_composite(sequence_name='sequence', parent_dir=str(tmp_path))
+        runner.run_composite(parent_dir=str(tmp_path))
         yield {
             'expected': expected,
             'events': events,

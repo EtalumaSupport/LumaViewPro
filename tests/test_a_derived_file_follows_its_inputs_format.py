@@ -157,7 +157,7 @@ def test_a_composite_runs_merge_is_written_in_the_format_its_frames_were(tmp_pat
 
     settings = headless_settings(tmp_path, sequenced_format=OutputFormat.OME_TIFF)
     with open_composite_session(settings) as (_session, runner):
-        artifact = runner.run_composite(sequence_name='ome', parent_dir=str(tmp_path)).artifact_path
+        artifact = runner.run_composite(parent_dir=str(tmp_path)).artifact_path
 
     assert artifact.name.endswith('.ome.tiff'), artifact
     assert _is_ome(artifact)

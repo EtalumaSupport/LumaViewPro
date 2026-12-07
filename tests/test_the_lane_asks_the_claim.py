@@ -610,7 +610,6 @@ class TestTheRunsOwnWorkRunsUnderItsClaim:
             files_written = threading.Event()
             run = runner.start_single_scan(
                 protocol=protocol,
-                sequence_name='gating',
                 parent_dir=str(tmp_path),
                 events=RunEvents(files_written=lambda *_written: files_written.set()),
             )

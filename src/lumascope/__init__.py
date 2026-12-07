@@ -61,6 +61,7 @@ from _lumascope.modules.caller import (
 )
 from _lumascope.modules.cell_count_method import (
     CellCountFilters,
+    CellCountLimits,
     CellCountMethod,
     FilterBounds,
 )
@@ -491,6 +492,7 @@ __all__ = [
     'CatalogNameRefusedError',
     'CellCountFilters',
     'CellCountImage',
+    'CellCountLimits',
     'CellCountMethod',
     'CellCountPreview',
     'CellCountResult',

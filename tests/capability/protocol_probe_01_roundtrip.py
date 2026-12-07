@@ -47,7 +47,6 @@ try:
     banner('4. run one scan over the reloaded protocol')
     outcome = runner.start_single_scan(
         reloaded,
-        sequence_name='probe_roundtrip',
     )
     settled = outcome.result(timeout=240)
     print('status          :', getattr(settled, 'status', None))

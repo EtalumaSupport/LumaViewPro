@@ -187,7 +187,7 @@ class TestARun:
         with open_composite_session(headless_settings(tmp_path)) as (session, runner):
             assert session.scope.capabilities.camera_supports_auto_gain is False
 
-            outcome = runner.start_composite(sequence_name='ag_less', parent_dir=str(tmp_path))
+            outcome = runner.start_composite(parent_dir=str(tmp_path))
             result = outcome.result(timeout=30.0)
 
         assert result is not None and result.status == 'completed', result

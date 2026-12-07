@@ -171,25 +171,32 @@ _NUCLEUS_MIN_UM = 6.0
 # a lattice this far apart.
 _MEDIUM_UM = 320.0
 # The detail finer than a cell's parts that a focused objective shows,
-# across the whole slide: _GRANULE_WAVES waves of one period, at evenly
-# spread directions and seeded phases, summed to a granular pattern. The
-# granules absorb: a pixel keeps one less _GRANULE_STRENGTH times its
-# granule, 0 to 1, of what it would show, so nothing is brighter than the
-# clear field and a brightfield frame clips no sooner than one without
-# them. Without them the cells are flat fills, sharp only at their
-# outlines, and their focus score barely rises above the score's floor.
-# One period, because under a Gaussian blur a detail of one period loses
-# its score as a bell in the defocus, the shape SN 11031's 40x brightfield
-# sweeps of 2026-11-25 fall in (above the floor, about
-# exp(-(dz / 3.2 um)^2)). The period and the strength are fitted to those
-# sweeps through the capture and the score: 0.031 rms from 0.5 to 7 um.
-# Past 10 um the cells' outlines keep the score about 0.05 above its
-# floor, where the bench's is on it; granules that brighten as well as
-# darken reached the floor, and clipped a quarter of a 10x brightfield
-# frame at the shipped settings.
-_GRANULE_PERIOD_UM = 8.0
+# in each cell's cytoplasm and nucleus; the medium, the membrane and the
+# puncta are left as they are drawn:
+# _GRANULE_WAVES waves of one period, at evenly spread directions and
+# seeded phases, summed to a granular pattern. The granules absorb: a
+# pixel keeps one less _GRANULE_STRENGTH times its granule, 0 to 1, of
+# what it would show, so nothing is brighter than the clear field and a
+# brightfield frame clips no sooner than one without them; granules that
+# brighten as well as darken clipped a quarter of a 10x brightfield frame
+# at the shipped settings. Without them the cells are flat fills, sharp
+# only at their outlines, and their focus score barely rises above the
+# score's floor. The period is a cell's vesicles' and organelles' scale;
+# below a 4x's pixel they average to a faint middle depth.
+_GRANULE_PERIOD_UM = 2.0
 _GRANULE_STRENGTH = 0.9
 _GRANULE_WAVES = 24
+# The granules are drawn once at each scale, as a square this wide that
+# repeats across the plane, and every tile reads its pixels from it.
+# Summed for every tile, the waves' small matrix products each started
+# the BLAS library's thread pool: four processes drawing at once on a
+# four-CPU Linux machine took 3.2 s a fresh 2048 x 1536 frame, 0.23 s
+# with that pool held to one thread. Each wave runs a whole number of
+# times across the square, so the repeats meet without a seam; the cells
+# over it are laid out at random, so its repeat lines up with nothing a
+# frame shows. The square's sum is made this many rows at a time.
+_GRANULE_SQUARE_UM = 256.0
+_GRANULE_BAND_ROWS = 256
 # A granule's depth, 0 to 1, spans the waves' sum from this many of its
 # standard deviations below its mean to as many above; the sum's tails
 # beyond are the clear and the darkest granule.
@@ -253,15 +260,16 @@ class Specimen:
 
     def __init__(self, seed: int = _SEED):
         self._seed = seed
-        # The fine detail's waves: x and y frequency per um and phase, one
-        # entry a wave, each direction jittered inside its share of the
-        # half turn.
+        # The fine detail's waves: direction and phase, one entry a wave,
+        # each direction jittered inside its share of the half turn.
         rng = np.random.default_rng([seed, 1])
-        angles = (np.arange(_GRANULE_WAVES) + rng.random(_GRANULE_WAVES)) * math.pi / _GRANULE_WAVES
-        phases = rng.uniform(0.0, 2 * math.pi, _GRANULE_WAVES)
-        self._wave_fx = np.cos(angles) / _GRANULE_PERIOD_UM
-        self._wave_fy = np.sin(angles) / _GRANULE_PERIOD_UM
-        self._wave_phase = phases
+        self._wave_angle = (
+            (np.arange(_GRANULE_WAVES) + rng.random(_GRANULE_WAVES)) * math.pi / _GRANULE_WAVES
+        )
+        self._wave_phase = rng.uniform(0.0, 2 * math.pi, _GRANULE_WAVES)
+        # The granules' square at each scale drawn so far: one a scale
+        # an objective draws at, 0.02 MB at a 4x to 11.6 MB at a 100x.
+        self._granule_squares: dict[float, np.ndarray] = {}
         self._lock = threading.Lock()
         self._tiles: collections.OrderedDict[tuple, np.ndarray] = collections.OrderedDict()
         self._squares: collections.OrderedDict[tuple, tuple] = collections.OrderedDict()
@@ -414,7 +422,14 @@ class Specimen:
             cv2.circle(
                 parts, (int(point[0]), int(point[1])), _ONE, _PUNCTUM, -1, cv2.LINE_8, _SHIFT_BITS
             )
-        detail = 1.0 - _GRANULE_STRENGTH * self._granules(rows_um, cols_um, scale)
+        square = self._granule_square(scale)
+        side = square.shape[0]
+        granules = square[np.ix_((top + np.arange(size)) % side, (left + np.arange(size)) % side)]
+        detail = np.where(
+            (parts == _CYTOPLASM) | (parts == _NUCLEUS),
+            1.0 - (_GRANULE_STRENGTH / 255.0) * granules.astype(np.float32),
+            np.float32(1.0),
+        )
         emitted = np.where(parts == 0, medium, _EMITTED_GRAY[parts]) * detail
         # Truncated as the clear field is, so a part is never above the
         # clear field at its place by a rounding the field did not get.
@@ -457,30 +472,49 @@ class Specimen:
                 self._squares.popitem(last=False)
         return cached
 
-    def _granules(self, rows_um: np.ndarray, cols_um: np.ndarray, scale: float) -> np.ndarray:
-        """The granules' depth, 0 to 1, at each (row, column) pixel of ``scale`` um, in stage coordinates.
+    def _granule_square(self, scale: float) -> np.ndarray:
+        """The granules' depth at ``scale``, 0 to 255, over one repeat of their square, drawn once.
 
-        The waves are averaged over the pixel's square of stage, as a
-        sensor averages them, so a period finer than a pixel fades to the
-        middle depth rather than aliasing into a pixel's own speckle. A
-        wave's average over a square is the wave scaled by a sinc along
-        each side.
+        Pixel (r, c) of the plane takes the square's (r mod side, c mod
+        side). The square is a whole number of pixels, and each wave's
+        frequency is the nearest one that runs a whole number of times
+        across it, so the repeats join without a seam. The waves are
+        averaged over each pixel's square of stage, as a sensor averages
+        them, so a period finer than a pixel fades to the middle depth
+        rather than aliasing into a pixel's own speckle: a wave's average
+        over a square is the wave scaled by a sinc along each side.
         """
-        weight = np.sinc(self._wave_fx * scale) * np.sinc(self._wave_fy * scale)
-        down = 2 * math.pi * np.outer(rows_um, self._wave_fy) + self._wave_phase
-        across = 2 * math.pi * np.outer(cols_um, self._wave_fx)
-        # Each wave is cos(down + across) = cos(down)cos(across) -
-        # sin(down)sin(across), so the weighted sum over the waves is two
-        # (rows x waves) by (waves x columns) matrix products: one pass for
-        # every wave, where a wave at a time took most of a tile's drawing.
-        out = (
-            (np.cos(down) * weight) @ np.cos(across).T - (np.sin(down) * weight) @ np.sin(across).T
-        ).astype(np.float32)
-        # The sum of unit spread, then its span as the depth.
-        spread = out * math.sqrt(2.0 / _GRANULE_WAVES)
-        return (np.clip(spread, -_GRANULE_SPAN, _GRANULE_SPAN) + _GRANULE_SPAN) / (
-            2 * _GRANULE_SPAN
-        )
+        with self._lock:
+            square = self._granule_squares.get(scale)
+        if square is not None:
+            return square
+        side = max(1, round(_GRANULE_SQUARE_UM / scale))
+        side_um = side * scale
+        fx = np.round(side_um * np.cos(self._wave_angle) / _GRANULE_PERIOD_UM) / side_um
+        fy = np.round(side_um * np.sin(self._wave_angle) / _GRANULE_PERIOD_UM) / side_um
+        at_um = (np.arange(side) + 0.5) * scale
+        weight = np.sinc(fx * scale) * np.sinc(fy * scale)
+        down = 2 * math.pi * np.outer(at_um, fy) + self._wave_phase
+        across = 2 * math.pi * np.outer(at_um, fx)
+        down_cos, down_sin = np.cos(down) * weight, np.sin(down) * weight
+        across_cos, across_sin = np.cos(across).T, np.sin(across).T
+        square = np.empty((side, side), dtype=np.uint8)
+        # A band of rows at a time: a 100x's square is about 3,400 pixels
+        # a side, and its sum whole would hold a few hundred MB at once.
+        for r in range(0, side, _GRANULE_BAND_ROWS):
+            band = slice(r, r + _GRANULE_BAND_ROWS)
+            # Each wave is cos(down + across) = cos(down)cos(across) -
+            # sin(down)sin(across), so the weighted sum over the waves is
+            # two (rows x waves) by (waves x columns) matrix products.
+            out = down_cos[band] @ across_cos - down_sin[band] @ across_sin
+            # The sum of unit spread, then its span as the depth.
+            spread = out * math.sqrt(2.0 / _GRANULE_WAVES)
+            depth = (np.clip(spread, -_GRANULE_SPAN, _GRANULE_SPAN) + _GRANULE_SPAN) / (
+                2 * _GRANULE_SPAN
+            )
+            square[band] = np.rint(depth * 255.0)
+        with self._lock:
+            return self._granule_squares.setdefault(scale, square)
 
     def _medium(self, rows_um: np.ndarray, cols_um: np.ndarray) -> np.ndarray:
         """The medium's unevenness, 0 to 1, at each (row, column): value noise in stage coordinates.

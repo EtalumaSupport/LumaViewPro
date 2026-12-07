@@ -46,7 +46,7 @@ _PERCENT = (0, 100)
 # The range each bounded filter's value lies in, by its field; a bound
 # outside it keeps no region or keeps them all, never what was meant.
 _BOUND_RANGES = {
-    'sphericity': (0, 1),
+    'sphericity': (0.0, 1.0),
     'min_intensity_pct': _PERCENT,
     'mean_intensity_pct': _PERCENT,
     'max_intensity_pct': _PERCENT,
@@ -154,17 +154,55 @@ class CellCountFilters:
             filter.
     """
 
+    # A bounded filter's default keeps every region: its whole range.
     area_um2: FilterBounds = FilterBounds()
     perimeter_um: FilterBounds = FilterBounds()
-    sphericity: FilterBounds = FilterBounds(0.0, 1.0)
-    min_intensity_pct: FilterBounds = FilterBounds(0, 100)
-    mean_intensity_pct: FilterBounds = FilterBounds(0, 100)
-    max_intensity_pct: FilterBounds = FilterBounds(0, 100)
+    sphericity: FilterBounds = FilterBounds(*_BOUND_RANGES['sphericity'])
+    min_intensity_pct: FilterBounds = FilterBounds(*_BOUND_RANGES['min_intensity_pct'])
+    mean_intensity_pct: FilterBounds = FilterBounds(*_BOUND_RANGES['mean_intensity_pct'])
+    max_intensity_pct: FilterBounds = FilterBounds(*_BOUND_RANGES['max_intensity_pct'])
 
     def __post_init__(self):
         _check_filters(
             {name: getattr(self, name) for name in _FILTER_PATHS}, 'The cell-count method'
         )
+
+
+@api_fields(
+    'threshold_pct',
+    'sphericity',
+    'min_intensity_pct',
+    'mean_intensity_pct',
+    'max_intensity_pct',
+)
+@dataclasses.dataclass(frozen=True)
+class CellCountLimits:
+    """The values a cell-count method's threshold and bounded filters may take.
+
+    The answer of ``PostProcessingAPI.cell_count_limits``. A method holding
+    a value outside them is refused as it is built. The area and perimeter filters
+    take any number: their reach depends on the image's scale
+    (``PostProcessingAPI.cell_count_size_scale``).
+
+    Attributes:
+        threshold_pct: The threshold's range, in percent of full scale.
+        sphericity: The range of a sphericity bound.
+        min_intensity_pct: The range of a darkest-pixel bound, in percent.
+        mean_intensity_pct: The range of a mean-pixel bound, in percent.
+        max_intensity_pct: The range of a brightest-pixel bound, in percent.
+    """
+
+    threshold_pct: FilterBounds
+    sphericity: FilterBounds
+    min_intensity_pct: FilterBounds
+    mean_intensity_pct: FilterBounds
+    max_intensity_pct: FilterBounds
+
+
+CELL_COUNT_LIMITS = CellCountLimits(
+    threshold_pct=FilterBounds(*_PERCENT),
+    **{name: FilterBounds(*bounds) for name, bounds in _BOUND_RANGES.items()},
+)
 
 
 @api_fields('pixels_per_um', 'fluorescent_mode', 'threshold_pct', 'filters')

@@ -30,7 +30,7 @@ from _lumascope.drivers.exceptions import (
 from _lumascope.drivers.simulated_ledboard import SimulatedLEDBoard
 from _lumascope.drivers.simulated_motorboard import SimulatedMotorBoard
 from _lumascope.drivers.simulated_camera import SimulatedCamera
-from _lumascope.drivers.simulated_specimen import DRIFT_STEPS, Specimen
+from _lumascope.drivers.simulated_specimen import DRIFT_STEPS, Form, Specimen
 from _lumascope.lib.log_helpers import VERBOSE
 from tests.camera_fakes import grab_a_frame_made_after_now
 
@@ -1179,9 +1179,10 @@ class TestNoPatternRequestedRendersTheSpecimen:
         cam.set_focal_z(5007.0)
 
         scores = {}
-        # 4 um apart: at the nominal 2 um a pixel, 2 um off focus blurs a
-        # sixth of a pixel and changes no pixel, as a lens's would not.
-        for z in [4995.0, 4999.0, 5003.0, 5007.0, 5011.0, 5015.0, 5019.0]:
+        # 20 um apart: at the nominal 2 um a pixel an NA of 0.3 blurs 20 um
+        # off focus by about 1.6 px, and 4 um off by a third of a pixel,
+        # which changes no pixel, as a lens's would not.
+        for z in [4947.0, 4967.0, 4987.0, 5007.0, 5027.0, 5047.0, 5067.0]:
             cam.set_z_position(z)
             frame = grab_a_frame_made_after_now(cam)
             scores[z] = focus_vollath4_original(image=frame.image)
@@ -1487,12 +1488,36 @@ class TestTheSpecimenField:
         assert len({f.tobytes() for f in frames}) == len(frames), (
             'identical frames make a running stream indistinguishable from a frozen one'
         )
-        # One pixel of shift on this field, its fine granules included,
-        # changes about 7 grey levels on average; a larger drift would show
-        # as more.
+        # One pixel of shift on this field changes about 4 grey levels on
+        # average; a larger drift would show as more.
         for a, b in zip(frames, frames[1:] + frames[:1], strict=True):
             change = float(np.abs(a.astype(int) - b.astype(int)).mean())
             assert 0 < change < 10.0, f'a drift step changed {change} grey levels'
+
+    def test_the_granules_are_in_the_cells_and_the_medium_between_them_is_clear(self):
+        """In brightfield the cells carry fine granules and the medium shows only its gentle unevenness.
+
+        Roughness is a pixel's difference from its 5 x 5 neighbourhood's mean.
+        At 0.25 um a pixel a granule spans several pixels. The medium is the
+        frame's brightest pixels, which no cell reaches: a cell passes at
+        most seven tenths of the light, the medium's unevenness spans about
+        a fifth; each region is eroded clear of its edges.
+        """
+        import cv2
+
+        frame = Specimen().view(0.0, 0.0, 600, 800, 0.25, form=Form.TRANSMITTED).astype(np.float32)
+        rough = np.abs(frame - cv2.blur(frame, (5, 5)))
+        inward = np.ones((7, 7), np.uint8)
+        medium = cv2.erode((frame >= 0.75 * frame.max()).astype(np.uint8), inward).astype(bool)
+        cells = cv2.erode(
+            ((frame < 0.72 * frame.max()) & (frame > 0.05 * frame.max())).astype(np.uint8), inward
+        ).astype(bool)
+        assert medium.mean() > 0.1 and cells.mean() > 0.1, (medium.mean(), cells.mean())
+        # About 0.01 grey levels in the medium, 1.9 in the cells.
+        assert rough[medium].mean() < 0.1 < 1.0 < rough[cells].mean(), (
+            rough[medium].mean(),
+            rough[cells].mean(),
+        )
 
     def test_the_drift_does_not_move_a_focus_score(self):
         """A sweep's scores differ by focus, not by which drift step a frame was."""
@@ -1508,12 +1533,13 @@ class TestTheSpecimenField:
                 focus_vollath4_original(image=grab_a_frame_made_after_now(cam).image)
                 for _ in range(4)
             ]
-            cam.set_z_position(5004.0)
-            four_um_off = focus_vollath4_original(image=grab_a_frame_made_after_now(cam).image)
+            # About 1.6 px of blur at the nominal 2 um a pixel and NA 0.3.
+            cam.set_z_position(5020.0)
+            twenty_um_off = focus_vollath4_original(image=grab_a_frame_made_after_now(cam).image)
         finally:
             cam.stop_grabbing()
         drift_spread = max(at_focus) - min(at_focus)
-        assert drift_spread < (min(at_focus) - four_um_off) / 10
+        assert drift_spread < (min(at_focus) - twenty_um_off) / 10
 
 
 class TestCameraProfiles:

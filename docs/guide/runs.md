@@ -155,7 +155,7 @@ A run is started by the session's protocol runner and returns an
 from lumascope import RunStatus
 
 runner = session.protocol_runner()
-started = runner.start_single_scan(protocol, sequence_name='guide')
+started = runner.start_single_scan(protocol)
 outcome = started.result(timeout=120)
 assert outcome.status is RunStatus.COMPLETED, outcome.message
 print(outcome.captures)                     # asked, captured, failed, saturated, dark
@@ -208,9 +208,9 @@ A run's video steps record as a manual recording does
 A scan's folder holds, for each step and channel, its image
 `<step name>_<scan>.<ext>` (`custom0000_BF_0000.tiff`: step `custom0000_BF`,
 scan 0). An `add_step` step is a custom step (`custom<n>_<channel>`), even at a
-well's center; a `new_protocol` step is named for its well (`A1_BF`). It holds the protocol it ran, `<sequence_name>.tsv`, named by the
-start's `sequence_name`; given none, a single scan's is scan.tsv and a
-protocol's protocol.tsv. And it holds `protocol_record.tsv`, one row per
+well's center; a `new_protocol` step is named for its well (`A1_BF`). It holds the protocol it ran, named for the protocol's file
+(`plate1.tsv` for a protocol loaded from or saved to `plate1.tsv`), or
+`unsaved_protocol.tsv` for one never saved. And it holds `protocol_record.tsv`, one row per
 capture after a short header naming that protocol file.
 
 The record's columns are `Filename`, `Step Name`, `Step Index`, `Scan Count`,
@@ -263,7 +263,7 @@ refused (`'post_processing_running'`), and so is a recording's.
 
 `session.post_processing` also enhances an image (`enhance`), counts cells
 (`count_cells`, with saved methods: `save_cell_count_method`,
-`load_cell_count_method`) and draws graphs of what was counted (`graph`).
+`load_cell_count_method`; and the ranges a method takes: `cell_count_limits`) and draws graphs of what was counted (`graph`).
 `build`, `enhance` and `count_cells` each wait for their work. `start_build`,
 `start_enhance` and `start_count_cells` start the same work and return its
 `Operation` at once, the form a REST client calls and reads as a job. None

@@ -105,7 +105,6 @@ def _tiled(args):
             session,
             runner,
             tiling=f'{args.tiles}x{args.tiles}',
-            sequence_name='probe_build_cost_tiled',
             positions=_over_a_well(session),
         )
         check('the tiled scan made a folder', folder is not None, str(outcome))
@@ -127,7 +126,7 @@ def _zstack(args):
     }
     with headless_session(live, acquiring=('BF',), zstack=zstack) as (session, runner):
         _over_a_well(session)
-        pending = runner.start_zstack(channel='BF', sequence_name='probe_build_cost_zstack')
+        pending = runner.start_zstack(channel='BF')
         pending.result(timeout=600)
         check("the Z-stack's files were written", pending.files.result(timeout=120) is not None)
         records = sorted(live.rglob('protocol_record.tsv'))
@@ -152,7 +151,6 @@ def _timelapse(args):
             live,
             session,
             runner,
-            sequence_name='probe_build_cost_video',
             positions=_over_a_well(session),
             single_scan=False,
         )

@@ -1442,9 +1442,13 @@ def _in_unit_keys(named: dict, unit: 'ChannelIdentity', what: str, file_path: ob
 
 @dataclasses.dataclass(frozen=True)
 class _SavedAs:
-    """A protocol's record of what it was when last built, loaded or saved, and its file."""
+    """A protocol's record of what it was when last built, loaded or saved, and its file.
 
-    fingerprint: str
+    ``fingerprint`` is None for a run's copy, which carries its protocol's
+    file but was never built, loaded or saved itself, so it never matches.
+    """
+
+    fingerprint: str | None
     file_path: pathlib.Path | None
 
 
@@ -1916,7 +1920,9 @@ class Protocol:
         autofocus Z updates), so nothing the run writes reaches the caller's
         protocol; shares the read-only dicts in the step cells, the frozen
         Layer Settings records and the read-only TilingGrids. Much cheaper
-        than copy.deepcopy() for large protocols with many steps.
+        than copy.deepcopy() for large protocols with many steps. The copy
+        answers the protocol's ``file_path``, which names the run, and always
+        has unsaved changes.
         """
         new_config = dict(self._config)  # shallow copy of config dict
         if 'steps' in new_config:
@@ -1926,6 +1932,8 @@ class Protocol:
         new._tiling_grids = self._tiling_grids  # shared, read-only
         new._num_steps_cache = None
         new._runnable = self._runnable
+        # The run is named for the protocol's file; the copy is not the file.
+        new._saved_as = None if self.file_path is None else _SavedAs(None, self.file_path)
         return new
 
     def _header_text(self) -> str:
@@ -2068,6 +2076,8 @@ class Protocol:
     @property
     def file_path(self) -> pathlib.Path | None:
         """The file this protocol was last loaded from or saved to; None when it has none.
+
+        The copy a run runs answers its protocol's file, which names the run.
 
         Raises:
             Nothing.

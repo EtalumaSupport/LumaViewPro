@@ -225,7 +225,6 @@ def _prepare(executor, tmp_path, protocol, **overrides):
     kwargs = {
         'protocol': protocol,
         'run_mode': SequencedCaptureRunMode.FULL_PROTOCOL,
-        'sequence_name': 'write_size',
         'image_capture_config': _make_image_capture_config(),
         'autogain_settings': _make_autogain_settings(),
         'parent_dir': tmp_path,

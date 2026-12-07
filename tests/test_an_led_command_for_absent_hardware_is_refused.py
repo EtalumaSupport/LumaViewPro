@@ -288,7 +288,6 @@ def test_a_run_without_the_led_board_is_refused_for_the_led_controller(
     with pytest.raises(ProtocolRunRefusedError) as exc:
         runner.start_single_scan(
             protocol=_protocol(),
-            sequence_name='s',
             parent_dir=str(tmp_path),
         )
 
@@ -340,7 +339,6 @@ def test_a_board_pulled_mid_run_ends_the_run_at_its_next_led_write(
 
     run = runner.start_single_scan(
         protocol=_build_real_protocol([first, second]),
-        sequence_name='pulled',
         parent_dir=str(tmp_path),
     )
 

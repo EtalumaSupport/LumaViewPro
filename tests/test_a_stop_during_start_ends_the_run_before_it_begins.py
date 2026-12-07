@@ -41,7 +41,6 @@ def _start_run(executor, tmp_path):
     plan = executor.prepare(
         protocol=_make_multi_step_protocol(_make_tile_grid_steps(rows=6, cols=8)),
         run_mode=SequencedCaptureRunMode.SINGLE_SCAN,
-        sequence_name='stop_during_start',
         image_capture_config=_make_image_capture_config(),
         autogain_settings=_make_autogain_settings(),
         parent_dir=tmp_path / 'output',

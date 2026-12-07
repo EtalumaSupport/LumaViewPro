@@ -8,7 +8,8 @@ and the session's save each record it where they return whole, after every
 edit they make on the way (the tiles, the stack, the turret slots, the
 plate). Every writer of the protocol is then an edit, whichever member it
 is; a save is not undone by the channel controls, which the file's Layer
-Settings block holds and the record leaves out. A run's copy has no record.
+Settings block holds and the record leaves out. A run's copy carries its
+protocol's file and is never unchanged.
 """
 
 from __future__ import annotations
@@ -197,6 +198,18 @@ def test_a_runs_write_of_its_copy_is_not_a_save(make_session, tmp_path):
 
     assert (copy.has_unsaved_changes, copy.file_path) == (True, None)
     assert protocol.file_path is None
+
+
+def test_a_runs_copy_carries_its_protocols_file_and_is_never_unchanged(make_session, tmp_path):
+    """A run is named for its protocol's file, so the copy it runs carries the
+    file; it is still not the file, and writing it records nothing."""
+    session = make_session('LS820')
+    path = session.save_protocol(session.create_empty_protocol(), tmp_path / 'p.tsv')
+    copy = session.load_protocol(path).copy_for_execution()
+
+    assert (copy.has_unsaved_changes, copy.file_path) == (True, path)
+    copy.to_file(tmp_path / 'run.tsv')
+    assert (copy.has_unsaved_changes, copy.file_path) == (True, path)
 
 
 def test_a_rest_client_reads_the_same_answers(make_session, tmp_path):

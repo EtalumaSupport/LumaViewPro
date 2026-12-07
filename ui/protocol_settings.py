@@ -1350,8 +1350,9 @@ class ProtocolSettings(FloatLayout):
 
     def _protocol_start(self) -> typing.Callable[[], None]:
         ctx = _app_ctx.ctx
-        # The run's own copy: the panel's protocol is the person's, and is
-        # not the run's to change.
+        # The run's own copy, taken at the press: the run starts on a worker,
+        # so it runs what was shown when pressed; the panel's protocol is the
+        # person's, and is not the run's to change.
         protocol = self._protocol.copy_for_execution()
 
         def _scan_started(_started: ScanStarted):
@@ -1418,16 +1419,11 @@ class ProtocolSettings(FloatLayout):
             on_ui_thread=True,
         )
 
-        # The panel's protocol's file names the run: ``protocol`` may be a
-        # run's copy, which has no file of its own.
-        shown = self._protocol.file_path
-        sequence_name = '' if shown is None else shown.name
         enable_image_saving = not self.saving_disabled
 
         def _start():
             started = start_run(
                 protocol,
-                sequence_name=sequence_name,
                 enable_image_saving=enable_image_saving,
                 events=events,
             )

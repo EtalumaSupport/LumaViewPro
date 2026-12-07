@@ -209,7 +209,6 @@ def _run_one_still(executor, tmp_path, config):
     plan = executor.prepare(
         protocol=_build_protocol(),
         run_mode=SequencedCaptureRunMode.SINGLE_SCAN,
-        sequence_name='encoding_ssot',
         image_capture_config=config,
         autogain_settings=AutoGainSettings(
             target_brightness=0.3, min_gain_db=0.0, max_gain_db=20.0

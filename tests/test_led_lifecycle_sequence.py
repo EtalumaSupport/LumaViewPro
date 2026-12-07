@@ -365,7 +365,6 @@ def _run_protocol(
         keep_led_between_steps=keep_led_between_steps,
         protocol=protocol,
         run_mode=run_mode,
-        sequence_name='led_lifecycle',
         image_capture_config=ImageCaptureConfig.from_image_mode('8bit'),
         autogain_settings=AutoGainSettings(
             target_brightness=0.3, min_gain_db=0.0, max_gain_db=20.0

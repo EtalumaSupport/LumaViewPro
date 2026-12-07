@@ -126,9 +126,7 @@ def _video_step(session, runner, layer, live):
     parent.mkdir(parents=True, exist_ok=True)
     before = _manifests(parent)
     started = time.monotonic()
-    pending = runner.start_single_scan(
-        protocol, sequence_name='recording_p01', parent_dir=str(parent)
-    )
+    pending = runner.start_single_scan(protocol, parent_dir=str(parent))
     outcome = pending.result(timeout=_DURATION_S * 4)
     assert pending.files.result(timeout=_DURATION_S * 4) is not None, (
         "the run's files never finished"

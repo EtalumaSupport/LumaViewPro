@@ -126,7 +126,6 @@ def test_a_still_after_a_run_is_one_layers(session, tmp_path):
     runner = session.protocol_runner()
     runner.start_single_scan(
         protocol=protocol,
-        sequence_name='scan',
         parent_dir=str(tmp_path / 'runs'),
         enable_image_saving=False,
     ).result(timeout=120)

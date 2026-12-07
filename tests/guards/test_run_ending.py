@@ -698,7 +698,6 @@ class TestTheCallerHoldsTheEndingOfTheRunItStarted:
         with open_composite_session(headless_settings(tmp_path)) as (session, runner):
             pending = runner.start_single_scan(
                 _plain_scan_protocol(session),
-                sequence_name='ending_scan',
                 parent_dir=str(tmp_path),
                 events=RunEvents(run_ended=lambda ended: reported.update(outcome=ended.outcome)),
             )
@@ -727,7 +726,6 @@ class TestTheCallerHoldsTheEndingOfTheRunItStarted:
         with open_composite_session(headless_settings(tmp_path)) as (session, runner):
             pending = runner.start_single_scan(
                 _plain_scan_protocol(session),
-                sequence_name='no_merge_scan',
                 parent_dir=str(tmp_path),
             )
             settled = pending.result(timeout=60)

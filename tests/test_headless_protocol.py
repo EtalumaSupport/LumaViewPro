@@ -283,7 +283,6 @@ class TestHeadlessProtocolExecution:
                 plan = executor.prepare(
                     protocol=protocol,
                     run_mode=SequencedCaptureRunMode.SINGLE_SCAN,
-                    sequence_name='headless_test',
                     image_capture_config=image_capture_config,
                     autogain_settings=autogain_settings,
                     parent_dir=tmp_path / 'output',

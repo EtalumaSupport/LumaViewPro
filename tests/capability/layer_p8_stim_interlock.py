@@ -49,7 +49,7 @@ try:
     runner = s.protocol_runner()
     refused = False
     try:
-        run = runner.start_composite(sequence_name='stimpair', parent_dir=pathlib.Path(live) / 'C')
+        run = runner.start_composite(parent_dir=pathlib.Path(live) / 'C')
         print('5: prepare()/start_composite with the illegal pair -> ACCEPTED')
         print('5: outcome', run.result(timeout=180).status)
     except Exception as e:

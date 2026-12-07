@@ -161,7 +161,7 @@ class TestAFullProtocolRunsTheOptedInProcessors:
         # folder was once handed over as the output folder too.
         assert (output_dir, output_made) == (os.path.join(input_dir, 'opted_in'), True)
         assert manifest['trigger_source'] == Caller.API, "a run no host stamped is a script's"
-        assert manifest['protocol_name'] == 'protocol'
+        assert manifest['protocol_name'] == 'unsaved_protocol.tsv', 'a protocol with no file'
         assert thread_name.startswith('POSTPROC'), thread_name
         assert not_opted_in.calls == []
 
@@ -412,7 +412,7 @@ class TestOneEngineeringMode:
         with open_composite_session(settings) as (session, runner):
             assert session.engineering_mode is False
             _load(session, _plugin('engineering', on_register=turn_on))
-            runner.run_composite(sequence_name='eng', parent_dir=str(tmp_path / 'runs'))
+            runner.run_composite(parent_dir=str(tmp_path / 'runs'))
             token = f'Turret{session.scope.motion.turret_status.slot}'
             still = session.manual_capture.start_save_still().result(timeout=WAIT_S)
 

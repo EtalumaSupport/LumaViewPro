@@ -53,7 +53,6 @@ def _start_a_scan(executor, tmp_path):
     return executor.prepare(
         protocol=_make_single_step_protocol(),
         run_mode=SequencedCaptureRunMode.SINGLE_SCAN,
-        sequence_name='names_the_holder',
         image_capture_config=_make_image_capture_config(),
         autogain_settings=_make_autogain_settings(),
         parent_dir=tmp_path / 'output',

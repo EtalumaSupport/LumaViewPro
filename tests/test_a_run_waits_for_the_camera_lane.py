@@ -116,9 +116,7 @@ class TestAStillInFlightFinishesFirst:
         assert session.manual_capture.in_flight, 'the still never reached the lane'
         seen, events = _first_step_observer(session)
 
-        outcome = runner.start_composite(
-            sequence_name='after_still', parent_dir=str(tmp_path), events=events
-        )
+        outcome = runner.start_composite(parent_dir=str(tmp_path), events=events)
 
         paths = still.result(timeout=RESULT_TIMEOUT_S)
         assert paths and paths[0].file.exists(), 'the still under a starting run saved nothing'
@@ -139,7 +137,7 @@ class TestAStillInFlightFinishesFirst:
         late = _LateWorker(session)
         try:
             still = session.manual_capture.start_save_still()
-            outcome = runner.start_composite(sequence_name='after_late', parent_dir=str(tmp_path))
+            outcome = runner.start_composite(parent_dir=str(tmp_path))
         finally:
             late.release()
         paths = still.result(timeout=RESULT_TIMEOUT_S)
@@ -162,7 +160,7 @@ class TestAStillQueuedBehindCameraWork:
             assert session.camera_executor.queue_size() == 1, (
                 'the still was not on the lane when start_save_still() returned'
             )
-            outcome = runner.start_composite(sequence_name='over_queued', parent_dir=str(tmp_path))
+            outcome = runner.start_composite(parent_dir=str(tmp_path))
         finally:
             hold.release()
 
@@ -190,7 +188,7 @@ class TestAHeldLane:
         )
         hold = _LaneHold(session)
         try:
-            outcome = runner.start_composite(sequence_name='stopped', parent_dir=str(tmp_path))
+            outcome = runner.start_composite(parent_dir=str(tmp_path))
             assert session._activity_claim.run_holder is not None
             # The run is waiting on the protocol thread; Stop it there.
             outcome.stop()
@@ -215,7 +213,6 @@ class TestAHeldLane:
             # wait it out, so it is shortened at the one name the takeover reads.
             with patch.object(runner_module, 'WRITE_STALL_FATAL_S', 0.2):
                 outcome = runner.start_composite(
-                    sequence_name='stuck',
                     parent_dir=str(tmp_path),
                     events=RunEvents(run_ended=lambda *ended: completions.append(ended)),
                 )
@@ -260,7 +257,6 @@ class TestATakeoverWriteThatRaises:
 
         with patch.object(session.scope.camera, 'save_camera_state', _boom):
             outcome = runner.start_composite(
-                sequence_name='raises',
                 parent_dir=str(tmp_path),
                 events=RunEvents(run_ended=lambda *ended: completions.append(ended)),
             )

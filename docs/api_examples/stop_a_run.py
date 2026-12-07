@@ -48,7 +48,7 @@ def main():
         first_scan_ended = threading.Event()
         events = RunEvents(scan_ended=lambda scan_ended: first_scan_ended.set())
         runner = session.protocol_runner()
-        running = runner.start_protocol(protocol, sequence_name='stopped', events=events)
+        running = runner.start_protocol(protocol, events=events)
 
         first_scan_ended.wait(timeout=60)
         running.stop()
