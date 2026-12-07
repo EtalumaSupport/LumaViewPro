@@ -40,7 +40,7 @@ draw it fitted into the view:
 - ``qimage_gray_fast``: the same, drawn with Qt's fast (nearest) scaling,
   which aliases a frame larger than the view;
 - ``qimage_tint``: the lookup table, then a ``Format_Indexed8`` image whose
-  colour table is the channel's colour (green here), drawn smoothly.
+  color table is the channel's color (green here), drawn smoothly.
 
 The GL paths' figures leave out the draw of the texture, which runs on the
 GPU; the QImage paths' leave out the copy of the drawn view to the screen,

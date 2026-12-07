@@ -6,7 +6,7 @@ a popup over the window: the controls on the left (a results file, the
 graph's title, each axis's label and column, the trendline, Save Graph as
 PNG), the graph filling the right.
 
-Greyed while a run holds the scope, as Kivy's. The panel holds only the form: the file, the columns, the trendline and
+Grayed while a run holds the scope, as Kivy's. The panel holds only the form: the file, the columns, the trendline and
 the three labels. The session says which columns and trendlines the form
 can take (``graph_options``), draws the figure shown (``draw_graph``) and
 saves the PNG (``graph``), so a refusal is the API's, reported by the
@@ -80,7 +80,7 @@ def _rows(*rows: tuple[str, QWidget]) -> list[QWidget]:
 
 
 class _FigureView(QWidget):
-    """Shows a matplotlib figure as Kivy's image of it does: scaled down to fit, never up, centred.
+    """Shows a matplotlib figure as Kivy's image of it does: scaled down to fit, never up, centered.
 
     The figure's pixels are the screen's, as Kivy's texture's are: on a
     high-density screen it is drawn at its own pixels, not stretched.
@@ -336,7 +336,7 @@ class GraphingPanel(QWidget):
         schedule_ui_latest((self, 'status'), lambda dt: self._show_lock())
 
     def _show_lock(self) -> None:
-        # Greyed while a run holds the scope, as Kivy's.
+        # Grayed while a run holds the scope, as Kivy's.
         self._controls.setEnabled(not self._session.controls_lock.run_lockout)
 
     def close_panel(self) -> None:

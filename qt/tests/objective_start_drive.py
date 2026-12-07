@@ -10,7 +10,7 @@ It starts the real host (``lumaviewpro_qt.main``) on the simulator with the
 startup motion skipped, so the turret's slot is unknown and the Session's
 question raises. Once the start has finished it asks the question again as a
 resolved settings question does (``_after_retire``), and prints, on one line
-after the mark, what the notification centre heard under
+after the mark, what the notification center heard under
 ``UI:OBJECTIVE_QUESTION`` and how many times the saved protocol was opened.
 """
 

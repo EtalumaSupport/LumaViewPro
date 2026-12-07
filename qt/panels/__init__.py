@@ -31,7 +31,7 @@ What a panel may do, and how (``qt/README.md`` has the example):
 - Log each widget action once, at its handler, through
   ``_lumascope.modules.gui_logger`` (``button``, ``toggle``, ``slider``,
   ``select``, ``text_input``) before calling ``submit``.
-- Grey its controls from the session's lock record on each status edge:
+- Gray its controls from the session's lock record on each status edge:
   ``session.controls_lock.run_lockout`` for the run surface,
   ``controls_locked`` for the whole surface.
 """
@@ -62,7 +62,7 @@ class Place(enum.StrEnum):
     LEFT = 'left'
     # The right panel (Kivy's ``ImageSettings``), the one panel there.
     RIGHT = 'right'
-    # The row of buttons over the image's bottom centre (Kivy's ``toolbar_id``).
+    # The row of buttons over the image's bottom center (Kivy's ``toolbar_id``).
     CAMERA_ROW = 'camera_row'
 
 

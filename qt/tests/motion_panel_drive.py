@@ -255,11 +255,11 @@ def main() -> None:
         pump_until(idle, 20)
         settle()
         z_armed = at('Z')
-        centre = QPointF(slider.rect().center())
+        center = QPointF(slider.rect().center())
         QApplication.sendEvent(
             slider,
             QWheelEvent(
-                centre,
+                center,
                 QPointF(slider.mapToGlobal(slider.rect().center())),
                 QPoint(),
                 QPoint(0, 120),
@@ -395,7 +395,7 @@ def main() -> None:
         report['find_focus']['autofocus_enabled_after'] = autofocus_button.isEnabled()
         report['find_focus']['records'] = [r for r in recorded[records_before:] if r[0] == 'button']
 
-        # A click on the plate map at well C4's centre: the stage goes there,
+        # A click on the plate map at well C4's center: the stage goes there,
         # and the panel names the well.
         labware = scope.labware(session.labware_id)
         well_x, well_y = labware.well_position(3, 2)
@@ -458,18 +458,18 @@ def main() -> None:
         report['home_z'] = {'after': at('Z'), 'outcomes': report['outcomes'][outcomes_before:]}
 
         # Home Stage: every axis homes; the session's controls lock holds
-        # the run surface while it does, and the panel greys its stage
+        # the run surface while it does, and the panel grays its stage
         # controls until it ends.
         outcomes_before = len(report['outcomes'])
         button_in(panel._xy_group, 'Home Stage').click()
-        greyed = pump_until(lambda: not panel._xy_group.isEnabled(), 10)
+        grayed = pump_until(lambda: not panel._xy_group.isEnabled(), 10)
         lock_named = session.controls_lock.named
-        z_greyed = not panel._focus_block.isEnabled()
+        z_grayed = not panel._focus_block.isEnabled()
         freed = pump_until(lambda: panel._xy_group.isEnabled() and idle(), 90)
         settle(1.0)
         report['home_stage'] = {
-            'greyed_while_homing': greyed,
-            'z_greyed_too': z_greyed,
+            'grayed_while_homing': grayed,
+            'z_grayed_too': z_grayed,
             'lock_named': lock_named,
             'freed_after': freed,
             'outcomes': report['outcomes'][outcomes_before:],
@@ -502,7 +502,7 @@ def main() -> None:
             settle()
 
         def marker_at(x_mm: float, y_mm: float) -> bool:
-            """A step marker's yellow at the plate point, one pixel off its centre along its bar."""
+            """A step marker's yellow at the plate point, one pixel off its center along its bar."""
             point = stage_map._fit(labware).to_pixel(x_mm, y_mm)
             image = stage_map.grab().toImage()
             ratio = image.devicePixelRatio()

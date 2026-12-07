@@ -15,7 +15,7 @@ from PySide6.QtGui import QColor, QMouseEvent, QPainter, QPaintEvent, QPen, QWhe
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
 _HANDLE_RADIUS = 7.0
-# Kivy's slider colours: the grey track, the cyan span between the handles.
+# Kivy's slider colors: the gray track, the cyan span between the handles.
 _TRACK = QColor(110, 110, 110)
 _SPAN = QColor(51, 181, 229)
 _HANDLE = QColor(230, 230, 230)

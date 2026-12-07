@@ -31,7 +31,7 @@ is logged first through ``gui_logger``. Moves are started, not waited on: a
 move that fails on its way is the motion monitor's to report. A home's
 outcome is read when its operation settles, through ``submit``, so the
 executor reports it. Whether a move may happen, how far a jog goes and what
-the stage can reach are the API's; the panel greys its controls while the
+the stage can reach are the API's; the panel grays its controls while the
 session's controls lock says so, and checks nothing else.
 - Autofocus and Find Focus, side by side under the focus block
   (``qt.panels.motion_autofocus``).
@@ -184,7 +184,7 @@ class MotionPanel(Panel):
     def _build_objective(self, layout: QVBoxLayout, *, has_turret: bool) -> None:
         """Turret Selection, a button per slot and Reset Turret Objective; or, with no turret, Assign Objective."""
         self._turret_buttons: dict[int, QPushButton] = {}
-        # The rows the controls lock greys, as Kivy's turret_btn_box,
+        # The rows the controls lock grays, as Kivy's turret_btn_box,
         # turret_objective_btn_box and assign_objective_box.
         self._objective_rows: list[QWidget] = []
         self._assign_button: QPushButton | None = None

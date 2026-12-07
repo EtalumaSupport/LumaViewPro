@@ -1,5 +1,5 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""The control banner is Kivy's: over the image's top centre while a client holds the scope, with the way back.
+"""The control banner is Kivy's: over the image's top center while a client holds the scope, with the way back.
 
 The banner is built over a plain widget standing where the window's image
 is, offscreen. The module enters an installation at import, so it runs in a
@@ -34,7 +34,7 @@ def started():
         _INSTALLATION.remove()
 
 
-def test_a_held_scope_shows_the_banner_over_the_image_top_centre_and_take_back_ends_it(started):
+def test_a_held_scope_shows_the_banner_over_the_image_top_center_and_take_back_ends_it(started):
     app, session = started
     from qt.control_banner import ControlBanner
 
@@ -58,7 +58,7 @@ def test_a_held_scope_shows_the_banner_over_the_image_top_centre_and_take_back_e
         # Over the image, not a row of the window: the image keeps its size.
         assert image.size() == image_size
 
-        # The holder widened: the banner stays at its top centre.
+        # The holder widened: the banner stays at its top center.
         holder.resize(1200, 600)
         app.processEvents()
         assert abs(banner.geometry().center().x() - holder.width() // 2) <= 1

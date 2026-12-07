@@ -29,7 +29,7 @@ _STRIDE = 4
 
 
 class Histogram(QWidget):
-    """Bars of the newest frame's values, in the shown channel's colour, linear or log."""
+    """Bars of the newest frame's values, in the shown channel's color, linear or log."""
 
     def __init__(
         self, session: ScopeSession, live_view: LiveView, parent: QWidget | None = None
@@ -38,7 +38,7 @@ class Histogram(QWidget):
         self._session = session
         self._live_view = live_view
         self._heights: np.ndarray | None = None
-        self._colour = QColor(200, 200, 200)
+        self._color = QColor(200, 200, 200)
         self.logarithmic = False
         self.setMinimumHeight(70)
 
@@ -51,7 +51,7 @@ class Histogram(QWidget):
             self._heights = None
             self.update()
 
-    def refresh(self, colour: tuple[float, float, float]) -> None:
+    def refresh(self, color: tuple[float, float, float]) -> None:
         """Bin the newest buffered frame and draw it, if the picture is live, the histogram on screen and no run holds the scope."""
         if self._live_view.frozen:
             return
@@ -73,18 +73,18 @@ class Histogram(QWidget):
             self.blank()
             return
         self._heights = heights / top
-        self._colour = QColor.fromRgbF(*colour)
+        self._color = QColor.fromRgbF(*color)
         self.update()
 
     def paintEvent(self, event: QPaintEvent) -> None:
         painter = QPainter(self)
         painter.fillRect(self.rect(), QColor(24, 24, 24))
         if self._heights is not None:
-            colour = QColor(self._colour)
-            colour.setAlphaF(0.8)
+            color = QColor(self._color)
+            color.setAlphaF(0.8)
             width = self.width() / BINS
             height = self.height()
             for index, share in enumerate(self._heights):
                 bar = share * height
-                painter.fillRect(QRectF(index * width, height - bar, width, bar), colour)
+                painter.fillRect(QRectF(index * width, height - bar, width, bar), color)
         painter.end()

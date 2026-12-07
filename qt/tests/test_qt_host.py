@@ -222,7 +222,7 @@ def test_a_turreted_start_with_the_slot_unknown_shows_the_question_once_and_open
 
 
 def test_the_window_has_no_menu_bar_and_shows_the_control_banner_over_the_image():
-    """As Kivy's window: no menus, and while a client holds the scope a banner over the image's top centre."""
+    """As Kivy's window: no menus, and while a client holds the scope a banner over the image's top center."""
     import os
     import subprocess
     import sys
@@ -252,7 +252,7 @@ def test_the_window_has_no_menu_bar_and_shows_the_control_banner_over_the_image(
         'shown': True,
         'over_the_image': True,
         'words': 'Under remote control: a test client',
-        'top_centre': True,
+        'top_center': True,
         'image_kept_its_size': True,
         'hidden_after': True,
     }

@@ -124,7 +124,7 @@ class AdvancedSettingsDialog(QDialog):
 
     # ---- building ----
 
-    def _labelled(self, form: QFormLayout, text: str, tip: str, field: QWidget) -> None:
+    def _labeled(self, form: QFormLayout, text: str, tip: str, field: QWidget) -> None:
         label = QLabel(text)
         label.setToolTip(tip)
         field.setToolTip(tip)
@@ -135,7 +135,7 @@ class AdvancedSettingsDialog(QDialog):
         form = QFormLayout(box)
         self._model = QComboBox()
         self._model.activated.connect(self._model_picked)
-        self._labelled(
+        self._labeled(
             form,
             'Lumascope model',
             'The model of a microscope that does not report its own;\nit takes effect at its next start',
@@ -155,13 +155,13 @@ class AdvancedSettingsDialog(QDialog):
         self._accel_slider.valueChanged.connect(lambda v: self._accel_text.setText(str(v)))
         accel_row.addWidget(self._accel_slider, 1)
         accel_row.addWidget(self._accel_text)
-        self._labelled(
+        self._labeled(
             form, 'Acceleration max (%)', 'Maximum acceleration percentage for the X-Y stage', accel
         )
         self._accel_row = accel
         for row in GENERAL_ROWS:
-            self._labelled(form, row.text, row.tip, self._rows.widget(row))
-        self._labelled(
+            self._labeled(form, row.text, row.tip, self._rows.widget(row))
+        self._labeled(
             form, STIMULATION_ROW.text, STIMULATION_ROW.tip, self._rows.widget(STIMULATION_ROW)
         )
         self._rest = QLabel()
@@ -174,7 +174,7 @@ class AdvancedSettingsDialog(QDialog):
         form = QFormLayout(box)
         self._hcg = QCheckBox()
         self._hcg.clicked.connect(self._hcg_clicked)
-        self._labelled(
+        self._labeled(
             form,
             'High conversion gain',
             'Sensor low-noise mode: lower read noise for dim or fluorescence\nimaging, at the cost of dynamic range',
@@ -182,7 +182,7 @@ class AdvancedSettingsDialog(QDialog):
         )
         self._lnr = QCheckBox()
         self._lnr.clicked.connect(self._lnr_clicked)
-        self._labelled(
+        self._labeled(
             form,
             'Line noise reduction',
             'Camera filter that smooths horizontal stripes in the sensor readout',
@@ -192,7 +192,7 @@ class AdvancedSettingsDialog(QDialog):
         self._recording_fps.slider.set_by_hand.connect(
             lambda: self._cap_released(self._recording_fps, 'video.max_fps', 'RECORDING_MAX_FPS')
         )
-        self._labelled(
+        self._labeled(
             form,
             'Recording max FPS',
             'Most frames per second a recording keeps: manual recordings and\n'
@@ -204,7 +204,7 @@ class AdvancedSettingsDialog(QDialog):
         self._video_limit.setMaximumWidth(64)
         self._video_limit.setAlignment(Qt.AlignmentFlag.AlignRight)
         self._video_limit.editingFinished.connect(self._video_limit_typed)
-        self._labelled(
+        self._labeled(
             form,
             'Video time limit (s)',
             'Longest video, in seconds: a manual recording stops itself at this limit',
@@ -214,7 +214,7 @@ class AdvancedSettingsDialog(QDialog):
         self._display_fps.slider.set_by_hand.connect(
             lambda: self._cap_released(self._display_fps, 'live_view_fps', 'DISPLAY_MAX_FPS')
         )
-        self._labelled(
+        self._labeled(
             form,
             'Display max FPS',
             'Most frames per second the live view draws. Recordings and captures\nare not affected.',
@@ -233,13 +233,13 @@ class AdvancedSettingsDialog(QDialog):
         self._capture_shown.set_by_hand.connect(self._capture_shown_released)
         shown_row.addWidget(self._capture_shown, 1)
         shown_row.addWidget(self._capture_shown_value)
-        self._labelled(
+        self._labeled(
             form,
             'Capture shown (s)',
             'Seconds a captured still or composite stays on screen before live view comes back',
             shown,
         )
-        self._labelled(
+        self._labeled(
             form,
             VIDEO_TIMESTAMP_ROW.text,
             VIDEO_TIMESTAMP_ROW.tip,
@@ -251,7 +251,7 @@ class AdvancedSettingsDialog(QDialog):
         box = QGroupBox('Protocol')
         form = QFormLayout(box)
         for row in PROTOCOL_ROWS + STAGE_ROWS:
-            self._labelled(form, row.text, row.tip, self._rows.widget(row))
+            self._labeled(form, row.text, row.tip, self._rows.widget(row))
         return box
 
     # ---- open and close ----

@@ -63,9 +63,9 @@ def test_a_home_shows_the_turning_banner_over_the_middle_and_its_end_hides_it(st
         pump_until(app, banner.isVisible, 10)
         assert banner.words.text() == 'System Homing...'
         assert banner.height() == 84
-        centre = banner.geometry().center()
-        assert abs(centre.x() - holder.width() // 2) <= 1
-        assert abs(centre.y() - holder.height() // 2) <= 1
+        center = banner.geometry().center()
+        assert abs(center.x() - holder.width() // 2) <= 1
+        assert abs(center.y() - holder.height() // 2) <= 1
         holder.grab().save(
             str(pathlib.Path(__file__).resolve().parents[1] / '_shots' / 'homing_banner.png')
         )
@@ -73,7 +73,7 @@ def test_a_home_shows_the_turning_banner_over_the_middle_and_its_end_hides_it(st
         angle = banner._arc.angle
         pump_until(app, lambda: banner._arc.angle != angle, 2)
         # It takes no clicks: a click on it reaches what is under it.
-        under = holder.childAt(centre)
+        under = holder.childAt(center)
         assert under is not None and under is not banner and not banner.isAncestorOf(under)
 
         pump_until(app, home.done, 60)

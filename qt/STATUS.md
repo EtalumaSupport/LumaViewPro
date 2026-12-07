@@ -48,7 +48,7 @@ From `/Users/ericweiner/Projects/LumaViewPro-qt`:
 
 This uses the worktree's own data and logs, and the shipped lock port, so it
 will not run at the same time as a Kivy LVP on the same installation. It
-opens at 90 % of the screen's free area, centred (never below 1024 x 640 or
+opens at 90 % of the screen's free area, centered (never below 1024 x 640 or
 above 2400 x 1500). It starts with the LED off.
 
 To run it in a throwaway folder (safe beside other runs), and close it after
@@ -150,15 +150,15 @@ a day at the bench, a protocol night, and still-then-record.
   title whole; the tab in front is highlighted. The tool dock runs the full
   window height; the capture row sits under the image.
 - **Live view.** Frames go straight from the camera listener to the GPU; a
-  shader does bit depth, black/white point, false colour and the crosshair.
+  shader does bit depth, black/white point, false color and the crosshair.
   Wheel zoom, drag pan, double-click fit. Only 8-bit mono was seen on
-  screen. Colour held images are drawn as RGB; that fix was checked by
+  screen. Color held images are drawn as RGB; that fix was checked by
   reading the code, not on screen.
 - **Refusals and messages.** A value the API refuses or clamps shows the
   API's own message box. Checked with a too-large gain (clamped to 48 dB,
   told once) and a bad Z (refused, Z did not move).
 - **Image Settings.** Channel buttons, LED on/off, LED current, gain,
-  exposure, auto gain, false colour, acquire, histogram. A change made from
+  exposure, auto gain, false color, acquire, histogram. A change made from
   outside (as REST would) shows up within 0.5 s.
 - **Motion.** Focus (Z) sits at the top: slider, coarse/fine jogs, typed Z,
   stored-Z buttons. XY jogs by the objective's exact step, typed positions,
@@ -210,7 +210,7 @@ Small things seen while using it:
 
 - On a 14-inch-sized screen the plate map is partly below the fold on the
   Motion tab; clicking a well can need a scroll.
-- While Auto Gain/Exp is on, the greyed gain and exposure boxes show the
+- While Auto Gain/Exp is on, the grayed gain and exposure boxes show the
   stored values, not what the camera is doing. Kivy does the same; the API
   has no live read of them.
 - During a protocol run the status line shows 10-15 fps; the run's frames
@@ -250,7 +250,7 @@ so a second GUI (or REST) must copy them or go without.
   (`ui/listener_bridge.py:101`), not the API; `add_frame_listener` has no
   rate cap.
 - **Which controls a channel offers** (sum only for luminescence, no false
-  colour for transmitted light, and so on) is decided in
+  color for transmitted light, and so on) is decided in
   `ui/image_settings.py:130` (`show_drawers`). Qt copies it.
 - **The settings row tables and labels** live in `ui/setting_controls.py`
   and `ui/microscope_settings.py:51`; Qt keeps a second copy.
@@ -276,9 +276,9 @@ so a second GUI (or REST) must copy them or go without.
 - **A person's Stop reads "The run was stopped by LumaViewPro."**
   (`Caller.GUI.words`, `sequenced_capture_runner.py:988`); Kivy shows the
   same.
-- **No "colour shown now" during a run**; Kivy reads the step's false colour
+- **No "color shown now" during a run**; Kivy reads the step's false color
   checkbox (`ui/channel_control.py:926`).
-- **Colour channel order is not marked** on images `load_pixels` returns
+- **Color channel order is not marked** on images `load_pixels` returns
   (RGB, stated only in a comment at `ui/image_utils_kivy.py:36`). This
   caused the BGR bug in the Qt live view.
 - **The wording for live work items** is in `ui/ui_helpers.py:887`; Qt has

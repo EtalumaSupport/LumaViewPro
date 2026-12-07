@@ -9,7 +9,7 @@ PYTHONPATH:
 It starts the real host (``lumaviewpro_qt.main``) on the simulator and, once
 the start has finished, makes the session's ``take_back_control`` raise and
 closes the window as a person would. It prints, on one line after the mark,
-the window's exit code and what the notification centre posted under the
+the window's exit code and what the notification center posted under the
 take-back's label: whether it was shown (not muted by the close) and asked.
 """
 

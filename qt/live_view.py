@@ -15,7 +15,7 @@ copied in Python. The paint uploads the frame's own pixels to a texture
 (8-bit as R8, 12- or 16-bit in a uint16 container as R16) and the fragment
 shader does what the Kivy path does on the CPU or in its shader: the scale
 from the frame's significant bits to full white, the black and white
-points, the channel's false colour, the crosshair. The interpreter is held
+points, the channel's false color, the crosshair. The interpreter is held
 for the listener and the paint's handful of calls; the texture upload goes
 through ctypes, which lets go of it (see ``_upload``), and Qt's own drawing
 and the compositor run in C++ without it.
@@ -140,7 +140,7 @@ uniform int layout_kind;      // 0 mono, 1 rgb
 uniform float to_full_scale;  // container full scale over the frame's own
 uniform float black;
 uniform float white;
-uniform vec3 colour;          // the channel's shown colour; gray is (1, 1, 1)
+uniform vec3 color;          // the channel's shown color; gray is (1, 1, 1)
 uniform bool crosshair;
 uniform vec2 line_uv;         // one widget pixel, in texture coordinates
 void main() {
@@ -148,7 +148,7 @@ void main() {
     vec3 rgb;
     if (layout_kind == 0) {
         float v = clamp((texel.r * to_full_scale - black) / (white - black), 0.0, 1.0);
-        rgb = v * colour;
+        rgb = v * color;
     } else {
         rgb = texel.rgb;
     }
@@ -224,7 +224,7 @@ class _Held:
 
 
 class LiveView(QOpenGLWidget):
-    """The live image, zoomable and pannable, in the shown channel's colour.
+    """The live image, zoomable and pannable, in the shown channel's color.
 
     ``start()`` subscribes to the camera's frames and ``stop()`` ends it;
     both on the UI thread. ``stats()`` is the benchmark's read.
@@ -265,7 +265,7 @@ class LiveView(QOpenGLWidget):
         self._layout_kind = 0
         self._to_full_scale = 1.0
         self._image_wh = (0, 0)
-        self._colour = channel_record.GRAY
+        self._color = channel_record.GRAY
         self._black = 0.0
         self._white = 1.0
         self._crosshair = False
@@ -317,10 +317,10 @@ class LiveView(QOpenGLWidget):
     # ---- lifecycle, on the UI thread ----
 
     def start(self) -> None:
-        """Subscribe to the camera's frames and follow the shown channel's colour."""
+        """Subscribe to the camera's frames and follow the shown channel's color."""
         self._session.add_shown_channel_listener(self._shown_channel_moved)
         self._session.add_settings_listener(self._settings_changed)
-        self._follow_colour()
+        self._follow_color()
         self.follow_camera()
 
     def follow_camera(self) -> None:
@@ -388,11 +388,11 @@ class LiveView(QOpenGLWidget):
 
         Args:
             image: Mono (H, W) uint8 or uint16, or (H, W, 3) uint8 in RGB order, as LVP
-                holds every colour image in memory.
+                holds every color image in memory.
             significant_bits: The depth of each pixel's value.
             seconds: How long it stays before live frames are drawn again.
             channel: The channel a mono frame was taken for, drawn in that
-                channel's colour; None for a live-coloured or a colour image.
+                channel's color; None for a live-colored or a color image.
         """
         self._held = _Held(
             np.ascontiguousarray(image), significant_bits, channel, time.monotonic() + seconds
@@ -415,7 +415,7 @@ class LiveView(QOpenGLWidget):
         as a slow frame.
         """
         if frozen:
-            self._frozen_color = self._colour
+            self._frozen_color = self._color
         else:
             self._draw_times.clear()
         self._frozen = frozen
@@ -427,7 +427,7 @@ class LiveView(QOpenGLWidget):
         self.update()
 
     def fit(self) -> None:
-        """Show the whole image, centred."""
+        """Show the whole image, centered."""
         self._zoom = 1.0
         self._pan = QPointF(0.0, 0.0)
         gui_logger.display('VIEW_ZOOM', 'fit')
@@ -500,24 +500,24 @@ class LiveView(QOpenGLWidget):
             'n': float(len(intervals)),
         }
 
-    # ---- colour ----
+    # ---- color ----
 
     def _shown_channel_moved(self, shown: ShownChannel) -> None:
-        schedule_ui_latest((self, 'colour'), lambda dt: self._follow_colour())
+        schedule_ui_latest((self, 'color'), lambda dt: self._follow_color())
 
     def _settings_changed(self, changed: SettingsChanged) -> None:
-        schedule_ui_latest((self, 'colour'), lambda dt: self._follow_colour())
+        schedule_ui_latest((self, 'color'), lambda dt: self._follow_color())
 
-    def _follow_colour(self) -> None:
-        """Draw live frames in the shown channel's colour: its display colour with false colour on, gray without."""
+    def _follow_color(self) -> None:
+        """Draw live frames in the shown channel's color: its display color with false color on, gray without."""
         channel = self._session.shown_channel.channel
-        self._colour = self._colour_of(channel)
-        gui_logger.display('VIEW_FALSE_COLOR', channel_record.format_display_color(self._colour))
+        self._color = self._color_of(channel)
+        gui_logger.display('VIEW_FALSE_COLOR', channel_record.format_display_color(self._color))
         self.update()
 
-    def _colour_of(self, channel: str) -> tuple[float, float, float]:
-        false_colour = self._session.channel_settings(channel).false_color
-        return channel_record.shown_color(channel, false_colour, self._session.channel_colors)
+    def _color_of(self, channel: str) -> tuple[float, float, float]:
+        false_color = self._session.channel_settings(channel).false_color
+        return channel_record.shown_color(channel, false_color, self._session.channel_colors)
 
     # ---- GL ----
 
@@ -591,7 +591,7 @@ class LiveView(QOpenGLWidget):
             texture.setFormat(QOpenGLTexture.TextureFormat.R8_UNorm)
         texture.setSize(width, height)
         # A frame larger than the view is minified through mipmaps, as the
-        # Kivy texture is, so it does not alias; colour images (a bullseye
+        # Kivy texture is, so it does not alias; color images (a bullseye
         # map) keep exact pixels.
         if image.ndim == 3:
             texture.setMipLevels(1)
@@ -669,10 +669,10 @@ class LiveView(QOpenGLWidget):
                 self._upload(held.image, held.significant_bits)
                 self._uploaded_key = key
                 self._layout_kind = 1 if held.image.ndim == 3 else 0
-            colour = self._colour_of(held.channel) if held.channel is not None else self._colour
+            color = self._color_of(held.channel) if held.channel is not None else self._color
         elif frame is not None and self._frozen:
             # The texture holds the frame drawn last; nothing new is uploaded.
-            colour = self._frozen_color
+            color = self._frozen_color
         elif frame is not None:
             key = ('live', frame.seq)
             if key != self._uploaded_key:
@@ -683,9 +683,9 @@ class LiveView(QOpenGLWidget):
                 self._uploaded_key = key
                 self._layout_kind = 1 if image.ndim == 3 else 0
                 drew_live = True
-            colour = self._colour
+            color = self._color
         else:
-            colour = self._colour
+            color = self._color
 
         gl = QOpenGLContext.currentContext().functions()
         gl.glClearColor(0.0, 0.0, 0.0, 1.0)
@@ -700,7 +700,7 @@ class LiveView(QOpenGLWidget):
             program.setUniformValue1f(program.uniformLocation('to_full_scale'), self._to_full_scale)
             program.setUniformValue1f(program.uniformLocation('black'), self._black)
             program.setUniformValue1f(program.uniformLocation('white'), self._white)
-            program.setUniformValue(program.uniformLocation('colour'), *colour)
+            program.setUniformValue(program.uniformLocation('color'), *color)
             program.setUniformValue1i(program.uniformLocation('crosshair'), int(self._crosshair))
             ratio = self.devicePixelRatioF()
             program.setUniformValue(
@@ -819,8 +819,8 @@ class LiveView(QOpenGLWidget):
             return fx, fy
         return None
 
-    def _centre_on(self, point: QPointF) -> None:
-        """A right click: centre the stage on the point clicked, as Kivy's; not offered without XY or while locked."""
+    def _center_on(self, point: QPointF) -> None:
+        """A right click: center the stage on the point clicked, as Kivy's; not offered without XY or while locked."""
         session = self._session
         if not gestures.xy_gestures_offered(session):
             gui_logger.button(
@@ -843,7 +843,7 @@ class LiveView(QOpenGLWidget):
         if event.button() == Qt.MouseButton.LeftButton:
             self._drag_from = self._to_ndc(event.position())
         elif event.button() == Qt.MouseButton.RightButton:
-            self._centre_on(event.position())
+            self._center_on(event.position())
 
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:
         if self._drag_from is not None:

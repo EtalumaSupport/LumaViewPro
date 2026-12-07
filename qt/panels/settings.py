@@ -229,7 +229,7 @@ class MicroscopeSettingsPanel(Panel):
                 QLabel('Image mode'),
                 'How images are saved: 8-bit; or at full depth, keeping the\n'
                 'pixel depth the camera delivers: scientific (right-aligned,\n'
-                'dark in Windows), scaled (bright everywhere) or RGB (false colour).',
+                'dark in Windows), scaled (bright everywhere) or RGB (false color).',
             ),
             self._image_mode,
         )
@@ -287,7 +287,7 @@ class MicroscopeSettingsPanel(Panel):
             self._tip(QLabel('Crosshairs'), 'Draw crosshairs over the live image'), self._crosshairs
         )
         # The Kivy view's live contrast stretch: the Qt live view has no
-        # equalisation yet, so the row is shown, greyed, saying so.
+        # equalisation yet, so the row is shown, grayed, saying so.
         stretch = QCheckBox()
         stretch.setEnabled(False)
         stretch.setToolTip('The Qt live view does not stretch contrast yet')

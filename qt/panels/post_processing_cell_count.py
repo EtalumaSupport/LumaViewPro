@@ -443,7 +443,7 @@ class CellCountPanel(Panel):
         schedule_ui_latest((self, 'status'), lambda dt: self.redraw())
 
     def redraw(self) -> None:
-        # Greyed while a run holds the scope; a recording alone leaves the
+        # Grayed while a run holds the scope; a recording alone leaves the
         # form live, as Kivy's.
         self._controls.setEnabled(not self.session.controls_lock.run_lockout)
         method = self._method

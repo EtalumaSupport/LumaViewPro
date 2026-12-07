@@ -142,8 +142,8 @@ def test_the_panels_build_count_and_report_on_a_saved_z_stack():
         buttons = [words for kind, words in rows if kind == 'QPushButton']
         assert buttons[:2] == ['Save Method As...', 'Load Method']
         assert buttons[-1] == 'Apply Method to Folder'
-        # Quick Enhance greys while its build runs and comes back at the answer (PP8).
-        assert shown['enhance_greyed'] and shown['enhance_back']
+        # Quick Enhance grays while its build runs and comes back at the answer (PP8).
+        assert shown['enhance_grayed'] and shown['enhance_back']
         assert len(shown['slices']) == 5
         assert shown['projected']
         projection_popup = shown['projection_popup']
@@ -247,7 +247,7 @@ def test_the_panels_build_count_and_report_on_a_saved_z_stack():
         assert kinds_on_time == ['None', *shown['offered_trendlines_on_time'], 'Power']
         assert shown_on_time == 'Power'
         assert shown['refused_on_time'] == 'None'
-        # Greyed while another client holds the scope, and back after.
+        # Grayed while another client holds the scope, and back after.
         assert shown['plot_lock'] == [True, True]
         # A fit the session refuses (one distinct scan) leaves None, and the next
         # axis change does not ask for it again, as Kivy's (PP67).

@@ -1,5 +1,5 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""The Qt window's chrome is Kivy's: no menu bar, and the control banner over the image's top centre.
+"""The Qt window's chrome is Kivy's: no menu bar, and the control banner over the image's top center.
 
 Run from an installation's root (``qt.testing.make_installation``), with no
 PYTHONPATH:
@@ -45,7 +45,7 @@ def _drive(host, arguments) -> None:
                 image
             )
             _report['words'] = banner.words.text()
-            _report['top_centre'] = (
+            _report['top_center'] = (
                 banner.y() == 0 and abs(banner.geometry().center().x() - canvas.width() // 2) <= 1
             )
             _report['image_kept_its_size'] = (image.width(), image.height()) == image_size

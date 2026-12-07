@@ -1,5 +1,5 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""The live image's motion gestures are Kivy's: Ctrl+wheel focuses, a right click centres, neither while locked;
+"""The live image's motion gestures are Kivy's: Ctrl+wheel focuses, a right click centers, neither while locked;
 and its Freeze is Kivy's.
 
 Driven by ``live_view_gestures_drive`` in a process of its own, from an
@@ -42,7 +42,7 @@ def report() -> dict:
         installation.remove()
 
 
-def test_ctrl_wheel_focuses_a_right_click_centres_and_neither_moves_while_locked(report):
+def test_ctrl_wheel_focuses_a_right_click_centers_and_neither_moves_while_locked(report):
     free = report['free']
     z0, z_up, z_down = free['z']
     # A notch away jogs Z up, a notch back jogs it down again.
@@ -52,8 +52,8 @@ def test_ctrl_wheel_focuses_a_right_click_centres_and_neither_moves_while_locked
     zoom_before, zoomed, z_after_zoom = free['zoom']
     assert zoomed > zoom_before
     assert z_after_zoom == pytest.approx(z_down, abs=0.01)
-    # A right click right of the centre moves the stage in X, recorded with where it fell on
-    # the image, which is fitted whole in the view, centred.
+    # A right click right of the center moves the stage in X, recorded with where it fell on
+    # the image, which is fitted whole in the view, centered.
     assert free['xy_after'][0] != pytest.approx(free['xy_before'][0], abs=1)
     (view_w, view_h), (image_w, image_h) = free['view'], free['image']
     shown_w = min(view_w, view_h * image_w / image_h)

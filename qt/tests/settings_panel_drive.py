@@ -3,7 +3,7 @@
 
 Run from the checkout: ``.venv-qt/bin/python qt/tests/settings_panel_drive.py``.
 Writes ``qt/_shots/settings_panel_full.png``, ``settings_advanced.png`` and
-``settings_under_control.png`` (the panel greyed; the banner is the window's,
+``settings_under_control.png`` (the panel grayed; the banner is the window's,
 ``qt.control_banner``). The panel is drawn in a main window of its
 own with a stand-in live view, since the offscreen platform has no OpenGL.
 """

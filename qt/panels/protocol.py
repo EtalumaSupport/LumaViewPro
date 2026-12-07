@@ -831,9 +831,9 @@ class ProtocolPanel(Panel):
         """Draw the protocol as it is, the lock as the Session says, and the runs as the engine reports."""
         if self._closed:
             return
-        # The whole editor, Save and Save As with it, is greyed while the
+        # The whole editor, Save and Save As with it, is grayed while the
         # controls are locked (a run holding the scope, or a recording), as
-        # Kivy greys its editing surface; the run buttons are not in it, so a
+        # Kivy grays its editing surface; the run buttons are not in it, so a
         # run's abort stays live.
         lock = self.session.controls_lock
         for widget in self._editing_widgets:

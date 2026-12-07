@@ -9,7 +9,7 @@ the value. An unarmed slider lets the wheel through, so the panel under it
 scrolls. It takes no keys, as Kivy's takes none.
 
 It looks as Kivy's: a 5 px track, the part from the minimum to the handle
-in its ``track`` colour (Kivy's white unless the slider names one), and an
+in its ``track`` color (Kivy's white unless the slider names one), and an
 image for a handle (``slider_cursor.png`` at 20 px unless it names another).
 
 ``set_by_hand`` is the one signal a slider's owner writes on: the person
@@ -34,7 +34,7 @@ _NOTCH = 120
 # Shift moves the wheel's step five times, as Kivy's.
 _SHIFT_STEPS = 5
 _ARMED_BORDER = QColor.fromRgbF(0.1, 0.8, 1.0, 1.0)
-# Kivy's value track: 5 dp wide, white unless a slider names its colour.
+# Kivy's value track: 5 dp wide, white unless a slider names its color.
 _TRACK_PX = 5
 _KIVY_TRACK = (1.0, 1.0, 1.0)
 # The track past the handle, as Kivy's background bar shows behind it.
@@ -73,12 +73,12 @@ class ArmedSlider(QSlider):
         self._track: tuple[float, float, float] | None = None
         self.set_track(track)
 
-    def set_track(self, colour: tuple[float, float, float]) -> None:
-        """Draw the value side of the track in ``colour`` (red, green, blue from 0 to 1)."""
-        if colour == self._track:
+    def set_track(self, color: tuple[float, float, float]) -> None:
+        """Draw the value side of the track in ``color`` (red, green, blue from 0 to 1)."""
+        if color == self._track:
             return
-        self._track = colour
-        red, green, blue = (round(weight * 255) for weight in colour)
+        self._track = color
+        red, green, blue = (round(weight * 255) for weight in color)
         value = f'rgb({red}, {green}, {blue})'
         width, height = self._cursor_size
         if self.orientation() == Qt.Orientation.Horizontal:

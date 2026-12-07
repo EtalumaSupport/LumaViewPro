@@ -47,7 +47,7 @@ _STEP_MARKER = QColor(255, 255, 0)
 _STEP_MARKER_HALF_PX = 2.0
 # Kivy's holder: two thirds as tall as it is wide.
 _HEIGHT_PER_WIDTH = 2 / 3
-# Lines are centred on their coordinates: half a pixel in, so the edge is not clipped.
+# Lines are centered on their coordinates: half a pixel in, so the edge is not clipped.
 _EDGE_PX = 0.5
 # The notch at the plate's A1 corner, in pixels, as the Kivy map draws it.
 _NOTCH_PX = 15.0
@@ -180,8 +180,8 @@ class StageMap(QWidget):
         painter.setBrush(_WELL_FILL)
         for column in range(labware.columns):
             for row in range(labware.rows):
-                centre = fit.to_pixel(*labware.well_position(column, row))
-                painter.drawEllipse(centre, radius_x, radius_y)
+                center = fit.to_pixel(*labware.well_position(column, row))
+                painter.drawEllipse(center, radius_x, radius_y)
         painter.end()
         self._plate_key = key
         self._plate_pixmap = pixmap
@@ -221,13 +221,13 @@ class StageMap(QWidget):
                 well_h_mm / 2 * fit.scale_y,
             )
         current = to_plate(*at)
-        centre = fit.to_pixel(current.x_mm, current.y_mm)
+        center = fit.to_pixel(current.x_mm, current.y_mm)
         painter.setPen(QPen(_CROSSHAIR, 1.5))
         painter.drawLine(
-            centre - QPointF(_CROSSHAIR_HALF_PX, 0), centre + QPointF(_CROSSHAIR_HALF_PX, 0)
+            center - QPointF(_CROSSHAIR_HALF_PX, 0), center + QPointF(_CROSSHAIR_HALF_PX, 0)
         )
         painter.drawLine(
-            centre - QPointF(0, _CROSSHAIR_HALF_PX), centre + QPointF(0, _CROSSHAIR_HALF_PX)
+            center - QPointF(0, _CROSSHAIR_HALF_PX), center + QPointF(0, _CROSSHAIR_HALF_PX)
         )
 
     def _draw_steps(self, painter: QPainter, labware: Labware, fit: _Fit) -> None:
@@ -241,9 +241,9 @@ class StageMap(QWidget):
         painter.setPen(QPen(_STEP_MARKER, 1.0))
         half = _STEP_MARKER_HALF_PX
         for x_mm, y_mm in placed.itertuples(index=False):
-            centre = fit.to_pixel(x_mm, y_mm)
-            painter.drawLine(centre - QPointF(half, 0), centre + QPointF(half, 0))
-            painter.drawLine(centre - QPointF(0, half), centre + QPointF(0, half))
+            center = fit.to_pixel(x_mm, y_mm)
+            painter.drawLine(center - QPointF(half, 0), center + QPointF(half, 0))
+            painter.drawLine(center - QPointF(0, half), center + QPointF(0, half))
 
     def plate_point_at(self, point: QPointF) -> tuple[float, float]:
         """The plate position under a widget pixel, in mm, whether or not it is on the plate."""

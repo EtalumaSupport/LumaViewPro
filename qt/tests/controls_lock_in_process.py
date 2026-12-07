@@ -1,7 +1,7 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
 """During a recording the channel panel and the protocol editor are locked, and Object Analysis is not: Kivy's two locks.
 
-Kivy greys its whole channel panel and its protocol editing surface while
+Kivy grays its whole channel panel and its protocol editing surface while
 the controls are locked (``controls_locked``: a run holding the scope, or a
 recording), and Object Analysis only while a run holds the scope
 (``run_lockout``). A press on a channel button and on a protocol field

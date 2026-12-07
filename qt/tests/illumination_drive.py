@@ -291,7 +291,7 @@ def main() -> None:
     settle(1.5)
     results['histogram_redrawn_after'] = histogram._heights is not bars
 
-    # Auto gain on greys gain and exposure; off frees them. A checkbox is
+    # Auto gain on grays gain and exposure; off frees them. A checkbox is
     # pressed with click(): the box stretches across the panel, and its hit
     # area is the indicator and its words.
     results['auto_gain_offered'] = panel._auto_gain.isVisibleTo(panel)
@@ -326,7 +326,7 @@ def main() -> None:
     results['illumination_box_after_move'] = illumination._box.text()
     results['illumination_stored_after_move'] = stored('illumination_ma')
 
-    # False colour and Acquire are stored for the shown channel.
+    # False color and Acquire are stored for the shown channel.
     false_before = bool(stored('false_color'))
     panel._false_color.click()
     results['false_color_toggled'] = pump_until(lambda: bool(stored('false_color')) != false_before)

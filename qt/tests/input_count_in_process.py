@@ -56,7 +56,7 @@ class _Window:
         self.button = QPushButton('Pressed')
         self.check = QCheckBox('Checked')
         self.slider = ArmedSlider(Qt.Orientation.Horizontal)
-        self.slider.setValue(50)  # its handle at its centre, where the press lands
+        self.slider.setValue(50)  # its handle at its center, where the press lands
         for widget in (self.button, self.check, self.slider):
             layout.addWidget(widget)
         layout.addWidget(self.panel)

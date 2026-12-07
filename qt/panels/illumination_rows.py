@@ -121,9 +121,9 @@ class ValueRow(QWidget):
         """Show ``value`` in the box now, the person's entry with it, focused or not."""
         self._box.put_back('' if value is None else self._text_of(value))
 
-    def set_track(self, colour: tuple[float, float, float]) -> None:
-        """Draw the slider's value track in ``colour``, as Kivy's in its channel's."""
-        self._slider.set_track(colour)
+    def set_track(self, color: tuple[float, float, float]) -> None:
+        """Draw the slider's value track in ``color``, as Kivy's in its channel's."""
+        self._slider.set_track(color)
 
     def set_tooltip(self, text: str) -> None:
         for widget in (self._label, self._slider, self._box):

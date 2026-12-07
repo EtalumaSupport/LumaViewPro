@@ -41,7 +41,7 @@ def hold(
 
 
 def hold_brief(live_view: LiveView):
-    """A run's ``frame_captured`` handler: each frame held ``BRIEF_HOLD_S`` in its channel's colour.
+    """A run's ``frame_captured`` handler: each frame held ``BRIEF_HOLD_S`` in its channel's color.
 
     A sum is shown against one frame's white, as its file renders it, so the
     depth handed on is the frame's, not the sum's.

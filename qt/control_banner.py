@@ -1,5 +1,5 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""The control banner: who holds the scope, over the top centre of the image, with the way to take it back.
+"""The control banner: who holds the scope, over the top center of the image, with the way to take it back.
 
 As Kivy's (``ui/lumaviewpro.kv``, ``remote_control_banner_id``): a dark
 rounded box sized to its words and button, shown only while a client holds
@@ -29,7 +29,7 @@ if TYPE_CHECKING:
 
 
 class ControlBanner(QFrame):
-    """Over ``over``'s top centre while a control session is held; hidden otherwise."""
+    """Over ``over``'s top center while a control session is held; hidden otherwise."""
 
     def __init__(self, session: ScopeSession, over: QWidget) -> None:
         super().__init__(over)

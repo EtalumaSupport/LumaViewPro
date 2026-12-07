@@ -2,7 +2,7 @@
 """A person's request from the Qt window is reported as Kivy's is: through ``gui_request``.
 
 Each check presses a panel's control over a simulated session and reads
-what the notification centre posted, as the window's popup bridge hears
+what the notification center posted, as the window's popup bridge hears
 it: a request that fails is the person's answer (solicited), under
 ``UI:<label>``, wherever it ran; a request nobody asked for is reported
 unasked. The executor's own report (``Task:UI:<label>``, solicited only for
@@ -46,7 +46,7 @@ def session():
 
 @pytest.fixture
 def posts():
-    """Every post the centre makes during the check, as the window's popup bridge hears it."""
+    """Every post the center makes during the check, as the window's popup bridge hears it."""
     from _lumascope.modules.notification_center import Severity, notifications
 
     heard = []

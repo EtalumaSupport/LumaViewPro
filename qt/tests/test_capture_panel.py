@@ -54,7 +54,7 @@ def test_the_capture_panels_buttons_save_record_focus_and_compose_through_the_se
     try:
         report = _drive(installation)
 
-        # The still: one file, named for the shown channel, held for capture_shown_s in its colour.
+        # The still: one file, named for the shown channel, held for capture_shown_s in its color.
         assert report['still_files'] == ['Manual/live_D6_BF_000001.tiff']
         assert report['held'][0]['channel'] == 'BF'
         assert report['held'][0]['seconds'] == 2.0
@@ -77,7 +77,7 @@ def test_the_capture_panels_buttons_save_record_focus_and_compose_through_the_se
         assert not report['composite_run_after_refusal']
 
         # The composite with two channels: on while live, each frame held briefly in its channel,
-        # then the merge held as the colour image it is.
+        # then the merge held as the color image it is.
         assert report['composite_live'] and not report['composite_checked_after']
         assert 'RunStatus.COMPLETED' in report['composite_outcome']
         held = report['composite_held']

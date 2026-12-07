@@ -159,7 +159,7 @@ def test_the_panel_shows_the_store_and_writes_each_change_through_the_api(sessio
         _pump_until(app, lambda: session.setting('video.max_duration_s') == 120)
         dialog.close()
 
-        # A client's control session greys the panel; its end frees it.
+        # A client's control session grays the panel; its end frees it.
         session.take_control('a test client')
         _pump_until(app, lambda: not panel._settings_box.isEnabled())
         session.take_back_control()

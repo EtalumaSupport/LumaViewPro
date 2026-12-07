@@ -3,7 +3,7 @@
 
 A row names a setting's dotted path, the record a person's change writes
 (``gui_logger``), and for a picker the values it offers and how a value is
-labelled. ``SettingRows`` makes each row's widget, shows the stored value
+labeled. ``SettingRows`` makes each row's widget, shows the stored value
 on it at each redraw, and hands a person's change to
 ``ScopeSession.set_setting`` through ``gui_request.run_reported``, on the
 UI thread as Kivy's: the store judges the value, a refusal is reported as the
@@ -106,7 +106,7 @@ LIVE_IMAGE_FORMAT = Picker(
     tuple(fmt for fmt in OUTPUT_FORMAT_LABELS if fmt in LIVE_OUTPUT_FORMATS),
     _label_of(OUTPUT_FORMAT_LABELS),
     'TIFF / OME-TIFF (scientific, full depth) or JPG (8-bit, lossy,\n'
-    'displayed colour baked in) for a live capture',
+    'displayed color baked in) for a live capture',
 )
 SEQUENCED_IMAGE_FORMAT = Picker(
     'image_output_format.sequenced',

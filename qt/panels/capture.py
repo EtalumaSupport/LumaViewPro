@@ -1,5 +1,5 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""The Capture panel: the Kivy window's camera row, one centred row of icons over the live image.
+"""The Capture panel: the Kivy window's camera row, one centered row of icons over the live image.
 
 What it offers, each a request to the API and nothing decided here:
 
@@ -19,7 +19,7 @@ What it offers, each a request to the API and nothing decided here:
   to stop, shown on a scope with a motorised axis.
 
 The Take back control banner is the window's (``qt.control_banner``), over
-the image's top centre while a client holds the control session.
+the image's top center while a client holds the control session.
 
 Whether a press means Stop is the API's answer (is this button's run still
 live, is a recording open), never the button's checked state, which Qt
@@ -163,7 +163,7 @@ class CapturePanel(Panel):
     def _show_merged_composite(self, run: Operation[RunOutcome]) -> None:
         """The composite's done-callback, on the operations' callback thread: hold the merge it saved.
 
-        The merge is an 8-bit colour TIFF, read as the colour image it is,
+        The merge is an 8-bit color TIFF, read as the color image it is,
         so a composite whose other channels were dark is not collapsed to
         its one populated plane. A run that merged nothing shows nothing:
         its outcome is the engine's to report.

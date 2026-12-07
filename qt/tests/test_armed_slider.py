@@ -48,16 +48,16 @@ def panel(app):
 
 
 def wheel(widget, notches: float, shift: bool = False) -> bool:
-    """One wheel event over ``widget``'s centre; positive rolls away. True when the widget took it.
+    """One wheel event over ``widget``'s center; positive rolls away. True when the widget took it.
 
     A real wheel's event is spontaneous, and Qt hands one a widget ignores to
     its parent, so the panel scrolls; a test's is not, and Qt hands it on to
     no one. Whether the slider took it is the slider's half of that contract.
     """
-    centre = QPointF(widget.rect().center())
+    center = QPointF(widget.rect().center())
     event = QWheelEvent(
-        centre,
-        QPointF(widget.mapToGlobal(centre.toPoint())),
+        center,
+        QPointF(widget.mapToGlobal(center.toPoint())),
         QPoint(),
         QPoint(0, round(notches * 120)),
         Qt.MouseButton.NoButton,
@@ -183,8 +183,8 @@ def test_a_row_with_no_known_span_has_no_slider_to_move_and_its_box_still_writes
 
 
 @pytest.mark.parametrize('orientation', [Qt.Orientation.Horizontal, Qt.Orientation.Vertical])
-def test_the_track_from_the_minimum_to_the_handle_is_drawn_in_its_colour(app, orientation):
-    """Kivy's value track: the minimum's side in the slider's colour, the rest not; vertical's minimum is its foot."""
+def test_the_track_from_the_minimum_to_the_handle_is_drawn_in_its_color(app, orientation):
+    """Kivy's value track: the minimum's side in the slider's color, the rest not; vertical's minimum is its foot."""
     slider = ArmedSlider(orientation, track=(1.0, 0.0, 0.0))
     slider.setRange(0, 100)
     slider.setValue(50)

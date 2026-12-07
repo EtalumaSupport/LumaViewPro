@@ -110,7 +110,7 @@ def test_the_histogram_reads_no_frame_while_the_picture_is_frozen(driven):
     assert results['histogram_redrawn_after'] is True
 
 
-def test_auto_gain_greys_gain_and_exposure_while_it_runs(driven):
+def test_auto_gain_grays_gain_and_exposure_while_it_runs(driven):
     results, _errors = driven
     assert results['auto_gain_offered'] is results['camera_supports_auto_gain'] is True
     assert results['auto_gain_on_stored'] is True
@@ -134,7 +134,7 @@ def test_a_channel_drawer_shows_its_channel_and_opens_under_its_bar(driven):
     )
 
 
-def test_false_colour_acquire_and_an_outside_write(driven):
+def test_false_color_acquire_and_an_outside_write(driven):
     results, _errors = driven
     assert results['false_color_toggled'] is True
     assert results['acquire_video_stored'] is True

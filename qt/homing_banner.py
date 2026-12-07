@@ -1,7 +1,7 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
 """The banner over the middle of the window while a home holds the scope, as Kivy's ``HomingBanner`` (``ui/homing_banner.py``).
 
-'System Homing...' beside a turning arc, on a dark rounded backing, centred
+'System Homing...' beside a turning arc, on a dark rounded backing, centered
 over the window's client area and drawn over the panels, while the
 Session's live work holds a home (``live_work.WorkKind.HOME``); hidden
 otherwise. The arc turns only while the banner is shown, so a hidden banner
@@ -34,7 +34,7 @@ _SPACING = 18
 _BACKING = QColor.fromRgbF(0.08, 0.08, 0.08, 0.85)
 _RADIUS = 12
 # The arc: 270 degrees of a 15 dp circle, 3 dp wide, in a 36 dp square.
-_ARC_COLOUR = QColor.fromRgbF(0.18, 0.66, 0.85, 1.0)
+_ARC_COLOR = QColor.fromRgbF(0.18, 0.66, 0.85, 1.0)
 _ARC_BOX = 36
 _ARC_RADIUS = 15
 _ARC_WIDTH = 3
@@ -54,13 +54,13 @@ class _Arc(QWidget):
     def paintEvent(self, event: QPaintEvent) -> None:
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        pen = QPen(_ARC_COLOUR)
+        pen = QPen(_ARC_COLOR)
         pen.setWidthF(_ARC_WIDTH)
         painter.setPen(pen)
-        centre = self.rect().center()
+        center = self.rect().center()
         circle = QRectF(
-            centre.x() - _ARC_RADIUS + 0.5,
-            centre.y() - _ARC_RADIUS + 0.5,
+            center.x() - _ARC_RADIUS + 0.5,
+            center.y() - _ARC_RADIUS + 0.5,
             2 * _ARC_RADIUS,
             2 * _ARC_RADIUS,
         )
@@ -95,7 +95,7 @@ class HomingBanner(QWidget):
         self._turn.timeout.connect(self._turned)
         self._shown_at = 0.0
         self.hide()
-        # Centred on the holder; a resize of the holder places it again.
+        # Centered on the holder; a resize of the holder places it again.
         over.installEventFilter(self)
         session.add_status_listener(self._status_edge)
         self.redraw()

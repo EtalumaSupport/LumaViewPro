@@ -208,9 +208,9 @@ def main() -> None:
 
         enhance_popup = PopupWatch()
         panel.enhance(slices[0])
-        # Kivy greys Quick Enhance while its build runs, and gives it back at the answer.
+        # Kivy grays Quick Enhance while its build runs, and gives it back at the answer.
         enhance_page = tools.widget(4)
-        enhance_greyed = not enhance_page.isEnabled()
+        enhance_grayed = not enhance_page.isEnabled()
         enhanced = _wait_for(app, enhance_popup.sample, 120)
         enhance_back = enhance_page.isEnabled()
         _wait_for(app, lambda: False, 0.3)
@@ -371,7 +371,7 @@ def main() -> None:
         plotting._title_box.setFocus()
         QTest.keyClicks(plotting._title_box, 'Counts')
         QTest.keyClick(plotting._title_box, Qt.Key.Key_Return)
-        # Greyed while another client holds the scope, as Kivy's run lockout.
+        # Grayed while another client holds the scope, as Kivy's run lockout.
         client = session.take_control('a test client')
         locked = _wait_for(app, lambda: not plotting._controls.isEnabled(), 10)
         session.end_control(client)
@@ -410,7 +410,7 @@ def main() -> None:
                     'trendline_shown': trendline_shown,
                     'redrawn': redrawn,
                     'graph_saved': graph_saved,
-                    'enhance_greyed': enhance_greyed,
+                    'enhance_grayed': enhance_grayed,
                     'enhance_back': enhance_back,
                     'open_at_start': open_at_start,
                     'slices': [p.name for p in slices],

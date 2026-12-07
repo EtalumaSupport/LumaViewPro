@@ -4,7 +4,7 @@
 The jog buttons, Ctrl+wheel on the live image, a click on the plate map and
 a right click on the live image each start a move here. The funnel obeys
 the Session's lock record itself, once for every gesture: a widget's
-disabled state stops only the widgets it greys, and the live image greys
+disabled state stops only the widgets it grays, and the live image grays
 for nothing. It decides nothing else: the step size, the bounds and every
 refusal are the API's, reported once at the GUI boundary.
 """

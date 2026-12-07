@@ -110,12 +110,12 @@ def _common(report: dict, errors: str) -> None:
     ]
     assert report['typed_x']['at'] == pytest.approx(30, abs=0.05)
     assert report['typed_x']['box'] == '30.00'
-    # The homes end with nothing reported; the whole-scope home greys the
+    # The homes end with nothing reported; the whole-scope home grays the
     # stage and Z controls while the lock holds, and frees them after.
     assert report['home_z']['after'] == pytest.approx(0, abs=1)
     assert report['home_z']['outcomes'] == []
     stage = report['home_stage']
-    assert stage['greyed_while_homing'] and stage['z_greyed_too'] and stage['lock_named']
+    assert stage['grayed_while_homing'] and stage['z_grayed_too'] and stage['lock_named']
     assert stage['freed_after'] and stage['outcomes'] == []
     assert stage['positions_known'] == [True, True, True]
     assert '[ERROR]' not in errors and 'Traceback' not in errors

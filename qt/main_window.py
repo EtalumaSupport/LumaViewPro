@@ -8,7 +8,7 @@ closes it, and is fitted over the session once bring-up hands it over.
 The status line is the Kivy viewer's, read at 10 Hz: the camera's delivered
 rate, the display's drawn rate, the cursor's sensor pixel and plate
 position, then what the session is doing. The control banner lies over the
-image's top centre while a client holds the scope (``qt.control_banner``).
+image's top center while a client holds the scope (``qt.control_banner``).
 The window has no menu bar, as Kivy's has none: the support report, the logs
 zip and Advanced Settings are the Settings panel's buttons.
 """
@@ -57,7 +57,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger('LVP.qt.main_window')
 
 STATUS_TICK_S = 0.1
-# The window opens at this share of the screen it opens on, centred: on a
+# The window opens at this share of the screen it opens on, centered: on a
 # 14-inch laptop that is nearly the whole screen, on a 27-inch display a
 # window large enough for the live image without filling the desk.
 OPENING_SHARE = 0.9
@@ -209,8 +209,8 @@ class SidePanel(QWidget):
 class Canvas(QWidget):
     """The window's client area: the image filling it, and what Kivy draws over the image.
 
-    The side panels over its edges, the camera row over its bottom centre
-    and the control banner over its top centre, in that order, each drawn
+    The side panels over its edges, the camera row over its bottom center
+    and the control banner over its top center, in that order, each drawn
     over the ones before it, as Kivy declares them.
     """
 
@@ -294,7 +294,7 @@ class MainWindow(QMainWindow):
         self.statusBar().addWidget(self._status, 1)
 
     def _place_on_screen(self) -> None:
-        """Open at ``OPENING_SHARE`` of the screen's free area, within the bounds, centred on it."""
+        """Open at ``OPENING_SHARE`` of the screen's free area, within the bounds, centered on it."""
         available = QGuiApplication.primaryScreen().availableGeometry()
         width = min(
             available.width(),
@@ -342,7 +342,7 @@ class MainWindow(QMainWindow):
         built.sort(key=lambda entry: (entry[0], entry[1]))
         self.panels = [panel for _order, _index, panel in built]
         self._lay_out(stage_map)
-        # Over the image's top centre, drawn over the panels, as Kivy's banner is.
+        # Over the image's top center, drawn over the panels, as Kivy's banner is.
         self.control_banner = ControlBanner(session, self._canvas)
         # Over the middle of the window while a home holds the scope, as Kivy's.
         self.homing_banner = HomingBanner(session, self._canvas)
@@ -359,7 +359,7 @@ class MainWindow(QMainWindow):
         The left panel is an accordion of every left panel's sections in
         ``order`` (Kivy's ``MotionSettings``); the right panel is the one
         right panel (Kivy's ``ImageSettings``); both open, each with its fold
-        tab. The camera row lies over the image's bottom centre.
+        tab. The camera row lies over the image's bottom center.
         """
         canvas = self._canvas
         sections = [

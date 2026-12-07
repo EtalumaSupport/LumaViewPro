@@ -73,14 +73,14 @@ Flags: `--simulate`, `--no-engineering`, `--skip-startup-motion`,
 8. Log every widget action once, in its handler, through
    `_lumascope.modules.gui_logger` (`button`, `toggle`, `slider`, `select`,
    `text_input`) before calling `submit`.
-9. Grey controls from `session.controls_lock` on each status edge
+9. Gray controls from `session.controls_lock` on each status edge
    (`run_lockout` for the run surface, `controls_locked` for everything).
 10. A raise inside your panel's construction ends the app at startup (the
     crash hook logs it); after the start, a raise in a slot or tick is
     reported as a message box and the window stays up.
 
 If the API lacks something your panel needs, do not add it and do not
-decide it in the panel: leave a labelled stub and report the gap.
+decide it in the panel: leave a labeled stub and report the gap.
 
 ### Example
 

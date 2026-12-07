@@ -4,7 +4,7 @@
 Kivy's channel drawers (``<ChannelDrawer>``, ``ui/image_settings.py``): a
 vertical accordion with a title bar per channel the unit has
 (``scope.channel_identity``), in the release's order, each its channel's
-title beside a swatch of its colour. The shown channel's drawer is the open
+title beside a swatch of its color. The shown channel's drawer is the open
 one, its controls under its bar and the other bars stacked below. A press on
 a closed bar asks the Session to show that channel (``show_channel``),
 recorded as Kivy's drawer records it (``CHANNEL``, the channel); a press on
@@ -14,11 +14,11 @@ open drawer back or on. The controls are one body, moved under the open bar,
 since only the shown channel's are ever drawn.
 
 The open drawer's controls, in Kivy's sections and order
-(``<ChannelControl>``), each heading and its rule in the channel's colour
+(``<ChannelControl>``), each heading and its rule in the channel's color
 lightened, as Kivy's drawer chrome:
 
 - Illumination: Enable LED (``light_shown_channel``), lit in the channel's
-  colour while on, and the LED's current.
+  color while on, and the LED's current.
 - Camera: Auto Gain/Exp, gain, exposure, the sum (luminescence).
 - Focus: save the channel's focus, go to it, and set every step of the
   channel in the open protocol to it (To All Steps).
@@ -27,7 +27,7 @@ lightened, as Kivy's drawer chrome:
 - Acquire Settings: what the channel acquires, and the composite
   brightness threshold.
 - The histogram of the newest frame, then Display Properties: false
-  colour and the histogram's log scale.
+  color and the histogram's log scale.
 
 Every value goes to ``ScopeSession.set_channel_settings``: the Session
 judges it, clamps it to the hardware and tells (``ValueClampedNotice``), or
@@ -37,7 +37,7 @@ every settings write, every move or lighting of the shown channel, every LED
 change and every status edge.
 
 Which controls a channel offers (the sum on luminescence alone, no Auto
-Gain/Exp there, no false colour or threshold on transmitted light) is the
+Gain/Exp there, no false color or threshold on transmitted light) is the
 Kivy window's presentation, ported as it stands there
 (``ui/image_settings.py`` ``show_drawers``); the API offers no read of it.
 """
@@ -91,7 +91,7 @@ _SWATCH_SIZE = (28, 16)
 # Kivy's Enable LED switch and histogram box.
 _LED_SWITCH_SIZE = (45, 30)
 _HISTOGRAM_HEIGHT = 128
-# How far a heading's colour moves from its channel's toward white, as Kivy's
+# How far a heading's color moves from its channel's toward white, as Kivy's
 # drawer chrome: pure blue becomes (0.4, 0.4, 1.0), readable on the panel.
 _CHROME_LIGHTENING = 0.4
 
@@ -109,7 +109,7 @@ class _Shown:
     camera_has_auto_gain: bool
     led_board: bool
     has_focus: bool
-    colour: tuple[float, float, float]
+    color: tuple[float, float, float]
 
 
 def _read_shown(session: ScopeSession) -> _Shown:
@@ -127,7 +127,7 @@ def _read_shown(session: ScopeSession) -> _Shown:
         camera_has_auto_gain=capabilities.camera_supports_auto_gain,
         led_board=capabilities.led_addresses is not None,
         has_focus=capabilities.has_focus,
-        colour=session.channel_colors[shown.channel],
+        color=session.channel_colors[shown.channel],
     )
 
 
@@ -186,7 +186,7 @@ def _lit_by_an_led(shown: _Shown) -> bool:
     return shown.led_board and shown.record is not None and bool(shown.record.led_addresses)
 
 
-def _coloured(shown: _Shown) -> bool:
+def _colored(shown: _Shown) -> bool:
     return _modality(shown) not in (None, channel_record.Modality.TRANSMITTED)
 
 
@@ -265,7 +265,7 @@ _ACQUIRE_ROWS = (
         None,
         False,
         lambda shown: (
-            _coloured(shown) and shown.settings.composite_brightness_threshold_pct is not None
+            _colored(shown) and shown.settings.composite_brightness_threshold_pct is not None
         ),
         lambda session, shown: (
             float(COMPOSITE_THRESHOLD_RANGE[0]),
@@ -295,31 +295,31 @@ def _drawer_title(record: ChannelRecord) -> str:
     return record.label
 
 
-def _swatch(colour: tuple[float, float, float]) -> QIcon:
+def _swatch(color: tuple[float, float, float]) -> QIcon:
     pixmap = QPixmap(*_SWATCH_SIZE)
-    pixmap.fill(QColor.fromRgbF(*colour))
+    pixmap.fill(QColor.fromRgbF(*color))
     return QIcon(pixmap)
 
 
-def _lightened(colour: tuple[float, float, float]) -> tuple[float, float, float]:
-    return tuple(weight + (1.0 - weight) * _CHROME_LIGHTENING for weight in colour)
+def _lightened(color: tuple[float, float, float]) -> tuple[float, float, float]:
+    return tuple(weight + (1.0 - weight) * _CHROME_LIGHTENING for weight in color)
 
 
-def _css(colour: tuple[float, float, float]) -> str:
-    red, green, blue = (round(weight * 255) for weight in colour)
+def _css(color: tuple[float, float, float]) -> str:
+    red, green, blue = (round(weight * 255) for weight in color)
     return f'rgb({red}, {green}, {blue})'
 
 
 class _Heading(QLabel):
-    """A section's heading, as Kivy's: its words over a rule, both in the channel's chrome colour."""
+    """A section's heading, as Kivy's: its words over a rule, both in the channel's chrome color."""
 
     def __init__(self, title: str, tooltip: str) -> None:
         super().__init__(title)
         self.setToolTip(tooltip)
         self.tint((0.5, 0.5, 0.5))
 
-    def tint(self, colour: tuple[float, float, float]) -> None:
-        css = _css(colour)
+    def tint(self, color: tuple[float, float, float]) -> None:
+        css = _css(color)
         self.setStyleSheet(
             f'QLabel {{ color: {css}; font-weight: bold; border-bottom: 1px solid {css};'
             ' padding-top: 6px; }'
@@ -537,10 +537,10 @@ class IlluminationPanel(Panel):
     # -- drawing --------------------------------------------------------------
 
     def _draw_channel_bars(self) -> None:
-        """A drawer's title bar per channel the unit has: its title beside a swatch of its colour."""
-        colours = self.session.channel_colors
+        """A drawer's title bar per channel the unit has: its title beside a swatch of its color."""
+        colors = self.session.channel_colors
         for index, record in enumerate(self.session.scope.channel_identity.channels):
-            bar = QPushButton(_swatch(colours[record.key_name]), _drawer_title(record))
+            bar = QPushButton(_swatch(colors[record.key_name]), _drawer_title(record))
             bar.setIconSize(QSize(*_SWATCH_SIZE))
             bar.setCheckable(True)
             bar.setStyleSheet('text-align: left; padding: 4px 8px;')
@@ -577,9 +577,9 @@ class IlluminationPanel(Panel):
     def redraw(self) -> None:
         """Draw every control from the API's state now.
 
-        The whole panel, the channel buttons included, is greyed while the
+        The whole panel, the channel buttons included, is grayed while the
         controls are locked (a run holding the scope, or a recording), as
-        Kivy greys its whole channel panel.
+        Kivy grays its whole channel panel.
         """
         session = self.session
         shown = _read_shown(session)
@@ -589,7 +589,7 @@ class IlluminationPanel(Panel):
         self._open_drawer(shown.channel)
 
         # Light.
-        chrome = _lightened(shown.colour)
+        chrome = _lightened(shown.color)
         for heading in self._headings:
             heading.tint(chrome)
         for _spec, row in self._rows.values():
@@ -625,7 +625,7 @@ class IlluminationPanel(Panel):
         )
         self._sum_hint.setVisible(hint)
         gui_logger.display(f'SUM_DEPTH_HINT_{shown.channel}', hint)
-        self._false_color.setVisible(_coloured(shown))
+        self._false_color.setVisible(_colored(shown))
         with signals_blocked(self._false_color):
             self._false_color.setChecked(bool(settings.false_color))
 

@@ -161,7 +161,7 @@ The code is `qt/bench/`; `README.md` has the commands.
 ## Caveats
 
 - The simulated camera makes its frames in-process. A real camera's SDK
-  delivers from its own threads, with its own lock behaviour (W3: the Pylon
+  delivers from its own threads, with its own lock behavior (W3: the Pylon
   buffer copy was 10 % of wall).
 - The Mac's GPU, driver and timer are not the Windows box's. This Mac does
   not reproduce W3c's Kivy draw cost.

@@ -5,7 +5,7 @@ Pins ``qt.panels.held_frames.hold``: frames posted from a run's thread
 faster than the UI thread draws are shown once, the newest, so a run that
 captures faster than a held-up window draws never queues every frame. A
 run's ``frame_captured`` handler (``hold_brief``) holds each frame for
-``BRIEF_HOLD_S`` in its channel's colour at the frame's own depth. No
+``BRIEF_HOLD_S`` in its channel's color at the frame's own depth. No
 window: the offscreen platform carries the event loop, and the live view's
 one member the hold calls is recorded.
 """

@@ -12,7 +12,7 @@ Quick Enhance of an image or a folder, each one call to
 as Kivy's. Opening the last save folder is
 the camera row's, as it is the Kivy window's.
 
-The builds are greyed while the session locks the controls; Object Analysis
+The builds are grayed while the session locks the controls; Object Analysis
 draws its own lock, as Kivy's stays live through a recording.
 
 Every build runs on the post-processing lane, where its member runs inline,
@@ -132,8 +132,8 @@ def _page(*rows) -> QWidget:
     return page
 
 
-def _labelled(words: str, widget: QWidget, tooltip: str) -> QWidget:
-    """Kivy's labelled row: ``words`` in a 120-wide label, then ``widget``."""
+def _labeled(words: str, widget: QWidget, tooltip: str) -> QWidget:
+    """Kivy's labeled row: ``words`` in a 120-wide label, then ``widget``."""
     row = QWidget()
     layout = QHBoxLayout(row)
     layout.setContentsMargins(0, 0, 0, 0)
@@ -178,7 +178,7 @@ class PostProcessingPanel(Panel):
             narrow(
                 button('Z-Project Folder...', 'Creates single image from Z-stacks', self._zproject)
             ),
-            _labelled('Method', self._method, 'Select projection type'),
+            _labeled('Method', self._method, 'Select projection type'),
         )
 
         stitch_page = _page(
@@ -226,8 +226,8 @@ class PostProcessingPanel(Panel):
                     'Create Video...', 'Combines sequential images into a video file', self._video
                 )
             ),
-            _labelled('Frames/Second', self._fps, fps_tip),
-            _labelled('Overlay Timestamp', self._overlay, overlay_tip),
+            _labeled('Frames/Second', self._fps, fps_tip),
+            _labeled('Overlay Timestamp', self._overlay, overlay_tip),
         )
 
         # Kivy's two buttons, then a row per switch: its words left, its box right.
@@ -245,7 +245,7 @@ class PostProcessingPanel(Panel):
             *switch_rows,
         )
         self._enhance_page = enhance_page
-        # True from a Quick Enhance's send to its answer: Kivy greys the section meanwhile.
+        # True from a Quick Enhance's send to its answer: Kivy grays the section meanwhile.
         self._enhancing = False
 
         # Object Analysis's two popups over the window, as Kivy's: Analyze
@@ -268,7 +268,7 @@ class PostProcessingPanel(Panel):
         ]
         self.tools = LoggedSections('POST_PROCESSING_TOOL', sections)
         self.tools.setMinimumHeight(TOOLS_MIN_HEIGHT)
-        # What a person works, greyed together while the session locks it.
+        # What a person works, grayed together while the session locks it.
         self._locked = (
             video_page,
             stitch_page,
