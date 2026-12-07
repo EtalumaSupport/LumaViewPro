@@ -162,6 +162,7 @@ NOT_SHOWN: frozenset[str] = frozenset(
     {
         'simulator_tier',
         'simulator_firmware',
+        'simulator_led_firmware',
         'stage_offset',
         'live_folder',
         'bookmark',

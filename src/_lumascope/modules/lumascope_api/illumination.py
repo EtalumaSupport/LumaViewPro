@@ -795,6 +795,8 @@ class IlluminationAPI:
                 unknown (``_write``).
             BoardPortFailedError: the board's port failed during the write;
                 the address is believed as it was (``_write``).
+            BoardReportedError: the board refused the light; the address is
+                believed as it was.
         """
         commanded_ma = self._judge_light(address, illumination_ma, member)
 
@@ -1233,6 +1235,11 @@ class IlluminationAPI:
                 is lit is unknown.
             BoardPortFailedError: the board's port failed during the write;
                 the LED is believed as it was before the write.
+            BoardReportedError: the board refused the light, ``code`` its
+                own code. A board that judges its limits itself (the 5.0
+                LED firmware's ``RANGE`` and ``SAFETY``) is asked only
+                what passed them here, so the two disagree; the LED is
+                believed as it was before the write.
         """
         refuse_unknown_channel(channel, argument='channel')
         commanded_ma = self._dispatch_led(
@@ -1327,6 +1334,8 @@ class IlluminationAPI:
                 is lit is unknown.
             BoardPortFailedError: the board's port failed during the write;
                 the LED is believed as it was before the write.
+            BoardReportedError: the board refused the light, as ``led_on``
+                says; the LED is believed as it was before the write.
         """
         self._refuse_not_a_board_address(address, 'address')
         commanded_ma = self._dispatch_led(
@@ -1524,6 +1533,9 @@ class IlluminationAPI:
             BoardPortFailedError: the board's port failed during a write; that
                 channel is believed as it was, and the writes after it are not
                 made.
+            BoardReportedError: the board refused a light, as ``led_on``
+                says; that channel is believed as it was, and the writes
+                after it are not made.
         """
         return self._dispatch_led(
             self._restore_led_state_impl,
@@ -1841,6 +1853,9 @@ class IlluminationAPI:
             BoardPortFailedError: the board's port failed during a write; that
                 channel is believed as it was, and the writes after it are not
                 made.
+            BoardReportedError: the board refused a light, as ``led_on``
+                says; that channel is believed as it was, and the writes
+                after it are not made.
         """
         # The whole target is judged before anything is turned off, so a
         # refused light leaves every LED as it was.
@@ -1884,6 +1899,8 @@ class IlluminationAPI:
             HardwareCommandRefusedError: ``'exclusive_activity_running'``,
                 a lease holds the LEDs, or a manual recording runs and the
                 target lights an LED not lit above 0 mA; nothing was sent.
+            ArgumentRefusedError, BoardNoReplyError, BoardPortFailedError,
+            BoardReportedError: as ``_emit_led_diff`` raises them.
         """
         self._refuse_unless_lease_holds(None, 'apply_transition')
         target = LedLease.target_leds(transition, ctx)

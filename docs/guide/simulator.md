@@ -45,7 +45,11 @@ board, and on the LS720 the TMCM-6110 motor board.
 `settings['simulator_firmware']` chooses the firmware the EL-0940 motor board
 runs on the `firmware` and `realistic` tiers: `field` (shipped), the firmware
 in the field, or `5.0`, the 5.0 firmware's motor build behind its own driver.
-The `fast` tier and a Classic model run no firmware and do not read it.
+`settings['simulator_led_firmware']` chooses the LED board's the same way:
+`field` (shipped) or `5.0`, the 5.0 firmware's LED build for the boards in
+the field behind its own driver. The two are chosen apart, so a scope can
+have one board on each firmware. The `fast` tier and a Classic model run no
+firmware and read neither.
 
 A test of your program brings its session up on the `fast` tier and closes
 it after. The settings it hands `create` are only what the test changes;

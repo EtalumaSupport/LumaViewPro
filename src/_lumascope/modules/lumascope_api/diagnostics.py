@@ -1714,8 +1714,8 @@ class DiagnosticsAPI:
         answers these reads only in engineering mode; the caller enters it.
 
         Returns:
-            dict: Channel -> mA, or None for every channel of a board with
-                no current sensing.
+            dict: Channel -> mA, or None for every channel of a board that
+                reads no current.
 
         Raises:
             HardwareCommandRefusedError: ``'not_connected'`` (the LED

@@ -2055,7 +2055,8 @@ class ScopeSession:
             simulate: Build a simulated scope (the model from
                 ``settings['microscope']``, the motor board's tier from
                 ``settings['simulator_tier']``, the firmware it runs there
-                from ``settings['simulator_firmware']``).
+                from ``settings['simulator_firmware']``, the LED board's
+                from ``settings['simulator_led_firmware']``).
             warn_pre_release: Whether this construction fires the
                 pre-release FutureWarning -- the factory's own call and the
                 scope constructor's. A host that ships with the API passes
@@ -2259,6 +2260,11 @@ class ScopeSession:
                 sim_unit_config=simulated.unit_config,
                 sim_firmware=(
                     SimulatorFirmware(settings['simulator_firmware'])
+                    if simulate
+                    else SimulatorFirmware.FIELD
+                ),
+                sim_led_firmware=(
+                    SimulatorFirmware(settings['simulator_led_firmware'])
                     if simulate
                     else SimulatorFirmware.FIELD
                 ),

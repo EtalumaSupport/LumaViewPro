@@ -191,7 +191,8 @@ class LEDBoardProtocol(Protocol):
 
     # The current the board would command for a request, in mA: the request
     # on the board's own step (the Classic peripheral's byte, the EL-0940
-    # firmware's whole mA), a non-zero request below one step at one step,
+    # field firmware's whole mA, its 5.0 firmware's tenth), a non-zero
+    # request below one step at one step,
     # 0 at 0. Stateless. The API asks it once per request, then skips,
     # sends, stores and reports this value, so what is recorded is what the
     # board was told, not what was asked.

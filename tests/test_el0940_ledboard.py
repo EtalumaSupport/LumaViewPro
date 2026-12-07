@@ -1,0 +1,238 @@
+# Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
+"""The driver of an LED board on the 5.0 firmware (`drivers/el0940_ledboard.py`).
+
+Pinned against the 5.0 tree's own LED builds running in the simulator's
+MicroPython, behind an emulated port and in front of the model of the
+board's DAC: what the driver reads is what the firmware wrote, and a light
+is the code the firmware gave the DAC. Nothing here has run on a board, and
+what an LED does at a current is unread.
+"""
+
+import logging
+import time
+
+import pytest
+from serial.tools.list_ports_common import ListPortInfo
+
+from _lumascope.drivers.board_link import build_request
+from _lumascope.drivers.el0940_ledboard import El0940LedBoard, commanded_tenths, current_text
+from _lumascope.drivers.exceptions import BoardReplyUnreadableError, BoardReportedError
+from _lumascope.drivers.ledboard import LEDBoard
+from _lumascope.drivers.registry import DriverNotLiveError, led_registry
+from _lumascope.drivers.serial_backend import EL0940_LED_USB_ID
+from _lumascope.drivers.sim_wire.backend import (
+    EL0940_LED_BUILDS,
+    LED_DEVICE,
+    LedBoardSpec,
+    SimWireBackend,
+)
+from _lumascope.drivers.sim_wire.port import REPL_PROMPT
+from tests.test_el0940_motorboard import _AnsweringPort
+from tests.wire_boards import led_5_0_on_the_wire, led_by_auto_on_the_wire
+
+# How long a board may take to show its prompt before a test fails: a bound
+# on a failure, never a wait a pass depends on.
+_PATIENCE_S = 10.0
+
+
+def _codes(backend) -> list[int]:
+    """The code the DAC holds for each channel."""
+    return [code for _enabled, _powered, code in backend.led_board.state('DAC')]
+
+
+@pytest.mark.firmware_tier
+def test_a_5_0_led_board_is_found_with_the_limits_its_info_states():
+    board, backend = led_5_0_on_the_wire()
+
+    assert (board.found, board.is_connected(), board.firmware_responding) == (True, True, True)
+    assert (board.firmware_version, board.firmware_date) == ('5.0.0', None)
+    assert board.available_channels() == (0, 1, 2, 3, 4, 5, 6, 7)
+    assert (board.max_ma(), board.max_total_ma()) == (1000, 3000)
+    assert board.supports_firmware_stim() is False
+    assert board.read_led_current(0) is None
+    assert len(backend.opened) == 1
+
+
+def test_a_request_is_commanded_on_the_boards_step_of_a_tenth():
+    """To the nearest 0.1 mA, a half going up; a request above zero and
+    under a tenth is one tenth, and 0 stays 0. The current is sent whole
+    when it has no tenths."""
+    cases = {0: 0, -1: 0, 0.04: 1, 0.1: 1, 0.25: 3, 100: 1000, 100.26: 1003, 999.95: 10000}
+    assert {mA: commanded_tenths(mA) for mA in cases} == cases
+    assert [current_text(tenths) for tenths in (1, 1000, 1003, 10000)] == [
+        '0.1',
+        '100',
+        '100.3',
+        '1000',
+    ]
+
+
+def test_the_longest_light_is_a_line_of_15_bytes():
+    """A field link takes a 15-byte line at a rate; the longest ``ON`` the
+    driver can send is a channel of one digit at 999.9 mA."""
+    longest = build_request('ON', ('7', current_text(commanded_tenths(999.9))), 'zz')
+    assert longest == b'>ON 7 999.9#zz\n'
+    assert len(longest) == 15
+
+
+@pytest.mark.firmware_tier
+def test_a_light_writes_the_dac_and_an_off_writes_code_0():
+    """``led_on`` is ``ON`` at the current on the board's step, a current
+    of 0 is the channel's ``OFF``, and ``leds_off`` darkens every channel.
+    The codes are the conversion's with no calibration: 60.936 a milliamp
+    over 890."""
+    board, backend = led_5_0_on_the_wire(oracle=True)
+
+    board.led_on(3, 100.5)
+    board.led_on(7, 1)
+    assert _codes(backend) == [0, 0, 0, 7014, 0, 0, 0, 950]
+
+    board.led_on(3, 0)
+    assert _codes(backend) == [0, 0, 0, 0, 0, 0, 0, 950]
+
+    board.led_on(0, 50)
+    board.led_off(7)
+    assert _codes(backend) == [3936, 0, 0, 0, 0, 0, 0, 0]
+
+    board.leds_off()
+    assert _codes(backend) == [0] * 8
+
+
+@pytest.mark.firmware_tier
+def test_a_light_the_board_refuses_raises_with_the_boards_code_and_writes_nothing():
+    """The API judges both limits before it writes, so these are a host and
+    a board that disagree: the driver hands on what the board said."""
+    board, backend = led_5_0_on_the_wire(oracle=True)
+    for channel in (0, 1, 2):
+        board.led_on(channel, 1000)
+    lit = _codes(backend)
+
+    refused = {}
+    for name, light in {
+        'over the channel': (3, 1000.1),
+        'past the total': (3, 0.1),
+        'no such channel': (8, 1),
+    }.items():
+        with pytest.raises(BoardReportedError) as raised:
+            board.led_on(*light)
+        refused[name] = raised.value.code
+
+    assert refused == {
+        'over the channel': 'RANGE',
+        'past the total': 'SAFETY',
+        'no such channel': 'RANGE',
+    }
+    assert _codes(backend) == lit
+    assert board.is_connected() is True
+
+
+@pytest.mark.firmware_tier
+def test_a_field_led_board_is_closed_and_not_found():
+    """The field firmware answers ``INFO`` in another language: the port is
+    closed and the driver says it found no board of its own."""
+    backend = SimWireBackend(None, led=LedBoardSpec('LS850T'))
+
+    board = El0940LedBoard(backend=backend)
+
+    assert (board.found, board.is_connected(), board.another_drivers_board) == (False, False, None)
+    # The board takes one port at a time: this open is refused if the
+    # driver left its own open.
+    backend.open(port=LED_DEVICE).close()
+
+
+@pytest.mark.firmware_tier
+def test_auto_hands_each_5_0_led_build_from_the_field_driver_to_this_one(caplog):
+    """The field driver meets every LED board first. A 5.0 board answers
+    its ``INFO`` and none of its other commands, so it sends no more, and
+    the board comes up on this driver with nothing logged as a failure."""
+    taken = {}
+    with caplog.at_level(logging.WARNING):
+        for build in EL0940_LED_BUILDS:
+            board, fallback, backend = led_by_auto_on_the_wire(
+                LedBoardSpec('LS850T', firmware='5.0', build=build)
+            )
+            taken[build] = (type(board), fallback, backend.opened[0].written, board.max_total_ma())
+
+    assert taken == {
+        build: (El0940LedBoard, None, [b'\n', b'INFO\n'], 3000) for build in EL0940_LED_BUILDS
+    }
+    assert [record.getMessage() for record in caplog.records] == []
+
+
+@pytest.mark.firmware_tier
+def test_a_5_0_led_board_asked_for_by_the_field_drivers_name_is_refused_as_another_drivers():
+    backend = SimWireBackend(None, led=LedBoardSpec('LS850T', firmware='5.0', build='led-field'))
+
+    with pytest.raises(DriverNotLiveError, match=r"5\.0 firmware, which is another driver's"):
+        led_registry.create('rp2040', backend=backend)
+
+    # The refused driver left the port closed.
+    backend.open(port=LED_DEVICE).close()
+
+
+@pytest.mark.slow
+@pytest.mark.firmware_tier
+def test_a_5_0_led_board_at_its_prompt_is_reset_and_comes_up_on_this_driver():
+    """A board at its prompt runs no firmware. The field detect, which
+    meets it first, sends the soft reset, reads the restarted firmware's
+    ``INFO`` as the 5.0 language's and sends no more; this driver takes
+    the board."""
+    backend = SimWireBackend(None, led=LedBoardSpec('LS850T', firmware='5.0', build='led-field'))
+    port = backend.open(port=LED_DEVICE, timeout=0.1)
+    try:
+        # Written to the port, never asked through a link: a link takes
+        # every byte waiting with the status line, the prompt after it too.
+        port.write(build_request('REPL', (), '00'))
+        shown = bytearray()
+        ends = time.monotonic() + _PATIENCE_S
+        while not shown.endswith(REPL_PROMPT):
+            assert time.monotonic() < ends, f'no prompt, the board wrote {bytes(shown)!r}'
+            shown.extend(port.read(4096))
+    finally:
+        port.close()
+
+    driver, fallback, watched = led_by_auto_on_the_wire(backend.led_board)
+
+    assert isinstance(driver, El0940LedBoard)
+    assert fallback is None
+    assert driver.max_total_ma() == 3000
+    assert watched.opened[0].written == [
+        b'\n',
+        b'INFO\n',
+        b'\x03',
+        b'\x03',
+        b'\x02',
+        b'\x04',
+        b'INFO\n',
+    ]
+
+
+def test_auto_tries_it_after_the_field_driver():
+    """On a host with no board the two EL-0940 drivers are tried first, in
+    this order; the Classic's, tried after them, takes no serial backend."""
+    _null, fallback = led_registry.create_with_fallback('auto', backend=SimWireBackend(None))
+
+    assert fallback.tried[:2] == (LEDBoard.__name__, El0940LedBoard.__name__)
+
+
+class _OneLedPortBackend:
+    def __init__(self, port):
+        self._port = port
+
+    def comports(self):
+        info = ListPortInfo('scripted:led')
+        info.vid, info.pid = EL0940_LED_USB_ID
+        return [info]
+
+    def open(self, **kwargs):
+        return self._port
+
+
+def test_a_5_0_led_board_that_states_no_limits_fails_the_connect():
+    # a stand-in by design: every LED build states its limits in INFO, so
+    # no simulated board can leave them out (a simulator gap: no fault
+    # removes a key from a reply).
+    port = _AnsweringPort({'INFO': ['+ HEAP INFO OFF ON REPL', 'OK board=led fw=5.0.0 proto=1']})
+
+    with pytest.raises(BoardReplyUnreadableError, match='no channels, max or total'):
+        El0940LedBoard(backend=_OneLedPortBackend(port))

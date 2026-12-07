@@ -322,6 +322,8 @@ class LinkedBoard:
         found: Whether a board of this kind was taken.
         port: The device it was found on, None when none was.
         firmware_version: What its ``INFO`` stated as ``fw=``.
+        info: Every fact its ``INFO`` stated, by key; empty when none was taken.
+        verbs: The verbs its ``INFO`` listed; empty when none was taken.
 
     Raises:
         HardwareError: a port with the board's identity failed while it was
@@ -338,6 +340,8 @@ class LinkedBoard:
         self._link: BoardLink | None = None
         self.port: str | None = None
         self.firmware_version: str | None = None
+        self.info: dict[str, str] = {}
+        self.verbs: frozenset[str] = frozenset()
         self.another_drivers_board: str | None = None
         self.found = self._open_identified()
         self.firmware_responding = self.found
@@ -360,7 +364,7 @@ class LinkedBoard:
                 continue
             link = BoardLink(port, self.LABEL)
             try:
-                stated = key_values(link.ask('INFO', timeout_s=REPLY_TIMEOUT_S).values)
+                reply = link.ask('INFO', timeout_s=REPLY_TIMEOUT_S)
             except (BoardNoReplyError, BoardReplyUnreadableError) as ex:
                 # Not this language: a field board, or a board answering
                 # nothing. The field driver is the one that judges those.
@@ -370,6 +374,7 @@ class LinkedBoard:
             except HardwareError:
                 port.close()
                 raise
+            stated = key_values(reply.values)
             if (
                 stated.get('board') != self.BOARD_WORD
                 or stated.get('proto') not in PROTOCOL_VERSIONS
@@ -385,6 +390,8 @@ class LinkedBoard:
                 continue
             self._port, self._link, self.port = port, link, info.device
             self.firmware_version = stated.get('fw')
+            self.info = stated
+            self.verbs = frozenset(word for line in reply.data for word in line.split())
             logger.info(f'{self.LABEL} {info.device} answered INFO: {stated}')
             return True
         logger.info(f'{self.LABEL} No 5.0 {self.BOARD_WORD} board found')
