@@ -461,7 +461,7 @@ starts from the session, `ctx`, as every caller does.
   (`ctx.show_channel`, `ctx.light_shown_channel`), a still
   (`ctx.capture_still`), a saved still and a recording
   (`ctx.manual_capture`, `ctx.manual_recording`), protocols and their runs
-  (`ctx.create_empty_protocol`, `ctx.load_protocol`, `ctx.protocol_runner()`),
+  (`ctx.create_empty_protocol`, `ctx.load_protocol`, `ctx.protocol_runner`),
   the scope's clock (`ctx.host_steady_ns()`), a run of the plugin's own
   (`ctx.plugin_run_in_flight()`) and the level (`ctx.plugin_api_level`).
 - **The hardware**, `ctx.scope.<api>`: `motion` (a position to keep,

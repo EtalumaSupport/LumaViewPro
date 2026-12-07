@@ -892,7 +892,7 @@ class TestSessionActivityClaim:
 
         recording = headless_session._activity_claim.try_claim('recording')
         assert recording
-        runner = headless_session.protocol_runner()
+        runner = headless_session.protocol_runner
         with pytest.raises(ProtocolRunRefusedError):
             runner.start_single_scan(
                 protocol=_make_single_step_protocol(),

@@ -42,8 +42,7 @@ end
 % A run is answered 202 with its job, which ends as the run lets go of the
 % scope, its result the run's outcome; the job's files job ends once the
 % run's images are on disk.
-runner = call('POST', '/protocol_runner', struct());
-job = call('POST', ['/handles/ProtocolRunner/' runner.handle '/start_single_scan'], ...
+job = call('POST', '/protocol_runner/start_single_scan', ...
     struct('protocol', protocol.handle));
 job = completed(call('GET', ['/jobs/' job.id], [], 'Prefer', 'wait=60'));
 files = completed(call('GET', ['/jobs/' job.files.id], [], 'Prefer', 'wait=60'));

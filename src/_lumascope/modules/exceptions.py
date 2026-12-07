@@ -1726,10 +1726,9 @@ class ServerRefusedError(Refusal, Exception):
             request's body is larger than its route takes; nothing past the
             ceiling was held, and nothing ran. ``'body_too_slow'`` -- the
             request's body did not arrive within its deadline; nothing ran,
-            and the connection is closed. ``'handle_shared'`` -- the handle
-            asked to be forgotten is one every client shares, and it is kept.
-            ``'overloaded'`` -- the server holds as many handles, jobs or
-            uploads as it keeps; asking again later may succeed.
+            and the connection is closed. ``'overloaded'`` -- the server
+            holds as many handles, jobs or uploads as it keeps; asking again
+            later may succeed.
             ``'session_closing'`` -- the session is closing, and the server
             first: it finishes what is under way, answers nothing new, and
             exits; ``SessionClosingError`` is the same fact at the session. ``'no_frame_yet'`` -- the live view has
@@ -1764,7 +1763,6 @@ class ServerRefusedError(Refusal, Exception):
         'body_too_large': RefusalCause.REQUEST,
         # The same request sent whole in time may succeed.
         'body_too_slow': RefusalCause.STATE,
-        'handle_shared': RefusalCause.REQUEST,
         'overloaded': RefusalCause.STATE,
         'session_closing': RefusalCause.RESTART,
         'no_frame_yet': RefusalCause.STATE,
@@ -1783,7 +1781,6 @@ class ServerRefusedError(Refusal, Exception):
         'unsupported_media_type': 'Unsupported Media Type',
         'body_too_large': 'Body Too Large',
         'body_too_slow': 'Body Too Slow',
-        'handle_shared': 'Handle Shared',
         'overloaded': 'Overloaded',
         'session_closing': 'Closing',
         'no_frame_yet': 'No Frame Yet',

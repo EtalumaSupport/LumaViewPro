@@ -81,7 +81,7 @@ def _scope_with_a_plane_at(objective: str, plane_um: float):
 
 
 def _find_focus(session, from_the_floor: bool = True):
-    return session.protocol_runner().run_autofocus(
+    return session.protocol_runner.run_autofocus(
         'BF', from_the_floor=from_the_floor, timeout_s=_RESULT_TIMEOUT_S
     )
 
@@ -188,7 +188,7 @@ def test_an_objective_whose_safe_maximum_is_below_the_floor_is_refused_before_an
         asked = z_asked(session.scope, monkeypatch)
 
         with pytest.raises(ProtocolRunRefusedError) as refused:
-            session.protocol_runner().start_autofocus('BF', from_the_floor=True)
+            session.protocol_runner.start_autofocus('BF', from_the_floor=True)
 
         assert refused.value.reason == 'no_room_above_the_floor'
         assert asked == []

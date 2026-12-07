@@ -34,7 +34,7 @@ try:
 
     banner('does running an empty protocol get refused at the API?')
 
-    runner = session.protocol_runner()
+    runner = session.protocol_runner
     try:
         out = runner.start_single_scan(
             p,

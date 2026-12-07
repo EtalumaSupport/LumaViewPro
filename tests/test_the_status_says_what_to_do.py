@@ -38,7 +38,6 @@ def test_each_reason_answers_the_status_its_cause_says():
         'session_closing': (SessionClosingError('run'), 503),
     }
     server = {
-        'handle_shared': (ServerRefusedError('handle_shared', 'x'), 422),
         'session_closing': (problems.session_closing(), 503),
         'not_stoppable': (ServerRefusedError('not_stoppable', 'x'), 409),
         'job_running': (ServerRefusedError('job_running', 'x'), 409),

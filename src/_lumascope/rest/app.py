@@ -54,7 +54,6 @@ from _lumascope.modules.exceptions import (
 from _lumascope.modules.lumascope_api.frame_record import CapturedStill
 from _lumascope.modules.operation import Operation
 from _lumascope.modules.protocol import PROTOCOL_FILE_CEILING_BYTES
-from _lumascope.modules.protocol_runner import ProtocolRunner
 from _lumascope.modules.scope_session import ScopeSession
 from _lumascope.rest import idempotency
 from _lumascope.rest import live as live_view
@@ -261,8 +260,7 @@ def build_app(session: ScopeSession, *, bound: bool = False) -> fastapi.FastAPI:
             the application would not know whom to admit.
     """
     rest_api = judged(session.setting('rest_api'))
-    # The session's one protocol runner is every client's: its id is kept.
-    registry = HandleRegistry(kept=lambda obj: isinstance(obj, ProtocolRunner))
+    registry = HandleRegistry()
     handed_out = wire_encoding.handed_out(
         ScopeSession, wire_encoding.project_classes(), wire_encoding.project_aliases()
     )
@@ -1067,8 +1065,7 @@ def _add_handle_routes(
             openapi_extra={'parameters': [_CONTROL_SESSION]},
             summary=f"Forget a {cls.__name__} handle's id, never its object.",
             description=(
-                "A run goes on, and its stop is its own member. The session's protocol "
-                "runner is every client's, and its id is kept (422 handle_shared). While a control "
+                'A run goes on, and its stop is its own member. While a control '
                 'session is held, only its holder forgets an id (409 control_session_held).'
             ),
             tags=['handles'],

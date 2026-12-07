@@ -143,7 +143,7 @@ class ZStack(FloatLayout, SettingControls):
         if start_pressed_off_a_refused_edit('ZStack', self._zstack_request_done):
             return
 
-        runner = ctx.session.protocol_runner()
+        runner = ctx.session.protocol_runner
         channel = ctx.session.shown_channel.channel
         enable_image_saving = not ctx.motion_settings.ids['protocol_settings_id'].saving_disabled
         events = RunEvents(

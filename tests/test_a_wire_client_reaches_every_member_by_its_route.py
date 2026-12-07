@@ -132,6 +132,17 @@ def test_the_routes_are_exactly_the_wire_members(client, session):
     assert not {p for _, p in served if p.endswith('/set_binning')}
 
 
+def test_the_run_starter_is_reached_at_fixed_routes_as_its_siblings_are(client):
+    """The protocol runner is a session field, as ``manual_capture`` is: its
+    members are at ``/api/v1/protocol_runner/<member>``, with no call that
+    hands out a handle first and no handle routes."""
+    paths = client.get('/api/v1/openapi.json').json()['paths']
+
+    assert 'post' in paths['/api/v1/protocol_runner/start_single_scan']
+    assert '/api/v1/protocol_runner' not in paths
+    assert not [p for p in paths if p.startswith('/api/v1/handles/ProtocolRunner/')]
+
+
 def test_a_display_hint_and_a_host_path_have_no_route(client):
     """Where a control's sliders stop is a display hint, never a bound, and the
     session's data folder is a path on the host: neither is a wire client's,

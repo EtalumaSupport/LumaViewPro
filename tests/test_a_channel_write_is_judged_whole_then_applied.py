@@ -272,7 +272,7 @@ class TestAWriteHeldBackByAnActivityIsAppliedAtItsEnd:
             return real(axis, position, *args, **kwargs)
 
         monkeypatch.setattr(driver, 'move_abs_pos', held)
-        run = session.protocol_runner().start_zstack(
+        run = session.protocol_runner.start_zstack(
             'BF', parent_dir=str(tmp_path), enable_image_saving=False
         )
         try:

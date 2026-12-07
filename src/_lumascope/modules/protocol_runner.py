@@ -12,7 +12,7 @@ Usage
     from _lumascope.modules.scope_session import ScopeSession
 
     session = ScopeSession.create(settings=settings)
-    runner = session.protocol_runner()
+    runner = session.protocol_runner
 
     protocol = session.load_protocol("my_protocol.tsv")
     run = runner.start_single_scan(protocol)

@@ -46,7 +46,7 @@ def _start_held(session, tmp_path):
     # Plate X 40 is stage X 82 mm, about 22 mm from where the homed stage
     # stands, so the hold has room to stop the move well short of it.
     step = {**_make_single_step_protocol().step_row(step_index=0), 'X': 40.0, 'Y': 20.0}
-    run = session.protocol_runner().start_single_scan(
+    run = session.protocol_runner.start_single_scan(
         protocol=_build_real_protocol([step]), parent_dir=str(tmp_path)
     )
     held.result(_HOLD_WAIT_S)
@@ -129,7 +129,7 @@ def test_a_stop_halts_the_move_while_a_video_step_s_frames_still_drain(
     base = _make_single_step_protocol().step_row(step_index=0)
     video = {**base, 'X': 20.0, 'Y': 20.0, 'Acquire': 'video', 'Name': 'video', 'Step Index': 0}
     image = {**base, 'X': 60.0, 'Y': 20.0, 'Name': 'image', 'Step Index': 1}
-    run = session.protocol_runner().start_single_scan(
+    run = session.protocol_runner.start_single_scan(
         protocol=_build_real_protocol([video, image]), parent_dir=str(tmp_path)
     )
     try:

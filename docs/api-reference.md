@@ -44,6 +44,7 @@ NaN stays a NaN, and a key keeps its type.
 - [`ManualCaptureController`](#ManualCaptureController)
 - [`ManualRecordingController`](#ManualRecordingController)
 - [`PostProcessingAPI`](#PostProcessingAPI)
+- [`ProtocolRunner`](#ProtocolRunner)
 - [`Lumascope`](#Lumascope)
 - [`CameraAPI`](#CameraAPI)
 - [`DiagnosticsAPI`](#DiagnosticsAPI)
@@ -58,7 +59,6 @@ NaN stays a NaN, and a key keeps its type.
 - [`PluginRegistry`](#PluginRegistry)
 - [`PostProcessingRegistry`](#PostProcessingRegistry)
 - [`Protocol`](#Protocol)
-- [`ProtocolRunner`](#ProtocolRunner)
 - [`Server`](#Server)
 - [`UIRegistry`](#UIRegistry)
 
@@ -439,7 +439,6 @@ Session things are its members; hardware is `scope`
 | [`plugin_run_in_flight`](#ScopeSession.plugin_run_in_flight) | Count a plugin's run as live work from entry to exit, entered and left on any threads. |
 | [`plugins`](#ScopeSession.plugins) | The plugin contract: the namespaces a plugin registers into, as `ctx.plugins`. |
 | [`point_steps_at_turret_slot`](#ScopeSession.point_steps_at_turret_slot) | Answer `objective_id`'s turret slot question: its steps now record `slot`. |
-| [`protocol_runner`](#ScopeSession.protocol_runner) | The session's run starter: its members start a scan, a protocol, a composite, an autofocus or a z-stack. |
 | [`protocol_size_advisory`](#ScopeSession.protocol_size_advisory) | Warn before a protocol of more than 10,000 steps: its size for one scan and for the full run. |
 | [`put_live_folder_file`](#ScopeSession.put_live_folder_file) | Write `data` as a new file under the live folder: a wire client's upload. |
 | [`remove_outcome_listener`](#ScopeSession.remove_outcome_listener) | Stop `listener` hearing outcomes; a listener never added is a no-op. |
@@ -494,6 +493,7 @@ Session things are its members; hardware is `scope`
 - <a id="ScopeSession.manual_capture"></a>`manual_capture`: `ManualCaptureController` -- The manual still, one at a time, captured and saved (`ManualCaptureController`).
 - <a id="ScopeSession.manual_recording"></a>`manual_recording`: `ManualRecordingController` -- The manual recording, from start to its finished file (`ManualRecordingController`).
 - <a id="ScopeSession.post_processing"></a>`post_processing`: `PostProcessingAPI` -- The post-processing builds: stitch, z-project, composite, video, enhance, cell count and graph (`PostProcessingAPI`).
+- <a id="ScopeSession.protocol_runner"></a>`protocol_runner`: `ProtocolRunner` -- The run starter: a scan, a protocol, a composite, an autofocus or a z-stack (`ProtocolRunner`).
 - <a id="ScopeSession.scope"></a>`scope`: `Lumascope` -- The microscope this session drives (`Lumascope`).
 
 <a id="ScopeSession.acting_in_control"></a>
@@ -2398,26 +2398,6 @@ the indexes of the steps pointed, which are empty when no question names it.
 - 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - 422: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent); [`ArgumentRefusedError`](#ArgumentRefusedError): [`slot_not_holding_objective`](#reason-slot_not_holding_objective)
 - 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
-
-<a id="ScopeSession.protocol_runner"></a>
-### `ScopeSession.protocol_runner`
-
-```python
-def protocol_runner(self) -> ProtocolRunner
-```
-
-Route: `POST /api/v1/protocol_runner`.  
-Raises nothing.
-
-The session's run starter: its members start a scan, a protocol, a composite, an autofocus or a z-stack.
-
-`start_single_scan`, `start_protocol`, `start_composite`,
-`start_autofocus`, `start_autofocus_all_steps` and
-`start_zstack`. Every call answers the same runner. Over REST it
-answers a handle (`{"handle": ..., "type": "ProtocolRunner"}`),
-whose members are its routes, such as
-`/api/v1/handles/ProtocolRunner/{handle_id}/start_protocol`; a POST
-because it hands out a handle.
 
 <a id="ScopeSession.protocol_size_advisory"></a>
 ### `ScopeSession.protocol_size_advisory`
@@ -4804,6 +4784,792 @@ was.
 
 - 422: [`PathRefusedError`](#PathRefusedError): [`not_a_file`](#reason-not_a_file), [`wrong_extension`](#reason-wrong_extension), [`not_a_folder`](#reason-not_a_folder); [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`method_invalid`](#reason-method_invalid)
 - 500: [`PostProcessingFailedError`](#PostProcessingFailedError): [`post_processing_failed`](#reason-post_processing_failed)
+
+<a id="ProtocolRunner"></a>
+## `lumascope.ProtocolRunner`
+
+Reached through `session.protocol_runner`; on the wire, `/api/v1/protocol_runner/`.  
+Held in: [`ScopeSession.protocol_runner`](#ScopeSession.protocol_runner).
+
+GUI-independent protocol runner wrapping the session's
+SequencedCaptureRunner.
+
+One engine per session: the runner wraps the session-composed
+instance rather than constructing a second one, so the GUI, L2, and
+REST all drive (and observe) the same run state behind the same
+claim.
+
+| Member | Summary |
+|---|---|
+| [`run_autofocus`](#ProtocolRunner.run_autofocus) | `start_autofocus`, waited for: returns the run's outcome once it has let go of the scope. |
+| [`run_autofocus_all_steps`](#ProtocolRunner.run_autofocus_all_steps) | `start_autofocus_all_steps`, waited for: returns the run's outcome once it has let go of the scope. |
+| [`run_composite`](#ProtocolRunner.run_composite) | Capture one frame per acquiring channel and merge them. |
+| [`run_protocol`](#ProtocolRunner.run_protocol) | `start_protocol`, waited for: returns the run's outcome once it has let go of the scope. |
+| [`run_single_scan`](#ProtocolRunner.run_single_scan) | `start_single_scan`, waited for: returns the run's outcome once it has let go of the scope. |
+| [`run_zstack`](#ProtocolRunner.run_zstack) | `start_zstack`, waited for: returns the run's outcome once it has let go of the scope. |
+| [`start_autofocus`](#ProtocolRunner.start_autofocus) | Autofocus once on `channel`, at the current stage position. |
+| [`start_autofocus_all_steps`](#ProtocolRunner.start_autofocus_all_steps) | Autofocus at every step of `protocol`, and write the focus into it. |
+| [`start_composite`](#ProtocolRunner.start_composite) | Assemble a composite run and launch it, returning once committed. |
+| [`start_protocol`](#ProtocolRunner.start_protocol) | Run a full protocol (multiple scans over time). |
+| [`start_single_scan`](#ProtocolRunner.start_single_scan) | Run a single scan through the protocol steps. |
+| [`start_zstack`](#ProtocolRunner.start_zstack) | Capture a z-stack on `channel`, around the current stage position. |
+
+<a id="ProtocolRunner.run_autofocus"></a>
+### `ProtocolRunner.run_autofocus`
+
+```python
+def run_autofocus(
+    self,
+    channel: str | None,
+    *,
+    from_the_floor: bool = False,
+    save_characterization_data: bool = False,
+    parent_dir: FilePath | None = None,
+    events: RunEvents | None = None,
+    claim: HeldClaim | None = None,
+    timeout_s: float | None = None,
+) -> RunOutcome
+```
+
+Marks: in-process; enters: `lane_call`, `lane_override`, `guarded_write`.
+
+`start_autofocus`, waited for: returns the run's outcome once it has let go of the scope.
+
+A run that ends any way returns its outcome, a stopped one included.
+
+**Args**
+
+- `channel`: Which channel to focus on ('BF', 'Ex488', ...).
+- `from_the_floor`: Find focus, as `start_autofocus`: search from the floor focus to the objective's safe maximum Z, then autofocus at the best of that sweep.
+- `save_characterization_data`: Whether to write the focus scores the sweep measured; the outcome says whether the file was written and names it.
+- `parent_dir`: Where characterization data goes; None for `Autofocus Characterization` under the live folder. Unused when no data is saved.
+- `events`: The run's event handlers (`RunEvents`); None for none.
+- `claim`: A claim the caller holds, the one `session.diagnostic_claim()` yields, to run under instead of taking the scope; None takes the scope for this run alone.
+- `timeout_s`: How long to wait for the run to end, in seconds, from 0 to 30 days; None waits for its end.
+
+**Raises**
+
+- `ArgumentRefusedError`: `'not_a_number'` or `'out_of_range'`, `timeout_s` is not a wait from 0 to 30 days; or `'channel_unknown'`, or `'no_channel_selected'` for None, as `start_autofocus`. Nothing was started.
+- `AxisMovingError`: `'axis_moving'`, as `start_autofocus`. Nothing was started.
+- `HardwareCommandRefusedError`: `'not_connected'` or `'activity_ended'`, as `start_autofocus`. Nothing was started.
+- `ObjectiveUnknownError`: `'slot_unknown'`, `'slot_unassigned'`, `'not_in_catalog'` or `'objective_not_confirmed'`, as `start_autofocus`. Nothing was started.
+- `ProtocolRunRefusedError`: As `start_autofocus`; nothing was started: `'already_running'`, `'autofocus_running'`, `'camera_not_delivering'`, `'camera_not_streaming'`, `'camera_range_unread'`, `'capture_location_unusable'`, `'channel_unknown'`, `'disk_space_insufficient'`, `'empty_protocol'`, `'exclusive_activity_running'`, `'files_writing'`, `'files_writing_stalled'`, `'frame_size_unread'`, `'lid_open_before_motion'`, `'no_room_above_the_floor'`, `'not_connected'`, `'not_on_this_scope'`, `'objective_not_mounted'`, `'objectives_require_turret'`, `'position_unknown'`, `'positions_outside_travel'`, `'positions_unreachable'`, `'post_processing_running'`, `'recording_active'`, `'stage_unpowered_before_motion'`, `'step_position_missing'`, `'turret_objectives_unassigned'`, `'objective_in_several_slots'`, `'turret_slot_reassigned'` or `'validation_failed'`.
+- `RunCheckFailedError`: `'validation_crashed'`, as `start_autofocus`.
+- `CameraReadFailedError`: `'camera_read_failed'`, as `start_autofocus`.
+- `BoardNoReplyError`: `'board_no_reply'`, as `start_autofocus`.
+- `BoardPortFailedError`: `'board_port_failed'`, as `start_autofocus`.
+- `BoardReplyUnreadableError`: `'board_reply_unreadable'`, as `start_autofocus`.
+- `BoardReportedError`: `'board_reported_error'`, as `start_autofocus`.
+- `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_autofocus`. Nothing was started.
+- `OperationWaitExpiredError`: `'still_running'`, a `TimeoutError`: `timeout_s` ran out; its `operation` holds the run, still going.
+
+**Outcomes**
+
+- [`AxisMovingError`](#AxisMovingError): [`axis_moving`](#reason-axis_moving)
+- [`ObjectiveUnknownError`](#ObjectiveUnknownError): [`slot_unknown`](#reason-slot_unknown), [`slot_unassigned`](#reason-slot_unassigned), [`not_in_catalog`](#reason-not_in_catalog), [`objective_not_confirmed`](#reason-objective_not_confirmed)
+- [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`already_running`](#reason-already_running), [`autofocus_running`](#reason-autofocus_running), [`camera_not_delivering`](#reason-camera_not_delivering), [`camera_not_streaming`](#reason-camera_not_streaming), [`camera_range_unread`](#reason-camera_range_unread), [`capture_location_unusable`](#reason-capture_location_unusable), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`exclusive_activity_running`](#reason-exclusive_activity_running), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`frame_size_unread`](#reason-frame_size_unread), [`lid_open_before_motion`](#reason-lid_open_before_motion), [`no_room_above_the_floor`](#reason-no_room_above_the_floor), [`objective_not_mounted`](#reason-objective_not_mounted), [`position_unknown`](#reason-position_unknown), [`post_processing_running`](#reason-post_processing_running), [`recording_active`](#reason-recording_active), [`stage_unpowered_before_motion`](#reason-stage_unpowered_before_motion), [`turret_objectives_unassigned`](#reason-turret_objectives_unassigned), [`objective_in_several_slots`](#reason-objective_in_several_slots), [`turret_slot_reassigned`](#reason-turret_slot_reassigned), [`channel_unknown`](#reason-channel_unknown), [`empty_protocol`](#reason-empty_protocol), [`not_on_this_scope`](#reason-not_on_this_scope), [`objectives_require_turret`](#reason-objectives_require_turret), [`positions_outside_travel`](#reason-positions_outside_travel), [`positions_unreachable`](#reason-positions_unreachable), [`step_position_missing`](#reason-step_position_missing), [`validation_failed`](#reason-validation_failed), [`not_connected`](#reason-not_connected)
+- [`OperationWaitExpiredError`](#OperationWaitExpiredError): [`still_running`](#reason-still_running)
+- [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running), [`activity_ended`](#reason-activity_ended), [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
+- [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_a_number`](#reason-not_a_number), [`out_of_range`](#reason-out_of_range), [`channel_unknown`](#reason-channel_unknown), [`no_channel_selected`](#reason-no_channel_selected)
+- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread), [`blocking_on_worker`](#reason-blocking_on_worker), [`blocking_inline`](#reason-blocking_inline)
+- [`RunCheckFailedError`](#RunCheckFailedError): [`validation_crashed`](#reason-validation_crashed)
+- [`CameraReadFailedError`](#CameraReadFailedError): [`camera_read_failed`](#reason-camera_read_failed)
+- [`BoardNoReplyError`](#BoardNoReplyError): [`board_no_reply`](#reason-board_no_reply)
+- [`BoardPortFailedError`](#BoardPortFailedError): [`board_port_failed`](#reason-board_port_failed)
+- [`BoardReplyUnreadableError`](#BoardReplyUnreadableError): [`board_reply_unreadable`](#reason-board_reply_unreadable)
+- [`BoardReportedError`](#BoardReportedError): [`board_reported_error`](#reason-board_reported_error)
+- [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
+
+<a id="ProtocolRunner.run_autofocus_all_steps"></a>
+### `ProtocolRunner.run_autofocus_all_steps`
+
+```python
+def run_autofocus_all_steps(
+    self,
+    protocol: Protocol,
+    *,
+    events: RunEvents | None = None,
+    timeout_s: float | None = None,
+) -> RunOutcome
+```
+
+Marks: in-process; enters: `lane_call`, `lane_override`, `guarded_write`.
+
+`start_autofocus_all_steps`, waited for: returns the run's outcome once it has let go of the scope.
+
+A run that ends any way returns its outcome, a stopped one included.
+
+**Args**
+
+- `protocol`: The protocol to focus; only its Z values are written.
+- `events`: The run's event handlers (`RunEvents`); None for none.
+- `timeout_s`: How long to wait for the run to end, in seconds, from 0 to 30 days; None waits for its end.
+
+**Raises**
+
+- `ArgumentRefusedError`: `'not_a_number'` or `'out_of_range'`, `timeout_s` is not a wait from 0 to 30 days. Nothing was started.
+- `ProtocolRunRefusedError`: As `start_autofocus_all_steps`; nothing was started: `'already_running'`, `'autofocus_running'`, `'camera_not_delivering'`, `'camera_not_streaming'`, `'camera_range_unread'`, `'capture_location_unusable'`, `'channel_unknown'`, `'disk_space_insufficient'`, `'empty_protocol'`, `'exclusive_activity_running'`, `'files_writing'`, `'files_writing_stalled'`, `'frame_size_unread'`, `'lid_open_before_motion'`, `'not_connected'`, `'not_on_this_scope'`, `'objective_not_mounted'`, `'objectives_require_turret'`, `'position_unknown'`, `'positions_outside_travel'`, `'positions_unreachable'`, `'post_processing_running'`, `'recording_active'`, `'stage_unpowered_before_motion'`, `'step_position_missing'`, `'turret_objectives_unassigned'`, `'objective_in_several_slots'`, `'turret_slot_reassigned'` or `'validation_failed'`.
+- `HardwareCommandRefusedError`: `'not_connected'`, as `start_autofocus_all_steps`.
+- `RunCheckFailedError`: `'validation_crashed'`, as `start_autofocus_all_steps`.
+- `CameraReadFailedError`: `'camera_read_failed'`, as `start_autofocus_all_steps`.
+- `BoardNoReplyError`: `'board_no_reply'`, as `start_autofocus_all_steps`.
+- `BoardPortFailedError`: `'board_port_failed'`, as `start_autofocus_all_steps`.
+- `BoardReplyUnreadableError`: `'board_reply_unreadable'`, as `start_autofocus_all_steps`.
+- `BoardReportedError`: `'board_reported_error'`, as `start_autofocus_all_steps`.
+- `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_autofocus_all_steps`. Nothing was started.
+- `OperationWaitExpiredError`: `'still_running'`, a `TimeoutError`: `timeout_s` ran out; its `operation` holds the run, still going.
+
+**Outcomes**
+
+- [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`already_running`](#reason-already_running), [`autofocus_running`](#reason-autofocus_running), [`camera_not_delivering`](#reason-camera_not_delivering), [`camera_not_streaming`](#reason-camera_not_streaming), [`camera_range_unread`](#reason-camera_range_unread), [`capture_location_unusable`](#reason-capture_location_unusable), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`exclusive_activity_running`](#reason-exclusive_activity_running), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`frame_size_unread`](#reason-frame_size_unread), [`lid_open_before_motion`](#reason-lid_open_before_motion), [`objective_not_mounted`](#reason-objective_not_mounted), [`position_unknown`](#reason-position_unknown), [`post_processing_running`](#reason-post_processing_running), [`recording_active`](#reason-recording_active), [`stage_unpowered_before_motion`](#reason-stage_unpowered_before_motion), [`turret_objectives_unassigned`](#reason-turret_objectives_unassigned), [`objective_in_several_slots`](#reason-objective_in_several_slots), [`turret_slot_reassigned`](#reason-turret_slot_reassigned), [`channel_unknown`](#reason-channel_unknown), [`empty_protocol`](#reason-empty_protocol), [`not_on_this_scope`](#reason-not_on_this_scope), [`objectives_require_turret`](#reason-objectives_require_turret), [`positions_outside_travel`](#reason-positions_outside_travel), [`positions_unreachable`](#reason-positions_unreachable), [`step_position_missing`](#reason-step_position_missing), [`validation_failed`](#reason-validation_failed), [`not_connected`](#reason-not_connected)
+- [`OperationWaitExpiredError`](#OperationWaitExpiredError): [`still_running`](#reason-still_running)
+- [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running), [`activity_ended`](#reason-activity_ended), [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
+- [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_a_number`](#reason-not_a_number), [`out_of_range`](#reason-out_of_range)
+- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread), [`blocking_on_worker`](#reason-blocking_on_worker), [`blocking_inline`](#reason-blocking_inline)
+- [`RunCheckFailedError`](#RunCheckFailedError): [`validation_crashed`](#reason-validation_crashed)
+- [`CameraReadFailedError`](#CameraReadFailedError): [`camera_read_failed`](#reason-camera_read_failed)
+- [`BoardNoReplyError`](#BoardNoReplyError): [`board_no_reply`](#reason-board_no_reply)
+- [`BoardPortFailedError`](#BoardPortFailedError): [`board_port_failed`](#reason-board_port_failed)
+- [`BoardReplyUnreadableError`](#BoardReplyUnreadableError): [`board_reply_unreadable`](#reason-board_reply_unreadable)
+- [`BoardReportedError`](#BoardReportedError): [`board_reported_error`](#reason-board_reported_error)
+- [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
+
+<a id="ProtocolRunner.run_composite"></a>
+### `ProtocolRunner.run_composite`
+
+```python
+def run_composite(
+    self,
+    *,
+    parent_dir: FilePath | None = None,
+    events: RunEvents | None = None,
+    timeout_s: float | None = None,
+) -> RunOutcome
+```
+
+Marks: in-process; enters: `lane_call`, `lane_override`, `guarded_write`.
+
+Capture one frame per acquiring channel and merge them.
+
+A composite is a single-position run through the same engine as
+every other run kind: one step per channel at the current stage
+position, each at its own stored focus, followed by the merge that
+combines them into one image.
+
+The channel set, the capture format and the depth all come from the
+settings snapshot rather than from any widget, so a headless caller
+gets the same run a GUI click does.
+
+The merged artifact is the run's real product, so this BLOCKS until
+the merge settles and returns the run's outcome, the artifact's path
+on it. A run that reported 'completed' while the merged file was
+missing would be indistinguishable from a successful one to every
+headless caller, which is the boundary this run kind exists to fix.
+A composite is merged from every channel asked for or not at all: a
+channel that captured nothing leaves no composite, the run's status
+'incomplete' with the failed channels in `captures`.
+
+**Args**
+
+- `parent_dir`: Parent directory for output. Defaults to 'Manual/Composites' under the live folder, as start_composite.
+- `events`: The run's event handlers (`RunEvents`); None for none.
+- `timeout_s`: How long to wait for the run and its merge; None waits for them to end.
+
+**Returns**
+
+The run's RunOutcome: `artifact_path` the merged composite, `status` 'completed' or 'incomplete', and `captures` what each channel produced.
+
+**Raises**
+
+- `ProtocolRunRefusedError`: As `start_composite`; nothing was started: `'composite_needs_two_channels'`, `'composite_two_transmitted_channels'`, `'composite_video_channel'`, `'already_running'`, `'autofocus_running'`, `'camera_not_delivering'`, `'camera_not_streaming'`, `'camera_range_unread'`, `'capture_location_unusable'`, `'channel_unknown'`, `'disk_space_insufficient'`, `'empty_protocol'`, `'exclusive_activity_running'`, `'files_writing'`, `'files_writing_stalled'`, `'frame_size_unread'`, `'lid_open_before_motion'`, `'not_connected'`, `'not_on_this_scope'`, `'objective_not_mounted'`, `'objectives_require_turret'`, `'position_unknown'`, `'positions_outside_travel'`, `'positions_unreachable'`, `'post_processing_running'`, `'recording_active'`, `'stage_unpowered_before_motion'`, `'step_position_missing'`, `'turret_objectives_unassigned'`, `'objective_in_several_slots'`, `'turret_slot_reassigned'` or `'validation_failed'`.
+- `RunCheckFailedError`: `'validation_crashed'`, as `start_composite`.
+- `CameraReadFailedError`: `'camera_read_failed'`, as `start_composite`.
+- `BoardNoReplyError`: `'board_no_reply'`, as `start_composite`.
+- `BoardPortFailedError`: `'board_port_failed'`, as `start_composite`.
+- `BoardReplyUnreadableError`: `'board_reply_unreadable'`, as `start_composite`.
+- `BoardReportedError`: `'board_reported_error'`, as `start_composite`.
+- `AxisMovingError`: `'axis_moving'`, as `start_composite`. Nothing was started.
+- `HardwareCommandRefusedError`: `'not_connected'`, as `start_composite`. Nothing was started.
+- `ObjectiveUnknownError`: `'slot_unknown'`, `'slot_unassigned'`, `'not_in_catalog'` or `'objective_not_confirmed'`, as `start_composite`. Nothing was started.
+- `CompositeFailedError`: no composite was produced, so a caller can tell an aborted run from a failed merge: `'run_not_completed'`, the run ended before it completed, its ending in `run_ending`; or the merge produced no file, `'no_run_dir'`, the run has no folder to merge from, `'no_composite_config'`, it carries no composite thresholds, `'merge_wrote_no_file'`, the merge finished without writing a file, `'merge_raised'`, the merge raised, what it raised in `merge_failure`, `'merge_not_started'`, the merge did not start, or `'settling_raised'`, settling the run's outcome after it ended raised.
+- `OperationWaitExpiredError`: `'still_running'`, a `TimeoutError`: `timeout_s` ran out before the run or its merge ended; its `operation` holds the run, still going.
+- `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_composite`. Nothing was started.
+- `ArgumentRefusedError`: `'not_a_number'` or `'out_of_range'`, `timeout_s` is not a wait from 0 to 30 days. Nothing was started.
+
+**Outcomes**
+
+- [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`already_running`](#reason-already_running), [`autofocus_running`](#reason-autofocus_running), [`camera_not_delivering`](#reason-camera_not_delivering), [`camera_not_streaming`](#reason-camera_not_streaming), [`camera_range_unread`](#reason-camera_range_unread), [`capture_location_unusable`](#reason-capture_location_unusable), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`exclusive_activity_running`](#reason-exclusive_activity_running), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`frame_size_unread`](#reason-frame_size_unread), [`lid_open_before_motion`](#reason-lid_open_before_motion), [`objective_not_mounted`](#reason-objective_not_mounted), [`position_unknown`](#reason-position_unknown), [`post_processing_running`](#reason-post_processing_running), [`recording_active`](#reason-recording_active), [`stage_unpowered_before_motion`](#reason-stage_unpowered_before_motion), [`turret_objectives_unassigned`](#reason-turret_objectives_unassigned), [`objective_in_several_slots`](#reason-objective_in_several_slots), [`turret_slot_reassigned`](#reason-turret_slot_reassigned), [`composite_needs_two_channels`](#reason-composite_needs_two_channels), [`composite_two_transmitted_channels`](#reason-composite_two_transmitted_channels), [`composite_video_channel`](#reason-composite_video_channel), [`channel_unknown`](#reason-channel_unknown), [`empty_protocol`](#reason-empty_protocol), [`not_on_this_scope`](#reason-not_on_this_scope), [`objectives_require_turret`](#reason-objectives_require_turret), [`positions_outside_travel`](#reason-positions_outside_travel), [`positions_unreachable`](#reason-positions_unreachable), [`step_position_missing`](#reason-step_position_missing), [`validation_failed`](#reason-validation_failed), [`not_connected`](#reason-not_connected)
+- [`AxisMovingError`](#AxisMovingError): [`axis_moving`](#reason-axis_moving)
+- [`ObjectiveUnknownError`](#ObjectiveUnknownError): [`slot_unknown`](#reason-slot_unknown), [`slot_unassigned`](#reason-slot_unassigned), [`not_in_catalog`](#reason-not_in_catalog), [`objective_not_confirmed`](#reason-objective_not_confirmed)
+- [`OperationWaitExpiredError`](#OperationWaitExpiredError): [`still_running`](#reason-still_running)
+- [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running), [`activity_ended`](#reason-activity_ended), [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
+- [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread), [`blocking_on_worker`](#reason-blocking_on_worker), [`blocking_inline`](#reason-blocking_inline)
+- [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_a_number`](#reason-not_a_number), [`out_of_range`](#reason-out_of_range)
+- [`RunCheckFailedError`](#RunCheckFailedError): [`validation_crashed`](#reason-validation_crashed)
+- [`CameraReadFailedError`](#CameraReadFailedError): [`camera_read_failed`](#reason-camera_read_failed)
+- [`BoardNoReplyError`](#BoardNoReplyError): [`board_no_reply`](#reason-board_no_reply)
+- [`BoardPortFailedError`](#BoardPortFailedError): [`board_port_failed`](#reason-board_port_failed)
+- [`BoardReplyUnreadableError`](#BoardReplyUnreadableError): [`board_reply_unreadable`](#reason-board_reply_unreadable)
+- [`BoardReportedError`](#BoardReportedError): [`board_reported_error`](#reason-board_reported_error)
+- [`CompositeFailedError`](#CompositeFailedError): [`run_not_completed`](#reason-run_not_completed), [`no_run_dir`](#reason-no_run_dir), [`no_composite_config`](#reason-no_composite_config), [`merge_wrote_no_file`](#reason-merge_wrote_no_file), [`merge_raised`](#reason-merge_raised), [`merge_not_started`](#reason-merge_not_started), [`settling_raised`](#reason-settling_raised)
+- [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
+
+<a id="ProtocolRunner.run_protocol"></a>
+### `ProtocolRunner.run_protocol`
+
+```python
+def run_protocol(
+    self,
+    protocol: Protocol,
+    *,
+    parent_dir: FilePath | None = None,
+    enable_image_saving: bool = True,
+    events: RunEvents | None = None,
+    timeout_s: float | None = None,
+) -> RunOutcome
+```
+
+Marks: in-process; enters: `lane_call`, `lane_override`, `guarded_write`.
+
+`start_protocol`, waited for: returns the run's outcome once it has let go of the scope.
+
+A run that ends any way returns its outcome, a stopped one included.
+
+**Args**
+
+- `protocol`: The protocol whose steps, period and duration the run follows.
+- `parent_dir`: The folder the run's own folder is made in; None for `ProtocolData` under the live folder.
+- `enable_image_saving`: Whether the captured images are saved.
+- `events`: The run's event handlers (`RunEvents`); None for none.
+- `timeout_s`: How long to wait for the run to end, in seconds, from 0 to 30 days; None waits for its end.
+
+**Raises**
+
+- `ArgumentRefusedError`: `'not_a_number'` or `'out_of_range'`, `timeout_s` is not a wait from 0 to 30 days. Nothing was started.
+- `ProtocolRunRefusedError`: As `start_protocol`; nothing was started: `'already_running'`, `'autofocus_running'`, `'camera_not_delivering'`, `'camera_not_streaming'`, `'camera_range_unread'`, `'capture_location_unusable'`, `'channel_unknown'`, `'disk_space_insufficient'`, `'empty_protocol'`, `'exclusive_activity_running'`, `'files_writing'`, `'files_writing_stalled'`, `'frame_size_unread'`, `'lid_open_before_motion'`, `'not_connected'`, `'not_on_this_scope'`, `'objective_not_mounted'`, `'objectives_require_turret'`, `'position_unknown'`, `'positions_outside_travel'`, `'positions_unreachable'`, `'post_processing_running'`, `'recording_active'`, `'stage_unpowered_before_motion'`, `'step_position_missing'`, `'turret_objectives_unassigned'`, `'objective_in_several_slots'`, `'turret_slot_reassigned'` or `'validation_failed'`.
+- `HardwareCommandRefusedError`: `'not_connected'`, as `start_protocol`.
+- `RunCheckFailedError`: `'validation_crashed'`, as `start_protocol`.
+- `CameraReadFailedError`: `'camera_read_failed'`, as `start_protocol`.
+- `BoardNoReplyError`: `'board_no_reply'`, as `start_protocol`.
+- `BoardPortFailedError`: `'board_port_failed'`, as `start_protocol`.
+- `BoardReplyUnreadableError`: `'board_reply_unreadable'`, as `start_protocol`.
+- `BoardReportedError`: `'board_reported_error'`, as `start_protocol`.
+- `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_protocol`. Nothing was started.
+- `OperationWaitExpiredError`: `'still_running'`, a `TimeoutError`: `timeout_s` ran out; its `operation` holds the run, still going.
+
+**Outcomes**
+
+- [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`already_running`](#reason-already_running), [`autofocus_running`](#reason-autofocus_running), [`camera_not_delivering`](#reason-camera_not_delivering), [`camera_not_streaming`](#reason-camera_not_streaming), [`camera_range_unread`](#reason-camera_range_unread), [`capture_location_unusable`](#reason-capture_location_unusable), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`exclusive_activity_running`](#reason-exclusive_activity_running), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`frame_size_unread`](#reason-frame_size_unread), [`lid_open_before_motion`](#reason-lid_open_before_motion), [`objective_not_mounted`](#reason-objective_not_mounted), [`position_unknown`](#reason-position_unknown), [`post_processing_running`](#reason-post_processing_running), [`recording_active`](#reason-recording_active), [`stage_unpowered_before_motion`](#reason-stage_unpowered_before_motion), [`turret_objectives_unassigned`](#reason-turret_objectives_unassigned), [`objective_in_several_slots`](#reason-objective_in_several_slots), [`turret_slot_reassigned`](#reason-turret_slot_reassigned), [`channel_unknown`](#reason-channel_unknown), [`empty_protocol`](#reason-empty_protocol), [`not_on_this_scope`](#reason-not_on_this_scope), [`objectives_require_turret`](#reason-objectives_require_turret), [`positions_outside_travel`](#reason-positions_outside_travel), [`positions_unreachable`](#reason-positions_unreachable), [`step_position_missing`](#reason-step_position_missing), [`validation_failed`](#reason-validation_failed), [`not_connected`](#reason-not_connected)
+- [`OperationWaitExpiredError`](#OperationWaitExpiredError): [`still_running`](#reason-still_running)
+- [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running), [`activity_ended`](#reason-activity_ended), [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
+- [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_a_number`](#reason-not_a_number), [`out_of_range`](#reason-out_of_range)
+- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread), [`blocking_on_worker`](#reason-blocking_on_worker), [`blocking_inline`](#reason-blocking_inline)
+- [`RunCheckFailedError`](#RunCheckFailedError): [`validation_crashed`](#reason-validation_crashed)
+- [`CameraReadFailedError`](#CameraReadFailedError): [`camera_read_failed`](#reason-camera_read_failed)
+- [`BoardNoReplyError`](#BoardNoReplyError): [`board_no_reply`](#reason-board_no_reply)
+- [`BoardPortFailedError`](#BoardPortFailedError): [`board_port_failed`](#reason-board_port_failed)
+- [`BoardReplyUnreadableError`](#BoardReplyUnreadableError): [`board_reply_unreadable`](#reason-board_reply_unreadable)
+- [`BoardReportedError`](#BoardReportedError): [`board_reported_error`](#reason-board_reported_error)
+- [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
+
+<a id="ProtocolRunner.run_single_scan"></a>
+### `ProtocolRunner.run_single_scan`
+
+```python
+def run_single_scan(
+    self,
+    protocol: Protocol,
+    *,
+    parent_dir: FilePath | None = None,
+    enable_image_saving: bool = True,
+    events: RunEvents | None = None,
+    timeout_s: float | None = None,
+) -> RunOutcome
+```
+
+Marks: in-process; enters: `lane_call`, `lane_override`, `guarded_write`.
+
+`start_single_scan`, waited for: returns the run's outcome once it has let go of the scope.
+
+A run that ends any way returns its outcome, a stopped one included.
+
+**Args**
+
+- `protocol`: The protocol whose steps the scan runs.
+- `parent_dir`: The folder the run's own folder is made in; None for `ProtocolData` under the live folder.
+- `enable_image_saving`: Whether the captured images are saved.
+- `events`: The run's event handlers (`RunEvents`); None for none.
+- `timeout_s`: How long to wait for the run to end, in seconds, from 0 to 30 days; None waits for its end.
+
+**Raises**
+
+- `ArgumentRefusedError`: `'not_a_number'` or `'out_of_range'`, `timeout_s` is not a wait from 0 to 30 days. Nothing was started.
+- `ProtocolRunRefusedError`: As `start_single_scan`; nothing was started: `'already_running'`, `'autofocus_running'`, `'camera_not_delivering'`, `'camera_not_streaming'`, `'camera_range_unread'`, `'capture_location_unusable'`, `'channel_unknown'`, `'disk_space_insufficient'`, `'empty_protocol'`, `'exclusive_activity_running'`, `'files_writing'`, `'files_writing_stalled'`, `'frame_size_unread'`, `'lid_open_before_motion'`, `'not_connected'`, `'not_on_this_scope'`, `'objective_not_mounted'`, `'objectives_require_turret'`, `'position_unknown'`, `'positions_outside_travel'`, `'positions_unreachable'`, `'post_processing_running'`, `'recording_active'`, `'stage_unpowered_before_motion'`, `'step_position_missing'`, `'turret_objectives_unassigned'`, `'objective_in_several_slots'`, `'turret_slot_reassigned'` or `'validation_failed'`.
+- `HardwareCommandRefusedError`: `'not_connected'`, as `start_single_scan`.
+- `RunCheckFailedError`: `'validation_crashed'`, as `start_single_scan`.
+- `CameraReadFailedError`: `'camera_read_failed'`, as `start_single_scan`.
+- `BoardNoReplyError`: `'board_no_reply'`, as `start_single_scan`.
+- `BoardPortFailedError`: `'board_port_failed'`, as `start_single_scan`.
+- `BoardReplyUnreadableError`: `'board_reply_unreadable'`, as `start_single_scan`.
+- `BoardReportedError`: `'board_reported_error'`, as `start_single_scan`.
+- `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_single_scan`. Nothing was started.
+- `OperationWaitExpiredError`: `'still_running'`, a `TimeoutError`: `timeout_s` ran out; its `operation` holds the run, still going.
+
+**Outcomes**
+
+- [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`already_running`](#reason-already_running), [`autofocus_running`](#reason-autofocus_running), [`camera_not_delivering`](#reason-camera_not_delivering), [`camera_not_streaming`](#reason-camera_not_streaming), [`camera_range_unread`](#reason-camera_range_unread), [`capture_location_unusable`](#reason-capture_location_unusable), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`exclusive_activity_running`](#reason-exclusive_activity_running), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`frame_size_unread`](#reason-frame_size_unread), [`lid_open_before_motion`](#reason-lid_open_before_motion), [`objective_not_mounted`](#reason-objective_not_mounted), [`position_unknown`](#reason-position_unknown), [`post_processing_running`](#reason-post_processing_running), [`recording_active`](#reason-recording_active), [`stage_unpowered_before_motion`](#reason-stage_unpowered_before_motion), [`turret_objectives_unassigned`](#reason-turret_objectives_unassigned), [`objective_in_several_slots`](#reason-objective_in_several_slots), [`turret_slot_reassigned`](#reason-turret_slot_reassigned), [`channel_unknown`](#reason-channel_unknown), [`empty_protocol`](#reason-empty_protocol), [`not_on_this_scope`](#reason-not_on_this_scope), [`objectives_require_turret`](#reason-objectives_require_turret), [`positions_outside_travel`](#reason-positions_outside_travel), [`positions_unreachable`](#reason-positions_unreachable), [`step_position_missing`](#reason-step_position_missing), [`validation_failed`](#reason-validation_failed), [`not_connected`](#reason-not_connected)
+- [`OperationWaitExpiredError`](#OperationWaitExpiredError): [`still_running`](#reason-still_running)
+- [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running), [`activity_ended`](#reason-activity_ended), [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
+- [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_a_number`](#reason-not_a_number), [`out_of_range`](#reason-out_of_range)
+- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread), [`blocking_on_worker`](#reason-blocking_on_worker), [`blocking_inline`](#reason-blocking_inline)
+- [`RunCheckFailedError`](#RunCheckFailedError): [`validation_crashed`](#reason-validation_crashed)
+- [`CameraReadFailedError`](#CameraReadFailedError): [`camera_read_failed`](#reason-camera_read_failed)
+- [`BoardNoReplyError`](#BoardNoReplyError): [`board_no_reply`](#reason-board_no_reply)
+- [`BoardPortFailedError`](#BoardPortFailedError): [`board_port_failed`](#reason-board_port_failed)
+- [`BoardReplyUnreadableError`](#BoardReplyUnreadableError): [`board_reply_unreadable`](#reason-board_reply_unreadable)
+- [`BoardReportedError`](#BoardReportedError): [`board_reported_error`](#reason-board_reported_error)
+- [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
+
+<a id="ProtocolRunner.run_zstack"></a>
+### `ProtocolRunner.run_zstack`
+
+```python
+def run_zstack(
+    self,
+    channel: str | None,
+    *,
+    parent_dir: FilePath | None = None,
+    events: RunEvents | None = None,
+    enable_image_saving: bool = True,
+    timeout_s: float | None = None,
+) -> RunOutcome
+```
+
+Marks: in-process; enters: `lane_call`, `lane_override`, `guarded_write`.
+
+`start_zstack`, waited for: returns the run's outcome once it has let go of the scope.
+
+A run that ends any way returns its outcome, a stopped one included.
+
+**Args**
+
+- `channel`: Which channel to capture ('BF', 'Ex488', ...).
+- `parent_dir`: The folder the run's own folder is made in; None for `Manual/Z-Stacks` under the live folder.
+- `events`: The run's event handlers (`RunEvents`); None for none.
+- `enable_image_saving`: Whether the slices are written.
+- `timeout_s`: How long to wait for the run to end, in seconds, from 0 to 30 days; None waits for its end.
+
+**Raises**
+
+- `ArgumentRefusedError`: `'not_a_number'` or `'out_of_range'`, `timeout_s` is not a wait from 0 to 30 days; or `'channel_unknown'`, or `'no_channel_selected'` for None, as `start_zstack`. Nothing was started.
+- `AxisMovingError`: `'axis_moving'`, as `start_zstack`. Nothing was started.
+- `HardwareCommandRefusedError`: `'not_connected'`, as `start_zstack`. Nothing was started.
+- `ObjectiveUnknownError`: `'slot_unknown'`, `'slot_unassigned'`, `'not_in_catalog'` or `'objective_not_confirmed'`, as `start_zstack`. Nothing was started.
+- `ProtocolRunRefusedError`: As `start_zstack`; nothing was started: `'zstack_not_configured'`, `'zslices_outside_travel'`, `'already_running'`, `'autofocus_running'`, `'camera_not_delivering'`, `'camera_not_streaming'`, `'camera_range_unread'`, `'capture_location_unusable'`, `'channel_unknown'`, `'disk_space_insufficient'`, `'empty_protocol'`, `'exclusive_activity_running'`, `'files_writing'`, `'files_writing_stalled'`, `'frame_size_unread'`, `'lid_open_before_motion'`, `'not_connected'`, `'not_on_this_scope'`, `'objective_not_mounted'`, `'objectives_require_turret'`, `'position_unknown'`, `'positions_outside_travel'`, `'positions_unreachable'`, `'post_processing_running'`, `'recording_active'`, `'stage_unpowered_before_motion'`, `'step_position_missing'`, `'turret_objectives_unassigned'`, `'objective_in_several_slots'`, `'turret_slot_reassigned'` or `'validation_failed'`.
+- `RunCheckFailedError`: `'validation_crashed'`, as `start_zstack`.
+- `CameraReadFailedError`: `'camera_read_failed'`, as `start_zstack`.
+- `BoardNoReplyError`: `'board_no_reply'`, as `start_zstack`.
+- `BoardPortFailedError`: `'board_port_failed'`, as `start_zstack`.
+- `BoardReplyUnreadableError`: `'board_reply_unreadable'`, as `start_zstack`.
+- `BoardReportedError`: `'board_reported_error'`, as `start_zstack`.
+- `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_zstack`. Nothing was started.
+- `OperationWaitExpiredError`: `'still_running'`, a `TimeoutError`: `timeout_s` ran out; its `operation` holds the run, still going.
+
+**Outcomes**
+
+- [`AxisMovingError`](#AxisMovingError): [`axis_moving`](#reason-axis_moving)
+- [`ObjectiveUnknownError`](#ObjectiveUnknownError): [`slot_unknown`](#reason-slot_unknown), [`slot_unassigned`](#reason-slot_unassigned), [`not_in_catalog`](#reason-not_in_catalog), [`objective_not_confirmed`](#reason-objective_not_confirmed)
+- [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`already_running`](#reason-already_running), [`autofocus_running`](#reason-autofocus_running), [`camera_not_delivering`](#reason-camera_not_delivering), [`camera_not_streaming`](#reason-camera_not_streaming), [`camera_range_unread`](#reason-camera_range_unread), [`capture_location_unusable`](#reason-capture_location_unusable), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`exclusive_activity_running`](#reason-exclusive_activity_running), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`frame_size_unread`](#reason-frame_size_unread), [`lid_open_before_motion`](#reason-lid_open_before_motion), [`objective_not_mounted`](#reason-objective_not_mounted), [`position_unknown`](#reason-position_unknown), [`post_processing_running`](#reason-post_processing_running), [`recording_active`](#reason-recording_active), [`stage_unpowered_before_motion`](#reason-stage_unpowered_before_motion), [`turret_objectives_unassigned`](#reason-turret_objectives_unassigned), [`objective_in_several_slots`](#reason-objective_in_several_slots), [`turret_slot_reassigned`](#reason-turret_slot_reassigned), [`zstack_not_configured`](#reason-zstack_not_configured), [`zslices_outside_travel`](#reason-zslices_outside_travel), [`channel_unknown`](#reason-channel_unknown), [`empty_protocol`](#reason-empty_protocol), [`not_on_this_scope`](#reason-not_on_this_scope), [`objectives_require_turret`](#reason-objectives_require_turret), [`positions_outside_travel`](#reason-positions_outside_travel), [`positions_unreachable`](#reason-positions_unreachable), [`step_position_missing`](#reason-step_position_missing), [`validation_failed`](#reason-validation_failed), [`not_connected`](#reason-not_connected)
+- [`OperationWaitExpiredError`](#OperationWaitExpiredError): [`still_running`](#reason-still_running)
+- [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running), [`activity_ended`](#reason-activity_ended), [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
+- [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_a_number`](#reason-not_a_number), [`out_of_range`](#reason-out_of_range), [`channel_unknown`](#reason-channel_unknown), [`no_channel_selected`](#reason-no_channel_selected)
+- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread), [`blocking_on_worker`](#reason-blocking_on_worker), [`blocking_inline`](#reason-blocking_inline)
+- [`RunCheckFailedError`](#RunCheckFailedError): [`validation_crashed`](#reason-validation_crashed)
+- [`CameraReadFailedError`](#CameraReadFailedError): [`camera_read_failed`](#reason-camera_read_failed)
+- [`BoardNoReplyError`](#BoardNoReplyError): [`board_no_reply`](#reason-board_no_reply)
+- [`BoardPortFailedError`](#BoardPortFailedError): [`board_port_failed`](#reason-board_port_failed)
+- [`BoardReplyUnreadableError`](#BoardReplyUnreadableError): [`board_reply_unreadable`](#reason-board_reply_unreadable)
+- [`BoardReportedError`](#BoardReportedError): [`board_reported_error`](#reason-board_reported_error)
+- [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
+
+<a id="ProtocolRunner.start_autofocus"></a>
+### `ProtocolRunner.start_autofocus`
+
+```python
+def start_autofocus(
+    self,
+    channel: str | None,
+    *,
+    from_the_floor: bool = False,
+    save_characterization_data: bool = False,
+    parent_dir: FilePath | None = None,
+    events: RunEvents | None = None,
+    claim: HeldClaim | None = None,
+) -> Operation[RunOutcome]
+```
+
+Marks: stopped by [`Operation.stop`](#Operation.stop); enters: `lane_call`, `lane_override`, `guarded_write`.  
+Route: `POST /api/v1/protocol_runner/start_autofocus`.
+
+Autofocus once on `channel`, at the current stage position.
+
+A one-position, one-channel run with autofocus on, saving no images
+and no run artifacts, that leaves the stage at the focus it found.
+
+The Z it chose is saved as `channel`'s focus, the Z every new step
+of the channel is born at, before the run lets go of the scope, so
+it is saved when `result()` returns; the outcome's
+`focus_written` says whether it was. A run that chose no Z leaves
+the focus as it was, however it ended. A run under a `claim` saves
+none: it acts inside the caller's activity, which decides what it
+keeps from the outcome's `autofocus_z_um`.
+
+The channel has no default: an autofocus on a channel nobody chose
+is not a useful answer. Everything else comes from the settings, so
+this run and an autofocus in LumaViewPro's window resolve the same
+way.
+
+The stage is deliberately left where the focus was found, and there
+is no return-to-position input: ending at the focus is the point.
+A caller sweeping the same field repeatedly sets its own Z between
+runs, which it must do anyway for the measurements to be comparable.
+
+**Args**
+
+- `channel`: Which channel to focus on ('BF', 'Ex488', ...).
+- `from_the_floor`: Find focus: search from the floor focus (where the optics focus on the stage floor, `floor_focus_z_um`) up to the objective's safe maximum Z (`max_safe_z_um`) at the objective's autofocus half-range, whatever Z the stage stands at, then autofocus at the best of that sweep. No move it chooses goes above the safe maximum; a final pass scoring highest there fails (`'best_at_safe_max'`), and the stage goes back to where the run found it. False autofocuses about the Z the stage stands at.
+- `save_characterization_data`: Whether to write the per-position focus scores this sweep measured. Off by default: a caller that does not ask for data gets no folder. When on, the run's outcome names the file once it was written (autofocus_data_path), which is the only way a headless caller can tell a delivered file from a requested one.
+- `parent_dir`: Where characterization data goes. Defaults to 'Autofocus Characterization' under the live folder, where LumaViewPro's window puts it too. Unused when no data is saved: that run writes nowhere, so where it would have written cannot refuse it.
+- `events`: The run's event handlers (`RunEvents`); None for none.
+- `claim`: A claim the caller holds -- the one `session.diagnostic_claim()` yields -- to run under instead of taking the scope. The run acts inside the caller's activity and cannot release its claim; it is refused if that claim no longer holds. None takes the scope for this run alone. The run is attended -- its failures are shown -- unless it runs under a claim.
+
+**Returns**
+
+The run's operation, to wait on or to ignore; its result() is the run's outcome.
+
+**Raises**
+
+- `AxisMovingError`: `'axis_moving'`, an axis is moving, so the position the run is built around is a place it is passing through. Nothing is started.
+- `ArgumentRefusedError`: `'channel_unknown'`, or `'no_channel_selected'` for None; asked before anything is read from the scope, after the control session.
+- `HardwareCommandRefusedError`: `'not_connected'`, the motor controller is gone; or `'activity_ended'`, the `claim` no longer holds and nothing else holds the scope. Nothing is started.
+- `ObjectiveUnknownError`: The objective in the light path is unknown, so the focus could not say what it was found with. On a turret scope `'slot_unknown'`, `'slot_unassigned'` or `'not_in_catalog'`: the slot in the light path is not known, has no objective, or has one the catalog lacks. Without a turret `'objective_not_confirmed'`: no objective has been confirmed. Nothing is started.
+- `ProtocolRunRefusedError`: The runner refused the request; no state was committed. Any run is refused for `'already_running'`, `'autofocus_running'`, `'camera_not_delivering'`, `'camera_not_streaming'`, `'camera_range_unread'`, `'capture_location_unusable'`, `'channel_unknown'`, `'disk_space_insufficient'`, `'empty_protocol'`, `'exclusive_activity_running'`, `'files_writing'`, `'files_writing_stalled'`, `'frame_size_unread'`, `'lid_open_before_motion'`, `'no_room_above_the_floor'`, `'not_connected'`, `'not_on_this_scope'`, `'objective_not_mounted'`, `'objectives_require_turret'`, `'position_unknown'`, `'positions_outside_travel'`, `'positions_unreachable'`, `'post_processing_running'`, `'recording_active'`, `'stage_unpowered_before_motion'`, `'step_position_missing'`, `'turret_objectives_unassigned'`, `'objective_in_several_slots'`, `'turret_slot_reassigned'` or `'validation_failed'`.
+- `RunCheckFailedError`: `'validation_crashed'`, the protocol's validation failed inside LumaViewPro.
+- `CameraReadFailedError`: `'camera_read_failed'`, the camera did not answer its grab state.
+- `BoardNoReplyError`: `'board_no_reply'`, the motor board did not answer the interlocks read.
+- `BoardPortFailedError`: `'board_port_failed'`, the port to the motor board failed.
+- `BoardReplyUnreadableError`: `'board_reply_unreadable'`, the motor board's answer to the interlocks read could not be read.
+- `BoardReportedError`: `'board_reported_error'`, the motor board refused the interlocks read.
+
+**Outcomes by REST status**
+
+The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
+
+- 409: [`AxisMovingError`](#AxisMovingError): [`axis_moving`](#reason-axis_moving); [`ObjectiveUnknownError`](#ObjectiveUnknownError): [`slot_unknown`](#reason-slot_unknown), [`slot_unassigned`](#reason-slot_unassigned), [`not_in_catalog`](#reason-not_in_catalog), [`objective_not_confirmed`](#reason-objective_not_confirmed); [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`already_running`](#reason-already_running), [`autofocus_running`](#reason-autofocus_running), [`camera_not_delivering`](#reason-camera_not_delivering), [`camera_not_streaming`](#reason-camera_not_streaming), [`camera_range_unread`](#reason-camera_range_unread), [`capture_location_unusable`](#reason-capture_location_unusable), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`exclusive_activity_running`](#reason-exclusive_activity_running), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`frame_size_unread`](#reason-frame_size_unread), [`lid_open_before_motion`](#reason-lid_open_before_motion), [`no_room_above_the_floor`](#reason-no_room_above_the_floor), [`objective_not_mounted`](#reason-objective_not_mounted), [`position_unknown`](#reason-position_unknown), [`post_processing_running`](#reason-post_processing_running), [`recording_active`](#reason-recording_active), [`stage_unpowered_before_motion`](#reason-stage_unpowered_before_motion), [`turret_objectives_unassigned`](#reason-turret_objectives_unassigned), [`objective_in_several_slots`](#reason-objective_in_several_slots), [`turret_slot_reassigned`](#reason-turret_slot_reassigned); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`channel_unknown`](#reason-channel_unknown), [`no_channel_selected`](#reason-no_channel_selected); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`activity_ended`](#reason-activity_ended); [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`channel_unknown`](#reason-channel_unknown), [`empty_protocol`](#reason-empty_protocol), [`not_on_this_scope`](#reason-not_on_this_scope), [`objectives_require_turret`](#reason-objectives_require_turret), [`positions_outside_travel`](#reason-positions_outside_travel), [`positions_unreachable`](#reason-positions_unreachable), [`step_position_missing`](#reason-step_position_missing), [`validation_failed`](#reason-validation_failed)
+- 500: [`RunCheckFailedError`](#RunCheckFailedError): [`validation_crashed`](#reason-validation_crashed); [`CameraReadFailedError`](#CameraReadFailedError): [`camera_read_failed`](#reason-camera_read_failed); [`BoardNoReplyError`](#BoardNoReplyError): [`board_no_reply`](#reason-board_no_reply); [`BoardPortFailedError`](#BoardPortFailedError): [`board_port_failed`](#reason-board_port_failed); [`BoardReplyUnreadableError`](#BoardReplyUnreadableError): [`board_reply_unreadable`](#reason-board_reply_unreadable); [`BoardReportedError`](#BoardReportedError): [`board_reported_error`](#reason-board_reported_error); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected); [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`not_connected`](#reason-not_connected); [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
+
+<a id="ProtocolRunner.start_autofocus_all_steps"></a>
+### `ProtocolRunner.start_autofocus_all_steps`
+
+```python
+def start_autofocus_all_steps(
+    self,
+    protocol: Protocol,
+    *,
+    events: RunEvents | None = None,
+) -> Operation[RunOutcome]
+```
+
+Marks: stopped by [`Operation.stop`](#Operation.stop); enters: `lane_call`, `lane_override`, `guarded_write`.  
+Route: `POST /api/v1/protocol_runner/start_autofocus_all_steps`.
+
+Autofocus at every step of `protocol`, and write the focus into it.
+
+One scan that visits each step with autofocus on, whatever each
+step's own autofocus setting, and captures nothing. Each step whose
+autofocus found a focus takes it as its Z, written before the run
+lets go of the scope, so it is in the protocol when run_ended is
+sent. A step not reached, or whose autofocus found nothing, keeps
+its Z. A scan stopped or failed partway keeps what it found and
+tells how many steps were focused, once ('Autofocus Scan Ended
+Early').
+
+The focus belongs to the steps it was found at, so a protocol whose
+steps changed during the scan -- a different number of them, or a
+step at a different position, channel or objective -- is left
+unchanged, and the person is told once ('Focus Not Written'). The
+outcome's focus_written says which happened.
+
+**Args**
+
+- `protocol`: The protocol to focus. Its autofocus settings are not changed; only its Z values are written.
+- `events`: The run's event handlers (`RunEvents`); None for none.
+
+**Returns**
+
+The run's operation, to wait on or to ignore; its result() is the run's outcome.
+
+**Raises**
+
+- `ProtocolRunRefusedError`: The runner refused the request; no state was committed. Any run is refused for `'already_running'`, `'autofocus_running'`, `'camera_not_delivering'`, `'camera_not_streaming'`, `'camera_range_unread'`, `'capture_location_unusable'`, `'channel_unknown'`, `'disk_space_insufficient'`, `'empty_protocol'`, `'exclusive_activity_running'`, `'files_writing'`, `'files_writing_stalled'`, `'frame_size_unread'`, `'lid_open_before_motion'`, `'not_connected'`, `'not_on_this_scope'`, `'objective_not_mounted'`, `'objectives_require_turret'`, `'position_unknown'`, `'positions_outside_travel'`, `'positions_unreachable'`, `'post_processing_running'`, `'recording_active'`, `'stage_unpowered_before_motion'`, `'step_position_missing'`, `'turret_objectives_unassigned'`, `'objective_in_several_slots'`, `'turret_slot_reassigned'` or `'validation_failed'`.
+- `HardwareCommandRefusedError`: `'not_connected'`, the motor controller is gone.
+- `RunCheckFailedError`: `'validation_crashed'`, the protocol's validation failed inside LumaViewPro.
+- `CameraReadFailedError`: `'camera_read_failed'`, the camera did not answer its grab state.
+- `BoardNoReplyError`: `'board_no_reply'`, the motor board did not answer the interlocks read.
+- `BoardPortFailedError`: `'board_port_failed'`, the port to the motor board failed.
+- `BoardReplyUnreadableError`: `'board_reply_unreadable'`, the motor board's answer to the interlocks read could not be read.
+- `BoardReportedError`: `'board_reported_error'`, the motor board refused the interlocks read.
+
+**Outcomes by REST status**
+
+The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
+
+- 409: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`already_running`](#reason-already_running), [`autofocus_running`](#reason-autofocus_running), [`camera_not_delivering`](#reason-camera_not_delivering), [`camera_not_streaming`](#reason-camera_not_streaming), [`camera_range_unread`](#reason-camera_range_unread), [`capture_location_unusable`](#reason-capture_location_unusable), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`exclusive_activity_running`](#reason-exclusive_activity_running), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`frame_size_unread`](#reason-frame_size_unread), [`lid_open_before_motion`](#reason-lid_open_before_motion), [`objective_not_mounted`](#reason-objective_not_mounted), [`position_unknown`](#reason-position_unknown), [`post_processing_running`](#reason-post_processing_running), [`recording_active`](#reason-recording_active), [`stage_unpowered_before_motion`](#reason-stage_unpowered_before_motion), [`turret_objectives_unassigned`](#reason-turret_objectives_unassigned), [`objective_in_several_slots`](#reason-objective_in_several_slots), [`turret_slot_reassigned`](#reason-turret_slot_reassigned); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`channel_unknown`](#reason-channel_unknown), [`empty_protocol`](#reason-empty_protocol), [`not_on_this_scope`](#reason-not_on_this_scope), [`objectives_require_turret`](#reason-objectives_require_turret), [`positions_outside_travel`](#reason-positions_outside_travel), [`positions_unreachable`](#reason-positions_unreachable), [`step_position_missing`](#reason-step_position_missing), [`validation_failed`](#reason-validation_failed); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`activity_ended`](#reason-activity_ended)
+- 500: [`RunCheckFailedError`](#RunCheckFailedError): [`validation_crashed`](#reason-validation_crashed); [`CameraReadFailedError`](#CameraReadFailedError): [`camera_read_failed`](#reason-camera_read_failed); [`BoardNoReplyError`](#BoardNoReplyError): [`board_no_reply`](#reason-board_no_reply); [`BoardPortFailedError`](#BoardPortFailedError): [`board_port_failed`](#reason-board_port_failed); [`BoardReplyUnreadableError`](#BoardReplyUnreadableError): [`board_reply_unreadable`](#reason-board_reply_unreadable); [`BoardReportedError`](#BoardReportedError): [`board_reported_error`](#reason-board_reported_error); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- 503: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`not_connected`](#reason-not_connected); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected); [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
+
+<a id="ProtocolRunner.start_composite"></a>
+### `ProtocolRunner.start_composite`
+
+```python
+def start_composite(
+    self,
+    *,
+    parent_dir: FilePath | None = None,
+    events: RunEvents | None = None,
+) -> Operation[RunOutcome]
+```
+
+Marks: stopped by [`Operation.stop`](#Operation.stop); enters: `lane_call`, `lane_override`, `guarded_write`.  
+Route: `POST /api/v1/protocol_runner/start_composite`.
+
+Assemble a composite run and launch it, returning once committed.
+
+The form of `run_composite` that does not wait: a caller that
+must not block, such as a UI thread, gets the same run and waits on
+its operation or not.
+
+**Args**
+
+- `parent_dir`: Parent directory for output. Defaults to 'Manual/Composites' under the live folder, where LumaViewPro's window puts its composites too.
+- `events`: The run's event handlers (`RunEvents`); None for none.
+
+**Returns**
+
+The run's operation, to wait on or to ignore; its result() is the run's outcome.
+
+**Raises**
+
+- `AxisMovingError`: `'axis_moving'`, an axis is moving, so the position the run is built around is a place it is passing through. Nothing is started.
+- `HardwareCommandRefusedError`: `'not_connected'`, the motor controller is gone. Nothing is started.
+- `ObjectiveUnknownError`: The objective in the light path is unknown, so no frame could say what it was taken with. On a turret scope `'slot_unknown'`, `'slot_unassigned'` or `'not_in_catalog'`: the slot in the light path is not known, has no objective, or has one the catalog lacks. Without a turret `'objective_not_confirmed'`: no objective has been confirmed. Nothing is started.
+- `ProtocolRunRefusedError`: The run was refused before any state was committed. A composite is refused besides for `'composite_needs_two_channels'`, fewer than two channels are set to capture an image, so nothing could be merged; `'composite_two_transmitted_channels'` or `'composite_video_channel'`. Any run is refused for `'already_running'`, `'autofocus_running'`, `'camera_not_delivering'`, `'camera_not_streaming'`, `'camera_range_unread'`, `'capture_location_unusable'`, `'channel_unknown'`, `'disk_space_insufficient'`, `'empty_protocol'`, `'exclusive_activity_running'`, `'files_writing'`, `'files_writing_stalled'`, `'frame_size_unread'`, `'lid_open_before_motion'`, `'not_connected'`, `'not_on_this_scope'`, `'objective_not_mounted'`, `'objectives_require_turret'`, `'position_unknown'`, `'positions_outside_travel'`, `'positions_unreachable'`, `'post_processing_running'`, `'recording_active'`, `'stage_unpowered_before_motion'`, `'step_position_missing'`, `'turret_objectives_unassigned'`, `'objective_in_several_slots'`, `'turret_slot_reassigned'` or `'validation_failed'`.
+- `RunCheckFailedError`: `'validation_crashed'`, the protocol's validation failed inside LumaViewPro.
+- `CameraReadFailedError`: `'camera_read_failed'`, the camera did not answer its grab state.
+- `BoardNoReplyError`: `'board_no_reply'`, the motor board did not answer the interlocks read.
+- `BoardPortFailedError`: `'board_port_failed'`, the port to the motor board failed.
+- `BoardReplyUnreadableError`: `'board_reply_unreadable'`, the motor board's answer to the interlocks read could not be read.
+- `BoardReportedError`: `'board_reported_error'`, the motor board refused the interlocks read.
+
+**Outcomes by REST status**
+
+The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
+
+- 409: [`AxisMovingError`](#AxisMovingError): [`axis_moving`](#reason-axis_moving); [`ObjectiveUnknownError`](#ObjectiveUnknownError): [`slot_unknown`](#reason-slot_unknown), [`slot_unassigned`](#reason-slot_unassigned), [`not_in_catalog`](#reason-not_in_catalog), [`objective_not_confirmed`](#reason-objective_not_confirmed); [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`already_running`](#reason-already_running), [`autofocus_running`](#reason-autofocus_running), [`camera_not_delivering`](#reason-camera_not_delivering), [`camera_not_streaming`](#reason-camera_not_streaming), [`camera_range_unread`](#reason-camera_range_unread), [`capture_location_unusable`](#reason-capture_location_unusable), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`exclusive_activity_running`](#reason-exclusive_activity_running), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`frame_size_unread`](#reason-frame_size_unread), [`lid_open_before_motion`](#reason-lid_open_before_motion), [`objective_not_mounted`](#reason-objective_not_mounted), [`position_unknown`](#reason-position_unknown), [`post_processing_running`](#reason-post_processing_running), [`recording_active`](#reason-recording_active), [`stage_unpowered_before_motion`](#reason-stage_unpowered_before_motion), [`turret_objectives_unassigned`](#reason-turret_objectives_unassigned), [`objective_in_several_slots`](#reason-objective_in_several_slots), [`turret_slot_reassigned`](#reason-turret_slot_reassigned); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`composite_needs_two_channels`](#reason-composite_needs_two_channels), [`composite_two_transmitted_channels`](#reason-composite_two_transmitted_channels), [`composite_video_channel`](#reason-composite_video_channel), [`channel_unknown`](#reason-channel_unknown), [`empty_protocol`](#reason-empty_protocol), [`not_on_this_scope`](#reason-not_on_this_scope), [`objectives_require_turret`](#reason-objectives_require_turret), [`positions_outside_travel`](#reason-positions_outside_travel), [`positions_unreachable`](#reason-positions_unreachable), [`step_position_missing`](#reason-step_position_missing), [`validation_failed`](#reason-validation_failed); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`activity_ended`](#reason-activity_ended)
+- 500: [`RunCheckFailedError`](#RunCheckFailedError): [`validation_crashed`](#reason-validation_crashed); [`CameraReadFailedError`](#CameraReadFailedError): [`camera_read_failed`](#reason-camera_read_failed); [`BoardNoReplyError`](#BoardNoReplyError): [`board_no_reply`](#reason-board_no_reply); [`BoardPortFailedError`](#BoardPortFailedError): [`board_port_failed`](#reason-board_port_failed); [`BoardReplyUnreadableError`](#BoardReplyUnreadableError): [`board_reply_unreadable`](#reason-board_reply_unreadable); [`BoardReportedError`](#BoardReportedError): [`board_reported_error`](#reason-board_reported_error); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected); [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`not_connected`](#reason-not_connected); [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
+
+<a id="ProtocolRunner.start_protocol"></a>
+### `ProtocolRunner.start_protocol`
+
+```python
+def start_protocol(
+    self,
+    protocol: Protocol,
+    *,
+    parent_dir: FilePath | None = None,
+    enable_image_saving: bool = True,
+    events: RunEvents | None = None,
+) -> Operation[RunOutcome]
+```
+
+Marks: stopped by [`Operation.stop`](#Operation.stop); enters: `lane_call`, `lane_override`, `guarded_write`.  
+Route: `POST /api/v1/protocol_runner/start_protocol`.
+
+Run a full protocol (multiple scans over time).
+
+**Args**
+
+- `protocol`: Protocol defining the steps, period, and duration
+- `parent_dir`: Parent directory for output
+- `enable_image_saving`: Whether to save captured images
+- `events`: The run's event handlers (`RunEvents`); None for none.
+
+**Returns**
+
+The run's operation. Its result() is the run's outcome -- the status, reason, title and message the run ended with -- once the run has let go of the scope and its run_ended has been delivered.
+
+**Raises**
+
+- `ProtocolRunRefusedError`: The run was refused before any state was committed; no operation is returned and no run is started. Any run is refused for `'already_running'`, `'autofocus_running'`, `'camera_not_delivering'`, `'camera_not_streaming'`, `'camera_range_unread'`, `'capture_location_unusable'`, `'channel_unknown'`, `'disk_space_insufficient'`, `'empty_protocol'`, `'exclusive_activity_running'`, `'files_writing'`, `'files_writing_stalled'`, `'frame_size_unread'`, `'lid_open_before_motion'`, `'not_connected'`, `'not_on_this_scope'`, `'objective_not_mounted'`, `'objectives_require_turret'`, `'position_unknown'`, `'positions_outside_travel'`, `'positions_unreachable'`, `'post_processing_running'`, `'recording_active'`, `'stage_unpowered_before_motion'`, `'step_position_missing'`, `'turret_objectives_unassigned'`, `'objective_in_several_slots'`, `'turret_slot_reassigned'` or `'validation_failed'`.
+- `HardwareCommandRefusedError`: `'not_connected'`, the motor controller is gone.
+- `RunCheckFailedError`: `'validation_crashed'`, the protocol's validation failed inside LumaViewPro.
+- `CameraReadFailedError`: `'camera_read_failed'`, the camera did not answer its grab state.
+- `BoardNoReplyError`: `'board_no_reply'`, the motor board did not answer the interlocks read.
+- `BoardPortFailedError`: `'board_port_failed'`, the port to the motor board failed.
+- `BoardReplyUnreadableError`: `'board_reply_unreadable'`, the motor board's answer to the interlocks read could not be read.
+- `BoardReportedError`: `'board_reported_error'`, the motor board refused the interlocks read.
+
+**Outcomes by REST status**
+
+The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
+
+- 409: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`already_running`](#reason-already_running), [`autofocus_running`](#reason-autofocus_running), [`camera_not_delivering`](#reason-camera_not_delivering), [`camera_not_streaming`](#reason-camera_not_streaming), [`camera_range_unread`](#reason-camera_range_unread), [`capture_location_unusable`](#reason-capture_location_unusable), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`exclusive_activity_running`](#reason-exclusive_activity_running), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`frame_size_unread`](#reason-frame_size_unread), [`lid_open_before_motion`](#reason-lid_open_before_motion), [`objective_not_mounted`](#reason-objective_not_mounted), [`position_unknown`](#reason-position_unknown), [`post_processing_running`](#reason-post_processing_running), [`recording_active`](#reason-recording_active), [`stage_unpowered_before_motion`](#reason-stage_unpowered_before_motion), [`turret_objectives_unassigned`](#reason-turret_objectives_unassigned), [`objective_in_several_slots`](#reason-objective_in_several_slots), [`turret_slot_reassigned`](#reason-turret_slot_reassigned); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`channel_unknown`](#reason-channel_unknown), [`empty_protocol`](#reason-empty_protocol), [`not_on_this_scope`](#reason-not_on_this_scope), [`objectives_require_turret`](#reason-objectives_require_turret), [`positions_outside_travel`](#reason-positions_outside_travel), [`positions_unreachable`](#reason-positions_unreachable), [`step_position_missing`](#reason-step_position_missing), [`validation_failed`](#reason-validation_failed); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`activity_ended`](#reason-activity_ended)
+- 500: [`RunCheckFailedError`](#RunCheckFailedError): [`validation_crashed`](#reason-validation_crashed); [`CameraReadFailedError`](#CameraReadFailedError): [`camera_read_failed`](#reason-camera_read_failed); [`BoardNoReplyError`](#BoardNoReplyError): [`board_no_reply`](#reason-board_no_reply); [`BoardPortFailedError`](#BoardPortFailedError): [`board_port_failed`](#reason-board_port_failed); [`BoardReplyUnreadableError`](#BoardReplyUnreadableError): [`board_reply_unreadable`](#reason-board_reply_unreadable); [`BoardReportedError`](#BoardReportedError): [`board_reported_error`](#reason-board_reported_error); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- 503: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`not_connected`](#reason-not_connected); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected); [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
+
+<a id="ProtocolRunner.start_single_scan"></a>
+### `ProtocolRunner.start_single_scan`
+
+```python
+def start_single_scan(
+    self,
+    protocol: Protocol,
+    *,
+    parent_dir: FilePath | None = None,
+    enable_image_saving: bool = True,
+    events: RunEvents | None = None,
+) -> Operation[RunOutcome]
+```
+
+Marks: stopped by [`Operation.stop`](#Operation.stop); enters: `lane_call`, `lane_override`, `guarded_write`.  
+Route: `POST /api/v1/protocol_runner/start_single_scan`.
+
+Run a single scan through the protocol steps.
+
+**Args**
+
+- `protocol`: Protocol defining the steps to execute
+- `parent_dir`: Parent directory for output (defaults to settings['live_folder']/ProtocolData)
+- `enable_image_saving`: Whether to save captured images
+- `events`: The run's event handlers (`RunEvents`); None for none.
+
+**Returns**
+
+The run's operation. Its result() is the run's outcome -- the status, reason, title and message the run ended with -- once the run has let go of the scope and its run_ended has been delivered.
+
+**Raises**
+
+- `ProtocolRunRefusedError`: The run was refused before any state was committed; no operation is returned and no run is started; `'positions_outside_travel'` among the refusals, a step outside the stage's travel. Any run is refused for `'already_running'`, `'autofocus_running'`, `'camera_not_delivering'`, `'camera_not_streaming'`, `'camera_range_unread'`, `'capture_location_unusable'`, `'channel_unknown'`, `'disk_space_insufficient'`, `'empty_protocol'`, `'exclusive_activity_running'`, `'files_writing'`, `'files_writing_stalled'`, `'frame_size_unread'`, `'lid_open_before_motion'`, `'not_connected'`, `'not_on_this_scope'`, `'objective_not_mounted'`, `'objectives_require_turret'`, `'position_unknown'`, `'positions_outside_travel'`, `'positions_unreachable'`, `'post_processing_running'`, `'recording_active'`, `'stage_unpowered_before_motion'`, `'step_position_missing'`, `'turret_objectives_unassigned'`, `'objective_in_several_slots'`, `'turret_slot_reassigned'` or `'validation_failed'`.
+- `HardwareCommandRefusedError`: `'not_connected'`, the motor controller is gone.
+- `RunCheckFailedError`: `'validation_crashed'`, the protocol's validation failed inside LumaViewPro.
+- `CameraReadFailedError`: `'camera_read_failed'`, the camera did not answer its grab state.
+- `BoardNoReplyError`: `'board_no_reply'`, the motor board did not answer the interlocks read.
+- `BoardPortFailedError`: `'board_port_failed'`, the port to the motor board failed.
+- `BoardReplyUnreadableError`: `'board_reply_unreadable'`, the motor board's answer to the interlocks read could not be read.
+- `BoardReportedError`: `'board_reported_error'`, the motor board refused the interlocks read.
+
+**Outcomes by REST status**
+
+The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
+
+- 409: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`already_running`](#reason-already_running), [`autofocus_running`](#reason-autofocus_running), [`camera_not_delivering`](#reason-camera_not_delivering), [`camera_not_streaming`](#reason-camera_not_streaming), [`camera_range_unread`](#reason-camera_range_unread), [`capture_location_unusable`](#reason-capture_location_unusable), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`exclusive_activity_running`](#reason-exclusive_activity_running), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`frame_size_unread`](#reason-frame_size_unread), [`lid_open_before_motion`](#reason-lid_open_before_motion), [`objective_not_mounted`](#reason-objective_not_mounted), [`position_unknown`](#reason-position_unknown), [`post_processing_running`](#reason-post_processing_running), [`recording_active`](#reason-recording_active), [`stage_unpowered_before_motion`](#reason-stage_unpowered_before_motion), [`turret_objectives_unassigned`](#reason-turret_objectives_unassigned), [`objective_in_several_slots`](#reason-objective_in_several_slots), [`turret_slot_reassigned`](#reason-turret_slot_reassigned); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`positions_outside_travel`](#reason-positions_outside_travel), [`channel_unknown`](#reason-channel_unknown), [`empty_protocol`](#reason-empty_protocol), [`not_on_this_scope`](#reason-not_on_this_scope), [`objectives_require_turret`](#reason-objectives_require_turret), [`positions_unreachable`](#reason-positions_unreachable), [`step_position_missing`](#reason-step_position_missing), [`validation_failed`](#reason-validation_failed); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`activity_ended`](#reason-activity_ended)
+- 500: [`RunCheckFailedError`](#RunCheckFailedError): [`validation_crashed`](#reason-validation_crashed); [`CameraReadFailedError`](#CameraReadFailedError): [`camera_read_failed`](#reason-camera_read_failed); [`BoardNoReplyError`](#BoardNoReplyError): [`board_no_reply`](#reason-board_no_reply); [`BoardPortFailedError`](#BoardPortFailedError): [`board_port_failed`](#reason-board_port_failed); [`BoardReplyUnreadableError`](#BoardReplyUnreadableError): [`board_reply_unreadable`](#reason-board_reply_unreadable); [`BoardReportedError`](#BoardReportedError): [`board_reported_error`](#reason-board_reported_error); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- 503: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`not_connected`](#reason-not_connected); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected); [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
+
+<a id="ProtocolRunner.start_zstack"></a>
+### `ProtocolRunner.start_zstack`
+
+```python
+def start_zstack(
+    self,
+    channel: str | None,
+    *,
+    parent_dir: FilePath | None = None,
+    events: RunEvents | None = None,
+    enable_image_saving: bool = True,
+) -> Operation[RunOutcome]
+```
+
+Marks: stopped by [`Operation.stop`](#Operation.stop); enters: `lane_call`, `lane_override`, `guarded_write`.  
+Route: `POST /api/v1/protocol_runner/start_zstack`.
+
+Capture a z-stack on `channel`, around the current stage position.
+
+The one implementation of a z-stack run, for a script and for
+LumaViewPro's window alike: a one-position, one-channel run that
+expands into one step per slice. The slices are its product, so
+unlike an autofocus this one saves its images unless you say
+otherwise.
+
+The stack's range, step size and reference -- whether the current
+position is the top, center or bottom of the sweep -- come from the
+settings, as does everything else about the capture. The channel
+has no default, as for `start_autofocus`.
+
+Autofocus is off for this run, so the stack is built around the
+current stage position. With autofocus on, a z-stack is focused
+once: a sweep at its first slice, centered on the reference slice,
+and every slice is then placed around the focus it found. A
+protocol's z-stack whose channel autofocuses is focused that way
+(`add_step` with `use_zstacking=True`).
+
+When the run ends the stage is put back where the stack was
+centered, since a stack leaves Z at whichever end it finished on,
+which is not where the operator was looking; a press of STOP
+(`stop_motion`) leaves it where it stopped.
+
+**Args**
+
+- `channel`: Which channel to capture ('BF', 'Ex488', ...).
+- `parent_dir`: Parent directory for output. Defaults to 'Manual/Z-Stacks' under the live folder, where LumaViewPro's window puts its z-stacks too.
+- `events`: The run's event handlers (`RunEvents`); None for none.
+- `enable_image_saving`: Whether the slices are written. On by default; off, the stack moves and captures and writes no file, to exercise the stage without filling the disk.
+
+**Returns**
+
+The run's operation, to wait on or to ignore; its result() is the run's outcome.
+
+**Raises**
+
+- `AxisMovingError`: `'axis_moving'`, an axis is moving, so the position the run is built around is a place it is passing through. Nothing is started.
+- `ArgumentRefusedError`: `'channel_unknown'`, or `'no_channel_selected'` for None; asked before anything is read from the scope, after the control session.
+- `HardwareCommandRefusedError`: `'not_connected'`, the motor controller is gone. Nothing is started.
+- `ObjectiveUnknownError`: The objective in the light path is unknown, so no slice could say what it was taken with. On a turret scope `'slot_unknown'`, `'slot_unassigned'` or `'not_in_catalog'`: the slot in the light path is not known, has no objective, or has one the catalog lacks. Without a turret `'objective_not_confirmed'`: no objective has been confirmed. Nothing is started.
+- `ProtocolRunRefusedError`: The runner refused the request; no state was committed. The stack is refused as it is built, around the stage's Z, for `'zstack_not_configured'`, a range or a step size that is not above 0, or `'zslices_outside_travel'`, a slice past Z's travel. Any run is refused for `'already_running'`, `'autofocus_running'`, `'camera_not_delivering'`, `'camera_not_streaming'`, `'camera_range_unread'`, `'capture_location_unusable'`, `'channel_unknown'`, `'disk_space_insufficient'`, `'empty_protocol'`, `'exclusive_activity_running'`, `'files_writing'`, `'files_writing_stalled'`, `'frame_size_unread'`, `'lid_open_before_motion'`, `'not_connected'`, `'not_on_this_scope'`, `'objective_not_mounted'`, `'objectives_require_turret'`, `'position_unknown'`, `'positions_outside_travel'`, `'positions_unreachable'`, `'post_processing_running'`, `'recording_active'`, `'stage_unpowered_before_motion'`, `'step_position_missing'`, `'turret_objectives_unassigned'`, `'objective_in_several_slots'`, `'turret_slot_reassigned'` or `'validation_failed'`.
+- `RunCheckFailedError`: `'validation_crashed'`, the protocol's validation failed inside LumaViewPro.
+- `CameraReadFailedError`: `'camera_read_failed'`, the camera did not answer its grab state.
+- `BoardNoReplyError`: `'board_no_reply'`, the motor board did not answer the interlocks read.
+- `BoardPortFailedError`: `'board_port_failed'`, the port to the motor board failed.
+- `BoardReplyUnreadableError`: `'board_reply_unreadable'`, the motor board's answer to the interlocks read could not be read.
+- `BoardReportedError`: `'board_reported_error'`, the motor board refused the interlocks read.
+
+**Outcomes by REST status**
+
+The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
+
+- 409: [`AxisMovingError`](#AxisMovingError): [`axis_moving`](#reason-axis_moving); [`ObjectiveUnknownError`](#ObjectiveUnknownError): [`slot_unknown`](#reason-slot_unknown), [`slot_unassigned`](#reason-slot_unassigned), [`not_in_catalog`](#reason-not_in_catalog), [`objective_not_confirmed`](#reason-objective_not_confirmed); [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`already_running`](#reason-already_running), [`autofocus_running`](#reason-autofocus_running), [`camera_not_delivering`](#reason-camera_not_delivering), [`camera_not_streaming`](#reason-camera_not_streaming), [`camera_range_unread`](#reason-camera_range_unread), [`capture_location_unusable`](#reason-capture_location_unusable), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`exclusive_activity_running`](#reason-exclusive_activity_running), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`frame_size_unread`](#reason-frame_size_unread), [`lid_open_before_motion`](#reason-lid_open_before_motion), [`objective_not_mounted`](#reason-objective_not_mounted), [`position_unknown`](#reason-position_unknown), [`post_processing_running`](#reason-post_processing_running), [`recording_active`](#reason-recording_active), [`stage_unpowered_before_motion`](#reason-stage_unpowered_before_motion), [`turret_objectives_unassigned`](#reason-turret_objectives_unassigned), [`objective_in_several_slots`](#reason-objective_in_several_slots), [`turret_slot_reassigned`](#reason-turret_slot_reassigned); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`channel_unknown`](#reason-channel_unknown), [`no_channel_selected`](#reason-no_channel_selected); [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`zstack_not_configured`](#reason-zstack_not_configured), [`zslices_outside_travel`](#reason-zslices_outside_travel), [`channel_unknown`](#reason-channel_unknown), [`empty_protocol`](#reason-empty_protocol), [`not_on_this_scope`](#reason-not_on_this_scope), [`objectives_require_turret`](#reason-objectives_require_turret), [`positions_outside_travel`](#reason-positions_outside_travel), [`positions_unreachable`](#reason-positions_unreachable), [`step_position_missing`](#reason-step_position_missing), [`validation_failed`](#reason-validation_failed); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`activity_ended`](#reason-activity_ended)
+- 500: [`RunCheckFailedError`](#RunCheckFailedError): [`validation_crashed`](#reason-validation_crashed); [`CameraReadFailedError`](#CameraReadFailedError): [`camera_read_failed`](#reason-camera_read_failed); [`BoardNoReplyError`](#BoardNoReplyError): [`board_no_reply`](#reason-board_no_reply); [`BoardPortFailedError`](#BoardPortFailedError): [`board_port_failed`](#reason-board_port_failed); [`BoardReplyUnreadableError`](#BoardReplyUnreadableError): [`board_reply_unreadable`](#reason-board_reply_unreadable); [`BoardReportedError`](#BoardReportedError): [`board_reported_error`](#reason-board_reported_error); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected); [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`not_connected`](#reason-not_connected); [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="Lumascope"></a>
 ## `lumascope.Lumascope`
@@ -11598,792 +12364,6 @@ edge wells' tiles were skipped); None when every group is tiled in a
 layout this installation does not offer, which only a hand-edited
 file produces.
 
-<a id="ProtocolRunner"></a>
-## `lumascope.ProtocolRunner`
-
-A wire client holds one as a handle: `/api/v1/handles/ProtocolRunner/{handle_id}/`.  
-Returned by: [`ScopeSession.protocol_runner`](#ScopeSession.protocol_runner).
-
-GUI-independent protocol runner wrapping the session's
-SequencedCaptureRunner.
-
-One engine per session: the runner wraps the session-composed
-instance rather than constructing a second one, so the GUI, L2, and
-REST all drive (and observe) the same run state behind the same
-claim.
-
-| Member | Summary |
-|---|---|
-| [`run_autofocus`](#ProtocolRunner.run_autofocus) | `start_autofocus`, waited for: returns the run's outcome once it has let go of the scope. |
-| [`run_autofocus_all_steps`](#ProtocolRunner.run_autofocus_all_steps) | `start_autofocus_all_steps`, waited for: returns the run's outcome once it has let go of the scope. |
-| [`run_composite`](#ProtocolRunner.run_composite) | Capture one frame per acquiring channel and merge them. |
-| [`run_protocol`](#ProtocolRunner.run_protocol) | `start_protocol`, waited for: returns the run's outcome once it has let go of the scope. |
-| [`run_single_scan`](#ProtocolRunner.run_single_scan) | `start_single_scan`, waited for: returns the run's outcome once it has let go of the scope. |
-| [`run_zstack`](#ProtocolRunner.run_zstack) | `start_zstack`, waited for: returns the run's outcome once it has let go of the scope. |
-| [`start_autofocus`](#ProtocolRunner.start_autofocus) | Autofocus once on `channel`, at the current stage position. |
-| [`start_autofocus_all_steps`](#ProtocolRunner.start_autofocus_all_steps) | Autofocus at every step of `protocol`, and write the focus into it. |
-| [`start_composite`](#ProtocolRunner.start_composite) | Assemble a composite run and launch it, returning once committed. |
-| [`start_protocol`](#ProtocolRunner.start_protocol) | Run a full protocol (multiple scans over time). |
-| [`start_single_scan`](#ProtocolRunner.start_single_scan) | Run a single scan through the protocol steps. |
-| [`start_zstack`](#ProtocolRunner.start_zstack) | Capture a z-stack on `channel`, around the current stage position. |
-
-<a id="ProtocolRunner.run_autofocus"></a>
-### `ProtocolRunner.run_autofocus`
-
-```python
-def run_autofocus(
-    self,
-    channel: str | None,
-    *,
-    from_the_floor: bool = False,
-    save_characterization_data: bool = False,
-    parent_dir: FilePath | None = None,
-    events: RunEvents | None = None,
-    claim: HeldClaim | None = None,
-    timeout_s: float | None = None,
-) -> RunOutcome
-```
-
-Marks: in-process; enters: `lane_call`, `lane_override`, `guarded_write`.
-
-`start_autofocus`, waited for: returns the run's outcome once it has let go of the scope.
-
-A run that ends any way returns its outcome, a stopped one included.
-
-**Args**
-
-- `channel`: Which channel to focus on ('BF', 'Ex488', ...).
-- `from_the_floor`: Find focus, as `start_autofocus`: search from the floor focus to the objective's safe maximum Z, then autofocus at the best of that sweep.
-- `save_characterization_data`: Whether to write the focus scores the sweep measured; the outcome says whether the file was written and names it.
-- `parent_dir`: Where characterization data goes; None for `Autofocus Characterization` under the live folder. Unused when no data is saved.
-- `events`: The run's event handlers (`RunEvents`); None for none.
-- `claim`: A claim the caller holds, the one `session.diagnostic_claim()` yields, to run under instead of taking the scope; None takes the scope for this run alone.
-- `timeout_s`: How long to wait for the run to end, in seconds, from 0 to 30 days; None waits for its end.
-
-**Raises**
-
-- `ArgumentRefusedError`: `'not_a_number'` or `'out_of_range'`, `timeout_s` is not a wait from 0 to 30 days; or `'channel_unknown'`, or `'no_channel_selected'` for None, as `start_autofocus`. Nothing was started.
-- `AxisMovingError`: `'axis_moving'`, as `start_autofocus`. Nothing was started.
-- `HardwareCommandRefusedError`: `'not_connected'` or `'activity_ended'`, as `start_autofocus`. Nothing was started.
-- `ObjectiveUnknownError`: `'slot_unknown'`, `'slot_unassigned'`, `'not_in_catalog'` or `'objective_not_confirmed'`, as `start_autofocus`. Nothing was started.
-- `ProtocolRunRefusedError`: As `start_autofocus`; nothing was started: `'already_running'`, `'autofocus_running'`, `'camera_not_delivering'`, `'camera_not_streaming'`, `'camera_range_unread'`, `'capture_location_unusable'`, `'channel_unknown'`, `'disk_space_insufficient'`, `'empty_protocol'`, `'exclusive_activity_running'`, `'files_writing'`, `'files_writing_stalled'`, `'frame_size_unread'`, `'lid_open_before_motion'`, `'no_room_above_the_floor'`, `'not_connected'`, `'not_on_this_scope'`, `'objective_not_mounted'`, `'objectives_require_turret'`, `'position_unknown'`, `'positions_outside_travel'`, `'positions_unreachable'`, `'post_processing_running'`, `'recording_active'`, `'stage_unpowered_before_motion'`, `'step_position_missing'`, `'turret_objectives_unassigned'`, `'objective_in_several_slots'`, `'turret_slot_reassigned'` or `'validation_failed'`.
-- `RunCheckFailedError`: `'validation_crashed'`, as `start_autofocus`.
-- `CameraReadFailedError`: `'camera_read_failed'`, as `start_autofocus`.
-- `BoardNoReplyError`: `'board_no_reply'`, as `start_autofocus`.
-- `BoardPortFailedError`: `'board_port_failed'`, as `start_autofocus`.
-- `BoardReplyUnreadableError`: `'board_reply_unreadable'`, as `start_autofocus`.
-- `BoardReportedError`: `'board_reported_error'`, as `start_autofocus`.
-- `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_autofocus`. Nothing was started.
-- `OperationWaitExpiredError`: `'still_running'`, a `TimeoutError`: `timeout_s` ran out; its `operation` holds the run, still going.
-
-**Outcomes**
-
-- [`AxisMovingError`](#AxisMovingError): [`axis_moving`](#reason-axis_moving)
-- [`ObjectiveUnknownError`](#ObjectiveUnknownError): [`slot_unknown`](#reason-slot_unknown), [`slot_unassigned`](#reason-slot_unassigned), [`not_in_catalog`](#reason-not_in_catalog), [`objective_not_confirmed`](#reason-objective_not_confirmed)
-- [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`already_running`](#reason-already_running), [`autofocus_running`](#reason-autofocus_running), [`camera_not_delivering`](#reason-camera_not_delivering), [`camera_not_streaming`](#reason-camera_not_streaming), [`camera_range_unread`](#reason-camera_range_unread), [`capture_location_unusable`](#reason-capture_location_unusable), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`exclusive_activity_running`](#reason-exclusive_activity_running), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`frame_size_unread`](#reason-frame_size_unread), [`lid_open_before_motion`](#reason-lid_open_before_motion), [`no_room_above_the_floor`](#reason-no_room_above_the_floor), [`objective_not_mounted`](#reason-objective_not_mounted), [`position_unknown`](#reason-position_unknown), [`post_processing_running`](#reason-post_processing_running), [`recording_active`](#reason-recording_active), [`stage_unpowered_before_motion`](#reason-stage_unpowered_before_motion), [`turret_objectives_unassigned`](#reason-turret_objectives_unassigned), [`objective_in_several_slots`](#reason-objective_in_several_slots), [`turret_slot_reassigned`](#reason-turret_slot_reassigned), [`channel_unknown`](#reason-channel_unknown), [`empty_protocol`](#reason-empty_protocol), [`not_on_this_scope`](#reason-not_on_this_scope), [`objectives_require_turret`](#reason-objectives_require_turret), [`positions_outside_travel`](#reason-positions_outside_travel), [`positions_unreachable`](#reason-positions_unreachable), [`step_position_missing`](#reason-step_position_missing), [`validation_failed`](#reason-validation_failed), [`not_connected`](#reason-not_connected)
-- [`OperationWaitExpiredError`](#OperationWaitExpiredError): [`still_running`](#reason-still_running)
-- [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running), [`activity_ended`](#reason-activity_ended), [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
-- [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
-- [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_a_number`](#reason-not_a_number), [`out_of_range`](#reason-out_of_range), [`channel_unknown`](#reason-channel_unknown), [`no_channel_selected`](#reason-no_channel_selected)
-- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread), [`blocking_on_worker`](#reason-blocking_on_worker), [`blocking_inline`](#reason-blocking_inline)
-- [`RunCheckFailedError`](#RunCheckFailedError): [`validation_crashed`](#reason-validation_crashed)
-- [`CameraReadFailedError`](#CameraReadFailedError): [`camera_read_failed`](#reason-camera_read_failed)
-- [`BoardNoReplyError`](#BoardNoReplyError): [`board_no_reply`](#reason-board_no_reply)
-- [`BoardPortFailedError`](#BoardPortFailedError): [`board_port_failed`](#reason-board_port_failed)
-- [`BoardReplyUnreadableError`](#BoardReplyUnreadableError): [`board_reply_unreadable`](#reason-board_reply_unreadable)
-- [`BoardReportedError`](#BoardReportedError): [`board_reported_error`](#reason-board_reported_error)
-- [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
-- [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
-
-<a id="ProtocolRunner.run_autofocus_all_steps"></a>
-### `ProtocolRunner.run_autofocus_all_steps`
-
-```python
-def run_autofocus_all_steps(
-    self,
-    protocol: Protocol,
-    *,
-    events: RunEvents | None = None,
-    timeout_s: float | None = None,
-) -> RunOutcome
-```
-
-Marks: in-process; enters: `lane_call`, `lane_override`, `guarded_write`.
-
-`start_autofocus_all_steps`, waited for: returns the run's outcome once it has let go of the scope.
-
-A run that ends any way returns its outcome, a stopped one included.
-
-**Args**
-
-- `protocol`: The protocol to focus; only its Z values are written.
-- `events`: The run's event handlers (`RunEvents`); None for none.
-- `timeout_s`: How long to wait for the run to end, in seconds, from 0 to 30 days; None waits for its end.
-
-**Raises**
-
-- `ArgumentRefusedError`: `'not_a_number'` or `'out_of_range'`, `timeout_s` is not a wait from 0 to 30 days. Nothing was started.
-- `ProtocolRunRefusedError`: As `start_autofocus_all_steps`; nothing was started: `'already_running'`, `'autofocus_running'`, `'camera_not_delivering'`, `'camera_not_streaming'`, `'camera_range_unread'`, `'capture_location_unusable'`, `'channel_unknown'`, `'disk_space_insufficient'`, `'empty_protocol'`, `'exclusive_activity_running'`, `'files_writing'`, `'files_writing_stalled'`, `'frame_size_unread'`, `'lid_open_before_motion'`, `'not_connected'`, `'not_on_this_scope'`, `'objective_not_mounted'`, `'objectives_require_turret'`, `'position_unknown'`, `'positions_outside_travel'`, `'positions_unreachable'`, `'post_processing_running'`, `'recording_active'`, `'stage_unpowered_before_motion'`, `'step_position_missing'`, `'turret_objectives_unassigned'`, `'objective_in_several_slots'`, `'turret_slot_reassigned'` or `'validation_failed'`.
-- `HardwareCommandRefusedError`: `'not_connected'`, as `start_autofocus_all_steps`.
-- `RunCheckFailedError`: `'validation_crashed'`, as `start_autofocus_all_steps`.
-- `CameraReadFailedError`: `'camera_read_failed'`, as `start_autofocus_all_steps`.
-- `BoardNoReplyError`: `'board_no_reply'`, as `start_autofocus_all_steps`.
-- `BoardPortFailedError`: `'board_port_failed'`, as `start_autofocus_all_steps`.
-- `BoardReplyUnreadableError`: `'board_reply_unreadable'`, as `start_autofocus_all_steps`.
-- `BoardReportedError`: `'board_reported_error'`, as `start_autofocus_all_steps`.
-- `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_autofocus_all_steps`. Nothing was started.
-- `OperationWaitExpiredError`: `'still_running'`, a `TimeoutError`: `timeout_s` ran out; its `operation` holds the run, still going.
-
-**Outcomes**
-
-- [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`already_running`](#reason-already_running), [`autofocus_running`](#reason-autofocus_running), [`camera_not_delivering`](#reason-camera_not_delivering), [`camera_not_streaming`](#reason-camera_not_streaming), [`camera_range_unread`](#reason-camera_range_unread), [`capture_location_unusable`](#reason-capture_location_unusable), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`exclusive_activity_running`](#reason-exclusive_activity_running), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`frame_size_unread`](#reason-frame_size_unread), [`lid_open_before_motion`](#reason-lid_open_before_motion), [`objective_not_mounted`](#reason-objective_not_mounted), [`position_unknown`](#reason-position_unknown), [`post_processing_running`](#reason-post_processing_running), [`recording_active`](#reason-recording_active), [`stage_unpowered_before_motion`](#reason-stage_unpowered_before_motion), [`turret_objectives_unassigned`](#reason-turret_objectives_unassigned), [`objective_in_several_slots`](#reason-objective_in_several_slots), [`turret_slot_reassigned`](#reason-turret_slot_reassigned), [`channel_unknown`](#reason-channel_unknown), [`empty_protocol`](#reason-empty_protocol), [`not_on_this_scope`](#reason-not_on_this_scope), [`objectives_require_turret`](#reason-objectives_require_turret), [`positions_outside_travel`](#reason-positions_outside_travel), [`positions_unreachable`](#reason-positions_unreachable), [`step_position_missing`](#reason-step_position_missing), [`validation_failed`](#reason-validation_failed), [`not_connected`](#reason-not_connected)
-- [`OperationWaitExpiredError`](#OperationWaitExpiredError): [`still_running`](#reason-still_running)
-- [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running), [`activity_ended`](#reason-activity_ended), [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
-- [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
-- [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_a_number`](#reason-not_a_number), [`out_of_range`](#reason-out_of_range)
-- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread), [`blocking_on_worker`](#reason-blocking_on_worker), [`blocking_inline`](#reason-blocking_inline)
-- [`RunCheckFailedError`](#RunCheckFailedError): [`validation_crashed`](#reason-validation_crashed)
-- [`CameraReadFailedError`](#CameraReadFailedError): [`camera_read_failed`](#reason-camera_read_failed)
-- [`BoardNoReplyError`](#BoardNoReplyError): [`board_no_reply`](#reason-board_no_reply)
-- [`BoardPortFailedError`](#BoardPortFailedError): [`board_port_failed`](#reason-board_port_failed)
-- [`BoardReplyUnreadableError`](#BoardReplyUnreadableError): [`board_reply_unreadable`](#reason-board_reply_unreadable)
-- [`BoardReportedError`](#BoardReportedError): [`board_reported_error`](#reason-board_reported_error)
-- [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
-- [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
-
-<a id="ProtocolRunner.run_composite"></a>
-### `ProtocolRunner.run_composite`
-
-```python
-def run_composite(
-    self,
-    *,
-    parent_dir: FilePath | None = None,
-    events: RunEvents | None = None,
-    timeout_s: float | None = None,
-) -> RunOutcome
-```
-
-Marks: in-process; enters: `lane_call`, `lane_override`, `guarded_write`.
-
-Capture one frame per acquiring channel and merge them.
-
-A composite is a single-position run through the same engine as
-every other run kind: one step per channel at the current stage
-position, each at its own stored focus, followed by the merge that
-combines them into one image.
-
-The channel set, the capture format and the depth all come from the
-settings snapshot rather than from any widget, so a headless caller
-gets the same run a GUI click does.
-
-The merged artifact is the run's real product, so this BLOCKS until
-the merge settles and returns the run's outcome, the artifact's path
-on it. A run that reported 'completed' while the merged file was
-missing would be indistinguishable from a successful one to every
-headless caller, which is the boundary this run kind exists to fix.
-A composite is merged from every channel asked for or not at all: a
-channel that captured nothing leaves no composite, the run's status
-'incomplete' with the failed channels in `captures`.
-
-**Args**
-
-- `parent_dir`: Parent directory for output. Defaults to 'Manual/Composites' under the live folder, as start_composite.
-- `events`: The run's event handlers (`RunEvents`); None for none.
-- `timeout_s`: How long to wait for the run and its merge; None waits for them to end.
-
-**Returns**
-
-The run's RunOutcome: `artifact_path` the merged composite, `status` 'completed' or 'incomplete', and `captures` what each channel produced.
-
-**Raises**
-
-- `ProtocolRunRefusedError`: As `start_composite`; nothing was started: `'composite_needs_two_channels'`, `'composite_two_transmitted_channels'`, `'composite_video_channel'`, `'already_running'`, `'autofocus_running'`, `'camera_not_delivering'`, `'camera_not_streaming'`, `'camera_range_unread'`, `'capture_location_unusable'`, `'channel_unknown'`, `'disk_space_insufficient'`, `'empty_protocol'`, `'exclusive_activity_running'`, `'files_writing'`, `'files_writing_stalled'`, `'frame_size_unread'`, `'lid_open_before_motion'`, `'not_connected'`, `'not_on_this_scope'`, `'objective_not_mounted'`, `'objectives_require_turret'`, `'position_unknown'`, `'positions_outside_travel'`, `'positions_unreachable'`, `'post_processing_running'`, `'recording_active'`, `'stage_unpowered_before_motion'`, `'step_position_missing'`, `'turret_objectives_unassigned'`, `'objective_in_several_slots'`, `'turret_slot_reassigned'` or `'validation_failed'`.
-- `RunCheckFailedError`: `'validation_crashed'`, as `start_composite`.
-- `CameraReadFailedError`: `'camera_read_failed'`, as `start_composite`.
-- `BoardNoReplyError`: `'board_no_reply'`, as `start_composite`.
-- `BoardPortFailedError`: `'board_port_failed'`, as `start_composite`.
-- `BoardReplyUnreadableError`: `'board_reply_unreadable'`, as `start_composite`.
-- `BoardReportedError`: `'board_reported_error'`, as `start_composite`.
-- `AxisMovingError`: `'axis_moving'`, as `start_composite`. Nothing was started.
-- `HardwareCommandRefusedError`: `'not_connected'`, as `start_composite`. Nothing was started.
-- `ObjectiveUnknownError`: `'slot_unknown'`, `'slot_unassigned'`, `'not_in_catalog'` or `'objective_not_confirmed'`, as `start_composite`. Nothing was started.
-- `CompositeFailedError`: no composite was produced, so a caller can tell an aborted run from a failed merge: `'run_not_completed'`, the run ended before it completed, its ending in `run_ending`; or the merge produced no file, `'no_run_dir'`, the run has no folder to merge from, `'no_composite_config'`, it carries no composite thresholds, `'merge_wrote_no_file'`, the merge finished without writing a file, `'merge_raised'`, the merge raised, what it raised in `merge_failure`, `'merge_not_started'`, the merge did not start, or `'settling_raised'`, settling the run's outcome after it ended raised.
-- `OperationWaitExpiredError`: `'still_running'`, a `TimeoutError`: `timeout_s` ran out before the run or its merge ended; its `operation` holds the run, still going.
-- `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_composite`. Nothing was started.
-- `ArgumentRefusedError`: `'not_a_number'` or `'out_of_range'`, `timeout_s` is not a wait from 0 to 30 days. Nothing was started.
-
-**Outcomes**
-
-- [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`already_running`](#reason-already_running), [`autofocus_running`](#reason-autofocus_running), [`camera_not_delivering`](#reason-camera_not_delivering), [`camera_not_streaming`](#reason-camera_not_streaming), [`camera_range_unread`](#reason-camera_range_unread), [`capture_location_unusable`](#reason-capture_location_unusable), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`exclusive_activity_running`](#reason-exclusive_activity_running), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`frame_size_unread`](#reason-frame_size_unread), [`lid_open_before_motion`](#reason-lid_open_before_motion), [`objective_not_mounted`](#reason-objective_not_mounted), [`position_unknown`](#reason-position_unknown), [`post_processing_running`](#reason-post_processing_running), [`recording_active`](#reason-recording_active), [`stage_unpowered_before_motion`](#reason-stage_unpowered_before_motion), [`turret_objectives_unassigned`](#reason-turret_objectives_unassigned), [`objective_in_several_slots`](#reason-objective_in_several_slots), [`turret_slot_reassigned`](#reason-turret_slot_reassigned), [`composite_needs_two_channels`](#reason-composite_needs_two_channels), [`composite_two_transmitted_channels`](#reason-composite_two_transmitted_channels), [`composite_video_channel`](#reason-composite_video_channel), [`channel_unknown`](#reason-channel_unknown), [`empty_protocol`](#reason-empty_protocol), [`not_on_this_scope`](#reason-not_on_this_scope), [`objectives_require_turret`](#reason-objectives_require_turret), [`positions_outside_travel`](#reason-positions_outside_travel), [`positions_unreachable`](#reason-positions_unreachable), [`step_position_missing`](#reason-step_position_missing), [`validation_failed`](#reason-validation_failed), [`not_connected`](#reason-not_connected)
-- [`AxisMovingError`](#AxisMovingError): [`axis_moving`](#reason-axis_moving)
-- [`ObjectiveUnknownError`](#ObjectiveUnknownError): [`slot_unknown`](#reason-slot_unknown), [`slot_unassigned`](#reason-slot_unassigned), [`not_in_catalog`](#reason-not_in_catalog), [`objective_not_confirmed`](#reason-objective_not_confirmed)
-- [`OperationWaitExpiredError`](#OperationWaitExpiredError): [`still_running`](#reason-still_running)
-- [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running), [`activity_ended`](#reason-activity_ended), [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
-- [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
-- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread), [`blocking_on_worker`](#reason-blocking_on_worker), [`blocking_inline`](#reason-blocking_inline)
-- [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_a_number`](#reason-not_a_number), [`out_of_range`](#reason-out_of_range)
-- [`RunCheckFailedError`](#RunCheckFailedError): [`validation_crashed`](#reason-validation_crashed)
-- [`CameraReadFailedError`](#CameraReadFailedError): [`camera_read_failed`](#reason-camera_read_failed)
-- [`BoardNoReplyError`](#BoardNoReplyError): [`board_no_reply`](#reason-board_no_reply)
-- [`BoardPortFailedError`](#BoardPortFailedError): [`board_port_failed`](#reason-board_port_failed)
-- [`BoardReplyUnreadableError`](#BoardReplyUnreadableError): [`board_reply_unreadable`](#reason-board_reply_unreadable)
-- [`BoardReportedError`](#BoardReportedError): [`board_reported_error`](#reason-board_reported_error)
-- [`CompositeFailedError`](#CompositeFailedError): [`run_not_completed`](#reason-run_not_completed), [`no_run_dir`](#reason-no_run_dir), [`no_composite_config`](#reason-no_composite_config), [`merge_wrote_no_file`](#reason-merge_wrote_no_file), [`merge_raised`](#reason-merge_raised), [`merge_not_started`](#reason-merge_not_started), [`settling_raised`](#reason-settling_raised)
-- [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
-- [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
-
-<a id="ProtocolRunner.run_protocol"></a>
-### `ProtocolRunner.run_protocol`
-
-```python
-def run_protocol(
-    self,
-    protocol: Protocol,
-    *,
-    parent_dir: FilePath | None = None,
-    enable_image_saving: bool = True,
-    events: RunEvents | None = None,
-    timeout_s: float | None = None,
-) -> RunOutcome
-```
-
-Marks: in-process; enters: `lane_call`, `lane_override`, `guarded_write`.
-
-`start_protocol`, waited for: returns the run's outcome once it has let go of the scope.
-
-A run that ends any way returns its outcome, a stopped one included.
-
-**Args**
-
-- `protocol`: The protocol whose steps, period and duration the run follows.
-- `parent_dir`: The folder the run's own folder is made in; None for `ProtocolData` under the live folder.
-- `enable_image_saving`: Whether the captured images are saved.
-- `events`: The run's event handlers (`RunEvents`); None for none.
-- `timeout_s`: How long to wait for the run to end, in seconds, from 0 to 30 days; None waits for its end.
-
-**Raises**
-
-- `ArgumentRefusedError`: `'not_a_number'` or `'out_of_range'`, `timeout_s` is not a wait from 0 to 30 days. Nothing was started.
-- `ProtocolRunRefusedError`: As `start_protocol`; nothing was started: `'already_running'`, `'autofocus_running'`, `'camera_not_delivering'`, `'camera_not_streaming'`, `'camera_range_unread'`, `'capture_location_unusable'`, `'channel_unknown'`, `'disk_space_insufficient'`, `'empty_protocol'`, `'exclusive_activity_running'`, `'files_writing'`, `'files_writing_stalled'`, `'frame_size_unread'`, `'lid_open_before_motion'`, `'not_connected'`, `'not_on_this_scope'`, `'objective_not_mounted'`, `'objectives_require_turret'`, `'position_unknown'`, `'positions_outside_travel'`, `'positions_unreachable'`, `'post_processing_running'`, `'recording_active'`, `'stage_unpowered_before_motion'`, `'step_position_missing'`, `'turret_objectives_unassigned'`, `'objective_in_several_slots'`, `'turret_slot_reassigned'` or `'validation_failed'`.
-- `HardwareCommandRefusedError`: `'not_connected'`, as `start_protocol`.
-- `RunCheckFailedError`: `'validation_crashed'`, as `start_protocol`.
-- `CameraReadFailedError`: `'camera_read_failed'`, as `start_protocol`.
-- `BoardNoReplyError`: `'board_no_reply'`, as `start_protocol`.
-- `BoardPortFailedError`: `'board_port_failed'`, as `start_protocol`.
-- `BoardReplyUnreadableError`: `'board_reply_unreadable'`, as `start_protocol`.
-- `BoardReportedError`: `'board_reported_error'`, as `start_protocol`.
-- `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_protocol`. Nothing was started.
-- `OperationWaitExpiredError`: `'still_running'`, a `TimeoutError`: `timeout_s` ran out; its `operation` holds the run, still going.
-
-**Outcomes**
-
-- [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`already_running`](#reason-already_running), [`autofocus_running`](#reason-autofocus_running), [`camera_not_delivering`](#reason-camera_not_delivering), [`camera_not_streaming`](#reason-camera_not_streaming), [`camera_range_unread`](#reason-camera_range_unread), [`capture_location_unusable`](#reason-capture_location_unusable), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`exclusive_activity_running`](#reason-exclusive_activity_running), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`frame_size_unread`](#reason-frame_size_unread), [`lid_open_before_motion`](#reason-lid_open_before_motion), [`objective_not_mounted`](#reason-objective_not_mounted), [`position_unknown`](#reason-position_unknown), [`post_processing_running`](#reason-post_processing_running), [`recording_active`](#reason-recording_active), [`stage_unpowered_before_motion`](#reason-stage_unpowered_before_motion), [`turret_objectives_unassigned`](#reason-turret_objectives_unassigned), [`objective_in_several_slots`](#reason-objective_in_several_slots), [`turret_slot_reassigned`](#reason-turret_slot_reassigned), [`channel_unknown`](#reason-channel_unknown), [`empty_protocol`](#reason-empty_protocol), [`not_on_this_scope`](#reason-not_on_this_scope), [`objectives_require_turret`](#reason-objectives_require_turret), [`positions_outside_travel`](#reason-positions_outside_travel), [`positions_unreachable`](#reason-positions_unreachable), [`step_position_missing`](#reason-step_position_missing), [`validation_failed`](#reason-validation_failed), [`not_connected`](#reason-not_connected)
-- [`OperationWaitExpiredError`](#OperationWaitExpiredError): [`still_running`](#reason-still_running)
-- [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running), [`activity_ended`](#reason-activity_ended), [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
-- [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
-- [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_a_number`](#reason-not_a_number), [`out_of_range`](#reason-out_of_range)
-- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread), [`blocking_on_worker`](#reason-blocking_on_worker), [`blocking_inline`](#reason-blocking_inline)
-- [`RunCheckFailedError`](#RunCheckFailedError): [`validation_crashed`](#reason-validation_crashed)
-- [`CameraReadFailedError`](#CameraReadFailedError): [`camera_read_failed`](#reason-camera_read_failed)
-- [`BoardNoReplyError`](#BoardNoReplyError): [`board_no_reply`](#reason-board_no_reply)
-- [`BoardPortFailedError`](#BoardPortFailedError): [`board_port_failed`](#reason-board_port_failed)
-- [`BoardReplyUnreadableError`](#BoardReplyUnreadableError): [`board_reply_unreadable`](#reason-board_reply_unreadable)
-- [`BoardReportedError`](#BoardReportedError): [`board_reported_error`](#reason-board_reported_error)
-- [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
-- [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
-
-<a id="ProtocolRunner.run_single_scan"></a>
-### `ProtocolRunner.run_single_scan`
-
-```python
-def run_single_scan(
-    self,
-    protocol: Protocol,
-    *,
-    parent_dir: FilePath | None = None,
-    enable_image_saving: bool = True,
-    events: RunEvents | None = None,
-    timeout_s: float | None = None,
-) -> RunOutcome
-```
-
-Marks: in-process; enters: `lane_call`, `lane_override`, `guarded_write`.
-
-`start_single_scan`, waited for: returns the run's outcome once it has let go of the scope.
-
-A run that ends any way returns its outcome, a stopped one included.
-
-**Args**
-
-- `protocol`: The protocol whose steps the scan runs.
-- `parent_dir`: The folder the run's own folder is made in; None for `ProtocolData` under the live folder.
-- `enable_image_saving`: Whether the captured images are saved.
-- `events`: The run's event handlers (`RunEvents`); None for none.
-- `timeout_s`: How long to wait for the run to end, in seconds, from 0 to 30 days; None waits for its end.
-
-**Raises**
-
-- `ArgumentRefusedError`: `'not_a_number'` or `'out_of_range'`, `timeout_s` is not a wait from 0 to 30 days. Nothing was started.
-- `ProtocolRunRefusedError`: As `start_single_scan`; nothing was started: `'already_running'`, `'autofocus_running'`, `'camera_not_delivering'`, `'camera_not_streaming'`, `'camera_range_unread'`, `'capture_location_unusable'`, `'channel_unknown'`, `'disk_space_insufficient'`, `'empty_protocol'`, `'exclusive_activity_running'`, `'files_writing'`, `'files_writing_stalled'`, `'frame_size_unread'`, `'lid_open_before_motion'`, `'not_connected'`, `'not_on_this_scope'`, `'objective_not_mounted'`, `'objectives_require_turret'`, `'position_unknown'`, `'positions_outside_travel'`, `'positions_unreachable'`, `'post_processing_running'`, `'recording_active'`, `'stage_unpowered_before_motion'`, `'step_position_missing'`, `'turret_objectives_unassigned'`, `'objective_in_several_slots'`, `'turret_slot_reassigned'` or `'validation_failed'`.
-- `HardwareCommandRefusedError`: `'not_connected'`, as `start_single_scan`.
-- `RunCheckFailedError`: `'validation_crashed'`, as `start_single_scan`.
-- `CameraReadFailedError`: `'camera_read_failed'`, as `start_single_scan`.
-- `BoardNoReplyError`: `'board_no_reply'`, as `start_single_scan`.
-- `BoardPortFailedError`: `'board_port_failed'`, as `start_single_scan`.
-- `BoardReplyUnreadableError`: `'board_reply_unreadable'`, as `start_single_scan`.
-- `BoardReportedError`: `'board_reported_error'`, as `start_single_scan`.
-- `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_single_scan`. Nothing was started.
-- `OperationWaitExpiredError`: `'still_running'`, a `TimeoutError`: `timeout_s` ran out; its `operation` holds the run, still going.
-
-**Outcomes**
-
-- [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`already_running`](#reason-already_running), [`autofocus_running`](#reason-autofocus_running), [`camera_not_delivering`](#reason-camera_not_delivering), [`camera_not_streaming`](#reason-camera_not_streaming), [`camera_range_unread`](#reason-camera_range_unread), [`capture_location_unusable`](#reason-capture_location_unusable), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`exclusive_activity_running`](#reason-exclusive_activity_running), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`frame_size_unread`](#reason-frame_size_unread), [`lid_open_before_motion`](#reason-lid_open_before_motion), [`objective_not_mounted`](#reason-objective_not_mounted), [`position_unknown`](#reason-position_unknown), [`post_processing_running`](#reason-post_processing_running), [`recording_active`](#reason-recording_active), [`stage_unpowered_before_motion`](#reason-stage_unpowered_before_motion), [`turret_objectives_unassigned`](#reason-turret_objectives_unassigned), [`objective_in_several_slots`](#reason-objective_in_several_slots), [`turret_slot_reassigned`](#reason-turret_slot_reassigned), [`channel_unknown`](#reason-channel_unknown), [`empty_protocol`](#reason-empty_protocol), [`not_on_this_scope`](#reason-not_on_this_scope), [`objectives_require_turret`](#reason-objectives_require_turret), [`positions_outside_travel`](#reason-positions_outside_travel), [`positions_unreachable`](#reason-positions_unreachable), [`step_position_missing`](#reason-step_position_missing), [`validation_failed`](#reason-validation_failed), [`not_connected`](#reason-not_connected)
-- [`OperationWaitExpiredError`](#OperationWaitExpiredError): [`still_running`](#reason-still_running)
-- [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running), [`activity_ended`](#reason-activity_ended), [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
-- [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
-- [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_a_number`](#reason-not_a_number), [`out_of_range`](#reason-out_of_range)
-- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread), [`blocking_on_worker`](#reason-blocking_on_worker), [`blocking_inline`](#reason-blocking_inline)
-- [`RunCheckFailedError`](#RunCheckFailedError): [`validation_crashed`](#reason-validation_crashed)
-- [`CameraReadFailedError`](#CameraReadFailedError): [`camera_read_failed`](#reason-camera_read_failed)
-- [`BoardNoReplyError`](#BoardNoReplyError): [`board_no_reply`](#reason-board_no_reply)
-- [`BoardPortFailedError`](#BoardPortFailedError): [`board_port_failed`](#reason-board_port_failed)
-- [`BoardReplyUnreadableError`](#BoardReplyUnreadableError): [`board_reply_unreadable`](#reason-board_reply_unreadable)
-- [`BoardReportedError`](#BoardReportedError): [`board_reported_error`](#reason-board_reported_error)
-- [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
-- [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
-
-<a id="ProtocolRunner.run_zstack"></a>
-### `ProtocolRunner.run_zstack`
-
-```python
-def run_zstack(
-    self,
-    channel: str | None,
-    *,
-    parent_dir: FilePath | None = None,
-    events: RunEvents | None = None,
-    enable_image_saving: bool = True,
-    timeout_s: float | None = None,
-) -> RunOutcome
-```
-
-Marks: in-process; enters: `lane_call`, `lane_override`, `guarded_write`.
-
-`start_zstack`, waited for: returns the run's outcome once it has let go of the scope.
-
-A run that ends any way returns its outcome, a stopped one included.
-
-**Args**
-
-- `channel`: Which channel to capture ('BF', 'Ex488', ...).
-- `parent_dir`: The folder the run's own folder is made in; None for `Manual/Z-Stacks` under the live folder.
-- `events`: The run's event handlers (`RunEvents`); None for none.
-- `enable_image_saving`: Whether the slices are written.
-- `timeout_s`: How long to wait for the run to end, in seconds, from 0 to 30 days; None waits for its end.
-
-**Raises**
-
-- `ArgumentRefusedError`: `'not_a_number'` or `'out_of_range'`, `timeout_s` is not a wait from 0 to 30 days; or `'channel_unknown'`, or `'no_channel_selected'` for None, as `start_zstack`. Nothing was started.
-- `AxisMovingError`: `'axis_moving'`, as `start_zstack`. Nothing was started.
-- `HardwareCommandRefusedError`: `'not_connected'`, as `start_zstack`. Nothing was started.
-- `ObjectiveUnknownError`: `'slot_unknown'`, `'slot_unassigned'`, `'not_in_catalog'` or `'objective_not_confirmed'`, as `start_zstack`. Nothing was started.
-- `ProtocolRunRefusedError`: As `start_zstack`; nothing was started: `'zstack_not_configured'`, `'zslices_outside_travel'`, `'already_running'`, `'autofocus_running'`, `'camera_not_delivering'`, `'camera_not_streaming'`, `'camera_range_unread'`, `'capture_location_unusable'`, `'channel_unknown'`, `'disk_space_insufficient'`, `'empty_protocol'`, `'exclusive_activity_running'`, `'files_writing'`, `'files_writing_stalled'`, `'frame_size_unread'`, `'lid_open_before_motion'`, `'not_connected'`, `'not_on_this_scope'`, `'objective_not_mounted'`, `'objectives_require_turret'`, `'position_unknown'`, `'positions_outside_travel'`, `'positions_unreachable'`, `'post_processing_running'`, `'recording_active'`, `'stage_unpowered_before_motion'`, `'step_position_missing'`, `'turret_objectives_unassigned'`, `'objective_in_several_slots'`, `'turret_slot_reassigned'` or `'validation_failed'`.
-- `RunCheckFailedError`: `'validation_crashed'`, as `start_zstack`.
-- `CameraReadFailedError`: `'camera_read_failed'`, as `start_zstack`.
-- `BoardNoReplyError`: `'board_no_reply'`, as `start_zstack`.
-- `BoardPortFailedError`: `'board_port_failed'`, as `start_zstack`.
-- `BoardReplyUnreadableError`: `'board_reply_unreadable'`, as `start_zstack`.
-- `BoardReportedError`: `'board_reported_error'`, as `start_zstack`.
-- `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_zstack`. Nothing was started.
-- `OperationWaitExpiredError`: `'still_running'`, a `TimeoutError`: `timeout_s` ran out; its `operation` holds the run, still going.
-
-**Outcomes**
-
-- [`AxisMovingError`](#AxisMovingError): [`axis_moving`](#reason-axis_moving)
-- [`ObjectiveUnknownError`](#ObjectiveUnknownError): [`slot_unknown`](#reason-slot_unknown), [`slot_unassigned`](#reason-slot_unassigned), [`not_in_catalog`](#reason-not_in_catalog), [`objective_not_confirmed`](#reason-objective_not_confirmed)
-- [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`already_running`](#reason-already_running), [`autofocus_running`](#reason-autofocus_running), [`camera_not_delivering`](#reason-camera_not_delivering), [`camera_not_streaming`](#reason-camera_not_streaming), [`camera_range_unread`](#reason-camera_range_unread), [`capture_location_unusable`](#reason-capture_location_unusable), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`exclusive_activity_running`](#reason-exclusive_activity_running), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`frame_size_unread`](#reason-frame_size_unread), [`lid_open_before_motion`](#reason-lid_open_before_motion), [`objective_not_mounted`](#reason-objective_not_mounted), [`position_unknown`](#reason-position_unknown), [`post_processing_running`](#reason-post_processing_running), [`recording_active`](#reason-recording_active), [`stage_unpowered_before_motion`](#reason-stage_unpowered_before_motion), [`turret_objectives_unassigned`](#reason-turret_objectives_unassigned), [`objective_in_several_slots`](#reason-objective_in_several_slots), [`turret_slot_reassigned`](#reason-turret_slot_reassigned), [`zstack_not_configured`](#reason-zstack_not_configured), [`zslices_outside_travel`](#reason-zslices_outside_travel), [`channel_unknown`](#reason-channel_unknown), [`empty_protocol`](#reason-empty_protocol), [`not_on_this_scope`](#reason-not_on_this_scope), [`objectives_require_turret`](#reason-objectives_require_turret), [`positions_outside_travel`](#reason-positions_outside_travel), [`positions_unreachable`](#reason-positions_unreachable), [`step_position_missing`](#reason-step_position_missing), [`validation_failed`](#reason-validation_failed), [`not_connected`](#reason-not_connected)
-- [`OperationWaitExpiredError`](#OperationWaitExpiredError): [`still_running`](#reason-still_running)
-- [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running), [`activity_ended`](#reason-activity_ended), [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
-- [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
-- [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_a_number`](#reason-not_a_number), [`out_of_range`](#reason-out_of_range), [`channel_unknown`](#reason-channel_unknown), [`no_channel_selected`](#reason-no_channel_selected)
-- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread), [`blocking_on_worker`](#reason-blocking_on_worker), [`blocking_inline`](#reason-blocking_inline)
-- [`RunCheckFailedError`](#RunCheckFailedError): [`validation_crashed`](#reason-validation_crashed)
-- [`CameraReadFailedError`](#CameraReadFailedError): [`camera_read_failed`](#reason-camera_read_failed)
-- [`BoardNoReplyError`](#BoardNoReplyError): [`board_no_reply`](#reason-board_no_reply)
-- [`BoardPortFailedError`](#BoardPortFailedError): [`board_port_failed`](#reason-board_port_failed)
-- [`BoardReplyUnreadableError`](#BoardReplyUnreadableError): [`board_reply_unreadable`](#reason-board_reply_unreadable)
-- [`BoardReportedError`](#BoardReportedError): [`board_reported_error`](#reason-board_reported_error)
-- [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
-- [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
-
-<a id="ProtocolRunner.start_autofocus"></a>
-### `ProtocolRunner.start_autofocus`
-
-```python
-def start_autofocus(
-    self,
-    channel: str | None,
-    *,
-    from_the_floor: bool = False,
-    save_characterization_data: bool = False,
-    parent_dir: FilePath | None = None,
-    events: RunEvents | None = None,
-    claim: HeldClaim | None = None,
-) -> Operation[RunOutcome]
-```
-
-Marks: stopped by [`Operation.stop`](#Operation.stop); enters: `lane_call`, `lane_override`, `guarded_write`.  
-Route: `POST /api/v1/handles/ProtocolRunner/{handle_id}/start_autofocus`.
-
-Autofocus once on `channel`, at the current stage position.
-
-A one-position, one-channel run with autofocus on, saving no images
-and no run artifacts, that leaves the stage at the focus it found.
-
-The Z it chose is saved as `channel`'s focus, the Z every new step
-of the channel is born at, before the run lets go of the scope, so
-it is saved when `result()` returns; the outcome's
-`focus_written` says whether it was. A run that chose no Z leaves
-the focus as it was, however it ended. A run under a `claim` saves
-none: it acts inside the caller's activity, which decides what it
-keeps from the outcome's `autofocus_z_um`.
-
-The channel has no default: an autofocus on a channel nobody chose
-is not a useful answer. Everything else comes from the settings, so
-this run and an autofocus in LumaViewPro's window resolve the same
-way.
-
-The stage is deliberately left where the focus was found, and there
-is no return-to-position input: ending at the focus is the point.
-A caller sweeping the same field repeatedly sets its own Z between
-runs, which it must do anyway for the measurements to be comparable.
-
-**Args**
-
-- `channel`: Which channel to focus on ('BF', 'Ex488', ...).
-- `from_the_floor`: Find focus: search from the floor focus (where the optics focus on the stage floor, `floor_focus_z_um`) up to the objective's safe maximum Z (`max_safe_z_um`) at the objective's autofocus half-range, whatever Z the stage stands at, then autofocus at the best of that sweep. No move it chooses goes above the safe maximum; a final pass scoring highest there fails (`'best_at_safe_max'`), and the stage goes back to where the run found it. False autofocuses about the Z the stage stands at.
-- `save_characterization_data`: Whether to write the per-position focus scores this sweep measured. Off by default: a caller that does not ask for data gets no folder. When on, the run's outcome names the file once it was written (autofocus_data_path), which is the only way a headless caller can tell a delivered file from a requested one.
-- `parent_dir`: Where characterization data goes. Defaults to 'Autofocus Characterization' under the live folder, where LumaViewPro's window puts it too. Unused when no data is saved: that run writes nowhere, so where it would have written cannot refuse it.
-- `events`: The run's event handlers (`RunEvents`); None for none.
-- `claim`: A claim the caller holds -- the one `session.diagnostic_claim()` yields -- to run under instead of taking the scope. The run acts inside the caller's activity and cannot release its claim; it is refused if that claim no longer holds. None takes the scope for this run alone. The run is attended -- its failures are shown -- unless it runs under a claim.
-
-**Returns**
-
-The run's operation, to wait on or to ignore; its result() is the run's outcome.
-
-**Raises**
-
-- `AxisMovingError`: `'axis_moving'`, an axis is moving, so the position the run is built around is a place it is passing through. Nothing is started.
-- `ArgumentRefusedError`: `'channel_unknown'`, or `'no_channel_selected'` for None; asked before anything is read from the scope, after the control session.
-- `HardwareCommandRefusedError`: `'not_connected'`, the motor controller is gone; or `'activity_ended'`, the `claim` no longer holds and nothing else holds the scope. Nothing is started.
-- `ObjectiveUnknownError`: The objective in the light path is unknown, so the focus could not say what it was found with. On a turret scope `'slot_unknown'`, `'slot_unassigned'` or `'not_in_catalog'`: the slot in the light path is not known, has no objective, or has one the catalog lacks. Without a turret `'objective_not_confirmed'`: no objective has been confirmed. Nothing is started.
-- `ProtocolRunRefusedError`: The runner refused the request; no state was committed. Any run is refused for `'already_running'`, `'autofocus_running'`, `'camera_not_delivering'`, `'camera_not_streaming'`, `'camera_range_unread'`, `'capture_location_unusable'`, `'channel_unknown'`, `'disk_space_insufficient'`, `'empty_protocol'`, `'exclusive_activity_running'`, `'files_writing'`, `'files_writing_stalled'`, `'frame_size_unread'`, `'lid_open_before_motion'`, `'no_room_above_the_floor'`, `'not_connected'`, `'not_on_this_scope'`, `'objective_not_mounted'`, `'objectives_require_turret'`, `'position_unknown'`, `'positions_outside_travel'`, `'positions_unreachable'`, `'post_processing_running'`, `'recording_active'`, `'stage_unpowered_before_motion'`, `'step_position_missing'`, `'turret_objectives_unassigned'`, `'objective_in_several_slots'`, `'turret_slot_reassigned'` or `'validation_failed'`.
-- `RunCheckFailedError`: `'validation_crashed'`, the protocol's validation failed inside LumaViewPro.
-- `CameraReadFailedError`: `'camera_read_failed'`, the camera did not answer its grab state.
-- `BoardNoReplyError`: `'board_no_reply'`, the motor board did not answer the interlocks read.
-- `BoardPortFailedError`: `'board_port_failed'`, the port to the motor board failed.
-- `BoardReplyUnreadableError`: `'board_reply_unreadable'`, the motor board's answer to the interlocks read could not be read.
-- `BoardReportedError`: `'board_reported_error'`, the motor board refused the interlocks read.
-
-**Outcomes by REST status**
-
-The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
-
-- 409: [`AxisMovingError`](#AxisMovingError): [`axis_moving`](#reason-axis_moving); [`ObjectiveUnknownError`](#ObjectiveUnknownError): [`slot_unknown`](#reason-slot_unknown), [`slot_unassigned`](#reason-slot_unassigned), [`not_in_catalog`](#reason-not_in_catalog), [`objective_not_confirmed`](#reason-objective_not_confirmed); [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`already_running`](#reason-already_running), [`autofocus_running`](#reason-autofocus_running), [`camera_not_delivering`](#reason-camera_not_delivering), [`camera_not_streaming`](#reason-camera_not_streaming), [`camera_range_unread`](#reason-camera_range_unread), [`capture_location_unusable`](#reason-capture_location_unusable), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`exclusive_activity_running`](#reason-exclusive_activity_running), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`frame_size_unread`](#reason-frame_size_unread), [`lid_open_before_motion`](#reason-lid_open_before_motion), [`no_room_above_the_floor`](#reason-no_room_above_the_floor), [`objective_not_mounted`](#reason-objective_not_mounted), [`position_unknown`](#reason-position_unknown), [`post_processing_running`](#reason-post_processing_running), [`recording_active`](#reason-recording_active), [`stage_unpowered_before_motion`](#reason-stage_unpowered_before_motion), [`turret_objectives_unassigned`](#reason-turret_objectives_unassigned), [`objective_in_several_slots`](#reason-objective_in_several_slots), [`turret_slot_reassigned`](#reason-turret_slot_reassigned); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
-- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`channel_unknown`](#reason-channel_unknown), [`no_channel_selected`](#reason-no_channel_selected); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`activity_ended`](#reason-activity_ended); [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`channel_unknown`](#reason-channel_unknown), [`empty_protocol`](#reason-empty_protocol), [`not_on_this_scope`](#reason-not_on_this_scope), [`objectives_require_turret`](#reason-objectives_require_turret), [`positions_outside_travel`](#reason-positions_outside_travel), [`positions_unreachable`](#reason-positions_unreachable), [`step_position_missing`](#reason-step_position_missing), [`validation_failed`](#reason-validation_failed)
-- 500: [`RunCheckFailedError`](#RunCheckFailedError): [`validation_crashed`](#reason-validation_crashed); [`CameraReadFailedError`](#CameraReadFailedError): [`camera_read_failed`](#reason-camera_read_failed); [`BoardNoReplyError`](#BoardNoReplyError): [`board_no_reply`](#reason-board_no_reply); [`BoardPortFailedError`](#BoardPortFailedError): [`board_port_failed`](#reason-board_port_failed); [`BoardReplyUnreadableError`](#BoardReplyUnreadableError): [`board_reply_unreadable`](#reason-board_reply_unreadable); [`BoardReportedError`](#BoardReportedError): [`board_reported_error`](#reason-board_reported_error); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
-- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected); [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`not_connected`](#reason-not_connected); [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
-
-<a id="ProtocolRunner.start_autofocus_all_steps"></a>
-### `ProtocolRunner.start_autofocus_all_steps`
-
-```python
-def start_autofocus_all_steps(
-    self,
-    protocol: Protocol,
-    *,
-    events: RunEvents | None = None,
-) -> Operation[RunOutcome]
-```
-
-Marks: stopped by [`Operation.stop`](#Operation.stop); enters: `lane_call`, `lane_override`, `guarded_write`.  
-Route: `POST /api/v1/handles/ProtocolRunner/{handle_id}/start_autofocus_all_steps`.
-
-Autofocus at every step of `protocol`, and write the focus into it.
-
-One scan that visits each step with autofocus on, whatever each
-step's own autofocus setting, and captures nothing. Each step whose
-autofocus found a focus takes it as its Z, written before the run
-lets go of the scope, so it is in the protocol when run_ended is
-sent. A step not reached, or whose autofocus found nothing, keeps
-its Z. A scan stopped or failed partway keeps what it found and
-tells how many steps were focused, once ('Autofocus Scan Ended
-Early').
-
-The focus belongs to the steps it was found at, so a protocol whose
-steps changed during the scan -- a different number of them, or a
-step at a different position, channel or objective -- is left
-unchanged, and the person is told once ('Focus Not Written'). The
-outcome's focus_written says which happened.
-
-**Args**
-
-- `protocol`: The protocol to focus. Its autofocus settings are not changed; only its Z values are written.
-- `events`: The run's event handlers (`RunEvents`); None for none.
-
-**Returns**
-
-The run's operation, to wait on or to ignore; its result() is the run's outcome.
-
-**Raises**
-
-- `ProtocolRunRefusedError`: The runner refused the request; no state was committed. Any run is refused for `'already_running'`, `'autofocus_running'`, `'camera_not_delivering'`, `'camera_not_streaming'`, `'camera_range_unread'`, `'capture_location_unusable'`, `'channel_unknown'`, `'disk_space_insufficient'`, `'empty_protocol'`, `'exclusive_activity_running'`, `'files_writing'`, `'files_writing_stalled'`, `'frame_size_unread'`, `'lid_open_before_motion'`, `'not_connected'`, `'not_on_this_scope'`, `'objective_not_mounted'`, `'objectives_require_turret'`, `'position_unknown'`, `'positions_outside_travel'`, `'positions_unreachable'`, `'post_processing_running'`, `'recording_active'`, `'stage_unpowered_before_motion'`, `'step_position_missing'`, `'turret_objectives_unassigned'`, `'objective_in_several_slots'`, `'turret_slot_reassigned'` or `'validation_failed'`.
-- `HardwareCommandRefusedError`: `'not_connected'`, the motor controller is gone.
-- `RunCheckFailedError`: `'validation_crashed'`, the protocol's validation failed inside LumaViewPro.
-- `CameraReadFailedError`: `'camera_read_failed'`, the camera did not answer its grab state.
-- `BoardNoReplyError`: `'board_no_reply'`, the motor board did not answer the interlocks read.
-- `BoardPortFailedError`: `'board_port_failed'`, the port to the motor board failed.
-- `BoardReplyUnreadableError`: `'board_reply_unreadable'`, the motor board's answer to the interlocks read could not be read.
-- `BoardReportedError`: `'board_reported_error'`, the motor board refused the interlocks read.
-
-**Outcomes by REST status**
-
-The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
-
-- 409: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`already_running`](#reason-already_running), [`autofocus_running`](#reason-autofocus_running), [`camera_not_delivering`](#reason-camera_not_delivering), [`camera_not_streaming`](#reason-camera_not_streaming), [`camera_range_unread`](#reason-camera_range_unread), [`capture_location_unusable`](#reason-capture_location_unusable), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`exclusive_activity_running`](#reason-exclusive_activity_running), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`frame_size_unread`](#reason-frame_size_unread), [`lid_open_before_motion`](#reason-lid_open_before_motion), [`objective_not_mounted`](#reason-objective_not_mounted), [`position_unknown`](#reason-position_unknown), [`post_processing_running`](#reason-post_processing_running), [`recording_active`](#reason-recording_active), [`stage_unpowered_before_motion`](#reason-stage_unpowered_before_motion), [`turret_objectives_unassigned`](#reason-turret_objectives_unassigned), [`objective_in_several_slots`](#reason-objective_in_several_slots), [`turret_slot_reassigned`](#reason-turret_slot_reassigned); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
-- 422: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`channel_unknown`](#reason-channel_unknown), [`empty_protocol`](#reason-empty_protocol), [`not_on_this_scope`](#reason-not_on_this_scope), [`objectives_require_turret`](#reason-objectives_require_turret), [`positions_outside_travel`](#reason-positions_outside_travel), [`positions_unreachable`](#reason-positions_unreachable), [`step_position_missing`](#reason-step_position_missing), [`validation_failed`](#reason-validation_failed); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`activity_ended`](#reason-activity_ended)
-- 500: [`RunCheckFailedError`](#RunCheckFailedError): [`validation_crashed`](#reason-validation_crashed); [`CameraReadFailedError`](#CameraReadFailedError): [`camera_read_failed`](#reason-camera_read_failed); [`BoardNoReplyError`](#BoardNoReplyError): [`board_no_reply`](#reason-board_no_reply); [`BoardPortFailedError`](#BoardPortFailedError): [`board_port_failed`](#reason-board_port_failed); [`BoardReplyUnreadableError`](#BoardReplyUnreadableError): [`board_reply_unreadable`](#reason-board_reply_unreadable); [`BoardReportedError`](#BoardReportedError): [`board_reported_error`](#reason-board_reported_error); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
-- 503: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`not_connected`](#reason-not_connected); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected); [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
-
-<a id="ProtocolRunner.start_composite"></a>
-### `ProtocolRunner.start_composite`
-
-```python
-def start_composite(
-    self,
-    *,
-    parent_dir: FilePath | None = None,
-    events: RunEvents | None = None,
-) -> Operation[RunOutcome]
-```
-
-Marks: stopped by [`Operation.stop`](#Operation.stop); enters: `lane_call`, `lane_override`, `guarded_write`.  
-Route: `POST /api/v1/handles/ProtocolRunner/{handle_id}/start_composite`.
-
-Assemble a composite run and launch it, returning once committed.
-
-The form of `run_composite` that does not wait: a caller that
-must not block, such as a UI thread, gets the same run and waits on
-its operation or not.
-
-**Args**
-
-- `parent_dir`: Parent directory for output. Defaults to 'Manual/Composites' under the live folder, where LumaViewPro's window puts its composites too.
-- `events`: The run's event handlers (`RunEvents`); None for none.
-
-**Returns**
-
-The run's operation, to wait on or to ignore; its result() is the run's outcome.
-
-**Raises**
-
-- `AxisMovingError`: `'axis_moving'`, an axis is moving, so the position the run is built around is a place it is passing through. Nothing is started.
-- `HardwareCommandRefusedError`: `'not_connected'`, the motor controller is gone. Nothing is started.
-- `ObjectiveUnknownError`: The objective in the light path is unknown, so no frame could say what it was taken with. On a turret scope `'slot_unknown'`, `'slot_unassigned'` or `'not_in_catalog'`: the slot in the light path is not known, has no objective, or has one the catalog lacks. Without a turret `'objective_not_confirmed'`: no objective has been confirmed. Nothing is started.
-- `ProtocolRunRefusedError`: The run was refused before any state was committed. A composite is refused besides for `'composite_needs_two_channels'`, fewer than two channels are set to capture an image, so nothing could be merged; `'composite_two_transmitted_channels'` or `'composite_video_channel'`. Any run is refused for `'already_running'`, `'autofocus_running'`, `'camera_not_delivering'`, `'camera_not_streaming'`, `'camera_range_unread'`, `'capture_location_unusable'`, `'channel_unknown'`, `'disk_space_insufficient'`, `'empty_protocol'`, `'exclusive_activity_running'`, `'files_writing'`, `'files_writing_stalled'`, `'frame_size_unread'`, `'lid_open_before_motion'`, `'not_connected'`, `'not_on_this_scope'`, `'objective_not_mounted'`, `'objectives_require_turret'`, `'position_unknown'`, `'positions_outside_travel'`, `'positions_unreachable'`, `'post_processing_running'`, `'recording_active'`, `'stage_unpowered_before_motion'`, `'step_position_missing'`, `'turret_objectives_unassigned'`, `'objective_in_several_slots'`, `'turret_slot_reassigned'` or `'validation_failed'`.
-- `RunCheckFailedError`: `'validation_crashed'`, the protocol's validation failed inside LumaViewPro.
-- `CameraReadFailedError`: `'camera_read_failed'`, the camera did not answer its grab state.
-- `BoardNoReplyError`: `'board_no_reply'`, the motor board did not answer the interlocks read.
-- `BoardPortFailedError`: `'board_port_failed'`, the port to the motor board failed.
-- `BoardReplyUnreadableError`: `'board_reply_unreadable'`, the motor board's answer to the interlocks read could not be read.
-- `BoardReportedError`: `'board_reported_error'`, the motor board refused the interlocks read.
-
-**Outcomes by REST status**
-
-The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
-
-- 409: [`AxisMovingError`](#AxisMovingError): [`axis_moving`](#reason-axis_moving); [`ObjectiveUnknownError`](#ObjectiveUnknownError): [`slot_unknown`](#reason-slot_unknown), [`slot_unassigned`](#reason-slot_unassigned), [`not_in_catalog`](#reason-not_in_catalog), [`objective_not_confirmed`](#reason-objective_not_confirmed); [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`already_running`](#reason-already_running), [`autofocus_running`](#reason-autofocus_running), [`camera_not_delivering`](#reason-camera_not_delivering), [`camera_not_streaming`](#reason-camera_not_streaming), [`camera_range_unread`](#reason-camera_range_unread), [`capture_location_unusable`](#reason-capture_location_unusable), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`exclusive_activity_running`](#reason-exclusive_activity_running), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`frame_size_unread`](#reason-frame_size_unread), [`lid_open_before_motion`](#reason-lid_open_before_motion), [`objective_not_mounted`](#reason-objective_not_mounted), [`position_unknown`](#reason-position_unknown), [`post_processing_running`](#reason-post_processing_running), [`recording_active`](#reason-recording_active), [`stage_unpowered_before_motion`](#reason-stage_unpowered_before_motion), [`turret_objectives_unassigned`](#reason-turret_objectives_unassigned), [`objective_in_several_slots`](#reason-objective_in_several_slots), [`turret_slot_reassigned`](#reason-turret_slot_reassigned); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
-- 422: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`composite_needs_two_channels`](#reason-composite_needs_two_channels), [`composite_two_transmitted_channels`](#reason-composite_two_transmitted_channels), [`composite_video_channel`](#reason-composite_video_channel), [`channel_unknown`](#reason-channel_unknown), [`empty_protocol`](#reason-empty_protocol), [`not_on_this_scope`](#reason-not_on_this_scope), [`objectives_require_turret`](#reason-objectives_require_turret), [`positions_outside_travel`](#reason-positions_outside_travel), [`positions_unreachable`](#reason-positions_unreachable), [`step_position_missing`](#reason-step_position_missing), [`validation_failed`](#reason-validation_failed); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`activity_ended`](#reason-activity_ended)
-- 500: [`RunCheckFailedError`](#RunCheckFailedError): [`validation_crashed`](#reason-validation_crashed); [`CameraReadFailedError`](#CameraReadFailedError): [`camera_read_failed`](#reason-camera_read_failed); [`BoardNoReplyError`](#BoardNoReplyError): [`board_no_reply`](#reason-board_no_reply); [`BoardPortFailedError`](#BoardPortFailedError): [`board_port_failed`](#reason-board_port_failed); [`BoardReplyUnreadableError`](#BoardReplyUnreadableError): [`board_reply_unreadable`](#reason-board_reply_unreadable); [`BoardReportedError`](#BoardReportedError): [`board_reported_error`](#reason-board_reported_error); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
-- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected); [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`not_connected`](#reason-not_connected); [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
-
-<a id="ProtocolRunner.start_protocol"></a>
-### `ProtocolRunner.start_protocol`
-
-```python
-def start_protocol(
-    self,
-    protocol: Protocol,
-    *,
-    parent_dir: FilePath | None = None,
-    enable_image_saving: bool = True,
-    events: RunEvents | None = None,
-) -> Operation[RunOutcome]
-```
-
-Marks: stopped by [`Operation.stop`](#Operation.stop); enters: `lane_call`, `lane_override`, `guarded_write`.  
-Route: `POST /api/v1/handles/ProtocolRunner/{handle_id}/start_protocol`.
-
-Run a full protocol (multiple scans over time).
-
-**Args**
-
-- `protocol`: Protocol defining the steps, period, and duration
-- `parent_dir`: Parent directory for output
-- `enable_image_saving`: Whether to save captured images
-- `events`: The run's event handlers (`RunEvents`); None for none.
-
-**Returns**
-
-The run's operation. Its result() is the run's outcome -- the status, reason, title and message the run ended with -- once the run has let go of the scope and its run_ended has been delivered.
-
-**Raises**
-
-- `ProtocolRunRefusedError`: The run was refused before any state was committed; no operation is returned and no run is started. Any run is refused for `'already_running'`, `'autofocus_running'`, `'camera_not_delivering'`, `'camera_not_streaming'`, `'camera_range_unread'`, `'capture_location_unusable'`, `'channel_unknown'`, `'disk_space_insufficient'`, `'empty_protocol'`, `'exclusive_activity_running'`, `'files_writing'`, `'files_writing_stalled'`, `'frame_size_unread'`, `'lid_open_before_motion'`, `'not_connected'`, `'not_on_this_scope'`, `'objective_not_mounted'`, `'objectives_require_turret'`, `'position_unknown'`, `'positions_outside_travel'`, `'positions_unreachable'`, `'post_processing_running'`, `'recording_active'`, `'stage_unpowered_before_motion'`, `'step_position_missing'`, `'turret_objectives_unassigned'`, `'objective_in_several_slots'`, `'turret_slot_reassigned'` or `'validation_failed'`.
-- `HardwareCommandRefusedError`: `'not_connected'`, the motor controller is gone.
-- `RunCheckFailedError`: `'validation_crashed'`, the protocol's validation failed inside LumaViewPro.
-- `CameraReadFailedError`: `'camera_read_failed'`, the camera did not answer its grab state.
-- `BoardNoReplyError`: `'board_no_reply'`, the motor board did not answer the interlocks read.
-- `BoardPortFailedError`: `'board_port_failed'`, the port to the motor board failed.
-- `BoardReplyUnreadableError`: `'board_reply_unreadable'`, the motor board's answer to the interlocks read could not be read.
-- `BoardReportedError`: `'board_reported_error'`, the motor board refused the interlocks read.
-
-**Outcomes by REST status**
-
-The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
-
-- 409: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`already_running`](#reason-already_running), [`autofocus_running`](#reason-autofocus_running), [`camera_not_delivering`](#reason-camera_not_delivering), [`camera_not_streaming`](#reason-camera_not_streaming), [`camera_range_unread`](#reason-camera_range_unread), [`capture_location_unusable`](#reason-capture_location_unusable), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`exclusive_activity_running`](#reason-exclusive_activity_running), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`frame_size_unread`](#reason-frame_size_unread), [`lid_open_before_motion`](#reason-lid_open_before_motion), [`objective_not_mounted`](#reason-objective_not_mounted), [`position_unknown`](#reason-position_unknown), [`post_processing_running`](#reason-post_processing_running), [`recording_active`](#reason-recording_active), [`stage_unpowered_before_motion`](#reason-stage_unpowered_before_motion), [`turret_objectives_unassigned`](#reason-turret_objectives_unassigned), [`objective_in_several_slots`](#reason-objective_in_several_slots), [`turret_slot_reassigned`](#reason-turret_slot_reassigned); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
-- 422: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`channel_unknown`](#reason-channel_unknown), [`empty_protocol`](#reason-empty_protocol), [`not_on_this_scope`](#reason-not_on_this_scope), [`objectives_require_turret`](#reason-objectives_require_turret), [`positions_outside_travel`](#reason-positions_outside_travel), [`positions_unreachable`](#reason-positions_unreachable), [`step_position_missing`](#reason-step_position_missing), [`validation_failed`](#reason-validation_failed); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`activity_ended`](#reason-activity_ended)
-- 500: [`RunCheckFailedError`](#RunCheckFailedError): [`validation_crashed`](#reason-validation_crashed); [`CameraReadFailedError`](#CameraReadFailedError): [`camera_read_failed`](#reason-camera_read_failed); [`BoardNoReplyError`](#BoardNoReplyError): [`board_no_reply`](#reason-board_no_reply); [`BoardPortFailedError`](#BoardPortFailedError): [`board_port_failed`](#reason-board_port_failed); [`BoardReplyUnreadableError`](#BoardReplyUnreadableError): [`board_reply_unreadable`](#reason-board_reply_unreadable); [`BoardReportedError`](#BoardReportedError): [`board_reported_error`](#reason-board_reported_error); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
-- 503: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`not_connected`](#reason-not_connected); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected); [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
-
-<a id="ProtocolRunner.start_single_scan"></a>
-### `ProtocolRunner.start_single_scan`
-
-```python
-def start_single_scan(
-    self,
-    protocol: Protocol,
-    *,
-    parent_dir: FilePath | None = None,
-    enable_image_saving: bool = True,
-    events: RunEvents | None = None,
-) -> Operation[RunOutcome]
-```
-
-Marks: stopped by [`Operation.stop`](#Operation.stop); enters: `lane_call`, `lane_override`, `guarded_write`.  
-Route: `POST /api/v1/handles/ProtocolRunner/{handle_id}/start_single_scan`.
-
-Run a single scan through the protocol steps.
-
-**Args**
-
-- `protocol`: Protocol defining the steps to execute
-- `parent_dir`: Parent directory for output (defaults to settings['live_folder']/ProtocolData)
-- `enable_image_saving`: Whether to save captured images
-- `events`: The run's event handlers (`RunEvents`); None for none.
-
-**Returns**
-
-The run's operation. Its result() is the run's outcome -- the status, reason, title and message the run ended with -- once the run has let go of the scope and its run_ended has been delivered.
-
-**Raises**
-
-- `ProtocolRunRefusedError`: The run was refused before any state was committed; no operation is returned and no run is started; `'positions_outside_travel'` among the refusals, a step outside the stage's travel. Any run is refused for `'already_running'`, `'autofocus_running'`, `'camera_not_delivering'`, `'camera_not_streaming'`, `'camera_range_unread'`, `'capture_location_unusable'`, `'channel_unknown'`, `'disk_space_insufficient'`, `'empty_protocol'`, `'exclusive_activity_running'`, `'files_writing'`, `'files_writing_stalled'`, `'frame_size_unread'`, `'lid_open_before_motion'`, `'not_connected'`, `'not_on_this_scope'`, `'objective_not_mounted'`, `'objectives_require_turret'`, `'position_unknown'`, `'positions_outside_travel'`, `'positions_unreachable'`, `'post_processing_running'`, `'recording_active'`, `'stage_unpowered_before_motion'`, `'step_position_missing'`, `'turret_objectives_unassigned'`, `'objective_in_several_slots'`, `'turret_slot_reassigned'` or `'validation_failed'`.
-- `HardwareCommandRefusedError`: `'not_connected'`, the motor controller is gone.
-- `RunCheckFailedError`: `'validation_crashed'`, the protocol's validation failed inside LumaViewPro.
-- `CameraReadFailedError`: `'camera_read_failed'`, the camera did not answer its grab state.
-- `BoardNoReplyError`: `'board_no_reply'`, the motor board did not answer the interlocks read.
-- `BoardPortFailedError`: `'board_port_failed'`, the port to the motor board failed.
-- `BoardReplyUnreadableError`: `'board_reply_unreadable'`, the motor board's answer to the interlocks read could not be read.
-- `BoardReportedError`: `'board_reported_error'`, the motor board refused the interlocks read.
-
-**Outcomes by REST status**
-
-The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
-
-- 409: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`already_running`](#reason-already_running), [`autofocus_running`](#reason-autofocus_running), [`camera_not_delivering`](#reason-camera_not_delivering), [`camera_not_streaming`](#reason-camera_not_streaming), [`camera_range_unread`](#reason-camera_range_unread), [`capture_location_unusable`](#reason-capture_location_unusable), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`exclusive_activity_running`](#reason-exclusive_activity_running), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`frame_size_unread`](#reason-frame_size_unread), [`lid_open_before_motion`](#reason-lid_open_before_motion), [`objective_not_mounted`](#reason-objective_not_mounted), [`position_unknown`](#reason-position_unknown), [`post_processing_running`](#reason-post_processing_running), [`recording_active`](#reason-recording_active), [`stage_unpowered_before_motion`](#reason-stage_unpowered_before_motion), [`turret_objectives_unassigned`](#reason-turret_objectives_unassigned), [`objective_in_several_slots`](#reason-objective_in_several_slots), [`turret_slot_reassigned`](#reason-turret_slot_reassigned); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
-- 422: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`positions_outside_travel`](#reason-positions_outside_travel), [`channel_unknown`](#reason-channel_unknown), [`empty_protocol`](#reason-empty_protocol), [`not_on_this_scope`](#reason-not_on_this_scope), [`objectives_require_turret`](#reason-objectives_require_turret), [`positions_unreachable`](#reason-positions_unreachable), [`step_position_missing`](#reason-step_position_missing), [`validation_failed`](#reason-validation_failed); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`activity_ended`](#reason-activity_ended)
-- 500: [`RunCheckFailedError`](#RunCheckFailedError): [`validation_crashed`](#reason-validation_crashed); [`CameraReadFailedError`](#CameraReadFailedError): [`camera_read_failed`](#reason-camera_read_failed); [`BoardNoReplyError`](#BoardNoReplyError): [`board_no_reply`](#reason-board_no_reply); [`BoardPortFailedError`](#BoardPortFailedError): [`board_port_failed`](#reason-board_port_failed); [`BoardReplyUnreadableError`](#BoardReplyUnreadableError): [`board_reply_unreadable`](#reason-board_reply_unreadable); [`BoardReportedError`](#BoardReportedError): [`board_reported_error`](#reason-board_reported_error); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
-- 503: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`not_connected`](#reason-not_connected); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected); [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
-
-<a id="ProtocolRunner.start_zstack"></a>
-### `ProtocolRunner.start_zstack`
-
-```python
-def start_zstack(
-    self,
-    channel: str | None,
-    *,
-    parent_dir: FilePath | None = None,
-    events: RunEvents | None = None,
-    enable_image_saving: bool = True,
-) -> Operation[RunOutcome]
-```
-
-Marks: stopped by [`Operation.stop`](#Operation.stop); enters: `lane_call`, `lane_override`, `guarded_write`.  
-Route: `POST /api/v1/handles/ProtocolRunner/{handle_id}/start_zstack`.
-
-Capture a z-stack on `channel`, around the current stage position.
-
-The one implementation of a z-stack run, for a script and for
-LumaViewPro's window alike: a one-position, one-channel run that
-expands into one step per slice. The slices are its product, so
-unlike an autofocus this one saves its images unless you say
-otherwise.
-
-The stack's range, step size and reference -- whether the current
-position is the top, center or bottom of the sweep -- come from the
-settings, as does everything else about the capture. The channel
-has no default, as for `start_autofocus`.
-
-Autofocus is off for this run, so the stack is built around the
-current stage position. With autofocus on, a z-stack is focused
-once: a sweep at its first slice, centered on the reference slice,
-and every slice is then placed around the focus it found. A
-protocol's z-stack whose channel autofocuses is focused that way
-(`add_step` with `use_zstacking=True`).
-
-When the run ends the stage is put back where the stack was
-centered, since a stack leaves Z at whichever end it finished on,
-which is not where the operator was looking; a press of STOP
-(`stop_motion`) leaves it where it stopped.
-
-**Args**
-
-- `channel`: Which channel to capture ('BF', 'Ex488', ...).
-- `parent_dir`: Parent directory for output. Defaults to 'Manual/Z-Stacks' under the live folder, where LumaViewPro's window puts its z-stacks too.
-- `events`: The run's event handlers (`RunEvents`); None for none.
-- `enable_image_saving`: Whether the slices are written. On by default; off, the stack moves and captures and writes no file, to exercise the stage without filling the disk.
-
-**Returns**
-
-The run's operation, to wait on or to ignore; its result() is the run's outcome.
-
-**Raises**
-
-- `AxisMovingError`: `'axis_moving'`, an axis is moving, so the position the run is built around is a place it is passing through. Nothing is started.
-- `ArgumentRefusedError`: `'channel_unknown'`, or `'no_channel_selected'` for None; asked before anything is read from the scope, after the control session.
-- `HardwareCommandRefusedError`: `'not_connected'`, the motor controller is gone. Nothing is started.
-- `ObjectiveUnknownError`: The objective in the light path is unknown, so no slice could say what it was taken with. On a turret scope `'slot_unknown'`, `'slot_unassigned'` or `'not_in_catalog'`: the slot in the light path is not known, has no objective, or has one the catalog lacks. Without a turret `'objective_not_confirmed'`: no objective has been confirmed. Nothing is started.
-- `ProtocolRunRefusedError`: The runner refused the request; no state was committed. The stack is refused as it is built, around the stage's Z, for `'zstack_not_configured'`, a range or a step size that is not above 0, or `'zslices_outside_travel'`, a slice past Z's travel. Any run is refused for `'already_running'`, `'autofocus_running'`, `'camera_not_delivering'`, `'camera_not_streaming'`, `'camera_range_unread'`, `'capture_location_unusable'`, `'channel_unknown'`, `'disk_space_insufficient'`, `'empty_protocol'`, `'exclusive_activity_running'`, `'files_writing'`, `'files_writing_stalled'`, `'frame_size_unread'`, `'lid_open_before_motion'`, `'not_connected'`, `'not_on_this_scope'`, `'objective_not_mounted'`, `'objectives_require_turret'`, `'position_unknown'`, `'positions_outside_travel'`, `'positions_unreachable'`, `'post_processing_running'`, `'recording_active'`, `'stage_unpowered_before_motion'`, `'step_position_missing'`, `'turret_objectives_unassigned'`, `'objective_in_several_slots'`, `'turret_slot_reassigned'` or `'validation_failed'`.
-- `RunCheckFailedError`: `'validation_crashed'`, the protocol's validation failed inside LumaViewPro.
-- `CameraReadFailedError`: `'camera_read_failed'`, the camera did not answer its grab state.
-- `BoardNoReplyError`: `'board_no_reply'`, the motor board did not answer the interlocks read.
-- `BoardPortFailedError`: `'board_port_failed'`, the port to the motor board failed.
-- `BoardReplyUnreadableError`: `'board_reply_unreadable'`, the motor board's answer to the interlocks read could not be read.
-- `BoardReportedError`: `'board_reported_error'`, the motor board refused the interlocks read.
-
-**Outcomes by REST status**
-
-The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
-
-- 409: [`AxisMovingError`](#AxisMovingError): [`axis_moving`](#reason-axis_moving); [`ObjectiveUnknownError`](#ObjectiveUnknownError): [`slot_unknown`](#reason-slot_unknown), [`slot_unassigned`](#reason-slot_unassigned), [`not_in_catalog`](#reason-not_in_catalog), [`objective_not_confirmed`](#reason-objective_not_confirmed); [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`already_running`](#reason-already_running), [`autofocus_running`](#reason-autofocus_running), [`camera_not_delivering`](#reason-camera_not_delivering), [`camera_not_streaming`](#reason-camera_not_streaming), [`camera_range_unread`](#reason-camera_range_unread), [`capture_location_unusable`](#reason-capture_location_unusable), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`exclusive_activity_running`](#reason-exclusive_activity_running), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`frame_size_unread`](#reason-frame_size_unread), [`lid_open_before_motion`](#reason-lid_open_before_motion), [`objective_not_mounted`](#reason-objective_not_mounted), [`position_unknown`](#reason-position_unknown), [`post_processing_running`](#reason-post_processing_running), [`recording_active`](#reason-recording_active), [`stage_unpowered_before_motion`](#reason-stage_unpowered_before_motion), [`turret_objectives_unassigned`](#reason-turret_objectives_unassigned), [`objective_in_several_slots`](#reason-objective_in_several_slots), [`turret_slot_reassigned`](#reason-turret_slot_reassigned); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`exclusive_activity_running`](#reason-exclusive_activity_running); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
-- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`channel_unknown`](#reason-channel_unknown), [`no_channel_selected`](#reason-no_channel_selected); [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`zstack_not_configured`](#reason-zstack_not_configured), [`zslices_outside_travel`](#reason-zslices_outside_travel), [`channel_unknown`](#reason-channel_unknown), [`empty_protocol`](#reason-empty_protocol), [`not_on_this_scope`](#reason-not_on_this_scope), [`objectives_require_turret`](#reason-objectives_require_turret), [`positions_outside_travel`](#reason-positions_outside_travel), [`positions_unreachable`](#reason-positions_unreachable), [`step_position_missing`](#reason-step_position_missing), [`validation_failed`](#reason-validation_failed); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`activity_ended`](#reason-activity_ended)
-- 500: [`RunCheckFailedError`](#RunCheckFailedError): [`validation_crashed`](#reason-validation_crashed); [`CameraReadFailedError`](#CameraReadFailedError): [`camera_read_failed`](#reason-camera_read_failed); [`BoardNoReplyError`](#BoardNoReplyError): [`board_no_reply`](#reason-board_no_reply); [`BoardPortFailedError`](#BoardPortFailedError): [`board_port_failed`](#reason-board_port_failed); [`BoardReplyUnreadableError`](#BoardReplyUnreadableError): [`board_reply_unreadable`](#reason-board_reply_unreadable); [`BoardReportedError`](#BoardReportedError): [`board_reported_error`](#reason-board_reported_error); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
-- 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected); [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`not_connected`](#reason-not_connected); [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
-
 <a id="ProtocolSizeAdvisory"></a>
 ## `lumascope.ProtocolSizeAdvisory`
 
@@ -16823,7 +16803,6 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-frames_unstamped"></a>`frames_unstamped` | fault | -- | reported, never an answer | Recording Saved No Frames | -- |
 | <a id="reason-gain_range_inverted"></a>`gain_range_inverted` | refusal | request | REST 422 | Auto-Gain Range Inverted | [`ArgumentRefusedError`](#ArgumentRefusedError) |
 | <a id="reason-graph_incomplete"></a>`graph_incomplete` | refusal | request | REST 422 | Graph Not Set Up | [`PostProcessingRefusedError`](#PostProcessingRefusedError) |
-| <a id="reason-handle_shared"></a>`handle_shared` | refusal | request | REST 422, the server | Handle Shared | -- |
 | <a id="reason-handler_over_budget"></a>`handler_over_budget` | notice | -- | reported, never an answer | Plugin Removed | -- |
 | <a id="reason-handler_raised"></a>`handler_raised` | notice | -- | reported, never an answer | Plugin Removed | -- |
 | <a id="reason-hardware_disconnected"></a>`hardware_disconnected` | fault | -- | reported, never an answer | Run Failed | -- |
@@ -17107,12 +17086,6 @@ Each member's route. The server's own (jobs, handles, events, the live view, fil
 | `GET` | `/api/v1/handles/Protocol/{handle_id}/period_s` | [`Protocol.period_s`](#Protocol.period_s) |
 | `GET` | `/api/v1/handles/Protocol/{handle_id}/step_records` | [`Protocol.step_records`](#Protocol.step_records) |
 | `GET` | `/api/v1/handles/Protocol/{handle_id}/tiling` | [`Protocol.tiling`](#Protocol.tiling) |
-| `POST` | `/api/v1/handles/ProtocolRunner/{handle_id}/start_autofocus` | [`ProtocolRunner.start_autofocus`](#ProtocolRunner.start_autofocus) |
-| `POST` | `/api/v1/handles/ProtocolRunner/{handle_id}/start_autofocus_all_steps` | [`ProtocolRunner.start_autofocus_all_steps`](#ProtocolRunner.start_autofocus_all_steps) |
-| `POST` | `/api/v1/handles/ProtocolRunner/{handle_id}/start_composite` | [`ProtocolRunner.start_composite`](#ProtocolRunner.start_composite) |
-| `POST` | `/api/v1/handles/ProtocolRunner/{handle_id}/start_protocol` | [`ProtocolRunner.start_protocol`](#ProtocolRunner.start_protocol) |
-| `POST` | `/api/v1/handles/ProtocolRunner/{handle_id}/start_single_scan` | [`ProtocolRunner.start_single_scan`](#ProtocolRunner.start_single_scan) |
-| `POST` | `/api/v1/handles/ProtocolRunner/{handle_id}/start_zstack` | [`ProtocolRunner.start_zstack`](#ProtocolRunner.start_zstack) |
 | `GET` | `/api/v1/held_by_other` | [`ScopeSession.held_by_other`](#ScopeSession.held_by_other) |
 | `GET` | `/api/v1/host_reading` | [`ScopeSession.host_reading`](#ScopeSession.host_reading) |
 | `GET` | `/api/v1/labware_id` | [`ScopeSession.labware_id`](#ScopeSession.labware_id) |
@@ -17145,7 +17118,12 @@ Each member's route. The server's own (jobs, handles, events, the live view, fil
 | `POST` | `/api/v1/post_processing/start_build` | [`PostProcessingAPI.start_build`](#PostProcessingAPI.start_build) |
 | `POST` | `/api/v1/post_processing/start_count_cells` | [`PostProcessingAPI.start_count_cells`](#PostProcessingAPI.start_count_cells) |
 | `POST` | `/api/v1/post_processing/start_enhance` | [`PostProcessingAPI.start_enhance`](#PostProcessingAPI.start_enhance) |
-| `POST` | `/api/v1/protocol_runner` | [`ScopeSession.protocol_runner`](#ScopeSession.protocol_runner) |
+| `POST` | `/api/v1/protocol_runner/start_autofocus` | [`ProtocolRunner.start_autofocus`](#ProtocolRunner.start_autofocus) |
+| `POST` | `/api/v1/protocol_runner/start_autofocus_all_steps` | [`ProtocolRunner.start_autofocus_all_steps`](#ProtocolRunner.start_autofocus_all_steps) |
+| `POST` | `/api/v1/protocol_runner/start_composite` | [`ProtocolRunner.start_composite`](#ProtocolRunner.start_composite) |
+| `POST` | `/api/v1/protocol_runner/start_protocol` | [`ProtocolRunner.start_protocol`](#ProtocolRunner.start_protocol) |
+| `POST` | `/api/v1/protocol_runner/start_single_scan` | [`ProtocolRunner.start_single_scan`](#ProtocolRunner.start_single_scan) |
+| `POST` | `/api/v1/protocol_runner/start_zstack` | [`ProtocolRunner.start_zstack`](#ProtocolRunner.start_zstack) |
 | `GET` | `/api/v1/protocol_size_advisory` | [`ScopeSession.protocol_size_advisory`](#ScopeSession.protocol_size_advisory) |
 | `POST` | `/api/v1/rename_step` | [`ScopeSession.rename_step`](#ScopeSession.rename_step) |
 | `POST` | `/api/v1/renew_control` | [`ScopeSession.renew_control`](#ScopeSession.renew_control) |

@@ -354,7 +354,7 @@ def test_a_run_started_past_the_clients_wait_is_stopped_by_the_job_it_answered(
     home_sim_scope(session.scope)
     session.set_channel_settings('BF', acquire='image')
     reached, release = _scans_held_at_their_first_step(session, monkeypatch)
-    runner = session.protocol_runner()
+    runner = session.protocol_runner
     held_start = runner.start_single_scan
     dispatching, dispatch = threading.Event(), threading.Event()
 
@@ -368,11 +368,10 @@ def test_a_run_started_past_the_clients_wait_is_stopped_by_the_job_it_answered(
     monkeypatch.setattr(runner, 'start_single_scan', dispatched_once_released)
     protocol = client.post('/api/v1/create_empty_protocol').json()['handle']
     assert client.post('/api/v1/add_step', json={'protocol': protocol}).status_code == 200
-    handle = client.post('/api/v1/protocol_runner').json()['handle']
     try:
         poster, answers = _posted(
             client,
-            f'/api/v1/handles/ProtocolRunner/{handle}/start_single_scan',
+            '/api/v1/protocol_runner/start_single_scan',
             json={'protocol': protocol, 'enable_image_saving': False},
             headers={'Prefer': 'wait=0'},
         )
@@ -401,11 +400,10 @@ def test_a_start_is_answered_on_return_whatever_the_clients_wait(client, session
     reached, release = _scans_held_at_their_first_step(session, monkeypatch)
     protocol = client.post('/api/v1/create_empty_protocol').json()['handle']
     assert client.post('/api/v1/add_step', json={'protocol': protocol}).status_code == 200
-    handle = client.post('/api/v1/protocol_runner').json()['handle']
     try:
         poster, answers = _posted(
             client,
-            f'/api/v1/handles/ProtocolRunner/{handle}/start_single_scan',
+            '/api/v1/protocol_runner/start_single_scan',
             json={'protocol': protocol, 'enable_image_saving': False},
             headers={'Prefer': 'wait=60'},
         )
@@ -449,9 +447,8 @@ def test_a_stop_after_the_run_ended_answers_the_job_with_its_result_kept(client,
     session.set_channel_settings('BF', acquire='image')
     protocol = client.post('/api/v1/create_empty_protocol').json()['handle']
     assert client.post('/api/v1/add_step', json={'protocol': protocol}).status_code == 200
-    runner = client.post('/api/v1/protocol_runner').json()['handle']
     job = client.post(
-        f'/api/v1/handles/ProtocolRunner/{runner}/start_single_scan',
+        '/api/v1/protocol_runner/start_single_scan',
         json={'protocol': protocol, 'enable_image_saving': False},
     ).json()
     location = f'/api/v1/jobs/{job["id"]}'
@@ -472,10 +469,9 @@ def test_a_running_job_is_not_forgotten(client, session, monkeypatch):
     reached, release = _scans_held_at_their_first_step(session, monkeypatch)
     protocol = client.post('/api/v1/create_empty_protocol').json()['handle']
     assert client.post('/api/v1/add_step', json={'protocol': protocol}).status_code == 200
-    runner = client.post('/api/v1/protocol_runner').json()['handle']
     try:
         job = client.post(
-            f'/api/v1/handles/ProtocolRunner/{runner}/start_single_scan',
+            '/api/v1/protocol_runner/start_single_scan',
             json={'protocol': protocol, 'enable_image_saving': False},
         ).json()
         assert reached.wait(30)
@@ -499,7 +495,7 @@ def _scans_held_at_their_first_step(session, monkeypatch):
     UI dispatcher, as the server is, so the run waits in it.
     """
     reached, release = threading.Event(), threading.Event()
-    runner = session.protocol_runner()
+    runner = session.protocol_runner
     real = runner.start_single_scan
 
     def held(*args, events, **kwargs):
@@ -520,10 +516,9 @@ def test_a_run_job_stopped_while_it_runs_ends_aborted(client, session, monkeypat
     reached, release = _scans_held_at_their_first_step(session, monkeypatch)
     protocol = client.post('/api/v1/create_empty_protocol').json()['handle']
     assert client.post('/api/v1/add_step', json={'protocol': protocol}).status_code == 200
-    runner = client.post('/api/v1/protocol_runner').json()['handle']
     try:
         job = client.post(
-            f'/api/v1/handles/ProtocolRunner/{runner}/start_single_scan',
+            '/api/v1/protocol_runner/start_single_scan',
             json={'protocol': protocol, 'enable_image_saving': False},
         ).json()
         assert reached.wait(30)
@@ -556,8 +551,7 @@ def test_a_runs_job_names_its_files_job_which_ends_once_they_are_written(client,
     protocol = client.post('/api/v1/create_empty_protocol').json()['handle']
     for _ in range(2):
         assert client.post('/api/v1/add_step', json={'protocol': protocol}).status_code == 200
-    runner = client.post('/api/v1/protocol_runner').json()['handle']
-    start = f'/api/v1/handles/ProtocolRunner/{runner}/start_single_scan'
+    start = '/api/v1/protocol_runner/start_single_scan'
 
     run = client.post(start, json={'protocol': protocol}).json()
     ended = client.get(f'/api/v1/jobs/{run["id"]}', headers={'Prefer': 'wait=30'}).json()
@@ -591,10 +585,9 @@ def test_a_job_is_passed_as_an_argument_by_its_id(client, session, monkeypatch):
     reached, release = _scans_held_at_their_first_step(session, monkeypatch)
     protocol = client.post('/api/v1/create_empty_protocol').json()['handle']
     assert client.post('/api/v1/add_step', json={'protocol': protocol}).status_code == 200
-    runner = client.post('/api/v1/protocol_runner').json()['handle']
     try:
         run = client.post(
-            f'/api/v1/handles/ProtocolRunner/{runner}/start_single_scan',
+            '/api/v1/protocol_runner/start_single_scan',
             json={'protocol': protocol, 'enable_image_saving': False},
         ).json()
         assert reached.wait(30)

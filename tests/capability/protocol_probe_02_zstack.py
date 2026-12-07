@@ -24,7 +24,7 @@ try:
     from _lumascope.modules.sequenced_capture_runner import SequencedCaptureRunMode
     from _lumascope.modules.zstack_config import ZStackConfig
 
-    runner = session.protocol_runner()
+    runner = session.protocol_runner
     settings = session.settings_snapshot
     engine = session._sequenced_capture_runner
 

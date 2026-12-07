@@ -55,7 +55,7 @@ def test_a_scope_on_the_5_0_firmware_starts_up_homes_and_runs_a_z_stack(tmp_path
         scope.motion.move_z(5000.0)
         scope.motion.home()
         scope.motion.move_z(5000.0)
-        outcome = session.protocol_runner().start_zstack('BF').result(timeout=COMPLETION_TIMEOUT)
+        outcome = session.protocol_runner.start_zstack('BF').result(timeout=COMPLETION_TIMEOUT)
 
         assert outcome.status == 'completed', outcome
         assert scope.motion.get_current_position('Z') == pytest.approx(5000.0, abs=1.0)

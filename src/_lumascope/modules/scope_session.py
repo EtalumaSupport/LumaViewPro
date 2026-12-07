@@ -239,9 +239,9 @@ def _channel_value(block: dict, key: str) -> tuple[bool, object]:
     return True, value
 
 
-# ProtocolRunner is referenced only in a return annotation; it is
-# imported function-locally to avoid a circular import. Declare it here
-# for the annotation without a runtime import.
+# ProtocolRunner is referenced only in the field's annotation; it is
+# imported where the session builds it, to avoid a circular import. Declare
+# it here for the annotation without a runtime import.
 if TYPE_CHECKING:
     from _lumascope.modules.lumascope_api import Lumascope
     from _lumascope.modules.lumascope_api.bring_up import BringUpRecord, SettingsSetAside
@@ -780,7 +780,7 @@ def _read_only(value):
     return value
 
 
-@api_fields('manual_capture', 'manual_recording', 'post_processing', 'scope')
+@api_fields('manual_capture', 'manual_recording', 'post_processing', 'protocol_runner', 'scope')
 @host_wiring(
     'io_executor',
     'motion_executor',
@@ -811,6 +811,8 @@ class ScopeSession:
         post_processing: The post-processing builds: stitch, z-project,
             composite, video, enhance, cell count and graph
             (``PostProcessingAPI``).
+        protocol_runner: The run starter: a scan, a protocol, a composite,
+            an autofocus or a z-stack (``ProtocolRunner``).
         scope: The microscope this session drives (``Lumascope``).
     """
 
@@ -818,6 +820,7 @@ class ScopeSession:
     manual_capture: ManualCaptureController
     manual_recording: ManualRecordingController
     post_processing: 'PostProcessingAPI'
+    protocol_runner: 'ProtocolRunner'
     scope: 'Lumascope'
 
     def __init__(
@@ -1074,7 +1077,11 @@ class ScopeSession:
             set_channel_settings=self.set_channel_settings,
             on_run_committed=self._run_committed,
         )
-        self._protocol_runner = None
+        from _lumascope.modules.protocol_runner import ProtocolRunner
+
+        # The session's run starter, its one engine's: its members start a
+        # scan, a protocol, a composite, an autofocus or a z-stack.
+        self.protocol_runner = ProtocolRunner(session=self, engine=self._sequenced_capture_runner)
         # The computer is kept awake while the session is open, in every host
         # (the GUI, REST, a script), since a sleep drops the scope's USB
         # devices whatever the session is doing. Last, so a constructor that
@@ -7450,33 +7457,6 @@ class ScopeSession:
     # protocol runner, run-state queries, the settings-composition
     # getters above, and the members that apply a setting and store it
     # (a setting has one store, and it is the Session's).
-
-    # ------------------------------------------------------------------
-    # Protocol runner
-    # ------------------------------------------------------------------
-
-    @api
-    def protocol_runner(self) -> 'ProtocolRunner':
-        """The session's run starter: its members start a scan, a protocol, a composite, an autofocus or a z-stack.
-
-        ``start_single_scan``, ``start_protocol``, ``start_composite``,
-        ``start_autofocus``, ``start_autofocus_all_steps`` and
-        ``start_zstack``. Every call answers the same runner. Over REST it
-        answers a handle (``{"handle": ..., "type": "ProtocolRunner"}``),
-        whose members are its routes, such as
-        ``/api/v1/handles/ProtocolRunner/{handle_id}/start_protocol``; a POST
-        because it hands out a handle.
-
-        Raises:
-            Nothing.
-        """
-        from _lumascope.modules.protocol_runner import ProtocolRunner
-
-        if self._protocol_runner is None:
-            self._protocol_runner = ProtocolRunner(
-                session=self, engine=self._sequenced_capture_runner
-            )
-        return self._protocol_runner
 
     # ------------------------------------------------------------------
     # Lifecycle

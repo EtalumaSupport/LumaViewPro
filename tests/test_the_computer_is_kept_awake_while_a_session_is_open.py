@@ -88,7 +88,7 @@ def test_a_run_a_recording_and_a_control_session_end_without_releasing_it(sessio
     session.select_labware('6 well microplate')
     protocol = session.new_protocol(duration_s=0, period_s=0)
 
-    run = session.protocol_runner().start_single_scan(protocol, parent_dir=str(tmp_path / 'runs'))
+    run = session.protocol_runner.start_single_scan(protocol, parent_dir=str(tmp_path / 'runs'))
     assert run.result(timeout=SETTLE_S).status == 'completed'
     # The run's files are written after it ends; a control session is
     # refused until they are.

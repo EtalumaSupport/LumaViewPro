@@ -435,7 +435,7 @@ class TestEveryDoorRefusesAsOneClass:
         could correct would get past; the holder's own wrong channel is still
         refused for the channel.
         """
-        runner = sim_session.protocol_runner()
+        runner = sim_session.protocol_runner
         answered = {}
         for label, start in {
             'start_zstack': lambda: runner.start_zstack('NoSuchChannel'),
@@ -462,7 +462,7 @@ class TestEveryDoorRefusesAsOneClass:
         session is still what stands in the caller's way, and it is told first.
         """
         with pytest.raises(ControlSessionRefusedError) as refused:
-            sim_session.protocol_runner().start_composite()
+            sim_session.protocol_runner.start_composite()
         assert refused.value.reason == 'control_session_held'
 
 
@@ -1192,7 +1192,6 @@ class TestTheRestDoor:
         reached, release = _scans_held_at_their_first_step(sim_session, monkeypatch)
         protocol = client.post('/api/v1/create_empty_protocol').json()['handle']
         assert client.post('/api/v1/add_step', json={'protocol': protocol}).status_code == 200
-        runner = client.post('/api/v1/protocol_runner').json()['handle']
         holder = {
             'Control-Session': client.post(
                 '/api/v1/take_control', json={'name': 'plate reader'}
@@ -1200,7 +1199,7 @@ class TestTheRestDoor:
         }
         try:
             started = client.post(
-                f'/api/v1/handles/ProtocolRunner/{runner}/start_single_scan',
+                '/api/v1/protocol_runner/start_single_scan',
                 json={'protocol': protocol, 'enable_image_saving': False},
                 headers=holder,
             )

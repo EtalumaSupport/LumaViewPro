@@ -46,7 +46,7 @@ try:
     s.scope.motion.home('ALL')
     time.sleep(2)
     s.scope.imaging.enable_streaming()
-    runner = s.protocol_runner()
+    runner = s.protocol_runner
     refused = False
     try:
         run = runner.start_composite(parent_dir=pathlib.Path(live) / 'C')

@@ -105,7 +105,7 @@ def test_an_entry_that_quotes_no_reason_is_described_with_every_reason_of_its_cl
 
 def test_a_run_start_is_described_with_what_a_run_can_be_refused_for(described):
     """Not every reason of the class: a third of them belong to building or editing a protocol."""
-    refusals = _refusals(described, '/api/v1/handles/ProtocolRunner/{handle_id}/start_single_scan')
+    refusals = _refusals(described, '/api/v1/protocol_runner/start_single_scan')
 
     said = {r for classes in refusals.values() for r in classes.get('ProtocolRunRefusedError', [])}
     assert said == set(RUN_REFUSAL_REASONS)
