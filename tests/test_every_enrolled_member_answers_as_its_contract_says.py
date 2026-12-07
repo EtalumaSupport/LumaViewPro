@@ -444,7 +444,7 @@ def _valid_rows() -> list[Valid]:
             'CameraAPI.frame_at_binning',
             lambda s: s.session.scope.camera.frame_at_binning(2),
             lambda s, frame: None if frame.width > 0 and frame.height > 0 else f'{frame}',
-            ('/api/v1/scope/camera/frame_at_binning', lambda s: {'size': 2}),
+            ('/api/v1/scope/camera/frame_at_binning', lambda s: {'binning': 2}),
         ),
         Valid(
             'save_protocol, then load_protocol',
@@ -635,7 +635,7 @@ def _bad_rows() -> list[Bad]:
             lambda s: s.session.scope.camera.frame_at_binning(0),
             CameraSettingUnsupportedError,
             'binning_unsupported',
-            ('/api/v1/scope/camera/frame_at_binning', lambda s: {'size': 0}),
+            ('/api/v1/scope/camera/frame_at_binning', lambda s: {'binning': 0}),
         ),
         Bad(
             'save_protocol into a folder',
@@ -1020,7 +1020,7 @@ def _fault_rows() -> list[Fault]:
             lambda s: s.session.scope.camera.frame_at_binning(2),
             HardwareCommandRefusedError,
             'not_connected',
-            ('/api/v1/scope/camera/frame_at_binning', lambda s: {'size': 2}),
+            ('/api/v1/scope/camera/frame_at_binning', lambda s: {'binning': 2}),
         ),
         Fault(
             'wait_until_finished_moving on a held move',

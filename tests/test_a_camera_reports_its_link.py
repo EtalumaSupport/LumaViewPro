@@ -27,7 +27,7 @@ def test_the_simulated_camera_is_on_usb3_and_reports_nothing_more(sim_scope):
         link_speed=None,
         link_speed_unit=None,
         packet_size_bytes=None,
-        inter_packet_delay=None,
+        inter_packet_delay_ticks=None,
     )
 
 
@@ -46,7 +46,7 @@ def test_the_fx2_is_usb2_at_the_speed_it_negotiated(fx2_session):
         link_speed=480.0,
         link_speed_unit='Mbps',
         packet_size_bytes=None,
-        inter_packet_delay=None,
+        inter_packet_delay_ticks=None,
     )
 
 
@@ -121,7 +121,7 @@ def test_pylon_usb3_reports_its_link_speed_in_the_unit_it_declares():
         'link_speed': 5_000_000_000,
         'link_speed_unit': 'bps',
         'packet_size_bytes': None,
-        'inter_packet_delay': None,
+        'inter_packet_delay_ticks': None,
     }
 
 
@@ -144,7 +144,7 @@ def test_pylon_gige_reports_its_stream_packet_settings():
         'link_speed': 125_000_000,
         'link_speed_unit': 'Bps',
         'packet_size_bytes': 9000,
-        'inter_packet_delay': 1000,
+        'inter_packet_delay_ticks': 1000,
     }
 
 
@@ -180,7 +180,7 @@ def test_ids_usb3_reports_its_transport_and_link_speed():
         'link_speed': 400_000_000,
         'link_speed_unit': 'Bps',
         'packet_size_bytes': None,
-        'inter_packet_delay': None,
+        'inter_packet_delay_ticks': None,
     }
 
 

@@ -148,7 +148,7 @@ is a session route (`POST /api/v1/show_channel`) and the hardware is under
   repeated, and a record one key per field, `<parameter>.<field>`.
 - **A setting is `PUT` on its read's URL**, with the setter's arguments as a
   JSON object; the answer is the read after the write, the value the scope took
-  (`PUT /api/v1/scope/camera/binning` with `{"size": 2}` answers `2`). A
+  (`PUT /api/v1/scope/camera/binning` with `{"binning": 2}` answers `2`). A
   setting with no member of its own is written by its path
   (`PUT /api/v1/setting` with `{"path": "video.max_fps", "value": 30}` answers
   `30`, as `GET /api/v1/setting?path=video.max_fps` then does). A

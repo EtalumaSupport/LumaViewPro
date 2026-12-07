@@ -245,7 +245,7 @@ def test_a_read_method_is_a_get_its_arguments_converted_from_the_query(client, s
     assert limits.json() == session.scope.motion.axis_limits('Z').to_dict()
     assert client.post('/api/v1/scope/motion/axis_limits', json={'axis': 'Z'}).status_code == 405
 
-    frame = client.get('/api/v1/scope/camera/frame_at_binning', params={'size': '2'})
+    frame = client.get('/api/v1/scope/camera/frame_at_binning', params={'binning': '2'})
     assert frame.status_code == 200, frame.text
     assert frame.json() == session.scope.camera.frame_at_binning(2).to_dict()
     sources = client.get(
@@ -264,14 +264,14 @@ def test_a_read_method_is_a_get_its_arguments_converted_from_the_query(client, s
 
     for params, key in (
         ({'axis': 'Z', 'bogus': '1'}, 'query/bogus'),
-        ({'size': 'two'}, 'query/size'),
+        ({'binning': 'two'}, 'query/binning'),
         ({**offset, 'stage_offset.y_um': None}, 'query/stage_offset.y_um'),
     ):
         path = (
             '/api/v1/scope/runtime_state/plate_to_stage'
             if 'x_mm' in params
             else '/api/v1/scope/camera/frame_at_binning'
-            if 'size' in params
+            if 'binning' in params
             else '/api/v1/scope/motion/axis_limits'
         )
         refused = client.get(path, params={k: v for k, v in params.items() if v is not None})

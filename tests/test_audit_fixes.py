@@ -1090,7 +1090,7 @@ class TestSetBinningSizeAnswersByRaising:
         assert_def(
             'src/_lumascope/modules/lumascope_api/camera.py',
             'set_binning',
-            params=['self', 'size'],
+            params=['self', 'binning'],
             returns='FrameSize',
             msg=(
                 'CameraAPI.set_binning must declare `-> FrameSize`, the frame '
@@ -1130,7 +1130,7 @@ class TestSetBinningSizeAnswersByRaising:
         source = pathlib.Path('src/_lumascope/modules/lumascope_api/camera.py').read_text(
             encoding='utf-8'
         )
-        idx = source.find('def set_binning(self, size: int) -> FrameSize:')
+        idx = source.find('def set_binning(self, binning: int) -> FrameSize:')
         assert idx != -1, 'set_binning is not declared where this reads it'
         next_def = source.find('\n    def ', idx + 1)
         body = source[idx:next_def] if next_def != -1 else source[idx : idx + 2000]

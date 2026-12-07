@@ -5789,7 +5789,7 @@ stored settings (`ScopeSession.set_channel_settings`).
 | [`binning`](#CameraAPI.binning) | The binning factor the camera last reported or took; None when unknown. |
 | [`black_level`](#CameraAPI.black_level) | The black level the camera last reported or took (see `read_black_level`); None when unknown or the camera reports none. |
 | [`exposure_ms`](#CameraAPI.exposure_ms) | The exposure in ms the camera last reported or took; None when unknown. |
-| [`frame_at_binning`](#CameraAPI.frame_at_binning) | The frame `set_binning(size)` will ask the camera for; nothing is applied. |
+| [`frame_at_binning`](#CameraAPI.frame_at_binning) | The frame `set_binning(binning)` will ask the camera for; nothing is applied. |
 | [`frame_size`](#CameraAPI.frame_size) | The size of the frames the camera delivers, as it last reported or took it, in pixels after binning; None when unknown. |
 | [`gain_db`](#CameraAPI.gain_db) | The gain in dB the camera last reported or took; None when unknown. |
 | [`high_conversion_gain`](#CameraAPI.high_conversion_gain) | Whether the camera's high conversion gain is on, as the camera last took it; None when unknown, as after a value the camera refused. No driver reads it back. A camera without the mode is at its standard conversion gain: False. |
@@ -5808,7 +5808,7 @@ stored settings (`ScopeSession.set_channel_settings`).
 | [`read_pixel_format`](#CameraAPI.read_pixel_format) | Read the camera's pixel format from the camera (e.g. `'Mono12'`). |
 | [`set_auto_exposure`](#CameraAPI.set_auto_exposure) | Put the camera's auto-exposure in `mode`, and wait for it. |
 | [`set_auto_gain`](#CameraAPI.set_auto_gain) | Put the camera's auto-gain in `mode`, and wait for it. |
-| [`set_binning`](#CameraAPI.set_binning) | Bin the camera by `size`, keep the framed region, and save both. |
+| [`set_binning`](#CameraAPI.set_binning) | Bin the camera by `binning`, keep the framed region, and save both. |
 | [`set_black_level`](#CameraAPI.set_black_level) | Set the camera's black level, wait for it, and answer with the value in effect. |
 | [`set_exposure_ms`](#CameraAPI.set_exposure_ms) | Set the camera exposure time, wait for it, and answer with the exposure in effect. |
 | [`set_frame_size`](#CameraAPI.set_frame_size) | Frame the camera at `width` x `height` at the binning it holds, and save it. |
@@ -5977,13 +5977,13 @@ reads the camera's.
 ### `CameraAPI.frame_at_binning`
 
 ```python
-def frame_at_binning(self, size: int) -> FrameSize
+def frame_at_binning(self, binning: int) -> FrameSize
 ```
 
 Marks: reads (changes nothing).  
 Route: `GET /api/v1/scope/camera/frame_at_binning`.
 
-The frame `set_binning(size)` will ask the camera for; nothing is applied.
+The frame `set_binning(binning)` will ask the camera for; nothing is applied.
 
 The same arithmetic the apply uses, answered from the saved region
 and the camera's limits, so a display can show the new frame beside
@@ -5993,16 +5993,16 @@ saved frame after the apply is the truth.
 
 **Args**
 
-- `size`: The binning factor, one the camera offers.
+- `binning`: The binning factor, one the camera offers.
 
 **Returns**
 
-FrameSize: The displayed frame, in pixels, at `size`.
+FrameSize: The displayed frame, in pixels, at `binning`.
 
 **Raises**
 
 - `HardwareCommandRefusedError`: `'not_connected'`, naming the camera, with none connected.
-- `CameraSettingUnsupportedError`: `'binning_unsupported'`, this camera does not offer `size`, as `set_binning` refuses it.
+- `CameraSettingUnsupportedError`: `'binning_unsupported'`, this camera does not offer `binning`, as `set_binning` refuses it.
 
 **Outcomes by REST status**
 
@@ -6488,13 +6488,13 @@ that channel uses, is `ScopeSession.set_channel_settings`' `auto_gain`.
 ### `CameraAPI.set_binning`
 
 ```python
-def set_binning(self, size: int) -> FrameSize
+def set_binning(self, binning: int) -> FrameSize
 ```
 
 Marks: sets [`binning`](#CameraAPI.binning); enters: `lane_call`, `guarded_write`.  
 Route: `PUT /api/v1/scope/camera/binning`; it answers [`binning`](#CameraAPI.binning) as read after the write, not what this member returns.
 
-Bin the camera by `size`, keep the framed region, and save both.
+Bin the camera by `binning`, keep the framed region, and save both.
 
 The one writer of the binning for every host. The framed region is
 saved unbinned (`frame.native_width` / `frame.native_height`), so
@@ -6507,7 +6507,7 @@ out against a binning the camera has not reached.
 
 **Args**
 
-- `size`: The binning factor, one the camera offers (`ScopeCapabilities.camera_binning_sizes`).
+- `binning`: The binning factor, one the camera offers (`ScopeCapabilities.camera_binning_sizes`).
 
 **Returns**
 
@@ -6516,7 +6516,7 @@ The frame the camera delivers.
 **Raises**
 
 - `HardwareCommandRefusedError`: `'exclusive_activity_running'`, a run, a diagnostic, a home or a recording holds the scope (a recording's frames and their pixel size follow the binning it started with). `'not_connected'`, naming the camera, with none connected or one removed during the write. Nothing is saved.
-- `CameraSettingUnsupportedError`: `'binning_unsupported'`, this camera does not offer `size`. Nothing reaches the camera.
+- `CameraSettingUnsupportedError`: `'binning_unsupported'`, this camera does not offer `binning`. Nothing reaches the camera.
 - `CameraSettingRejected`: The camera did not take the binning (nothing is saved) or the frame after it (the binning is saved, with the frame the camera reports holding at it, and no frame when it has never reported one): `'camera_rejected'`, it refused the write or its driver raised from it (chained); `'camera_no_answer'`, it answered neither of two tries, so whether it took the write is not known; `'camera_read_failed'`, a read the write needs failed, so that write was not sent.
 
 **Outcomes by REST status**
@@ -10352,7 +10352,7 @@ camera does not report it.
 
 **Fields**
 
-- <a id="CameraLink.inter_packet_delay"></a>`inter_packet_delay`: `int | None` -- GigE's inter-packet delay, in the camera's ticks.
+- <a id="CameraLink.inter_packet_delay_ticks"></a>`inter_packet_delay_ticks`: `int | None` -- GigE's inter-packet delay, in the camera's ticks.
 - <a id="CameraLink.link_speed"></a>`link_speed`: `float | None` -- The negotiated speed, in `link_speed_unit`, never converted: GenICam's DeviceLinkSpeed has a unit that varies by Basler model, and libusb reports the FX2's in Mbps. A speed whose camera declares no unit is None with its unit, a number no caller could read.
 - <a id="CameraLink.link_speed_unit"></a>`link_speed_unit`: `str | None` -- The unit the camera declares for `link_speed`.
 - <a id="CameraLink.packet_size_bytes"></a>`packet_size_bytes`: `int | None` -- GigE's stream packet size.

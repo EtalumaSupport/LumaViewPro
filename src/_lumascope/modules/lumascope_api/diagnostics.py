@@ -272,7 +272,9 @@ class UsbBusCensus:
     unreadable: str | None
 
 
-@api_fields('transport', 'link_speed', 'link_speed_unit', 'packet_size_bytes', 'inter_packet_delay')
+@api_fields(
+    'transport', 'link_speed', 'link_speed_unit', 'packet_size_bytes', 'inter_packet_delay_ticks'
+)
 @dataclass(frozen=True)
 class CameraLink:
     """The camera's link to the host, read live; each field None where the
@@ -288,14 +290,14 @@ class CameraLink:
             could read.
         link_speed_unit: The unit the camera declares for ``link_speed``.
         packet_size_bytes: GigE's stream packet size.
-        inter_packet_delay: GigE's inter-packet delay, in the camera's ticks.
+        inter_packet_delay_ticks: GigE's inter-packet delay, in the camera's ticks.
     """
 
     transport: str | None
     link_speed: float | None
     link_speed_unit: str | None
     packet_size_bytes: int | None
-    inter_packet_delay: int | None
+    inter_packet_delay_ticks: int | None
 
 
 class MotorCommandSet(enum.StrEnum):

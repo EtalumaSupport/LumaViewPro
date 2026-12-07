@@ -2587,7 +2587,7 @@ class PylonCamera(Camera):
                 transport=self.active.GetDeviceInfo().GetDeviceClass(),
                 link_speed=speed,
                 packet_size_bytes=_read('GevSCPSPacketSize'),
-                inter_packet_delay=_read('GevSCPD'),
+                inter_packet_delay_ticks=_read('GevSCPD'),
             )
         except Exception as e:
             raise CameraReadFailedError(f'Link info read failed: {type(e).__name__}: {e}') from e

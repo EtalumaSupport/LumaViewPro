@@ -329,6 +329,15 @@ RENAMED = [
         'setting',
         {'path': 'jpg_quality', 'value': 80},
     ),
+    # A binning factor is named binning, not size, which reads as pixels.
+    ('PUT', 'scope/camera/binning', {'size': 2}, 'scope/camera/binning', {'binning': 2}),
+    (
+        'GET',
+        'scope/camera/frame_at_binning',
+        {'size': 2},
+        'scope/camera/frame_at_binning',
+        {'binning': 2},
+    ),
     # The protocol runner is a field at fixed routes: no call hands out its
     # handle. Last, since its scan holds the scope while it runs.
     (
@@ -366,6 +375,13 @@ RENAMED_KEYS = [
     (*CELL_FILTERS, 'intensity_min_pct', 'min_intensity_pct'),
     (*CELL_FILTERS, 'intensity_mean_pct', 'mean_intensity_pct'),
     (*CELL_FILTERS, 'intensity_max_pct', 'max_intensity_pct'),
+    (
+        'scope/diagnostics/read_camera_link',
+        {},
+        (),
+        'inter_packet_delay',
+        'inter_packet_delay_ticks',
+    ),
 ]
 
 # (old reason, new reason, the class that carries it): one string per fact.
