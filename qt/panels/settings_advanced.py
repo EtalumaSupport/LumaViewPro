@@ -9,7 +9,7 @@ answered it has none, acceleration and the stage rows with no XY stage,
 stimulation with no firmware stimulation.
 
 Each row shows what is stored, read again at each redraw, and a change
-goes to its writer: ``update_settings`` for a plain setting, the camera's
+goes to its writer: ``set_setting`` for a plain setting, the camera's
 members for the low-noise modes, the session's for the model and the
 acceleration limit. Slider travel is the store's range, for display; the
 store or the member judges what is written and the redraw shows what it
@@ -372,7 +372,7 @@ class AdvancedSettingsDialog(QDialog):
 
     def _write(self, path: str, value: object, record: str) -> None:
         session = self.session
-        gui_request.run_reported(lambda: session.update_settings(path, value), self.redraw, record)
+        gui_request.run_reported(lambda: session.set_setting(path, value), self.redraw, record)
 
     # ---- drawing ----
 

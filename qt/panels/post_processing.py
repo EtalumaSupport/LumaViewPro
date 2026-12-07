@@ -28,7 +28,7 @@ and a cancel starts nothing.
 The panel holds only what a person has entered and not yet sent: the
 projection method, the playback rate, the overlay switch. The
 Quick Enhance switches are settings, read from the session at each redraw
-and written through ``update_settings``.
+and written through ``set_setting``.
 """
 
 from __future__ import annotations
@@ -452,7 +452,7 @@ class PostProcessingPanel(Panel):
         gui_logger.toggle(f'QUICK_ENHANCE_{step.upper()}', enabled)
         path = f'quick_enhance.{step}'
         gui_request.run_reported(
-            lambda: self.session.update_settings(path, enabled),
+            lambda: self.session.set_setting(path, enabled),
             self.redraw,
             f'QUICK_ENHANCE_{step.upper()}',
         )

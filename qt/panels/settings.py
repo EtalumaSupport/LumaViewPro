@@ -8,7 +8,7 @@ foot, beside the support report and the logs zip
 (``qt.panels.settings_support``), as Kivy's.
 
 Every row shows what the API holds, read again at each redraw; a change
-goes to the API's writer for it (``update_settings``, or the setting's own
+goes to the API's writer for it (``set_setting``, or the setting's own
 member: the camera's image mode, binning and frame, the session's scale
 bar) and is shown once the writer has answered. The objective has no row
 here, as in Kivy: it is the window's one question's
@@ -376,7 +376,7 @@ class MicroscopeSettingsPanel(Panel):
         gui_logger.slider('JPG_QUALITY', quality)
         session = self.session
         gui_request.run_reported(
-            lambda: session.update_settings('jpg_quality', quality), self.redraw, 'JPG_QUALITY'
+            lambda: session.set_setting('jpg_quality', quality), self.redraw, 'JPG_QUALITY'
         )
 
     def _scale_bar_clicked(self, checked: bool) -> None:

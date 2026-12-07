@@ -4,7 +4,7 @@
 The stored ``zstack`` settings are the one z-stack every caller uses: the
 protocol's Apply Z-Stacking, New and Add with Enable Z-Stack, and the
 Acquire button's run. The two boxes write them through
-``ScopeSession.update_settings`` and show what the store holds: an entry
+``ScopeSession.set_setting`` and show what the store holds: an entry
 that is no number, or a value the store did not take (a negative step or
 range is its refusal, reported at the boundary), puts the box back, recorded
 under ``<NAME>_APPLIED``, as Kivy's ``set_steps``. A stack whose extent is
@@ -120,7 +120,7 @@ class ZStack(QWidget):
         except ValueError:
             value = None
         if value is not None:
-            gui_request.run_reported(lambda: self.session.update_settings(path, value), None, name)
+            gui_request.run_reported(lambda: self.session.set_setting(path, value), None, name)
         stored = self.session.setting(path)
         if value is None or stored != value:
             # Not a number, or not what the store took: the box shows the store.
@@ -135,7 +135,7 @@ class ZStack(QWidget):
         if value == self.session.setting('zstack.position'):
             return
         gui_request.run_reported(
-            lambda: self.session.update_settings('zstack.position', value),
+            lambda: self.session.set_setting('zstack.position', value),
             self.redraw,
             'ZSTACK_REFERENCE_POSITION',
         )

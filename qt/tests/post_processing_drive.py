@@ -150,9 +150,9 @@ def main() -> None:
         question = session.objective_question
         if question is not None:
             session.confirm_objective(question.proposed, slot=question.turret_slot)
-        session.update_settings('zstack.range', 20.0)
-        session.update_settings('zstack.step_size', 5.0)
-        session.update_settings('zstack.position', 'center')
+        session.set_setting('zstack.range', 20.0)
+        session.set_setting('zstack.step_size', 5.0)
+        session.set_setting('zstack.position', 'center')
         session.set_channel_settings('BF', illumination_ma=5)
         stacking = session.protocol_runner().start_zstack('BF', sequence_name='qt_pp_stack')
         stacking.result(timeout=120)

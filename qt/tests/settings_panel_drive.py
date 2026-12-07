@@ -66,7 +66,7 @@ def main() -> None:
         window.show()
         _pump(app, 1.5)
         # JPG shows the quality row; a full-depth mode with JPG shows its hint.
-        session.update_settings('image_output_format.live', 'JPG')
+        session.set_setting('image_output_format.live', 'JPG')
         from _lumascope.modules.image_mode import ImageMode
 
         session.scope.camera.set_image_mode(ImageMode.SCIENTIFIC)

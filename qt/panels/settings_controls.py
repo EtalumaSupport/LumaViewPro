@@ -5,7 +5,7 @@ A row names a setting's dotted path, the record a person's change writes
 (``gui_logger``), and for a picker the values it offers and how a value is
 labelled. ``SettingRows`` makes each row's widget, shows the stored value
 on it at each redraw, and hands a person's change to
-``ScopeSession.update_settings`` through ``gui_request.run_reported``, on the
+``ScopeSession.set_setting`` through ``gui_request.run_reported``, on the
 UI thread as Kivy's: the store judges the value, a refusal is reported as the
 person's answer, and the redraw
 shows what is stored. A widget never keeps a value of its own.
@@ -268,5 +268,5 @@ class SettingRows:
     def _write(self, row: SettingRow, value: object) -> None:
         session = self._session
         gui_request.run_reported(
-            lambda: session.update_settings(row.path, value), self._redraw, row.record
+            lambda: session.set_setting(row.path, value), self._redraw, row.record
         )

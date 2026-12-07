@@ -529,7 +529,7 @@ def main() -> None:
             steps_at.append(tuple(editor.protocol.step_row(len(steps_at))[['X', 'Y']]))
         go_to_well(3, 2)
         markers_off = [marker_at(*at) for at in steps_at]
-        session.update_settings('show_step_locations', True)
+        session.set_setting('show_step_locations', True)
         panel.redraw()
         settle()
         markers_on = [marker_at(*at) for at in steps_at]
