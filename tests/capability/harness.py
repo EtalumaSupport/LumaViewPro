@@ -307,7 +307,7 @@ def make_session(name='probe', *, home=False, settings_file=None, **overrides):
     `settings_file` is the file the session saves its settings to (None
     saves nothing), as `ScopeSession.create` takes it.
 
-    `home` runs `ScopeSession.run_application_session()`, the one bring-up
+    `home` runs `ScopeSession.run_startup_motion()`, the one bring-up
     seam, and waits for the queued home to drain. Without it every protocol
     move is refused with `AxisStateUnknownError` and the run dies at
     `consecutive_scan_failures`, so a protocol probe MUST ask for it.
@@ -324,7 +324,7 @@ def make_session(name='probe', *, home=False, settings_file=None, **overrides):
         settings_file=settings_file,
     )
     if home:
-        session.run_application_session()
+        session.run_startup_motion()
         deadline = time.monotonic() + 60
         while time.monotonic() < deadline and session.scope.motion.axes_without_position.keys() - {
             'T'
@@ -414,7 +414,7 @@ def hardware_session(objective=None, needs=()):
     `current.json`, read from the root the app reads: a root without one is
     refused, because the shipped template would configure a scope that is not
     the one on the desk. Bring-up is the one host bring-up,
-    `run_application_session`, which returns once the stage has homed; a
+    `run_startup_motion`, which returns once the stage has homed; a
     scope with no motor board comes straight up. The harness never tells the
     scope what is in the light path. Nothing here saves settings, and the
     file is checked unchanged at the end.
@@ -445,7 +445,7 @@ def hardware_session(objective=None, needs=()):
 
     session = ScopeSession.create(ScopeSession.load_user_settings(str(root)), source_path=str(root))
     try:
-        session.run_application_session()
+        session.run_startup_motion()
         scope = session.scope
         IDENTITY.update(
             model=scope.channel_identity.model,

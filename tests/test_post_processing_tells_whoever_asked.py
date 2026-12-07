@@ -30,6 +30,7 @@ from _lumascope.modules.exceptions import (
     HyperstackNotBuiltError,
     Notice,
     PostProcessingFailedError,
+    PostProcessingOperation,
     PostProcessingRefusedError,
 )
 from _lumascope.modules.notification_center import NotificationCenter, Severity, notifications
@@ -204,7 +205,9 @@ def test_the_helpers_own_sentence_reaches_the_refusal(tmp_path, monkeypatch):
 
 def test_a_z_projection_with_no_z_stack_says_where_one_lives():
     refusal = PostProcessingRefusedError(
-        operation='Z-Projection', reason='no_data', message='No ZProject was generated.'
+        operation=PostProcessingOperation.Z_PROJECTION,
+        reason='no_data',
+        message='No ZProject was generated.',
     )
 
     assert refusal.title == 'Needed Data Not Found'
@@ -214,7 +217,9 @@ def test_a_z_projection_with_no_z_stack_says_where_one_lives():
 def test_another_operation_short_of_data_leads_with_itself_and_gets_no_z_stack_advice():
     """The Z-stack advice is the z-projection's alone: a stitch short of data
     is titled by its reason, and its words name the stitch and nothing else."""
-    refusal = PostProcessingRefusedError(operation='Stitch', reason='no_data', message='No images.')
+    refusal = PostProcessingRefusedError(
+        operation=PostProcessingOperation.STITCH, reason='no_data', message='No images.'
+    )
 
     assert (refusal.title, str(refusal)) == ('Needed Data Not Found', 'Stitch: No images.')
 
@@ -297,7 +302,9 @@ def test_report_outcome_hands_a_faults_operation_key_to_the_popup():
     center.add_listener(shown.append, min_severity=Severity.WARNING)
 
     center.report_outcome(
-        PostProcessingFailedError(operation='Stitch', missing='2 of 9 stitch group(s) failed.'),
+        PostProcessingFailedError(
+            operation=PostProcessingOperation.STITCH, missing='2 of 9 stitch group(s) failed.'
+        ),
         solicited=False,
         category='Post-processing',
         operation_key='post-processing:Stitched',
@@ -328,7 +335,9 @@ def test_a_gui_build_that_raises_is_told_once_as_the_persons_request(monkeypatch
 
     monkeypatch.setattr(post_processing, 'submit_reported', _run_inline)
     monkeypatch.setattr(post_processing._app_ctx, 'ctx', MagicMock())
-    refusal = PostProcessingRefusedError(operation='Stitch', reason='no_data', message='Nothing.')
+    refusal = PostProcessingRefusedError(
+        operation=PostProcessingOperation.STITCH, reason='no_data', message='Nothing.'
+    )
     popup = MagicMock()
     shown = []
 
@@ -348,7 +357,7 @@ def test_the_stitcher_plugin_answers_a_typed_failure_in_its_words_with_its_outpu
     from _lumascope.modules.plugins.builtin import stitcher_plugin
 
     fault = PostProcessingFailedError(
-        operation='Stitch',
+        operation=PostProcessingOperation.STITCH,
         missing='1 of 2 stitch group(s) failed (A1: bad tile).',
         produced_paths=[str(tmp_path / 'B1.tiff')],
         output_folder=str(tmp_path),
@@ -370,7 +379,9 @@ def test_a_composite_run_carries_the_builders_own_reason(tmp_path, monkeypatch):
 
     def _refuse(self, path, **kwargs):
         raise PostProcessingRefusedError(
-            operation='Composite', reason='excluded_inputs', message='Only composites here.'
+            operation=PostProcessingOperation.COMPOSITE,
+            reason='excluded_inputs',
+            message='Only composites here.',
         )
 
     monkeypatch.setattr(composite_generation.CompositeGeneration, 'load_folder', _refuse)

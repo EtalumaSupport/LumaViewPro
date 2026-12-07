@@ -77,7 +77,7 @@ def test_bring_up_is_kept_in_its_window_and_the_rolling_file_at_the_sessions_lev
     session = _session(level='INFO')
     try:
         traced.log(VERBOSE, 'FULLINFO -> answered')
-        session.run_application_session()
+        session.run_startup_motion()
         traced.log(VERBOSE, 'move -> answered')
         traced.info('port reset')
     finally:
@@ -92,7 +92,7 @@ def test_each_bring_up_is_appended_below_the_one_before(trace_log):
         session = _session(level='INFO')
         try:
             traced.log(VERBOSE, command)
-            session.run_application_session()
+            session.run_startup_motion()
             traced.log(VERBOSE, 'move -> answered')
         finally:
             session.shutdown()
@@ -122,7 +122,7 @@ def test_a_written_level_reaches_the_trace_logs(trace_log):
     traced, file, _ = trace_log
     session = _session(level='INFO')
     try:
-        session.run_application_session()
+        session.run_startup_motion()
         session.set_setting('logging.default.level', 'VERBOSE')
         traced.log(VERBOSE, 'move -> answered')
         traced.debug('a developer internal')
@@ -135,7 +135,7 @@ def test_debug_mode_writes_the_trace_logs_at_debug(trace_log):
     traced, file, _ = trace_log
     session = _session(level='INFO', debug_mode=True)
     try:
-        session.run_application_session()
+        session.run_startup_motion()
         traced.debug('a developer internal')
     finally:
         session.shutdown()

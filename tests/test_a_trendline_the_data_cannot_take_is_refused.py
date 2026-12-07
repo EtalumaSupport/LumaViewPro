@@ -20,7 +20,11 @@ import pandas as pd
 import pytest
 
 import ui.post_processing as panel_module
-from _lumascope.modules.exceptions import ArgumentRefusedError, PostProcessingRefusedError
+from _lumascope.modules.exceptions import (
+    ArgumentRefusedError,
+    PostProcessingOperation,
+    PostProcessingRefusedError,
+)
 from _lumascope.modules.graph_analysis import fit_trendline, trendline_kinds
 from _lumascope.modules.scope_session import ScopeSession
 from tests.settings_fixtures import complete_settings
@@ -58,7 +62,7 @@ Y = _series('area', [2, 4, 6, 8])
 def test_values_the_curve_cannot_take_are_refused_naming_them(kind, x, y, words):
     with pytest.raises(PostProcessingRefusedError) as raised:
         fit_trendline(kind, x, y)
-    assert raised.value.operation == 'Trendline'
+    assert raised.value.operation == PostProcessingOperation.TRENDLINE
     assert raised.value.reason == 'fit_impossible'
     assert words in str(raised.value)
 

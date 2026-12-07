@@ -70,7 +70,7 @@ def session(tmp_path):
         simulate=True,
     )
     try:
-        session.run_application_session()
+        session.run_startup_motion()
         yield session
     finally:
         session.shutdown()

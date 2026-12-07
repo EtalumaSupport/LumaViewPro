@@ -93,7 +93,7 @@ def fit_trendline(kind: Trendline, x: pd.Series, y: pd.Series) -> TrendlineFit:
         ArgumentRefusedError: ``'not_offered'``, naming ``trendline``: the
             kind is not one this pair of columns takes, offering those it
             takes (``trendline_kinds``).
-        PostProcessingRefusedError: operation ``'Trendline'``, reason
+        PostProcessingRefusedError: operation ``TRENDLINE``, reason
             ``fit_impossible``; the values cannot give that curve. The
             message names the values and how many.
         numpy.linalg.LinAlgError: a fit the checks admitted did not converge;

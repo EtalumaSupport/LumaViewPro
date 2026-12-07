@@ -97,9 +97,10 @@ print(session.plate_position)                 # X, Y in plate mm; Z in um
 ```
 
 A plate is wider than the stage reaches, so `move_to_plate` refuses a point
-past the travel (`PositionOutOfRangeError`, stating the reachable range). For a
-point picked on a picture of the plate, `move_to_plate_nearest` goes as near
-it as the stage reaches instead, and returns the point it went to:
+past the travel (`PositionOutOfRangeError`, stating the reachable range). That
+range on X or Y is `plate_reach(axis)`, in plate mm, to draw or check before a
+move. For a point picked on a picture of the plate, `move_to_plate_nearest`
+goes as near it as the stage reaches instead, and returns the point it went to:
 
 ```python
 went = scope.motion.move_to_plate_nearest(PlateLocation(x_mm=0.0, y_mm=0.0, z_um=None))

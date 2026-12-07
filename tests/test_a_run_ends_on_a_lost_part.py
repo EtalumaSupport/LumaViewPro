@@ -19,11 +19,12 @@ first step starts.
 """
 
 import contextlib
+import threading
 
 import pytest
 
 from _lumascope.lib.lumascope_error import LumascopeError
-from _lumascope.modules.exceptions import RunCleanupFailedError
+from _lumascope.modules.exceptions import AutofocusZNotRestoredError, RunCleanupFailedError
 from _lumascope.modules.run_events import RunEvents
 from _lumascope.modules.scope_parts import Board
 from _lumascope.modules.scope_session import ScopeSession
@@ -90,6 +91,60 @@ class TestASingleAutofocusNamesTheLostCamera:
         assert [o.reason for o in _told(reported)] == ['camera_disconnected'], _told(reported)
 
 
+class TestAPutBackTheRunsHaltCutsIsNotToldBesideTheLostCamera:
+    def test_the_camera_lost_mid_sweep_is_told_once_and_nothing_about_z(self, tmp_path):
+        """The camera leaves on the sweep's third frame; the sweep puts Z back
+        and the run's halt cuts that move. The run's ending tells the loss;
+        the cut put-back, with a part lost, is not told as "Z Position Not
+        Restored" beside it."""
+        with (
+            _reports_of(LumascopeError) as reported,
+            _focusing_session(tmp_path) as (session, runner),
+        ):
+            simulation = session.scope.simulation
+            imaging_type = type(session.scope.imaging)
+            real_capture = imaging_type.capture_still
+            frames = []
+            put_back_held = []
+
+            # a stand-in by design: only the sweep knows its third frame, and
+            # the camera leaves there, with the next Z move -- the put-back --
+            # held, so the run's halt finds it moving.
+            def losing_the_camera(imaging, *args, **kwargs):
+                if threading.current_thread().name == 'autofocus_thread':
+                    frames.append(None)
+                    if len(frames) == 3:
+                        put_back_held.append(simulation.hold_axis('Z', 0.5))
+                        simulation.remove_camera()
+                return real_capture(imaging, *args, **kwargs)
+
+            motion = session.scope.motion
+            real_halt = motion.halt
+
+            # The ordering held: the run's halt is sent once the put-back has
+            # halted at its hold, so it cuts the put-back every run rather
+            # than when scheduling allows.
+            def halt_once_the_put_back_is_held():
+                assert put_back_held, 'the run halted before the camera left'
+                put_back_held[0].result(timeout=WAIT_S)
+                real_halt()
+
+            imaging_type.capture_still = losing_the_camera
+            motion.halt = halt_once_the_put_back_is_held
+            try:
+                outcome = runner.start_autofocus('BF').result(timeout=WAIT_S)
+            finally:
+                imaging_type.capture_still = real_capture
+                del motion.halt
+
+        assert outcome.reason == 'camera_disconnected', outcome
+        assert outcome.unconnected_parts == (Board.CAMERA,), outcome
+        assert put_back_held and put_back_held[0].done(), 'the put-back never reached its hold'
+        assert put_back_held[0].exception() is None, put_back_held[0].exception()
+        assert [o for o in reported if isinstance(o, AutofocusZNotRestoredError)] == []
+        assert [o.reason for o in _told(reported)] == ['camera_disconnected'], _told(reported)
+
+
 @contextlib.contextmanager
 def _session_on(tmp_path, tier, **settings_over):
     """A headless session on *tier* with *settings_over*, homed, its timing fast on the fast tier."""
@@ -102,7 +157,7 @@ def _session_on(tmp_path, tier, **settings_over):
     settings['simulator_tier'] = tier
     session = ScopeSession.create(settings, simulate=True)
     try:
-        session.run_application_session()
+        session.run_startup_motion()
         yield session, session.protocol_runner()
     finally:
         session.shutdown()

@@ -119,6 +119,7 @@ _MANUAL_REFUSES = {
     'precision': lambda m: m.set_precision_mode(True),
     'acceleration': lambda m: m.set_acceleration_limit_pct(limit_pct=50),
     'limits': lambda m: m.axis_limits('Z'),
+    'reach': lambda m: m.plate_reach('X'),
 }
 
 # The commands a Z-only scope refuses, each with the part it names.
@@ -128,6 +129,7 @@ _Z_ONLY_REFUSES = {
     'move_turret': (lambda m: m.move_turret(2), MissingPart(Part.TURRET)),
     'home_t': (lambda m: m.home('T'), MissingPart(Part.TURRET)),
     'limits_x': (lambda m: m.axis_limits('X'), MissingPart(Part.AXIS, axis=StageAxis.X)),
+    'reach_y': (lambda m: m.plate_reach('Y'), MissingPart(Part.AXIS, axis=StageAxis.Y)),
 }
 
 
@@ -250,8 +252,11 @@ def test_a_pulled_cable_refuses_the_move_and_shutdown_closes_clean(make_session,
     monkeypatch.setattr(scope._motion_driver, 'is_connected', lambda: False)
 
     refusal = _refused(lambda: scope.motion.move_xy(x_um=1000.0))
+    # The read of the plate reach is refused alike.
+    reach_refusal = _refused(lambda: scope.motion.plate_reach('X'))
 
     assert (refusal.reason, refusal.missing) == ('not_connected', MissingPart(Part.MOTOR))
+    assert (reach_refusal.reason, reach_refusal.missing) == (refusal.reason, refusal.missing)
     assert 'Check the USB cable' in str(refusal)
     assert sent == []
     session.shutdown()

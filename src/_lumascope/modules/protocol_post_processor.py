@@ -88,9 +88,10 @@ class _Unwritten(typing.NamedTuple):
         return f'the build stopped at {self.output}: {self.reason()}'
 
 
-# Each operation's name as a person reads it, for the titles and words of
-# its outcomes; the enum values are file-record keys, not prose.
-_OPERATION_LABELS = {
+# The operation each build kind is, for its outcomes: their records name it,
+# and their words lead with its label; the PostFunction values are
+# file-record keys, not prose.
+_OPERATIONS = {
     PostFunction.COMPOSITE: PostProcessingOperation.COMPOSITE,
     PostFunction.STITCHED: PostProcessingOperation.STITCH,
     PostFunction.ZPROJECT: PostProcessingOperation.Z_PROJECTION,
@@ -200,7 +201,7 @@ def raw_rows(df: pd.DataFrame) -> pd.Series:
 
 def _made_by(derivation: str) -> PostProcessingOperation:
     """The build that made an image derived as *derivation*."""
-    return _OPERATION_LABELS[post_derivation.steps(derivation)[-1].kind]
+    return _OPERATIONS[post_derivation.steps(derivation)[-1].kind]
 
 
 def _removed(group: pd.DataFrame) -> bool:
@@ -268,7 +269,7 @@ def _missing_frames_error(missing: pd.DataFrame) -> str:
     if derived_rows(missing).all():
         named = [
             f'{row["Filepath"]} (not in the folder; build '
-            f'{_made_by(row["Derivation"])} again to restore it)'
+            f'{_made_by(row["Derivation"]).label} again to restore it)'
             for _, row in missing.iterrows()
         ]
         return f'{len(named)} image(s) its record names are missing -- ' + '; '.join(named)
@@ -460,7 +461,7 @@ class ProtocolPostProcessor(abc.ABC):
         stitch-only vocabulary for zproject / composite / stack outputs.
         """
         return (
-            f'{len(degraded_outputs)} {self.operation_label} artifact(s) used a fallback '
+            f'{len(degraded_outputs)} {self.operation.label} artifact(s) used a fallback '
             f'method: {self._fallback_messages(degraded_outputs)}.'
         )
 
@@ -524,9 +525,9 @@ class ProtocolPostProcessor(abc.ABC):
         )
 
     @property
-    def operation_label(self) -> str:
-        """This operation's name as a person reads it."""
-        return _OPERATION_LABELS[self._post_function]
+    def operation(self) -> PostProcessingOperation:
+        """The operation this builder is."""
+        return _OPERATIONS[self._post_function]
 
     def _incomplete(
         self,
@@ -550,7 +551,7 @@ class ProtocolPostProcessor(abc.ABC):
         first. *group_errors* and *dropped_frames* are (item, cause) pairs,
         each cause said once.
         """
-        label = self.operation_label.lower()
+        label = self.operation.label.lower()
         missing = []
         errors = list(group_errors)
         if stopped is not None:
@@ -582,7 +583,7 @@ class ProtocolPostProcessor(abc.ABC):
                 f'({system_words(stopped.unrecorded)}).'
             )
         return PostProcessingFailedError(
-            operation=self.operation_label,
+            operation=self.operation,
             missing=f'{sentence}.{record_note}{accounting_note}',
             produced_paths=artifact_paths,
             output_folder=output_folder,
@@ -591,9 +592,7 @@ class ProtocolPostProcessor(abc.ABC):
         )
 
     def _refuse(self, reason: str, message: str) -> PostProcessingRefusedError:
-        return PostProcessingRefusedError(
-            operation=self.operation_label, reason=reason, message=message
-        )
+        return PostProcessingRefusedError(operation=self.operation, reason=reason, message=message)
 
     def _load_folder_inner(
         self,
@@ -648,7 +647,7 @@ class ProtocolPostProcessor(abc.ABC):
             source_format = unsupported_source.suffix.lstrip('.').upper() or 'unknown'
             raise self._refuse(
                 'unsupported_source_format',
-                f'{self.operation_label} requires TIFF or OME-TIFF source images. '
+                f'{self.operation.label} requires TIFF or OME-TIFF source images. '
                 f'First unsupported {source_format} file: {unsupported_source.name}. '
                 'Reacquire the scan as TIFF or OME-TIFF before post-processing.',
             )
@@ -713,7 +712,7 @@ class ProtocolPostProcessor(abc.ABC):
         # reads name it by its files, as the build flags do.
         left_out_in_order = sorted(left_out_counts.items(), key=lambda item: item[0].value.lower())
         excluded_inputs = tuple(
-            ExcludedInput(operation=_OPERATION_LABELS[kind], count=count)
+            ExcludedInput(operation=_OPERATIONS[kind], count=count)
             for kind, count in left_out_in_order
         )
         excluded_text = ', '.join(
@@ -737,7 +736,7 @@ class ProtocolPostProcessor(abc.ABC):
         if df.empty and (_recording_frames(pre_filter_df) & ~_missing(pre_filter_df)).any():
             raise self._refuse(
                 'no_data',
-                f'No {self.operation_label} was generated: this folder holds a recording, '
+                f'No {self.operation.label} was generated: this folder holds a recording, '
                 'not stills; Video builds it.',
             )
 
@@ -1088,14 +1087,14 @@ class ProtocolPostProcessor(abc.ABC):
         )
         removed_note = ''
         if removed_groups:
-            makers = ', '.join(sorted(set(removed_groups)))
+            makers = ', '.join(sorted({operation.label for operation in removed_groups}))
             removed_note = (
                 f' {len(removed_groups)} group(s) not built: their {makers} images were '
                 'removed from the folder.'
             )
         left_out_note = (
             ' The run ended partway through its last scan, so that scan is not in the '
-            f'{self.operation_label.lower()} of {", ".join(left_out)}; its images are saved.'
+            f'{self.operation.label.lower()} of {", ".join(left_out)}; its images are saved.'
             if left_out
             else ''
         )
@@ -1108,7 +1107,7 @@ class ProtocolPostProcessor(abc.ABC):
         nothing_to_combine = False
         # A removed group is a complete answer, as an output already made is.
         if (new_count == 0) and (existing_count == 0) and not removed_groups:
-            fname = self.operation_label
+            fname = self.operation.label
             if refused_count > 0 and last_error is None:
                 # Every eligible group collided; nothing could be generated.
                 raise self._refuse(

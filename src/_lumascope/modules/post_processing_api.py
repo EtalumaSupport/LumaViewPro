@@ -1119,7 +1119,7 @@ class PostProcessingAPI:
         # the folder is no input of this chain's.
         takes: Callable = raw_rows
         for index, (operation, run) in enumerate(chosen):
-            stage = f'Building {index + 1} of {len(chosen)}: {operation}'
+            stage = f'Building {index + 1} of {len(chosen)}: {operation.label}'
             self._name_running_build(f'{stage}, in {pathlib.Path(folder).name}')
 
             def stage_progress(percent: float, detail: str | None = None, index=index, stage=stage):
@@ -1143,7 +1143,7 @@ class PostProcessingAPI:
                 # video is last, and one of a manual recording reads no
                 # protocol folder to carry anything from.
                 takes = functools.partial(_rows_among, answer['carried_forward'])
-        said = [f'{step.operation}: {step.result.message}' for step in built]
+        said = [f'{step.operation.label}: {step.result.message}' for step in built]
         # A skipped build's words name it, as every post-processing refusal's do.
         said += [f'{step.message} Skipped.' for step in skipped]
         return BuildsResult(message=' '.join(said), built=tuple(built), skipped=tuple(skipped))

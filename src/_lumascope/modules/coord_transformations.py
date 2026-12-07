@@ -30,6 +30,20 @@ class AxisLimits:
     max_um: float
 
 
+@api_fields('min_mm', 'max_mm')
+@dataclasses.dataclass(frozen=True)
+class PlateReach:
+    """The band of plate coordinates on X or Y the stage reaches, in mm: a move outside it is refused.
+
+    Attributes:
+        min_mm: The lowest plate coordinate a move takes, in mm.
+        max_mm: The highest plate coordinate a move takes, in mm.
+    """
+
+    min_mm: float
+    max_mm: float
+
+
 @api_fields('x_um', 'y_um')
 @dataclasses.dataclass(frozen=True)
 class StagePosition:

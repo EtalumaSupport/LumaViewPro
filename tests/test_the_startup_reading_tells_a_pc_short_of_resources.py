@@ -508,7 +508,7 @@ def _closing(target) -> None:
     [
         ({}, None, None),
         ({}, _failed, None),
-        ({'disable_homing': True}, None, None),
+        ({'skip_motion': True}, None, None),
         ({}, _homed, _stopped),
     ],
     ids=['homed', 'failed_home', 'skipped', 'stopped'],
@@ -521,7 +521,7 @@ def test_each_end_of_the_startup_motion_reads_the_pc_once_and_tells_what_is_past
     if home is not None:
         stand_in_startup_motion(monkeypatch, session, home=home, turret=turret)
     try:
-        _settle(session.start_application_session(**start))
+        _settle(session.start_startup_motion(**start))
 
         assert session.host_reading.ram_available_bytes == GB
         assert session.status.host_reading == session.host_reading
@@ -533,7 +533,7 @@ def test_each_end_of_the_startup_motion_reads_the_pc_once_and_tells_what_is_past
 # The motion's task and a skip's are two bodies, each its own lane task.
 @pytest.mark.parametrize(
     'motion',
-    [{}, {'disable_homing': True}],
+    [{}, {'skip_motion': True}],
     ids=['homed', 'skipped'],
 )
 def test_a_caller_told_the_motion_has_ended_reads_the_pcs_reading(monkeypatch, notices, motion):
@@ -541,12 +541,12 @@ def test_a_caller_told_the_motion_has_ended_reads_the_pcs_reading(monkeypatch, n
 
     The reading was once taken in a done-callback, after a caller waiting on
     the motion had woken: ``host_reading`` was None on the line after
-    ``run_application_session()``.
+    ``run_startup_motion()``.
     """
     host = _WatchedHost(monkeypatch, ram_available_bytes=GB)
     session = _session(notices)
     try:
-        host.motion = session.start_application_session(**motion)
+        host.motion = session.start_startup_motion(**motion)
         host.in_hand.set()
         host.motion.result(timeout=SETTLED_S)
 
@@ -560,7 +560,7 @@ def test_a_read_windows_refuses_is_reported_and_the_motion_still_ends(monkeypatc
     """A GPU list Windows refuses leaves no reading; the startup motion is not failed by it.
 
     The read raises ``OSError`` when DXGI fails; taken on the motion's lane,
-    it once failed the motion, so ``run_application_session()`` raised it
+    it once failed the motion, so ``run_startup_motion()`` raised it
     after a good home.
     """
 
@@ -578,7 +578,7 @@ def test_a_read_windows_refuses_is_reported_and_the_motion_still_ends(monkeypatc
         outcome_listener=heard.append,
     )
     try:
-        session.run_application_session()
+        session.run_startup_motion()
 
         assert session.host_reading is None
         assert [(n.category, n.kind) for n in heard if n.category == 'Host'] == [
@@ -591,7 +591,7 @@ def test_a_read_windows_refuses_is_reported_and_the_motion_still_ends(monkeypatc
 def test_a_pc_inside_every_line_is_read_and_told_nothing(notices):
     session = _session(notices)
     try:
-        _settle(session.start_application_session(disable_homing=True))
+        _settle(session.start_startup_motion(skip_motion=True))
 
         assert session.host_reading.disk_free_bytes == 500 * GB
         assert notices == []
@@ -603,11 +603,11 @@ def test_a_second_startup_motion_reads_nothing_and_tells_nothing(monkeypatch, no
     host = _Host(monkeypatch, ram_available_bytes=GB)
     session = _session(notices)
     try:
-        _settle(session.start_application_session(disable_homing=True))
+        _settle(session.start_startup_motion(skip_motion=True))
         first = session.host_reading
         host.settled = {'ram_available_bytes': 2 * GB}
 
-        _settle(session.start_application_session(disable_homing=True))
+        _settle(session.start_startup_motion(skip_motion=True))
 
         assert session.host_reading is first
         assert len(notices) == 1
@@ -624,10 +624,10 @@ def test_a_motion_a_defect_or_the_close_ended_reads_nothing_and_leaves_the_readi
     try:
         with monkeypatch.context() as standing_in:
             stand_in_startup_motion(standing_in, session, home=home)
-            _settle(session.start_application_session())
+            _settle(session.start_startup_motion())
         unread = session.host_reading
 
-        _settle(session.start_application_session(disable_homing=True))
+        _settle(session.start_startup_motion(skip_motion=True))
 
         assert unread is None
         assert session.host_reading is not None and len(notices) == 1
@@ -650,10 +650,10 @@ def test_a_start_that_is_refused_reads_nothing_and_leaves_the_reading_open(monke
             real_home(target, restore=False)
 
         stand_in_startup_motion(monkeypatch, session, home=holding_home)
-        first = session.start_application_session()
+        first = session.start_startup_motion()
         assert held.wait(SETTLED_S)
         with pytest.raises(HardwareCommandRefusedError) as refused:
-            session.start_application_session()
+            session.start_startup_motion()
         release.set()
         _settle(first)
 
@@ -673,7 +673,7 @@ def test_the_gpu_the_host_hands_create_is_judged_in_the_reading(monkeypatch, not
         drawing_gpu=ON_INTEL,
     )
     try:
-        _settle(session.start_application_session(disable_homing=True))
+        _settle(session.start_startup_motion(skip_motion=True))
 
         assert session.host_reading.drawing_gpu == ON_INTEL
         assert session.host_reading.gpus == (NVIDIA, INTEL)

@@ -193,14 +193,16 @@ def test_a_version_one_method_files_old_default_scale_is_dropped_and_said(tmp_pa
     monkeypatch.setattr(
         post_processing.notifications,
         'report_outcome',
-        lambda outcome, **kw: shown.append(outcome),
+        lambda outcome, **kw: shown.append((outcome, kw['category'])),
     )
 
     loaded = load_cell_count_method(path)
 
     assert loaded.pixels_per_um is None
-    (notice,) = shown
+    ((notice, category),) = shown
     assert notice.reason == 'cell_count_scale_dropped'
+    # Told under the count's name as a person reads it, not its code.
+    assert category == 'Cell Count'
 
 
 def test_a_saved_methods_scale_is_honoured(tmp_path):

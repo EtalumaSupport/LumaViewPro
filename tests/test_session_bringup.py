@@ -140,7 +140,7 @@ class TestARefusingFactoryLeavesNothingBehind:
 
 
 class TestDisableHomingIsNoStartupMotion:
-    """`disable_homing=True` means no startup motion on any axis: the
+    """`skip_motion=True` means no startup motion on any axis: the
     turret is left where it is, like the stage, and no turret position
     is recorded. Positioning the turret without a home would drive an
     absolute move against a reference the caller asked us not to
@@ -155,9 +155,9 @@ class TestDisableHomingIsNoStartupMotion:
             turret=lambda slot: attempts.append(('turret', slot)),
         )
 
-        session.run_application_session(disable_homing=True)
+        session.run_startup_motion(skip_motion=True)
 
-        assert attempts == [], f'homing disabled must issue no motion, got {attempts}'
+        assert attempts == [], f'a skipped motion must issue no motion, got {attempts}'
 
     def test_the_stage_is_not_placed_at_the_sample_either(self, session):
         """No startup motion means none, including the simulator's own
@@ -168,10 +168,10 @@ class TestDisableHomingIsNoStartupMotion:
         rather than guessing where it is. Skipping the home therefore has
         to skip the placement too, and this pins that they stay together.
         """
-        session.run_application_session(disable_homing=True)
+        session.run_startup_motion(skip_motion=True)
 
         assert session.scope.motion.get_current_position('Z') == pytest.approx(0.0, abs=1.0), (
-            'homing disabled must leave the stage untouched at its unhomed origin'
+            'a skipped motion must leave the stage untouched at its unhomed origin'
         )
 
 
@@ -186,7 +186,7 @@ class TestTheSimulatorStartsWhereItsSampleIs:
     """
 
     def test_bringup_leaves_z_near_the_sample(self, session):
-        session.run_application_session()
+        session.run_startup_motion()
 
         z = session.scope.motion.get_current_position('Z')
 

@@ -3018,24 +3018,37 @@ class InputFramesUnusableError(Refusal, CaptureError, ValueError):
 
 
 class PostProcessingOperation(StrEnum):
-    """Every post-processing operation, by the name a person reads.
+    """Every post-processing operation: a code's value, and the name a person reads (``label``).
 
-    A post-processing outcome's words lead with its operation, so the
-    operations are a closed set: an operation outside it fails where its
-    outcome is built.
+    A post-processing outcome's words lead with its operation's label, so
+    the operations are a closed set: an operation outside it fails where
+    its outcome is built, and no operation is declared without its label.
     """
 
-    COMPOSITE = 'Composite'
-    STITCH = 'Stitch'
-    Z_PROJECTION = 'Z-Projection'
-    VIDEO = 'Video'
-    HYPERSTACK = 'Hyperstack'
-    CELL_COUNT = 'Cell Count'
-    GRAPHING = 'Graphing'
-    TRENDLINE = 'Trendline'
-    QUICK_ENHANCE = 'Quick Enhance'
+    _label: str
+
+    def __new__(cls, value: str, label: str) -> 'PostProcessingOperation':
+        member = str.__new__(cls, value)
+        member._value_ = value
+        member._label = label
+        return member
+
+    COMPOSITE = 'composite', 'Composite'
+    STITCH = 'stitch', 'Stitch'
+    Z_PROJECTION = 'z_projection', 'Z-Projection'
+    VIDEO = 'video', 'Video'
+    HYPERSTACK = 'hyperstack', 'Hyperstack'
+    CELL_COUNT = 'cell_count', 'Cell Count'
+    GRAPHING = 'graphing', 'Graphing'
+    TRENDLINE = 'trendline', 'Trendline'
+    QUICK_ENHANCE = 'quick_enhance', 'Quick Enhance'
     # Several builds in one call (PostProcessingAPI.build), for its own refusals.
-    POST_PROCESSING = 'Post-Processing'
+    POST_PROCESSING = 'post_processing', 'Post-Processing'
+
+    @property
+    def label(self) -> str:
+        """The operation as a person reads it: ``Z-Projection``."""
+        return self._label
 
 
 @api_fields('holder', 'holder_trigger')
@@ -3059,7 +3072,7 @@ class PostProcessingRefusedError(Refusal, CaptureError):
     has less free than a run needs to start (``'disk_space_insufficient'``).
 
     Attributes:
-        operation: The operation's name as a person reads it ("Stitch").
+        operation: The operation refused (``STITCH``); its ``label`` leads the words.
         reason: Machine-readable refusal code.
             ``'axis_not_plottable'`` -- a graph's X or Y names a column of
             the results file that axis cannot take. ``'collision'`` -- every
@@ -3191,7 +3204,7 @@ class PostProcessingRefusedError(Refusal, CaptureError):
     def __init__(
         self,
         *,
-        operation: str,
+        operation: PostProcessingOperation,
         reason: str,
         message: str,
         detail: 'str | None' = None,
@@ -3212,7 +3225,7 @@ class PostProcessingRefusedError(Refusal, CaptureError):
         self.remedy = remedy
         # The words lead with the operation refused, which the title does not name.
         advice = self._ADVICE.get((self.operation, reason), '')
-        super().__init__(f'{self.operation}: {message}{advice}', reason)
+        super().__init__(f'{self.operation.label}: {message}{advice}', reason)
 
 
 @api_fields('operation', 'count')
@@ -3261,7 +3274,7 @@ class PostProcessingFailedError(Fault, CaptureError):
     incomplete build as a complete one.
 
     Attributes:
-        operation: The operation's name as a person reads it ("Stitch").
+        operation: The operation that fell short (``STITCH``); its ``label`` leads the words.
         produced_paths: Every artifact that was written.
         output_folder: The folder the artifacts went under, or None.
         errors: Every item that failed and why, in order, as (item, cause)
@@ -3285,7 +3298,7 @@ class PostProcessingFailedError(Fault, CaptureError):
     def __init__(
         self,
         *,
-        operation: str,
+        operation: PostProcessingOperation,
         missing: str,
         produced_paths: Iterable[str] = (),
         output_folder: 'str | None' = None,
@@ -3300,7 +3313,7 @@ class PostProcessingFailedError(Fault, CaptureError):
         operation = PostProcessingOperation(operation)
         reason = 'post_processing_incomplete' if produced_paths else 'post_processing_failed'
         # The words lead with the operation, which the title does not name.
-        super().__init__(f'{operation}: {missing} {saved}', reason)
+        super().__init__(f'{operation.label}: {missing} {saved}', reason)
         self.operation = operation
         self.produced_paths = produced_paths
         self.output_folder = output_folder
@@ -5537,7 +5550,7 @@ class AxisStateUnknownError(Refusal, Exception):
     Attributes:
         reason: ``'position_unknown'``; a home answers it
             (``MotionAPI.start_home``, or the startup motion,
-            ``ScopeSession.run_application_session``).
+            ``ScopeSession.run_startup_motion``).
         axes_without_position: Every refused axis, mapped to its
             ``AxisState``, in the scope's axis order; never empty.
 

@@ -28,7 +28,7 @@ import pytest
 from _lumascope.modules import image_utils
 from _lumascope.modules.cell_count_method import CellCountMethod
 import ui.post_processing as panel_module
-from _lumascope.modules.exceptions import PostProcessingRefusedError
+from _lumascope.modules.exceptions import PostProcessingOperation, PostProcessingRefusedError
 from _lumascope.modules.channel_record import release_color
 from _lumascope.modules.lumascope_api.frame_record import TimestampSource
 from _lumascope.modules.post_processing import (
@@ -180,7 +180,7 @@ def test_a_file_that_cannot_be_graphed_is_refused_naming_it(tmp_path, content, w
         path.write_bytes(content)
     with pytest.raises(PostProcessingRefusedError) as raised:
         read_cell_count_results(path)
-    assert raised.value.operation == 'Graphing'
+    assert raised.value.operation == PostProcessingOperation.GRAPHING
     assert raised.value.reason == 'results_unreadable'
     assert str(path) in str(raised.value)
     assert words in str(raised.value)

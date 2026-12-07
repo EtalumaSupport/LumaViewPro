@@ -55,7 +55,7 @@ session = ScopeSession.create(
     source_path=root,                        # the installation the scope is built from
     simulate=True,                           # False (the default) opens the real hardware
 )
-session.run_application_session()           # the startup motion: home, then the turret
+session.run_startup_motion()                 # the startup motion: home, then the turret
 scope = session.scope
 assert not scope.motion.axes_without_position  # a failed home is reported, not raised
 question = session.objective_question      # a new install: which objective is mounted?
@@ -67,7 +67,7 @@ if question is not None:                     # until answered, a saved still and
 `create` warns once (`FutureWarning`) that the API is pre-release until
 `4.0.0` ([the note](../api-guide.md)). Its other keywords are
 [its reference's](../api-reference.md#ScopeSession.create).
-`run_application_session(disable_homing=True)` runs no startup motion at all.
+`run_startup_motion(skip_motion=True)` runs no startup motion at all.
 
 ### What `create` reads from the settings
 

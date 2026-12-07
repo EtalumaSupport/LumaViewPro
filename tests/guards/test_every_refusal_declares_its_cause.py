@@ -36,6 +36,7 @@ from _lumascope.modules.exceptions import (
     HardwareCommandRefusedError,
     PathRefusedError,
     MissingPart,
+    PostProcessingOperation,
     PostProcessingRefusedError,
     ProtocolRunRefusedError,
     Quiet,
@@ -79,7 +80,7 @@ _FACTORIES = {
     'HardwareCommandRefusedError': lambda reason: HardwareCommandRefusedError(reason, 'member'),
     'BlockingCallRefusedError': lambda reason: BlockingCallRefusedError(reason, 'member'),
     'PostProcessingRefusedError': lambda reason: PostProcessingRefusedError(
-        operation='Stitch', reason=reason, message='m'
+        operation=PostProcessingOperation.STITCH, reason=reason, message='m'
     ),
 }
 

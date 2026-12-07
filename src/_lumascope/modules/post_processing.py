@@ -280,7 +280,7 @@ def load_cell_count_method(path: str | os.PathLike) -> CellCountMethod:
     ):
         saved['context'] = {**context, 'pixels_per_um': None}
         notifications.report_outcome(
-            CellCountScaleDroppedNotice(path), solicited=True, category=CELL_COUNT_OPERATION
+            CellCountScaleDroppedNotice(path), solicited=True, category=CELL_COUNT_OPERATION.label
         )
     return from_saved_form(saved, source=f'The cell-count method in {path}')
 

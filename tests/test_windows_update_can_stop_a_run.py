@@ -260,8 +260,8 @@ def test_startup_tells_a_restart_waiting_once_a_session(monkeypatch, centre_post
         complete_settings(microscope='LS850T'), simulate=True, warn_pre_release=False
     )
     try:
-        _settle(session.start_application_session())
-        _settle(session.start_application_session())
+        _settle(session.start_startup_motion())
+        _settle(session.start_startup_motion())
         _drained(session)
     finally:
         session.shutdown()
@@ -280,7 +280,7 @@ def test_a_read_windows_refuses_at_startup_is_reported_and_the_host_reading_stan
         complete_settings(microscope='LS850T'), simulate=True, warn_pre_release=False
     )
     try:
-        _settle(session.start_application_session())
+        _settle(session.start_startup_motion())
         _drained(session)
         assert session.host_reading is not None
     finally:

@@ -385,6 +385,16 @@ RENAMED_CLASSES = [
 # (published closed set, old value, new value): what a stored or wire value now says.
 RENAMED_VALUES = [
     (lumascope.RecordingEndReason, 'aborted', 'write_raised'),
+    (lumascope.PostProcessingOperation, 'Composite', 'composite'),
+    (lumascope.PostProcessingOperation, 'Stitch', 'stitch'),
+    (lumascope.PostProcessingOperation, 'Z-Projection', 'z_projection'),
+    (lumascope.PostProcessingOperation, 'Video', 'video'),
+    (lumascope.PostProcessingOperation, 'Hyperstack', 'hyperstack'),
+    (lumascope.PostProcessingOperation, 'Cell Count', 'cell_count'),
+    (lumascope.PostProcessingOperation, 'Graphing', 'graphing'),
+    (lumascope.PostProcessingOperation, 'Trendline', 'trendline'),
+    (lumascope.PostProcessingOperation, 'Quick Enhance', 'quick_enhance'),
+    (lumascope.PostProcessingOperation, 'Post-Processing', 'post_processing'),
 ]
 
 

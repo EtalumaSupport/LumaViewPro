@@ -7446,7 +7446,7 @@ class ScopeSession:
     # session.scope.runtime_state.* -- so every command has exactly one
     # public spelling and the Session owns only what is session-scoped:
     # lifecycle (create / shutdown /
-    # start_ / run_application_session / enable_metrics / disable_metrics), the
+    # start_ / run_startup_motion / enable_metrics / disable_metrics), the
     # protocol runner, run-state queries, the settings-composition
     # getters above, and the members that apply a setting and store it
     # (a setting has one store, and it is the Session's).
@@ -7752,10 +7752,10 @@ class ScopeSession:
             self.remove_outcome_listener(listener)
 
     @api(in_process=True, stop='Operation.stop')
-    def start_application_session(
+    def start_startup_motion(
         self,
         *,
-        disable_homing: bool = False,
+        skip_motion: bool = False,
     ) -> 'Operation[None]':
         """Start the standard startup motion without waiting for it; returns its ``Operation``.
 
@@ -7790,7 +7790,7 @@ class ScopeSession:
         move against a reference the home did not establish; the operation
         settles with None.
 
-        ``disable_homing=True`` skips every step: no startup motion on any
+        ``skip_motion=True`` skips every step: no startup motion on any
         axis. The turret is left where it is, like the stage axes, in no
         known slot -- positioning it without a home would be an absolute
         move against a reference the caller asked not to establish. The
@@ -7806,7 +7806,7 @@ class ScopeSession:
         has ended reads it.
 
         Args:
-            disable_homing: If True, issue no startup motion at all.
+            skip_motion: If True, issue no startup motion at all.
 
         Raises:
             HardwareCommandRefusedError: ``'home_in_flight'`` or
@@ -7828,8 +7828,8 @@ class ScopeSession:
         def skipped(why: str) -> Operation[None]:
             return self._start_on_diagnostics_lane(skip, why=why)
 
-        if disable_homing:
-            return skipped('homing disabled; the turret is left where it is')
+        if skip_motion:
+            return skipped('skip_motion asked; the turret is left where it is')
         if not self.scope.has_motor_board:
             return skipped('this scope model has no motor board')
 
@@ -7858,7 +7858,7 @@ class ScopeSession:
         try:
             with acting(taking):
                 self.executor_bundle.diagnostics_executor.submit(
-                    IOTask(action=body), 'start_application_session', waiter=waiter
+                    IOTask(action=body), 'start_startup_motion', waiter=waiter
                 )
         except BaseException:
             release_if_unrun()
@@ -7970,7 +7970,7 @@ class ScopeSession:
         failed home, a skip, STOP and a defect are the motion's own ends.
 
         Args:
-            done: The settled operation ``start_application_session`` returned.
+            done: The settled operation ``start_startup_motion`` returned.
         """
         exception = done.exception()
         if isinstance(exception, SessionClosingError) or (
@@ -7980,39 +7980,39 @@ class ScopeSession:
         return self.live_work.lifecycle != SessionLifecycle.OPEN
 
     @api(in_process=True)
-    def run_application_session(
+    def run_startup_motion(
         self,
         *,
-        disable_homing: bool = False,
+        skip_motion: bool = False,
     ) -> None:
         """Run the standard startup motion, and wait for it.
 
-        ``start_application_session``, waited for: returns when the startup
+        ``start_startup_motion``, waited for: returns when the startup
         motion has ended and the scope is free, and raises what its
         operation would.
 
         Args:
-            disable_homing: If True, issue no startup motion at all.
+            skip_motion: If True, issue no startup motion at all.
 
         Raises:
             BlockingCallRefusedError: ``'blocking_on_worker'``, called from
                 an executor's worker. The motion runs on the diagnostics
                 worker and waits on the MOTION lane, so a worker waiting for it
-                can be waiting on itself; ``start_application_session`` is the
+                can be waiting on itself; ``start_startup_motion`` is the
                 form a worker uses. Still a ``RuntimeError``.
                 ``'wait_on_ui_thread'``, called on the UI thread, whose form
-                is ``start_application_session`` too. Nothing was started.
+                is ``start_startup_motion`` too. Nothing was started.
             HardwareCommandRefusedError: ``'home_in_flight'`` or
                 ``'exclusive_activity_running'``, as
-                ``start_application_session``; nothing was taken.
+                ``start_startup_motion``; nothing was taken.
                 ``'scope_disconnected'``, the scope shut down before or
                 during the startup motion.
             SessionClosingError: ``'session_closing'``, as
-                ``start_application_session``.
+                ``start_startup_motion``.
         """
-        refuse_blocking_on_a_worker('run_application_session')
-        refuse_waiting_on_ui_thread('run_application_session')
-        self.start_application_session(disable_homing=disable_homing).result()
+        refuse_blocking_on_a_worker('run_startup_motion')
+        refuse_waiting_on_ui_thread('run_startup_motion')
+        self.start_startup_motion(skip_motion=skip_motion).result()
 
     def _startup_motion(self) -> None:
         """The startup motion's steps, run under its taking on the diagnostics worker."""

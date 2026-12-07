@@ -49,7 +49,8 @@ def _made(result) -> dict[PostProcessingOperation, list[str]]:
 def test_zproject_stitch_composite_make_the_chains_product_and_its_inputs(session, run_folder):
     """Eight projections, the two stitched projections and the one stitched,
     projected composite -- not the 36 files the three builds make one by
-    one -- and a video on a single-scan run is skipped and named."""
+    one -- and a video on a single-scan run is skipped and named; the
+    answer's words name each build as a person reads it."""
     result = session.post_processing.build(
         run_folder, zproject=ZProject(), stitch=Stitch(), composite=True, video=Video()
     )
@@ -69,6 +70,7 @@ def test_zproject_stitch_composite_make_the_chains_product_and_its_inputs(sessio
     assert product.startswith('Composite-Stitched-ZProject/')
     assert [skip.operation for skip in result.skipped] == [PostProcessingOperation.VIDEO]
     assert 'Video requires multiple time points' in result.skipped[0].message
+    assert result.message.startswith('Z-Projection: ')
 
 
 def test_the_same_call_again_makes_nothing_new(session, run_folder):

@@ -25,7 +25,7 @@ def session(tmp_path_factory):
     s = ScopeSession.create(
         complete_settings(live_folder=str(tmp_path_factory.mktemp('live'))), simulate=True
     )
-    s.run_application_session()
+    s.run_startup_motion()
     s.set_channel_settings('BF', acquire='image')
     yield s
     s.shutdown()

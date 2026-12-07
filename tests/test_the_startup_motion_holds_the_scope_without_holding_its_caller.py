@@ -58,7 +58,7 @@ def test_the_startup_motion_holds_the_scope_until_it_ends(session, monkeypatch):
     scope = session.scope
     held = _HeldHome(scope, monkeypatch)
 
-    started = session.start_application_session()
+    started = session.start_startup_motion()
     locked_when_settled = []
     told = threading.Event()
 
@@ -91,7 +91,7 @@ def test_a_blocking_startup_asked_from_a_lane_task_is_refused(session):
 
     def asked_on_the_lane():
         try:
-            session.run_application_session()
+            session.run_startup_motion()
         except BaseException as e:
             outcome.set_result(e)
         else:
@@ -101,7 +101,7 @@ def test_a_blocking_startup_asked_from_a_lane_task_is_refused(session):
     scope.io_lane().put(IOTask(action=asked_on_the_lane))
     refusal = outcome.result(timeout=ASKED_S)
     assert isinstance(refusal, BlockingCallRefusedError), refusal
-    assert (refusal.reason, refusal.member) == ('blocking_on_worker', 'run_application_session')
+    assert (refusal.reason, refusal.member) == ('blocking_on_worker', 'run_startup_motion')
     assert isinstance(refusal, RuntimeError), 'still what it was documented as'
 
 
@@ -110,7 +110,7 @@ def test_its_stop_is_the_stages_stop_refused_while_this_board_homes(session, mon
     LS850T's board, which cannot take a STOP while it homes, it is refused
     for the home in flight and the startup motion runs to its end."""
     held = _HeldHome(session.scope, monkeypatch)
-    started = session.start_application_session()
+    started = session.start_startup_motion()
     try:
         assert held.entered.wait(HOME_S)
         with pytest.raises(HardwareCommandRefusedError) as refused:
@@ -131,7 +131,7 @@ def test_a_stop_refused_during_its_home_cancels_the_legs_after_it(session, monke
     plane, a move the person had pressed STOP on."""
     motion = session.scope.motion
     held = _HeldHome(session.scope, monkeypatch)
-    started = session.start_application_session()
+    started = session.start_startup_motion()
     try:
         assert held.entered.wait(HOME_S)
         with pytest.raises(HardwareCommandRefusedError):
@@ -165,14 +165,14 @@ def test_a_startup_motion_the_close_ended_is_told_apart_from_one_that_ended(sess
     closed = {
         'the close found it unstarted': _settled(raised=SessionClosingError('home')),
         'its lane closed while it ran': _settled(
-            raised=LaneCallStillRunningError('lane_closed', 'start_application_session')
+            raised=LaneCallStillRunningError('lane_closed', 'start_startup_motion')
         ),
     }
     ended = {
         'homed': _settled(),
         'a defect': _settled(raised=ValueError('a defect')),
         'its own bound ran out': _settled(
-            raised=LaneCallStillRunningError('call_overran', 'start_application_session', 5.0)
+            raised=LaneCallStillRunningError('call_overran', 'start_startup_motion', 5.0)
         ),
     }
 
