@@ -12,14 +12,14 @@ import logging
 
 import pytest
 
-from _lumascope.drivers.sim_wire.backend import LED_DEVICE, El0940BuildSpec
+from _lumascope.drivers.sim_wire.backend import LED_DEVICE, LedBoardSpec
 from _lumascope.drivers.sim_wire.port import EmulatedBoard
 from tests.wire_boards import field_led_driver_over
 
 
 @pytest.mark.firmware_tier
 def test_a_5_0_led_board_is_sent_the_detect_alone_closed_and_named_as_another_drivers(caplog):
-    board = EmulatedBoard(El0940BuildSpec('led-factory').image())
+    board = EmulatedBoard(LedBoardSpec('LS850T', firmware='5.0', build='led-factory').image())
 
     with caplog.at_level(logging.WARNING):
         driver, backend = field_led_driver_over(board)

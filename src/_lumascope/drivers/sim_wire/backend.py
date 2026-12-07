@@ -68,7 +68,8 @@ MOTOR_CHIP_SELECT = ((1, 'XY'), (5, 'ZT'))
 LED_CHIP_SELECT = ((1, 'DAC'),)
 
 # The LED board's enable switch in front of each DAC channel, in channel
-# order: the LED firmware's enable_pins, of which it drives the first six.
+# order: the LED firmware's enable_pins, of which the field firmware drives
+# the first six and a 5.0 firmware all eight.
 LED_ENABLE_PINS = (14, 15, 18, 19, 20, 21, 23, 24)
 
 # A complete unit config from the board bring-up template, built by the
@@ -106,6 +107,11 @@ EL0940_DIALECT = '5.0'
 # The Z module a simulated 5.0 unit's file names: the one whose scale, offset
 # and position after home the base unit config holds.
 EL0940_Z_MODULE = 'EL-1210'
+# The 5.0 tree's builds by the board each is for, as the folders that hold
+# them: one motor build, and an LED build for each MicroPython an LED board
+# runs, the one the field boards shipped with and the latest.
+EL0940_MOTOR_BUILD = 'motor'
+EL0940_LED_BUILDS = ('led-field', 'led-factory')
 
 
 def runtime_platform() -> str | None:
@@ -166,6 +172,32 @@ def register_tables(dialect: str) -> frozenset[str]:
     """The register tables a dialect's simulated board can boot, by file name:
     a unit config's ``IniFiles`` must name only these."""
     return frozenset(path.name for path in _register_table_dir(dialect).glob('*.ini'))
+
+
+_EL0940_BUILDS = _PACKAGE / 'firmware' / 'el0940'
+
+
+def _firmware(board: str, firmware: str, build: str | None) -> tuple[str, dict[str, bytes], str]:
+    """A board's firmware as the simulator holds it: (the runtime its board
+    runs, its files by name, what a label calls it).
+
+    A 5.0 firmware is one build of its tree, the folder ``build`` names; any
+    other is the one compiled file of that board and firmware, and has no
+    build.
+    """
+    if firmware != EL0940_DIALECT:
+        image = _PACKAGE / 'firmware' / f'{board}-{firmware}.mpy'
+        return str(runtime_path(firmware)), {'main.mpy': image.read_bytes()}, firmware
+    folder = _EL0940_BUILDS / build
+    # The build's own manifest names the MicroPython its files were
+    # compiled for, which is the one its board runs.
+    manifest = json.loads((folder / 'MANIFEST.json').read_text())
+    files = {name: (folder / name).read_bytes() for name in manifest['files']}
+    return (
+        str(_runtime_at(manifest['micropython'])),
+        files,
+        f'{firmware} {build} build {manifest["build"]}',
+    )
 
 
 def _module_path(timing: str) -> tuple[str, ...]:
@@ -267,15 +299,13 @@ class MotorBoardSpec:
     def image(self) -> BoardImage:
         config = self.motorconfig()
         if self.dialect == EL0940_DIALECT:
-            runtime, files, build = _el0940_build('motor')
+            runtime, files, firmware = _firmware('motor', self.dialect, EL0940_MOTOR_BUILD)
             files['motorconfig2.json'] = json.dumps(self.unit_file()).encode()
-            firmware = f'{self.dialect} build {build}'
         else:
-            runtime = str(runtime_path(self.dialect))
+            runtime, files, firmware = _firmware('motor', self.dialect, None)
             ini_dir = _register_table_dir(self.dialect)
-            files = {name: (ini_dir / name).read_bytes() for name in config['IniFiles'].values()}
-            files['main.mpy'] = (_PACKAGE / 'firmware' / f'motor-{self.dialect}.mpy').read_bytes()
-            firmware = self.dialect
+            for name in config['IniFiles'].values():
+                files[name] = (ini_dir / name).read_bytes()
         # The stage the drivers' model moves is built from this file, which a
         # field or 3.0 firmware reads at boot too; a 5.0 firmware reads its
         # unit file and never this one.
@@ -302,13 +332,14 @@ class MotorBoardSpec:
         )
 
 
-# The firmware the LED boards run: only the field one exists in any unit.
+# The firmware an LED board runs unless a caller names another: the one
+# every unit's LED board runs.
 LED_DIALECT = 'field'
 
 
 @dataclass(frozen=True)
 class LedBoardSpec:
-    """The simulated LED board: which scope, which clock."""
+    """The simulated LED board: which scope, which firmware, which clock."""
 
     model: str
     timing: str = 'instant'
@@ -316,82 +347,49 @@ class LedBoardSpec:
     # (`EmulatedBoard.state`, `take_writes`). Off unless a test reads them,
     # as the motor board's is.
     oracle: bool = False
+    firmware: str = LED_DIALECT
+    # Which of the 5.0 tree's LED builds the board runs, one of
+    # EL0940_LED_BUILDS: stated with the 5.0 firmware, and with no other.
+    build: str | None = None
 
     def __post_init__(self):
         if self.timing not in TIMINGS:
             raise ValueError(f'timing mode {self.timing!r} is not one of {TIMINGS}')
-
-    def image(self) -> BoardImage:
-        return BoardImage(
-            runtime=str(runtime_path(LED_DIALECT)),
-            files={
-                'main.mpy': (_PACKAGE / 'firmware' / f'led-{LED_DIALECT}.mpy').read_bytes(),
-                'sim_board.json': json.dumps(
-                    {
-                        'model': 'dac80508',
-                        'chip_select': LED_CHIP_SELECT,
-                        'enable_pins': LED_ENABLE_PINS,
-                        'oracle': self.oracle,
-                    }
-                ).encode(),
-            },
-            module_path=_module_path(self.timing),
-            # The firmware detects no fault in its DAC, so there is none to
-            # inject: a fault no firmware reaction shows tests nothing.
-            fault_targets=(),
-            fault_names=(),
-            label=f'[sim led {self.model} fw {LED_DIALECT} {self.timing}]',
-            oracle=self.oracle,
-        )
-
-
-_EL0940_BUILDS = _PACKAGE / 'firmware' / 'el0940'
-
-
-def _el0940_build(build: str) -> tuple[str, dict[str, bytes], str]:
-    """A build of the 5.0 firmware tree, by its folder: (the runtime its
-    board runs, its files by name, the commit it was built from)."""
-    folder = _EL0940_BUILDS / build
-    # The build's own manifest names the MicroPython its files were
-    # compiled for, which is the one its board runs.
-    manifest = json.loads((folder / 'MANIFEST.json').read_text())
-    files = {name: (folder / name).read_bytes() for name in manifest['files']}
-    return str(_runtime_at(manifest['micropython'])), files, manifest['build']
-
-
-@dataclass(frozen=True)
-class El0940BuildSpec:
-    """A simulated board running one build of the 5.0 firmware tree that
-    drives no hardware: which build, by its folder, and which clock. No
-    simulated scope has one: a test builds an `EmulatedBoard` from its image.
-    The motor build's board is a `MotorBoardSpec`'s, which gives it its
-    drivers and its unit file."""
-
-    build: str
-    timing: str = 'instant'
-
-    def __post_init__(self):
-        builds = sorted(path.name for path in _EL0940_BUILDS.iterdir() if path.is_dir())
-        if self.build not in builds:
-            raise ValueError(f'build {self.build!r} is not one of {builds}')
-        if self.build == 'motor':
+        if self.firmware not in (LED_DIALECT, EL0940_DIALECT):
             raise ValueError(
-                f'build {self.build!r} drives its chips at boot: its board is '
-                f"MotorBoardSpec(dialect={EL0940_DIALECT!r})'s"
+                f'LED firmware {self.firmware!r} is not one of {(LED_DIALECT, EL0940_DIALECT)}'
             )
-        if self.timing not in TIMINGS:
-            raise ValueError(f'timing mode {self.timing!r} is not one of {TIMINGS}')
+        if self.firmware == EL0940_DIALECT:
+            if self.build not in EL0940_LED_BUILDS:
+                raise ValueError(
+                    f'a {EL0940_DIALECT} LED board runs one of the builds {EL0940_LED_BUILDS}, '
+                    f'not {self.build!r}'
+                )
+        elif self.build is not None:
+            raise ValueError(
+                f'the {self.firmware} LED firmware has no builds: build={self.build!r}'
+            )
 
     def image(self) -> BoardImage:
-        runtime, files, build = _el0940_build(self.build)
+        runtime, files, firmware = _firmware('led', self.firmware, self.build)
+        files['sim_board.json'] = json.dumps(
+            {
+                'model': 'dac80508',
+                'chip_select': LED_CHIP_SELECT,
+                'enable_pins': LED_ENABLE_PINS,
+                'oracle': self.oracle,
+            }
+        ).encode()
         return BoardImage(
             runtime=runtime,
             files=files,
             module_path=_module_path(self.timing),
-            # These builds drive no hardware yet, so there is no fault to inject.
+            # No firmware detects a fault in its DAC, so there is none to
+            # inject: a fault no firmware reaction shows tests nothing.
             fault_targets=(),
             fault_names=(),
-            label=f'[sim el0940 {self.build} build {build} {self.timing}]',
+            label=f'[sim led {self.model} fw {firmware} {self.timing}]',
+            oracle=self.oracle,
         )
 
 

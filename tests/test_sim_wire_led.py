@@ -134,6 +134,38 @@ class TestSpec:
         )
         assert image.runtime == MOTOR.image().runtime
 
+    @pytest.mark.firmware_tier
+    def test_a_5_0_board_runs_the_build_named_on_that_builds_own_micropython(self):
+        """Each LED build of the 5.0 tree is for one MicroPython, the field
+        boards' or the latest, and its board runs on that runtime with the
+        tree's `led` module beside the loop."""
+        images = {
+            build: LedBoardSpec('LS850T', firmware='5.0', build=build).image()
+            for build in ('led-field', 'led-factory')
+        }
+        assert {build: image.runtime for build, image in images.items()} == {
+            'led-field': str(sim_backend.runtime_path('field')),
+            'led-factory': str(sim_backend.runtime_path('5.0')),
+        }
+        assert all('led.mpy' in image.files for image in images.values())
+        assert all('main.mpy' not in image.files for image in images.values())
+
+    def test_a_firmware_and_build_that_name_no_led_image_are_refused(self):
+        """The 5.0 firmware is stated with one of its LED builds, the field
+        firmware with none, and no other firmware is an LED board's."""
+        refused = {
+            (('firmware', '3.0'),): 'is not one of',
+            (('firmware', '5.0'),): 'runs one of the builds',
+            (('firmware', '5.0'), ('build', 'motor')): 'runs one of the builds',
+            (('build', 'led-field'),): 'has no builds',
+        }
+        said = {}
+        for stated in refused:
+            with pytest.raises(ValueError) as raised:
+                LedBoardSpec('LS850T', **dict(stated))
+            said[stated] = str(raised.value)
+        assert all(words in said[stated] for stated, words in refused.items()), said
+
 
 # The field firmware's DAC frames (K78): soft reset, CONFIG with DAC6 and
 # DAC7 powered down, gain 1x, and channel n's code at address n + 8.
