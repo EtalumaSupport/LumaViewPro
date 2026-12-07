@@ -1027,7 +1027,7 @@ def _fault_rows() -> list[Fault]:
             'MotionAPI.wait_until_finished_moving',
             'LS850',
             lambda s: (
-                s.session.scope.simulation.hold_axis('Z'),
+                s.session.scope.simulation.start_hold_axis('Z'),
                 s.session.scope.motion.start_move_z(
                     s.session.scope.motion.read_actual_position('Z') + 1000.0
                 ),

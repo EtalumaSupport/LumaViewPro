@@ -31,7 +31,7 @@ def test_the_user_settings_file_is_a_path(tmp_path):
 def test_the_startup_readings_folder_is_a_path_and_crosses_the_wire_as_one(tmp_path):
     session = ScopeSession.create(complete_settings(live_folder=str(tmp_path)), simulate=True)
     try:
-        session.run_startup_motion(skip_motion=True)
+        session.startup_motion(skip_motion=True)
         reading = session.host_reading
 
         assert isinstance(reading.live_folder, pathlib.Path), type(reading.live_folder)

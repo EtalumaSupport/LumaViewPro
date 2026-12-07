@@ -57,7 +57,7 @@ def _stall_the_sweeps_z(monkeypatch, session):
         if threading.current_thread().name == 'autofocus_thread':
             frames.append(None)
             if len(frames) == 3:
-                session.scope.simulation.hold_axis('Z', 0.5)
+                session.scope.simulation.start_hold_axis('Z', 0.5)
         return real(imaging, *args, **kwargs)
 
     monkeypatch.setattr(imaging_type, 'capture_still', arming)

@@ -541,7 +541,7 @@ def test_a_caller_told_the_motion_has_ended_reads_the_pcs_reading(monkeypatch, n
 
     The reading was once taken in a done-callback, after a caller waiting on
     the motion had woken: ``host_reading`` was None on the line after
-    ``run_startup_motion()``.
+    ``startup_motion()``.
     """
     host = _WatchedHost(monkeypatch, ram_available_bytes=GB)
     session = _session(notices)
@@ -560,7 +560,7 @@ def test_a_read_windows_refuses_is_reported_and_the_motion_still_ends(monkeypatc
     """A GPU list Windows refuses leaves no reading; the startup motion is not failed by it.
 
     The read raises ``OSError`` when DXGI fails; taken on the motion's lane,
-    it once failed the motion, so ``run_startup_motion()`` raised it
+    it once failed the motion, so ``startup_motion()`` raised it
     after a good home.
     """
 
@@ -578,7 +578,7 @@ def test_a_read_windows_refuses_is_reported_and_the_motion_still_ends(monkeypatc
         outcome_listener=heard.append,
     )
     try:
-        session.run_startup_motion()
+        session.startup_motion()
 
         assert session.host_reading is None
         assert [(n.category, n.kind) for n in heard if n.category == 'Host'] == [

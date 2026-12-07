@@ -21,7 +21,7 @@ def main():
         ScopeSession.load_user_settings('.'), installation_path='.', simulate=True
     )
     try:
-        session.run_startup_motion()
+        session.startup_motion()
         # A still is the shown channel's, the camera holding that channel's
         # stored gain and exposure for its frame; lighting the shown channel
         # lights it at its stored current. A still saved nowhere is not

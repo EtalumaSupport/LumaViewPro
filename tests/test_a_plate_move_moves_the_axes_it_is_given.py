@@ -27,7 +27,7 @@ def _stage_um(session, x_mm, y_mm):
 def test_a_plate_move_of_x_alone_leaves_a_y_move_under_way(session):
     scope = session.scope
     motion = scope.motion
-    halted = scope.simulation.hold_axis('Y')
+    halted = scope.simulation.start_hold_axis('Y')
     y_move = motion.start_move_xy(y_um=60_000.0)
     try:
         halted.result(10.0)

@@ -36,7 +36,7 @@ def test_a_z_move_asked_mid_change_runs_after_the_restore(sim_turreted_session):
         except BaseException as ex:
             outcome[name] = ex
 
-    held = scope.simulation.hold_axis('T')
+    held = scope.simulation.start_hold_axis('T')
     try:
         changing = threading.Thread(target=call, args=('turret', lambda: motion.move_turret(2)))
         changing.start()
@@ -85,7 +85,7 @@ def test_a_turret_change_asked_during_a_z_moves_leg_restores_that_moves_target(
     motion.move_z(_ASKED_Z_UM)
     motion._driver.set_timing_mode('realistic')
 
-    held = scope.simulation.hold_axis('Z')
+    held = scope.simulation.start_hold_axis('Z')
     motion.start_move_z(_START_Z_UM)
     held.result(_WAIT_S)
     # The park's target ends the hold, as a new target does on a real stage.

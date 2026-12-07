@@ -24,7 +24,7 @@ def main():
     try:
         # The startup motion: every axis homed, then the turret. A move
         # before it is refused, because the position is unknown.
-        session.run_startup_motion()
+        session.startup_motion()
         # A new install has not been told which objective is mounted, and a
         # still is refused until it has: the still records its scale. Answer
         # the objective question with the objective in the light path (on

@@ -116,7 +116,7 @@ def homed(pressed):
 def _press_held(homed, button, focus=vc.AUTOFOCUS):
     """Press ``focus``'s button with Z's next move held: the run it starts
     stays live at its go-to-step until the test or the teardown ends it."""
-    reached = homed.session.scope.simulation.hold_axis('Z')
+    reached = homed.session.scope.simulation.start_hold_axis('Z')
     (button.find_focus_from_ui if focus is vc.FIND_FOCUS else button.run_autofocus_from_ui)()
     reached.result(_HOLD_WAIT_S)
     return getattr(button, focus.run_attr)
@@ -232,7 +232,7 @@ def test_the_button_is_disabled_while_its_own_request_is_in_flight(pressed, held
 def test_a_protocols_autofocus_is_not_this_buttons_to_show(homed):
     """Another run is live -- an autofocus this button did not start -- and
     this button started nothing: it draws idle."""
-    reached = homed.session.scope.simulation.hold_axis('Z')
+    reached = homed.session.scope.simulation.start_hold_axis('Z')
     homed.session.protocol_runner.start_autofocus(channel='BF')
     reached.result(_HOLD_WAIT_S)
     homed.button.button.state = 'normal'

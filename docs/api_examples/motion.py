@@ -24,7 +24,7 @@ def main():
     try:
         # The startup motion: every axis homed, then the turret. A move
         # before it is refused, because the position is unknown.
-        session.run_startup_motion()
+        session.startup_motion()
         scope = session.scope
         motion = scope.motion
 

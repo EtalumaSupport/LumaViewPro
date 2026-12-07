@@ -12,7 +12,7 @@ GigE cells vary BandwidthReserveMode + GevSCPSPacketSize + GevSCPD.
 
 The scope is the one connected to this machine, brought up the way every
 host brings it up (``ScopeSession.create`` on the installation's own
-``current.json``, then ``run_startup_motion``); nothing the sweep
+``current.json``, then ``startup_motion``); nothing the sweep
 sets is saved. Close LumaViewPro first: it holds the camera.
 
 Transport: the camera's own nodes say it -- a GigE body has
@@ -365,7 +365,7 @@ def _session_on_this_scope(serial_filter: str | None):
         warn_pre_release=False,
     )
     try:
-        session.run_startup_motion()
+        session.startup_motion()
         serial = session.scope.capabilities.camera_serial_number
         if serial_filter and serial != serial_filter:
             print(

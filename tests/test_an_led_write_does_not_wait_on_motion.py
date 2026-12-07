@@ -7,7 +7,7 @@ LED board's writes run on the IO lane beside it. Were they one worker, an
 LED write asked mid-change would wait the change out, and past its 5 s
 bound overrun with ``call_overran``, a Fault for a scope that is fine.
 
-Each test holds the turret mid-turn (``simulation.hold_axis``) and asks the
+Each test holds the turret mid-turn (``simulation.start_hold_axis``) and asks the
 write there: the write returning while the change has not ended is the
 proof it did not wait. The hold is cleared well inside the motion monitor's
 2 s stall window, so the change then ends as asked.
@@ -47,7 +47,7 @@ def mid_change(sim_turreted_session):
     scope.motion.move_turret(1)
     scope.illumination.leds_off()
     change = _Change(sim_turreted_session)
-    held = scope.simulation.hold_axis('T')
+    held = scope.simulation.start_hold_axis('T')
     changing = threading.Thread(target=change.run)
     changing.start()
     try:

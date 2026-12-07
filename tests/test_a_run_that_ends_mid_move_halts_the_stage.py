@@ -42,7 +42,7 @@ def session(tmp_path):
 
 def _start_held(session, tmp_path):
     """Start a one-step scan whose X move halts part of the way; return the run and X's target."""
-    held = session.scope.simulation.hold_axis('X')
+    held = session.scope.simulation.start_hold_axis('X')
     # Plate X 40 is stage X 82 mm, about 22 mm from where the homed stage
     # stands, so the hold has room to stop the move well short of it.
     step = {**_make_single_step_protocol().step_row(step_index=0), 'X': 40.0, 'Y': 20.0}
@@ -136,7 +136,7 @@ def test_a_stop_halts_the_move_while_a_video_step_s_frames_still_drain(
         # Armed once the video step's first frame is being written, past its
         # own move: the next X move is the image step's.
         assert recording.wait(_HOLD_WAIT_S), "the video step's frames never reached the disk"
-        held = session.scope.simulation.hold_axis('X')
+        held = session.scope.simulation.start_hold_axis('X')
         held.result(_HOLD_WAIT_S * 3)
         target = session.scope.motion.target_positions['X']
 

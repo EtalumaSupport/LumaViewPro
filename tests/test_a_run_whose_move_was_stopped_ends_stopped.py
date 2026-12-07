@@ -56,9 +56,9 @@ def test_a_clients_stop_of_its_own_move_that_cuts_the_runs_move_ends_the_run(
     stops it while the run's X is in flight, and the board-wide STOP cuts X.
     Before: ``completed``, 2 captures, X short of step 0."""
     motion = session.scope.motion
-    session.scope.simulation.hold_axis('Z')
+    session.scope.simulation.start_hold_axis('Z')
     theirs = motion.start_move_z(motion.get_current_position(axis='Z') + 1000.0)
-    x_held = session.scope.simulation.hold_axis('X')
+    x_held = session.scope.simulation.start_hold_axis('X')
     stopped = threading.Event()
     real_start_move_z = motion.start_move_z
 
@@ -101,7 +101,7 @@ def test_a_press_whose_tell_found_no_run_ends_the_run_its_stop_cut(session, tmp_
     presser = threading.Thread(target=motion.stop_motion, name='the presser')
     presser.start()
     assert told.wait(_HOLD_WAIT_S)
-    x_held = session.scope.simulation.hold_axis('X')
+    x_held = session.scope.simulation.start_hold_axis('X')
     run = session.protocol_runner.start_single_scan(
         protocol=_build_real_protocol(_steps(60.0, 80.0)), parent_dir=str(tmp_path)
     )
@@ -122,7 +122,7 @@ def test_a_clients_stop_that_withholds_the_runs_moves_ends_the_run(
     every move asked before it, the run's included. Before: ``completed``
     with every drive withheld."""
     motion = session.scope.motion
-    held = session.scope.simulation.hold_axis('X')
+    held = session.scope.simulation.start_hold_axis('X')
     theirs = motion.start_move_xy(100000.0, 50000.0)
     held.result(_HOLD_WAIT_S)
     stopped = threading.Event()
@@ -156,7 +156,7 @@ def test_a_clients_stop_that_withholds_the_runs_turret_change_ends_the_run(
     transient scan failure, ``failed``, ``consecutive_scan_failures``."""
     session = turret_session
     motion = session.scope.motion
-    held = session.scope.simulation.hold_axis('T')
+    held = session.scope.simulation.start_hold_axis('T')
     theirs = motion.start_move_turret(3 if motion.turret_status.slot != 3 else 2)
     held.result(_HOLD_WAIT_S)
     run = session.protocol_runner.start_single_scan(
@@ -187,8 +187,8 @@ def test_a_stall_whose_stop_cuts_the_runs_turret_change_keeps_its_lost_position(
     def hold_the_return_and_the_next_turn(*_args):
         frames.append(True)
         if len(frames) == 2:
-            session.scope.simulation.hold_axis('X')
-            session.scope.simulation.hold_axis('T')
+            session.scope.simulation.start_hold_axis('X')
+            session.scope.simulation.start_hold_axis('T')
 
     protocol = _build_real_protocol(
         [
@@ -229,7 +229,7 @@ def _hold_the_sweeps_nth_z_start(session, monkeypatch, nth):
         if threading.current_thread().name == 'autofocus_thread':
             targets.append(position)
             if len(targets) == nth:
-                armed.hold = session.scope.simulation.hold_axis('Z')
+                armed.hold = session.scope.simulation.start_hold_axis('Z')
                 armed.set()
         return real_start_move_z(position, *args, **kwargs)
 

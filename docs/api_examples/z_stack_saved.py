@@ -27,7 +27,7 @@ def main():
         ScopeSession.load_user_settings('.'), installation_path='.', simulate=True
     )
     try:
-        session.run_startup_motion()
+        session.startup_motion()
         # A new install has not been told which objective is mounted, and a
         # saved still and a run are refused until it has. Answer with the
         # objective in the light path (on the simulator, the one it proposes).

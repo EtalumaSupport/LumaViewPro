@@ -26,7 +26,7 @@ def main():
         ScopeSession.load_user_settings('.'), installation_path='.', simulate=True
     )
     try:
-        session.run_startup_motion()
+        session.startup_motion()
         # A run is refused until the scope knows which objective is mounted (scan.py).
         question = session.objective_question
         if question is not None:

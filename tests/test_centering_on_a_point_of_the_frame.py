@@ -150,7 +150,7 @@ def test_a_point_asked_while_x_or_y_moves_is_refused_and_the_move_arrives_where_
     """
     motion = turret_session.scope.motion
     simulation = turret_session.scope.simulation
-    reached = [simulation.hold_axis(axis) for axis in moving]
+    reached = [simulation.start_hold_axis(axis) for axis in moving]
     y_um = 55_000.0 if 'Y' in moving else None
     move = motion.start_move_xy(x_um=80_000.0, y_um=y_um)
     for hold in reached:

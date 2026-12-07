@@ -155,7 +155,7 @@ class TestDisableHomingIsNoStartupMotion:
             turret=lambda slot: attempts.append(('turret', slot)),
         )
 
-        session.run_startup_motion(skip_motion=True)
+        session.startup_motion(skip_motion=True)
 
         assert attempts == [], f'a skipped motion must issue no motion, got {attempts}'
 
@@ -168,7 +168,7 @@ class TestDisableHomingIsNoStartupMotion:
         rather than guessing where it is. Skipping the home therefore has
         to skip the placement too, and this pins that they stay together.
         """
-        session.run_startup_motion(skip_motion=True)
+        session.startup_motion(skip_motion=True)
 
         assert session.scope.motion.get_current_position('Z') == pytest.approx(0.0, abs=1.0), (
             'a skipped motion must leave the stage untouched at its unhomed origin'
@@ -186,7 +186,7 @@ class TestTheSimulatorStartsWhereItsSampleIs:
     """
 
     def test_bringup_leaves_z_near_the_sample(self, session):
-        session.run_startup_motion()
+        session.startup_motion()
 
         z = session.scope.motion.get_current_position('Z')
 

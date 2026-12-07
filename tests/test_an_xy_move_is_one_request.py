@@ -46,7 +46,7 @@ def _targets(scope):
 def _lose_y(scope, monkeypatch):
     """Y's move halts and never arrives, and the monitor gives Y up as stalled: Y is UNKNOWN."""
     monkeypatch.setattr(scope.motion, '_MOVE_STALL_WINDOW_S', 0.1)
-    held = scope.simulation.hold_axis('Y')
+    held = scope.simulation.start_hold_axis('Y')
     y = scope.motion.start_move_xy(y_um=_START['Y'] + 2_000.0)
     held.result(10.0)
     with pytest.raises(MoveFaultError) as lost:
@@ -95,7 +95,7 @@ class TestARefusalMovesNeither:
 
 class TestAnAxisNotAskedForIsLeftAsItIs:
     def test_an_x_move_leaves_a_travelling_y_to_arrive_as_its_own(self, scope):
-        held = scope.simulation.hold_axis('Y')
+        held = scope.simulation.start_hold_axis('Y')
         y = scope.motion.start_move_xy(y_um=_START['Y'] + 2_000.0)
         held.result(10.0)
 

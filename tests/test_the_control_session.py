@@ -1080,7 +1080,7 @@ class TestTheRestDoor:
         The Micro-Manager adapter sends its id on every call, its Stop too:
         refused there, the move it was told to stop ran on.
         """
-        held = sim_session.scope.simulation.hold_axis('Z')
+        held = sim_session.scope.simulation.start_hold_axis('Z')
         session_id = client.post('/api/v1/take_control', json={'name': 'plate reader'}).json()
         ended = {'Control-Session': session_id}
         move = client.post(
@@ -1092,7 +1092,7 @@ class TestTheRestDoor:
 
         cancelled = client.post(f'/api/v1/jobs/{move["id"]}/stop', headers=ended)
         moved = client.get(f'/api/v1/jobs/{move["id"]}', headers={'Prefer': 'wait=30'})
-        held = sim_session.scope.simulation.hold_axis('Z')
+        held = sim_session.scope.simulation.start_hold_axis('Z')
         second = client.post('/api/v1/scope/motion/start_move_z_by', json={'dz_um': 100.0}).json()
         held.result(10)
         stopped = client.post('/api/v1/scope/motion/stop_motion', headers=ended)
@@ -1401,7 +1401,7 @@ class TestASessionWhoseHolderGoesSilent:
         # The move's operation is made on the motion lane, under the taking
         # the holder's call stamped on its task.
         home_sim_scope(sim_session.scope)
-        sim_session.scope.simulation.hold_axis('Z')
+        sim_session.scope.simulation.start_hold_axis('Z')
         session_id = sim_session.take_control('plate reader')
         with sim_session.acting_in_control(session_id):
             move = sim_session.scope.motion.start_move_z(3000.0, approach_from_below=False)

@@ -1061,7 +1061,7 @@ _PLANTED_BRINGUP = Bringup(
     'from lumascope import ScopeSession\n'
     "settings = ScopeSession.load_user_settings('.')\n"
     "session = ScopeSession.create(settings, installation_path='.', simulate=True)\n"
-    'session.run_startup_motion()\n'
+    'session.startup_motion()\n'
     'scope = session.scope\n'
     'question = session.objective_question\n'
     'if question is not None:\n'
@@ -1351,7 +1351,7 @@ def _walk(text, label):
     settings = complete_settings(simulator_tier=_DEFAULT_TIER, objective_confirmed=None)
     session = ScopeSession.create(settings, simulate=True, warn_pre_release=False)
     try:
-        session.run_startup_motion()
+        session.startup_motion()
         with TestClient(build_app(session)) as client:
             return walkthrough_failures(text, label, client)
     finally:

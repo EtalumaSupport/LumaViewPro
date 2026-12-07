@@ -152,7 +152,7 @@ def test_a_scope_on_the_5_0_led_board_shows_a_channel_takes_a_still_and_runs_a_p
     settings['zstack'] = {'range': 20.0, 'step_size': 5.0, 'position': 'center'}
     session = _session(tmp_path, **settings)
     try:
-        session.run_startup_motion()
+        session.startup_motion()
         session.scope.motion.move_z(5000.0)
 
         session.show_channel('BF')

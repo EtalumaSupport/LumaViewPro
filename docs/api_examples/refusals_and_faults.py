@@ -39,7 +39,7 @@ def main():
         # The scope's state: until it is homed its position is unknown, so
         # a move is refused rather than driven blind. Retry once it is homed.
         before_home = refused(lambda: scope.motion.move_z(4000.0))
-        session.run_startup_motion()
+        session.startup_motion()
 
         # The request: no state of the scope lets this move succeed.
         past_travel = refused(lambda: scope.motion.move_z(1_000_000.0))

@@ -124,7 +124,7 @@ def stacked(clicked):
 def _click_held(stacked):
     """Click Acquire with Z's next move held: the stack it starts stays live at
     its first slice until the test or the teardown ends it."""
-    reached = stacked.session.scope.simulation.hold_axis('Z')
+    reached = stacked.session.scope.simulation.start_hold_axis('Z')
     stacked.starter.run_zstack_acquire_from_ui()
     reached.result(_HOLD_WAIT_S)
     return stacked.starter._zstack_run

@@ -176,7 +176,7 @@ def test_a_hardware_fault_answers_500_naming_which_fault_it_was(client, session,
 
 def test_a_move_another_request_stopped_answers_409_as_a_notice(client, session):
     home_sim_scope(session.scope)
-    held = session.scope.simulation.hold_axis('X')
+    held = session.scope.simulation.start_hold_axis('X')
     started = client.post(
         '/api/v1/scope/motion/start_move_xy',
         json={'x_um': 60000},

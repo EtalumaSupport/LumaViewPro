@@ -55,10 +55,10 @@ root = '.'                                   # the LumaViewPro source folder, wh
 settings = ScopeSession.load_user_settings(root)
 session = ScopeSession.create(
     settings,
-    installation_path=root,                        # the installation the scope is built from
+    installation_path=root,                  # the installation the scope is built from
     simulate=True,                           # False (the default) opens the real hardware
 )
-session.run_startup_motion()                 # the startup motion: home, then the turret
+session.startup_motion()                     # the startup motion: home, then the turret
 scope = session.scope
 assert not scope.motion.axes_without_position  # a failed home is reported, not raised
 question = session.objective_question      # a new install: which objective is mounted?
@@ -76,7 +76,7 @@ in.
 `create` warns once (`FutureWarning`) that the API is pre-release until
 `4.0.0` ([the note](../api-guide.md)). Its other keywords are
 [its reference's](../api-reference.md#ScopeSession.create).
-`run_startup_motion(skip_motion=True)` runs no startup motion at all.
+`startup_motion(skip_motion=True)` runs no startup motion at all.
 
 ### What `create` reads from the settings
 
@@ -386,8 +386,14 @@ operation ([A run's files](runs.md#a-runs-files)). `result()` and `exception()` 
 done, for a program that would rather be told than wait. On the UI thread of
 a host with a window, they are refused (`'wait_on_ui_thread'`) until the
 operation is done, as every waiting member is. A still's `stop()` does nothing, and a move's or a
-home's stop can be refused or fail as `stop_motion()` can. In-process each run
-also has a waiting form (`run_single_scan`, `run_protocol`, ...). Over REST a run
+home's stop can be refused or fail as `stop_motion()` can.
+
+A member's name says how it returns: `start_x` starts the work and returns its
+operation, a bare `x` is the same work waited for (`move_z`, `home`,
+`save_still`, `startup_motion`), and `run_x` is a protocol runner's run waited
+for (`run_single_scan`, `run_protocol`, ...). Not every `start_` member has a
+waiting form; where one has none (`start_hold_axis`), its operation's
+`result()` waits. The waiting forms are in-process only. Over REST a run
 is a job ([Jobs](rest.md#jobs)). An `asyncio` program waits for one off its
 event loop: `outcome = await asyncio.to_thread(running.result)`.
 

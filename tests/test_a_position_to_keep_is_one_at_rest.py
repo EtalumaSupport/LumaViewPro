@@ -61,7 +61,7 @@ def session(tmp_path):
 def _held_z(session):
     """Start a Z move and return it once it has halted part of the way."""
     motion = session.scope.motion
-    reached = session.scope.simulation.hold_axis('Z')
+    reached = session.scope.simulation.start_hold_axis('Z')
     move = motion.start_move_z(motion.get_current_position('Z') + 1000.0)
     reached.result(_HOLD_WAIT_S)
     assert motion.get_axis_state('Z') == AxisState.MOVING

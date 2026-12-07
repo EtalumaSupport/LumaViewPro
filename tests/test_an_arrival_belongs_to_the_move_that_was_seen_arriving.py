@@ -165,7 +165,7 @@ def test_the_previous_targets_bit_read_during_the_send_is_no_arrival(session, mo
 
     # A stands part of the way until B is inside its driver call, so A
     # arrives only then, however late any thread runs.
-    held = session.scope.simulation.hold_axis('X')
+    held = session.scope.simulation.start_hold_axis('X')
     a = motion.start_move_xy(x_um=10200.0)
     held.result(_HOLD_WAIT_S)
 
@@ -214,7 +214,7 @@ def test_the_overshoot_legs_arrival_is_nobodys(session, monkeypatch):
     monkeypatch.setattr(driver, 'target_status', noted_when_the_monitor_reads_the_leg)
     motion.move_z(4000.0)
     # Move 1 stands part of the way until move 2's first target ends it.
-    held = session.scope.simulation.hold_axis('Z')
+    held = session.scope.simulation.start_hold_axis('Z')
     m1 = motion.start_move_z(6000.0)
     held.result(_HOLD_WAIT_S)
     m2 = {}

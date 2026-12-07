@@ -78,7 +78,7 @@ def _shown(centre_posts, *, title=None, reason=None):
 
 
 def _stopped_mid_move(session, tmp_path):
-    held = session.scope.simulation.hold_axis('X')
+    held = session.scope.simulation.start_hold_axis('X')
     run = session.protocol_runner.start_single_scan(
         protocol=_build_real_protocol(_steps(60.0)), parent_dir=str(tmp_path)
     )
@@ -176,7 +176,7 @@ def test_two_composites_whose_merge_raised_both_say_so(tmp_path, centre_posts, m
 
 
 def _failed_mid_run(session, tmp_path, *, faults=1):
-    held = session.scope.simulation.hold_axis('X')
+    held = session.scope.simulation.start_hold_axis('X')
     run = session.protocol_runner.start_single_scan(
         protocol=_build_real_protocol(_steps(60.0)), parent_dir=str(tmp_path)
     )

@@ -340,6 +340,15 @@ RENAMED = [
         'scope/camera/frame_at_binning',
         {'binning': 2},
     ),
+    # A member that starts work and returns its operation is named start_.
+    # Late, since the hold stays armed on the axis until a move ends it.
+    (
+        'POST',
+        'scope/simulation/hold_axis',
+        {'axis': 'X'},
+        'scope/simulation/start_hold_axis',
+        {'axis': 'X'},
+    ),
     # The protocol runner is a field at fixed routes: no call hands out its
     # handle. Last, since its scan holds the scope while it runs.
     (
@@ -456,6 +465,13 @@ RENAMED_PARAMETERS = [
     (lumascope.Lumascope, 'source_path', 'installation_path'),
 ]
 
+# (class, old member, new member): a member no route serves, or whose
+# Python spelling a caller meets first.
+RENAMED_MEMBERS = [
+    (lumascope.ScopeSession, 'run_startup_motion', 'startup_motion'),
+    (lumascope.SimulationAPI, 'hold_axis', 'start_hold_axis'),
+]
+
 # (old command-line flag, new flag) of `python -m lumascope.rest`.
 RENAMED_FLAGS = [('--source-path', '--installation')]
 
@@ -558,6 +574,15 @@ def test_each_renamed_parameter_is_taken_under_its_new_name_only():
         taken = inspect.signature(owner).parameters
         if (old is not None and old in taken) or (new is not None and new not in taken):
             wrong.append(f'{owner.__qualname__}: {old} -> {new}, takes {sorted(taken)}')
+    assert not wrong, wrong
+
+
+def test_each_renamed_member_is_published_under_its_new_name_only():
+    wrong = [
+        f'{owner.__name__}: {old} -> {new}'
+        for owner, old, new in RENAMED_MEMBERS
+        if hasattr(owner, old) or not hasattr(owner, new)
+    ]
     assert not wrong, wrong
 
 

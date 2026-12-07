@@ -450,7 +450,6 @@ Session things are its members; hardware is `scope`
 | [`rename_step`](#ScopeSession.rename_step) | Give step `step_index` of `protocol` the label `label`; returns its new name. |
 | [`renew_control`](#ScopeSession.renew_control) | Renew the control session named by its id, so it does not go silent (`take_control`). |
 | [`retire_set_aside_settings`](#ScopeSession.retire_set_aside_settings) | Resolve the provisional-settings state: retire the file set aside. |
-| [`run_startup_motion`](#ScopeSession.run_startup_motion) | Run the standard startup motion, and wait for it. |
 | [`save_bookmark`](#ScopeSession.save_bookmark) | Save where the stage is on `axes` as the bookmark (the window's bookmark buttons). |
 | [`save_protocol`](#ScopeSession.save_protocol) | Write a protocol to a file, with this session's Layer Settings. |
 | [`scale_bar_enabled`](#ScopeSession.scale_bar_enabled) | Whether captured images are drawn with the scale bar, as `set_scale_bar_enabled` set it. |
@@ -477,6 +476,7 @@ Session things are its members; hardware is `scope`
 | [`something_to_stop`](#ScopeSession.something_to_stop) | Whether `MotionAPI.stop_motion` has anything to stop now (the window's STOP lights on it). |
 | [`start_go_to_bookmark`](#ScopeSession.start_go_to_bookmark) | Start `axes` moving to the bookmark; return the started moves (the window's go-to-bookmark buttons). |
 | [`start_go_to_channel_focus`](#ScopeSession.start_go_to_channel_focus) | Start Z moving to `channel`'s saved focus; return the started move (the window's Go To Focus). |
+| [`startup_motion`](#ScopeSession.startup_motion) | Run the standard startup motion, and wait for it. |
 | [`start_startup_motion`](#ScopeSession.start_startup_motion) | Start the standard startup motion without waiting for it; returns its `Operation`. |
 | [`status`](#ScopeSession.status) | What the scope is doing: its work, its axes and its camera, in one read. |
 | [`take_back_control`](#ScopeSession.take_back_control) | End whatever control session is held, and stop the run or recording taken in it, as `end_control`. |
@@ -2628,37 +2628,6 @@ path, or None when nothing was provisional.
 
 - 500: [`SettingsFileNotReplacedError`](#SettingsFileNotReplacedError): [`settings_file_not_replaced`](#reason-settings_file_not_replaced)
 
-<a id="ScopeSession.run_startup_motion"></a>
-### `ScopeSession.run_startup_motion`
-
-```python
-def run_startup_motion(self, *, skip_motion: bool = False) -> None
-```
-
-Marks: in-process.
-
-Run the standard startup motion, and wait for it.
-
-`start_startup_motion`, waited for: returns when the startup
-motion has ended and the scope is free, and raises what its
-operation would.
-
-**Args**
-
-- `skip_motion`: If True, issue no startup motion at all.
-
-**Raises**
-
-- `BlockingCallRefusedError`: `'blocking_on_worker'`, called from an executor's worker. The motion runs on the diagnostics worker and waits on the MOTION lane, so a worker waiting for it can be waiting on itself; `start_startup_motion` is the form a worker uses. Still a `RuntimeError`. `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_startup_motion` too. Nothing was started.
-- `HardwareCommandRefusedError`: `'home_in_flight'` or `'exclusive_activity_running'`, as `start_startup_motion`; nothing was taken. `'scope_disconnected'`, the scope shut down before or during the startup motion.
-- `SessionClosingError`: `'session_closing'`, as `start_startup_motion`.
-
-**Outcomes**
-
-- [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`home_in_flight`](#reason-home_in_flight), [`exclusive_activity_running`](#reason-exclusive_activity_running), [`scope_disconnected`](#reason-scope_disconnected)
-- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`blocking_on_worker`](#reason-blocking_on_worker), [`wait_on_ui_thread`](#reason-wait_on_ui_thread)
-- [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
-
 <a id="ScopeSession.save_bookmark"></a>
 ### `ScopeSession.save_bookmark`
 
@@ -3616,6 +3585,37 @@ The route answers `202` with the operation's job. An outcome below is the route'
 - 500: [`MoveFaultError`](#MoveFaultError): [`driver_failed`](#reason-driver_failed), [`board_lost`](#reason-board_lost); [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
 - 503: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_connected`](#reason-not_connected), [`monitor_ended`](#reason-monitor_ended), [`scope_disconnected`](#reason-scope_disconnected)
 
+<a id="ScopeSession.startup_motion"></a>
+### `ScopeSession.startup_motion`
+
+```python
+def startup_motion(self, *, skip_motion: bool = False) -> None
+```
+
+Marks: in-process.
+
+Run the standard startup motion, and wait for it.
+
+`start_startup_motion`, waited for: returns when the startup
+motion has ended and the scope is free, and raises what its
+operation would.
+
+**Args**
+
+- `skip_motion`: If True, issue no startup motion at all.
+
+**Raises**
+
+- `BlockingCallRefusedError`: `'blocking_on_worker'`, called from an executor's worker. The motion runs on the diagnostics worker and waits on the MOTION lane, so a worker waiting for it can be waiting on itself; `start_startup_motion` is the form a worker uses. Still a `RuntimeError`. `'wait_on_ui_thread'`, called on the UI thread, whose form is `start_startup_motion` too. Nothing was started.
+- `HardwareCommandRefusedError`: `'home_in_flight'` or `'exclusive_activity_running'`, as `start_startup_motion`; nothing was taken. `'scope_disconnected'`, the scope shut down before or during the startup motion.
+- `SessionClosingError`: `'session_closing'`, as `start_startup_motion`.
+
+**Outcomes**
+
+- [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`home_in_flight`](#reason-home_in_flight), [`exclusive_activity_running`](#reason-exclusive_activity_running), [`scope_disconnected`](#reason-scope_disconnected)
+- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`blocking_on_worker`](#reason-blocking_on_worker), [`wait_on_ui_thread`](#reason-wait_on_ui_thread)
+- [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
+
 <a id="ScopeSession.start_startup_motion"></a>
 ### `ScopeSession.start_startup_motion`
 
@@ -3975,7 +3975,60 @@ One still at a time, captured on the camera lane and saved.
 
 | Member | Summary |
 |---|---|
+| [`save_still`](#ManualCaptureController.save_still) | Take one still and save it into the live folder, and wait for it. |
 | [`start_save_still`](#ManualCaptureController.start_save_still) | Take one still and save it into the live folder; returns at once with its operation (`ScopeSession.capture_still` hands back the array instead). |
+
+<a id="ManualCaptureController.save_still"></a>
+### `ManualCaptureController.save_still`
+
+```python
+def save_still(
+    self,
+    *,
+    bullseye: bool = False,
+    crosshairs: bool = False,
+    events: RunEvents | None = None,
+) -> tuple[SavedStill, ...]
+```
+
+Marks: in-process.
+
+Take one still and save it into the live folder, and wait for it.
+
+`start_save_still`, waited for: returns once every file is on disk,
+and raises what its operation would.
+
+**Args**
+
+- `bullseye`: As `start_save_still`.
+- `crosshairs`: As `start_save_still`.
+- `events`: As `start_save_still`.
+
+**Returns**
+
+A `SavedStill` per file written, the unmarked file first.
+
+**Raises**
+
+- `BlockingCallRefusedError`: `'wait_on_ui_thread'`, called on the UI thread; `'blocking_on_worker'`, called on a lane's worker, which the still's own lane work could be waiting behind. `start_save_still` is the form either uses. Nothing was started.
+- `HardwareCommandRefusedError`: as `start_save_still`: `'capture_in_flight'`, `'not_connected'`, `'camera_not_streaming'`, `'other_led_lit'`, `'exclusive_activity_running'` or `'scope_disconnected'`.
+- `ObjectiveUnknownError`: as `start_save_still`: `'slot_unknown'`, `'slot_unassigned'`, `'not_in_catalog'` or `'objective_not_confirmed'`.
+- `PathRefusedError`: `'capture_location_unusable'`, as `start_save_still`.
+- `CaptureFailedError`: as `start_save_still`: `'no_frame'`, `'deadline_expired'`, `'no_fresh_frame'`, `'chunk_rejected'` or `'record_read_failed'`.
+- `ImageSaveError`: `'image_save_failed'`, as `start_save_still`.
+- `LaneCallStillRunningError`: `'call_overran'` or `'lane_closed'`, as `start_save_still`.
+- `FrameDepthError`: `'frame_depth_exceeded'`, as `start_save_still`.
+
+**Outcomes**
+
+- [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`capture_in_flight`](#reason-capture_in_flight), [`camera_not_streaming`](#reason-camera_not_streaming), [`other_led_lit`](#reason-other_led_lit), [`exclusive_activity_running`](#reason-exclusive_activity_running), [`not_connected`](#reason-not_connected), [`scope_disconnected`](#reason-scope_disconnected)
+- [`ObjectiveUnknownError`](#ObjectiveUnknownError): [`slot_unknown`](#reason-slot_unknown), [`slot_unassigned`](#reason-slot_unassigned), [`not_in_catalog`](#reason-not_in_catalog), [`objective_not_confirmed`](#reason-objective_not_confirmed)
+- [`PathRefusedError`](#PathRefusedError): [`capture_location_unusable`](#reason-capture_location_unusable)
+- [`BlockingCallRefusedError`](#BlockingCallRefusedError): [`wait_on_ui_thread`](#reason-wait_on_ui_thread), [`blocking_on_worker`](#reason-blocking_on_worker)
+- [`CaptureFailedError`](#CaptureFailedError): [`no_frame`](#reason-no_frame), [`deadline_expired`](#reason-deadline_expired), [`no_fresh_frame`](#reason-no_fresh_frame), [`chunk_rejected`](#reason-chunk_rejected), [`record_read_failed`](#reason-record_read_failed)
+- [`ImageSaveError`](#ImageSaveError): [`image_save_failed`](#reason-image_save_failed)
+- [`LaneCallStillRunningError`](#LaneCallStillRunningError): [`call_overran`](#reason-call_overran), [`lane_closed`](#reason-lane_closed)
+- [`FrameDepthError`](#FrameDepthError): [`frame_depth_exceeded`](#reason-frame_depth_exceeded)
 
 <a id="ManualCaptureController.start_save_still"></a>
 ### `ManualCaptureController.start_save_still`
@@ -9340,7 +9393,6 @@ it ships with the release.
 | [`drop_replies`](#SimulationAPI.drop_replies) | Each of the board's next `count` commands loses its first reply line. |
 | [`exposed_under`](#SimulationAPI.exposed_under) | What a frame the simulated camera delivered was exposed under: the settings its sensor applied when its exposure started, and Z when it ended. |
 | [`fail_home`](#SimulationAPI.fail_home) | `axis`'s home fails in the simulated hardware, until `clear`. |
-| [`hold_axis`](#SimulationAPI.hold_axis) | `axis`'s next move halts part of the way and never arrives, until `clear`. |
 | [`injected`](#SimulationAPI.injected) | The faults injected since the last `clear`, oldest first, as asked. |
 | [`interlock`](#SimulationAPI.interlock) | The stage's interlock inputs read as given, until `clear`. |
 | [`light_outside`](#SimulationAPI.light_outside) | The sample is lit from outside the scope from now on, and the scope records no change. |
@@ -9354,6 +9406,7 @@ it ships with the release.
 | [`silence`](#SimulationAPI.silence) | The board answers no command from now on, until `unsilence`. |
 | [`slow_next_stop`](#SimulationAPI.slow_next_stop) | The camera's next stream stop takes `stop_s` to return, as a stalled 1.1.0 daA3840's does. |
 | [`stall_stream`](#SimulationAPI.stall_stream) | The camera's stream delivers no frame for a while, staying connected and grabbing. |
+| [`start_hold_axis`](#SimulationAPI.start_hold_axis) | `axis`'s next move halts part of the way and never arrives, until `clear`. |
 | [`unplug`](#SimulationAPI.unplug) | The board's cable is pulled: its port fails from the next command. |
 | [`unsilence`](#SimulationAPI.unsilence) | The board answers again after `silence`. |
 | [`withhold_chunk`](#SimulationAPI.withhold_chunk) | The camera's next `frames` frames arrive without their `chunk`. |
@@ -9618,43 +9671,6 @@ Route: `POST /api/v1/scope/simulation/fail_home`.
 
 - 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_offered`](#reason-not_offered), [`needs_simulated_scope`](#reason-needs_simulated_scope), [`fault_unknown`](#reason-fault_unknown), [`not_injectable_on_board`](#reason-not_injectable_on_board), [`argument_not_on_board`](#reason-argument_not_on_board)
-- 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
-
-<a id="SimulationAPI.hold_axis"></a>
-### `SimulationAPI.hold_axis`
-
-```python
-def hold_axis(self, axis: Axis, at_fraction: float = 0.5) -> Operation[None]
-```
-
-Marks: enters: `guarded_write`.  
-Route: `POST /api/v1/scope/simulation/hold_axis`.
-
-`axis`'s next move halts part of the way and never arrives, until `clear`.
-
-A stop, a home or a new target on the axis ends the move it holds,
-and with it the hold, as on a real stage.
-
-**Args**
-
-- `axis`: The axis whose next move is held.
-- `at_fraction`: How far along its travel it halts, above 0 and below 1.
-
-**Returns**
-
-An operation done once the move has halted at the hold, for a caller acting on a move while it travels: waited on, it replaces a guess with a clock at how far the move has got; over REST it is a job. Its `result()` raises `HoldEndedError` when the hold ended before the move reached it. It has no stop: `clear` releases the move, which then travels the rest.
-
-**Raises**
-
-- `ArgumentRefusedError`: `'not_offered'` for `axis`; `'needs_simulated_scope'`; `'not_a_number'` or `'fault_bound'` for a fraction outside 0 to 1; `'fault_unknown'` for a scope with no motor board; `'not_injectable_on_board'` on every board but the fast motor board: the firmware's axis reaches its target whatever is injected, and the TMCM-6110's arrives too.
-- `HoldEndedError`: `'stopped'`, `'superseded'`, `'homed'` or `'released'`, the hold ended before the move reached it; the operation raises it, never the call.
-
-**Outcomes by REST status**
-
-The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
-
-- 409: [`HoldEndedError`](#HoldEndedError): [`stopped`](#reason-stopped), [`superseded`](#reason-superseded), [`homed`](#reason-homed), [`released`](#reason-released); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
-- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_offered`](#reason-not_offered), [`needs_simulated_scope`](#reason-needs_simulated_scope), [`fault_bound`](#reason-fault_bound), [`fault_unknown`](#reason-fault_unknown), [`not_injectable_on_board`](#reason-not_injectable_on_board)
 - 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="SimulationAPI.injected"></a>
@@ -10045,6 +10061,43 @@ The camera's stream delivers no frame for a while, staying connected and grabbin
 
 - 409: [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`needs_simulated_scope`](#reason-needs_simulated_scope), [`fault_bound`](#reason-fault_bound), [`not_injectable_on_board`](#reason-not_injectable_on_board)
+- 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
+
+<a id="SimulationAPI.start_hold_axis"></a>
+### `SimulationAPI.start_hold_axis`
+
+```python
+def start_hold_axis(self, axis: Axis, at_fraction: float = 0.5) -> Operation[None]
+```
+
+Marks: enters: `guarded_write`.  
+Route: `POST /api/v1/scope/simulation/start_hold_axis`.
+
+`axis`'s next move halts part of the way and never arrives, until `clear`.
+
+A stop, a home or a new target on the axis ends the move it holds,
+and with it the hold, as on a real stage.
+
+**Args**
+
+- `axis`: The axis whose next move is held.
+- `at_fraction`: How far along its travel it halts, above 0 and below 1.
+
+**Returns**
+
+An operation done once the move has halted at the hold, for a caller acting on a move while it travels: waited on, it replaces a guess with a clock at how far the move has got; over REST it is a job. Its `result()` raises `HoldEndedError` when the hold ended before the move reached it. It has no stop: `clear` releases the move, which then travels the rest.
+
+**Raises**
+
+- `ArgumentRefusedError`: `'not_offered'` for `axis`; `'needs_simulated_scope'`; `'not_a_number'` or `'fault_bound'` for a fraction outside 0 to 1; `'fault_unknown'` for a scope with no motor board; `'not_injectable_on_board'` on every board but the fast motor board: the firmware's axis reaches its target whatever is injected, and the TMCM-6110's arrives too.
+- `HoldEndedError`: `'stopped'`, `'superseded'`, `'homed'` or `'released'`, the hold ended before the move reached it; the operation raises it, never the call.
+
+**Outcomes by REST status**
+
+The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
+
+- 409: [`HoldEndedError`](#HoldEndedError): [`stopped`](#reason-stopped), [`superseded`](#reason-superseded), [`homed`](#reason-homed), [`released`](#reason-released); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
+- 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_offered`](#reason-not_offered), [`needs_simulated_scope`](#reason-needs_simulated_scope), [`fault_bound`](#reason-fault_bound), [`fault_unknown`](#reason-fault_unknown), [`not_injectable_on_board`](#reason-not_injectable_on_board)
 - 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
 <a id="SimulationAPI.unplug"></a>
@@ -11699,7 +11752,7 @@ of assuming silently, and a host renders it however it likes. The answer goes ba
 <a id="Operation"></a>
 ## `lumascope.Operation`
 
-Returned by: [`ManualCaptureController.start_save_still`](#ManualCaptureController.start_save_still), [`ManualRecordingController.start`](#ManualRecordingController.start), [`MotionAPI.start_center_on`](#MotionAPI.start_center_on), [`MotionAPI.start_home`](#MotionAPI.start_home), [`MotionAPI.start_jog`](#MotionAPI.start_jog), [`MotionAPI.start_move_to_plate`](#MotionAPI.start_move_to_plate), [`MotionAPI.start_move_to_plate_nearest`](#MotionAPI.start_move_to_plate_nearest), [`MotionAPI.start_move_to_well`](#MotionAPI.start_move_to_well), [`MotionAPI.start_move_turret`](#MotionAPI.start_move_turret), [`MotionAPI.start_move_xy`](#MotionAPI.start_move_xy), [`MotionAPI.start_move_xy_by`](#MotionAPI.start_move_xy_by), [`MotionAPI.start_move_z`](#MotionAPI.start_move_z), [`MotionAPI.start_move_z_by`](#MotionAPI.start_move_z_by), [`PostProcessingAPI.start_build`](#PostProcessingAPI.start_build), [`PostProcessingAPI.start_count_cells`](#PostProcessingAPI.start_count_cells), [`PostProcessingAPI.start_enhance`](#PostProcessingAPI.start_enhance), [`ProtocolRunner.start_autofocus`](#ProtocolRunner.start_autofocus), [`ProtocolRunner.start_autofocus_all_steps`](#ProtocolRunner.start_autofocus_all_steps), [`ProtocolRunner.start_composite`](#ProtocolRunner.start_composite), [`ProtocolRunner.start_protocol`](#ProtocolRunner.start_protocol), [`ProtocolRunner.start_single_scan`](#ProtocolRunner.start_single_scan), [`ProtocolRunner.start_zstack`](#ProtocolRunner.start_zstack), [`ScopeSession.last_run`](#ScopeSession.last_run), [`ScopeSession.start_go_to_bookmark`](#ScopeSession.start_go_to_bookmark), [`ScopeSession.start_go_to_channel_focus`](#ScopeSession.start_go_to_channel_focus), [`ScopeSession.start_go_to_step`](#ScopeSession.start_go_to_step), [`ScopeSession.start_make_logs_zip`](#ScopeSession.start_make_logs_zip), [`ScopeSession.start_make_support_report`](#ScopeSession.start_make_support_report), [`ScopeSession.start_select_objective`](#ScopeSession.start_select_objective), [`ScopeSession.start_startup_motion`](#ScopeSession.start_startup_motion), [`SimulationAPI.hold_axis`](#SimulationAPI.hold_axis).  
+Returned by: [`ManualCaptureController.start_save_still`](#ManualCaptureController.start_save_still), [`ManualRecordingController.start`](#ManualRecordingController.start), [`MotionAPI.start_center_on`](#MotionAPI.start_center_on), [`MotionAPI.start_home`](#MotionAPI.start_home), [`MotionAPI.start_jog`](#MotionAPI.start_jog), [`MotionAPI.start_move_to_plate`](#MotionAPI.start_move_to_plate), [`MotionAPI.start_move_to_plate_nearest`](#MotionAPI.start_move_to_plate_nearest), [`MotionAPI.start_move_to_well`](#MotionAPI.start_move_to_well), [`MotionAPI.start_move_turret`](#MotionAPI.start_move_turret), [`MotionAPI.start_move_xy`](#MotionAPI.start_move_xy), [`MotionAPI.start_move_xy_by`](#MotionAPI.start_move_xy_by), [`MotionAPI.start_move_z`](#MotionAPI.start_move_z), [`MotionAPI.start_move_z_by`](#MotionAPI.start_move_z_by), [`PostProcessingAPI.start_build`](#PostProcessingAPI.start_build), [`PostProcessingAPI.start_count_cells`](#PostProcessingAPI.start_count_cells), [`PostProcessingAPI.start_enhance`](#PostProcessingAPI.start_enhance), [`ProtocolRunner.start_autofocus`](#ProtocolRunner.start_autofocus), [`ProtocolRunner.start_autofocus_all_steps`](#ProtocolRunner.start_autofocus_all_steps), [`ProtocolRunner.start_composite`](#ProtocolRunner.start_composite), [`ProtocolRunner.start_protocol`](#ProtocolRunner.start_protocol), [`ProtocolRunner.start_single_scan`](#ProtocolRunner.start_single_scan), [`ProtocolRunner.start_zstack`](#ProtocolRunner.start_zstack), [`ScopeSession.last_run`](#ScopeSession.last_run), [`ScopeSession.start_go_to_bookmark`](#ScopeSession.start_go_to_bookmark), [`ScopeSession.start_go_to_channel_focus`](#ScopeSession.start_go_to_channel_focus), [`ScopeSession.start_go_to_step`](#ScopeSession.start_go_to_step), [`ScopeSession.start_make_logs_zip`](#ScopeSession.start_make_logs_zip), [`ScopeSession.start_make_support_report`](#ScopeSession.start_make_support_report), [`ScopeSession.start_select_objective`](#ScopeSession.start_select_objective), [`ScopeSession.start_startup_motion`](#ScopeSession.start_startup_motion), [`SimulationAPI.start_hold_axis`](#SimulationAPI.start_hold_axis).  
 Taken by: [`ScopeSession.held_by_other`](#ScopeSession.held_by_other).
 
 One operation in flight: its outcome, its done-callbacks, its stop and its progress.
@@ -12489,7 +12542,7 @@ A `run_ended` event, sent once the run has let go of the scope and its outcome h
 ## `lumascope.RunEvents`
 
 In-process only: `files_written`, `frame_captured`, `run_ended`, `scan_ended`, `scan_started`, `step_started`, `video_progress`, callbacks a Python caller hands the run. A REST client hears their events as [Events](#events) says, most on the event stream.  
-Taken by: [`ManualCaptureController.start_save_still`](#ManualCaptureController.start_save_still), [`ProtocolRunner.run_autofocus`](#ProtocolRunner.run_autofocus), [`ProtocolRunner.run_autofocus_all_steps`](#ProtocolRunner.run_autofocus_all_steps), [`ProtocolRunner.run_composite`](#ProtocolRunner.run_composite), [`ProtocolRunner.run_protocol`](#ProtocolRunner.run_protocol), [`ProtocolRunner.run_single_scan`](#ProtocolRunner.run_single_scan), [`ProtocolRunner.run_zstack`](#ProtocolRunner.run_zstack), [`ProtocolRunner.start_autofocus`](#ProtocolRunner.start_autofocus), [`ProtocolRunner.start_autofocus_all_steps`](#ProtocolRunner.start_autofocus_all_steps), [`ProtocolRunner.start_composite`](#ProtocolRunner.start_composite), [`ProtocolRunner.start_protocol`](#ProtocolRunner.start_protocol), [`ProtocolRunner.start_single_scan`](#ProtocolRunner.start_single_scan), [`ProtocolRunner.start_zstack`](#ProtocolRunner.start_zstack).
+Taken by: [`ManualCaptureController.save_still`](#ManualCaptureController.save_still), [`ManualCaptureController.start_save_still`](#ManualCaptureController.start_save_still), [`ProtocolRunner.run_autofocus`](#ProtocolRunner.run_autofocus), [`ProtocolRunner.run_autofocus_all_steps`](#ProtocolRunner.run_autofocus_all_steps), [`ProtocolRunner.run_composite`](#ProtocolRunner.run_composite), [`ProtocolRunner.run_protocol`](#ProtocolRunner.run_protocol), [`ProtocolRunner.run_single_scan`](#ProtocolRunner.run_single_scan), [`ProtocolRunner.run_zstack`](#ProtocolRunner.run_zstack), [`ProtocolRunner.start_autofocus`](#ProtocolRunner.start_autofocus), [`ProtocolRunner.start_autofocus_all_steps`](#ProtocolRunner.start_autofocus_all_steps), [`ProtocolRunner.start_composite`](#ProtocolRunner.start_composite), [`ProtocolRunner.start_protocol`](#ProtocolRunner.start_protocol), [`ProtocolRunner.start_single_scan`](#ProtocolRunner.start_single_scan), [`ProtocolRunner.start_zstack`](#ProtocolRunner.start_zstack).
 
 The handlers a run calls as it goes, each optional; a misspelled one raises `TypeError` here.
 
@@ -12601,7 +12654,7 @@ Where one run has got, read in one hold of the run lock: every field is that run
 ## `lumascope.SavedStill`
 
 A record ([`to_dict()`](#to_dict)).  
-Returned by: [`ManualCaptureController.start_save_still`](#ManualCaptureController.start_save_still).
+Returned by: [`ManualCaptureController.save_still`](#ManualCaptureController.save_still), [`ManualCaptureController.start_save_still`](#ManualCaptureController.start_save_still).
 
 One file a still wrote, with the instrument's record of it.
 
@@ -13822,7 +13875,7 @@ Which axis a camera's auto loop moves first toward its target.
 
 Returned by: [`MotionAPI.axes_without_position`](#MotionAPI.axes_without_position).  
 Held in: [`AxisStateUnknownError.axes_without_position`](#AxisStateUnknownError.axes_without_position), [`PositionOutOfRangeError.axis`](#PositionOutOfRangeError.axis), [`ProtocolRunRefusedError.axes_without_position`](#ProtocolRunRefusedError.axes_without_position), [`RunOutcome.axes_without_position`](#RunOutcome.axes_without_position), [`ScopeCapabilities.axes`](#ScopeCapabilities.axes).  
-Taken by: [`MotionAPI.axis_limits`](#MotionAPI.axis_limits), [`SimulationAPI.fail_home`](#SimulationAPI.fail_home), [`SimulationAPI.hold_axis`](#SimulationAPI.hold_axis).
+Taken by: [`MotionAPI.axis_limits`](#MotionAPI.axis_limits), [`SimulationAPI.fail_home`](#SimulationAPI.fail_home), [`SimulationAPI.start_hold_axis`](#SimulationAPI.start_hold_axis).
 
 An axis a motion member names: a stage axis, or the turret, T.
 
@@ -14990,7 +15043,7 @@ several-axis move reads as one.
 
 **Attributes**
 
-- `reason`: `'position_unknown'`; a home answers it (`MotionAPI.start_home`, or the startup motion, `ScopeSession.run_startup_motion`).
+- `reason`: `'position_unknown'`; a home answers it (`MotionAPI.start_home`, or the startup motion, `ScopeSession.startup_motion`).
 
 `axes_without_position` is published, so a REST problem carries the
 axes beside the words, as a run's `ProtocolRunRefusedError` does.
@@ -15593,7 +15646,7 @@ A notice; bases `Notice`, `Exception`.
 
 A simulated hold on an axis ended before its move reached it: nothing failed.
 
-Raised by the operation `SimulationAPI.hold_axis` returns, which is
+Raised by the operation `SimulationAPI.start_hold_axis` returns, which is
 otherwise done once the held move has halted at the hold. A notice, as
 a stopped move is: the hold's caller acted on a move that was already
 over, and a REST caller is answered 409.
@@ -17243,7 +17296,6 @@ Each member's route. The server's own (jobs, handles, events, the live view, fil
 | `POST` | `/api/v1/scope/simulation/delay_reply` | [`SimulationAPI.delay_reply`](#SimulationAPI.delay_reply) |
 | `POST` | `/api/v1/scope/simulation/drop_replies` | [`SimulationAPI.drop_replies`](#SimulationAPI.drop_replies) |
 | `POST` | `/api/v1/scope/simulation/fail_home` | [`SimulationAPI.fail_home`](#SimulationAPI.fail_home) |
-| `POST` | `/api/v1/scope/simulation/hold_axis` | [`SimulationAPI.hold_axis`](#SimulationAPI.hold_axis) |
 | `GET` | `/api/v1/scope/simulation/injected` | [`SimulationAPI.injected`](#SimulationAPI.injected) |
 | `POST` | `/api/v1/scope/simulation/interlock` | [`SimulationAPI.interlock`](#SimulationAPI.interlock) |
 | `POST` | `/api/v1/scope/simulation/light_outside` | [`SimulationAPI.light_outside`](#SimulationAPI.light_outside) |
@@ -17257,6 +17309,7 @@ Each member's route. The server's own (jobs, handles, events, the live view, fil
 | `POST` | `/api/v1/scope/simulation/silence` | [`SimulationAPI.silence`](#SimulationAPI.silence) |
 | `POST` | `/api/v1/scope/simulation/slow_next_stop` | [`SimulationAPI.slow_next_stop`](#SimulationAPI.slow_next_stop) |
 | `POST` | `/api/v1/scope/simulation/stall_stream` | [`SimulationAPI.stall_stream`](#SimulationAPI.stall_stream) |
+| `POST` | `/api/v1/scope/simulation/start_hold_axis` | [`SimulationAPI.start_hold_axis`](#SimulationAPI.start_hold_axis) |
 | `POST` | `/api/v1/scope/simulation/unplug` | [`SimulationAPI.unplug`](#SimulationAPI.unplug) |
 | `POST` | `/api/v1/scope/simulation/unsilence` | [`SimulationAPI.unsilence`](#SimulationAPI.unsilence) |
 | `POST` | `/api/v1/scope/simulation/withhold_chunk` | [`SimulationAPI.withhold_chunk`](#SimulationAPI.withhold_chunk) |

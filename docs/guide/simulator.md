@@ -75,7 +75,7 @@ def session(tmp_path):
         simulate=True,
     )
     try:
-        session.run_startup_motion()
+        session.startup_motion()
         yield session
     finally:
         session.shutdown()
@@ -108,7 +108,7 @@ member's own fault, and its arguments, are in the
 | `silence`, `unsilence` | motor | refused | TMCM-6110; FX2 (no `unsilence`) |
 | `unplug`, `replug` | motor | motor, LED | TMCM-6110; FX2 (no `replug`) |
 | `fail_home` | refused | every way | TMCM-6110, `switch_never_trips` |
-| `hold_axis` | motor | refused | refused |
+| `start_hold_axis` | motor | refused | refused |
 | `interlock` | refused | refused | TMCM-6110 |
 | `answer_model` | motor | refused | refused |
 | `remove_camera` | camera | camera | FX2 |
@@ -119,7 +119,7 @@ member's own fault, and its arguments, are in the
 
 On a Classic the TMCM-6110 is `Board.MOTOR` and the FX2 `Board.LED`.
 
-`hold_axis` halts the axis's next move part of the way and returns an
+`start_hold_axis` halts the axis's next move part of the way and returns an
 operation done once it has halted there (over REST, a job). So a caller acts
 on a move while it travels, without a clock. The move travels on after
 `clear()`, and a hold that a stop, a new target, a home or `clear()` ends first

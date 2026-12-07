@@ -73,7 +73,7 @@ def test_a_stopped_move_answers_the_poll(session):
     motion = session.scope.motion
     driver = motion._driver
     driver.set_timing_mode('realistic')
-    held = session.scope.simulation.hold_axis('X')
+    held = session.scope.simulation.start_hold_axis('X')
     handle = motion.start_move_xy(x_um=60000.0)
     held.result(10.0)
     motion.stop_motion()
@@ -115,7 +115,7 @@ def test_a_homing_axis_has_no_target(session):
     motion = session.scope.motion
     motion.move_z(100.0)
     # a stand-in by design: the simulator cannot hold a home part-way
-    # (hold_axis holds a move), so the store is put where a home puts it.
+    # (start_hold_axis holds a move), so the store is put where a home puts it.
     motion._set_axis_state('Z', AxisState.HOMING)
     assert motion.target_positions['Z'] is None
 

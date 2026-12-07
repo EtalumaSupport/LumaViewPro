@@ -7463,7 +7463,7 @@ class ScopeSession:
     # session.scope.runtime_state.* -- so every command has exactly one
     # public spelling and the Session owns only what is session-scoped:
     # lifecycle (create / shutdown /
-    # start_ / run_startup_motion / enable_metrics / disable_metrics), the
+    # start_startup_motion / startup_motion / enable_metrics / disable_metrics), the
     # protocol runner, run-state queries, the settings-composition
     # getters above, and the members that apply a setting and store it
     # (a setting has one store, and it is the Session's).
@@ -7832,7 +7832,7 @@ class ScopeSession:
         @slow_task_budget(STARTUP_MOTION_SLOW_TASK_S)
         def startup_motion() -> None:
             try:
-                self._startup_motion()
+                self._startup_motion_steps()
             finally:
                 log_helpers.end_bring_up()
             self._take_the_host_reading()
@@ -7970,7 +7970,7 @@ class ScopeSession:
         return self.live_work.lifecycle != SessionLifecycle.OPEN
 
     @api(in_process=True)
-    def run_startup_motion(
+    def startup_motion(
         self,
         *,
         skip_motion: bool = False,
@@ -8000,11 +8000,11 @@ class ScopeSession:
             SessionClosingError: ``'session_closing'``, as
                 ``start_startup_motion``.
         """
-        refuse_blocking_on_a_worker('run_startup_motion')
-        refuse_waiting_on_ui_thread('run_startup_motion')
+        refuse_blocking_on_a_worker('startup_motion')
+        refuse_waiting_on_ui_thread('startup_motion')
         self.start_startup_motion(skip_motion=skip_motion).result()
 
-    def _startup_motion(self) -> None:
+    def _startup_motion_steps(self) -> None:
         """The startup motion's steps, run under its taking on the diagnostics worker."""
         # Wait for the home's result and honor it. Turret positioning is
         # an absolute move against the reference frame the home was

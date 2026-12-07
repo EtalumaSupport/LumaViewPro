@@ -80,7 +80,8 @@ record to tell; never re-measure the pixels.
 LumaViewPro's Capture button takes, and saves it: the summing and the format
 come from the settings. It returns an `Operation` of a `SavedStill` per file
 written, each its `file` and the record of it, `record` (a `FrameRecord`, as
-`capture_still` answers it). The file is
+`capture_still` answers it); `save_still(...)` is the same still waited for, and
+returns the files. The file is
 `<live folder>/Manual/live_<well>_<channel>_<number>.<ext>`, the well left out
 where the position has none and the number counting up from `000001`. In
 engineering mode (`session.engineering_mode`) on a scope with a turret,

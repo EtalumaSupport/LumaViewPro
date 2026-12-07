@@ -76,7 +76,7 @@ def test_y_refused_after_x_stops_x(open_session):
     session = open_session()
     motion = session.scope.motion
     before = motion.get_current_positions()['X']
-    session.scope.simulation.hold_axis('X', 0.5)
+    session.scope.simulation.start_hold_axis('X', 0.5)
     _drop_y_target(session.scope, _Y_UM)
 
     with pytest.raises(MoveFaultError) as raised:
@@ -93,7 +93,7 @@ def test_a_camera_refusal_after_the_moves_stops_them(open_session, member):
     motion = session.scope.motion
     protocol = _a_step_protocol(session, Gain=5.0)
     target_x = session.scope.protocols.step_targets(protocol, 0).x_um
-    session.scope.simulation.hold_axis('X', 0.5)
+    session.scope.simulation.start_hold_axis('X', 0.5)
     session.scope.simulation.refuse_camera_write('gain', 'raise', count=5)
 
     with pytest.raises(CameraSettingRejected):
@@ -152,7 +152,7 @@ def test_a_failure_while_another_activity_holds_the_scope_sends_no_stop(open_ses
 def test_a_stop_the_board_does_not_take_is_what_the_caller_is_told(open_session):
     """D1: the STOP's own error, with the request's failure kept in its chain."""
     session = open_session()
-    session.scope.simulation.hold_axis('X', 0.5)
+    session.scope.simulation.start_hold_axis('X', 0.5)
     _drop_y_target(session.scope, _Y_UM)
     session.scope.simulation.drop_replies('motor', count=1, command='STOP')
 

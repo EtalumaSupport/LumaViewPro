@@ -51,7 +51,7 @@ def test_a_scope_on_the_5_0_firmware_starts_up_homes_and_runs_a_z_stack(tmp_path
         assert type(scope._motion_driver) is El0940MotorBoard
         assert set(scope.capabilities.axes) == {'X', 'Y', 'Z'}
 
-        session.run_startup_motion()
+        session.startup_motion()
         scope.motion.move_z(5000.0)
         scope.motion.home()
         scope.motion.move_z(5000.0)

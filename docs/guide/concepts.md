@@ -67,7 +67,7 @@ where it is explained in full.
   a move and the rest, each with its own count of frames
   ([Frames and captures](captures-and-files.md#frames-and-captures)).
 - **startup motion** -- every axis homed, then the turret moved to slot 1
-  (`session.run_startup_motion`), run by LumaViewPro and the REST server,
+  (`session.startup_motion`), run by LumaViewPro and the REST server,
   and by neither `build_server` nor `build_app` ([Bringing a session up](#bringing-a-session-up)).
 - **support report** -- what Etaluma support asks for,
   `session.make_support_report(output_dir=...)`: a ZIP of the boards' and
@@ -224,7 +224,7 @@ shows.
 1. `ScopeSession.create` connects the scope and configures it -- the stored
    objective, plate, frame, binning and image mode applied -- with the camera
    streaming. It moves nothing.
-2. `session.run_startup_motion()` runs the startup motion: every axis
+2. `session.startup_motion()` runs the startup motion: every axis
    homed, then the turret moved to slot 1, then, on the simulator, Z moved to
    the simulated sample's plane. `start_startup_motion()`
    starts it and returns its [`Operation`](python.md#operations) without

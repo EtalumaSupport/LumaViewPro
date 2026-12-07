@@ -5562,7 +5562,7 @@ class AxisStateUnknownError(Refusal, Exception):
     Attributes:
         reason: ``'position_unknown'``; a home answers it
             (``MotionAPI.start_home``, or the startup motion,
-            ``ScopeSession.run_startup_motion``).
+            ``ScopeSession.startup_motion``).
         axes_without_position: Every refused axis, mapped to its
             ``AxisState``, in the scope's axis order; never empty.
 
@@ -5785,7 +5785,7 @@ class MoveWaitExpiredError(MoveNotCompletedError, Quiet, TimeoutError):
 class HoldEndedError(Notice, Exception):
     """A simulated hold on an axis ended before its move reached it: nothing failed.
 
-    Raised by the operation ``SimulationAPI.hold_axis`` returns, which is
+    Raised by the operation ``SimulationAPI.start_hold_axis`` returns, which is
     otherwise done once the held move has halted at the hold. A notice, as
     a stopped move is: the hold's caller acted on a move that was already
     over, and a REST caller is answered 409.

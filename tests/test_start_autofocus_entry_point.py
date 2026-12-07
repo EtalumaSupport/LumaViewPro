@@ -117,7 +117,7 @@ def test_an_autofocus_saves_its_data_as_its_caller_or_else_the_session_says(
     """Unsaid, the session's engineering mode decides whether the sweep's
     focus scores are written; a caller's True or False decides over it, and
     a run that saves nothing writes no folder."""
-    sim_session.run_startup_motion()
+    sim_session.startup_motion()
     sim_session.set_engineering_mode(engineering_mode)
 
     said = {} if asked is None else {'save_characterization_data': asked}

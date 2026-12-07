@@ -26,6 +26,7 @@ import tifffile
 
 import _lumascope.modules.image_mode as image_mode
 from _lumascope.modules.exceptions import (
+    BlockingCallRefusedError,
     CaptureFailedError,
     HardwareCommandRefusedError,
     LaneCallStillRunningError,
@@ -471,6 +472,39 @@ class TestRefusalsAndFailures:
         assert refused.value.reason == 'camera_not_streaming'
         assert not list((tmp_path / 'Manual').glob('*.tiff'))
         assert not session.manual_capture.in_flight
+
+
+class TestTheWaitingForm:
+    def test_save_still_returns_once_every_file_is_on_disk(self, still_session):
+        session, _ = still_session
+
+        stills = session.manual_capture.save_still(crosshairs=True)
+
+        assert type(stills) is tuple
+        assert [still.file.name.endswith('_overlay.tiff') for still in stills] == [False, True]
+        assert all(still.file.is_file() for still in stills)
+        assert not session.manual_capture.in_flight
+
+    def test_save_still_on_a_lane_worker_is_refused_before_it_starts(self, still_session):
+        """The still is camera-lane work, so a lane's worker waiting for it
+        could be waiting behind itself; it is refused before anything is
+        queued, and the session can take a still at once after."""
+        session, tmp_path = still_session
+        answered = concurrent.futures.Future()
+
+        def on_the_lane():
+            try:
+                answered.set_result(session.manual_capture.save_still())
+            except Exception as raised:
+                answered.set_exception(raised)
+
+        session.camera_executor.put(IOTask(action=on_the_lane))
+
+        with pytest.raises(BlockingCallRefusedError) as refused:
+            answered.result(timeout=RESULT_TIMEOUT_S)
+        assert (refused.value.reason, refused.value.member) == ('blocking_on_worker', 'save_still')
+        assert not (tmp_path / 'Manual').exists()
+        assert _files(session)[0].is_file()
 
 
 def _after_the_lanes_queue(session):
