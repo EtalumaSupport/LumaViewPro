@@ -10,6 +10,11 @@ protocol (``TakesTextCommands``, ``DrivesAFan``, ``ReportsDriverStatus``).
 motor driver to it and every read above the drivers to its members, so a
 member the API calls and some driver lacks fails the suite.
 
+``LEDBoardProtocol`` is the same for an LED driver, with what the API reads
+only on a board that takes text commands on ``TakesLedTextCommands``.
+``tests/guards/test_every_led_driver_meets_the_protocol.py`` holds every
+LED driver the registry has to them.
+
 The drivers satisfy these by duck typing; none inherits from them.
 """
 
@@ -145,25 +150,20 @@ class ReportsDriverStatus(Protocol):
 
 @runtime_checkable
 class LEDBoardProtocol(Protocol):
-    """Protocol defining the LED driver interface.
-
-    All LED driver implementations (LEDBoard, SimulatedLEDBoard,
-    NullLEDBoard) must satisfy this interface.
-    """
+    """What the layers above the drivers call and read on every LED driver."""
 
     # --- Connection ---
-    def connect(self) -> None: ...
     def disconnect(self) -> None: ...
     # Whether the port is open, read from the driver's own reference with no
     # exchange, as the motor board's is.
     def is_connected(self) -> bool: ...
 
     # --- Core LED control ---
-    def led_on(self, channel: int, mA: int, block: bool = False, timeout: float = 5.0) -> None: ...
+    def led_on(
+        self, channel: int, mA: int, block: bool = False, timeout_s: float = 5.0
+    ) -> None: ...
     def led_off(self, channel: int) -> None: ...
     def leds_off(self) -> None: ...
-    def leds_enable(self) -> None: ...
-    def leds_disable(self) -> None: ...
 
     # State queries (get_led_ma / is_led_on / get_led_state /
     # led_states) have been retired. LED state is API-primary
@@ -195,7 +195,31 @@ class LEDBoardProtocol(Protocol):
     # --- Diagnostics ---
     def read_led_current(self, channel: int) -> float | None: ...
 
+    # Whether the board's firmware runs a pulse train itself, asked on the
+    # board and kept.
+    def supports_firmware_stim(self) -> bool: ...
+
+    # --- The firmware, as read at connect ---
+    # Its version and date, each None when the board states none, and
+    # whether a firmware answered at all: a board that answered and states
+    # no version is the original firmware.
+    firmware_version: str | None
+    firmware_date: str | None
+    firmware_responding: bool
+
     # --- Serial ---
     # Whether the board takes text commands; one that does is a
-    # ``TakesTextCommands``.
+    # ``TakesTextCommands`` and a ``TakesLedTextCommands``.
     takes_text_commands: bool
+
+
+@runtime_checkable
+class TakesLedTextCommands(Protocol):
+    """An LED board whose ``takes_text_commands`` is true: what the API reads
+    on it only after that answer."""
+
+    # Whether the firmware speaks the v2 command set.
+    is_v2: bool
+
+    # Every output enabled again: the self test's clean-up.
+    def leds_enable(self) -> None: ...

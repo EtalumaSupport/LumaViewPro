@@ -147,7 +147,6 @@ _SIM_ONLY_NAME_BUDGET = {
 _PARAM_DIVERGENCE_ALLOWLIST = {
     ('LEDBoard', 'enter_raw_repl'),
     ('LEDBoard', 'exchange_command'),
-    ('LEDBoard', 'led_on'),
     ('MotorBoard', 'enter_raw_repl'),
     ('MotorBoard', 'exchange_command'),
 }

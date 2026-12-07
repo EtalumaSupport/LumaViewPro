@@ -3413,8 +3413,6 @@ class FX2LEDController:
     _BRIGHTNESS_MAX = 0xFE
 
     def __init__(self, *, connection: _FX2Connection | None = None):
-        self._enabled = True
-
         # Attributes the Lumascope API / SerialBoard pattern expects to
         # be able to read directly without method calls. ``driver`` is
         # a truthy sentinel; ``found`` means an FX2 is attached;
@@ -3427,7 +3425,6 @@ class FX2LEDController:
         self.firmware_version = None
         self.firmware_date = None
         self.firmware_responding = False
-        self.is_v2 = False
 
         # The registry passes no connection, so this takes the singleton. A
         # simulated FX2 hands in the connection its camera shares. No FX2 on
@@ -3525,11 +3522,13 @@ class FX2LEDController:
     def commanded_ma(self, mA: float) -> float:
         return self._ma_to_brightness(mA) * self._MAX_MA / 255.0
 
+    def supports_firmware_stim(self) -> bool:
+        # The LED peripheral has no firmware of its own to run a pulse train.
+        return False
+
     # -- Core LED control --------------------------------------------------
 
-    def led_on(self, channel: int, mA: int, block: bool = False, timeout: float = 5.0):
-        if not self._enabled:
-            return
+    def led_on(self, channel: int, mA: int, block: bool = False, timeout_s: float = 5.0) -> None:
         brightness = self._ma_to_brightness(mA)
         self._led_write(channel, brightness)
 
@@ -3539,13 +3538,6 @@ class FX2LEDController:
     def leds_off(self):
         for ch in _CH_TO_I2C:
             self._led_write(ch, 0)
-
-    def leds_enable(self):
-        self._enabled = True
-
-    def leds_disable(self):
-        self.leds_off()
-        self._enabled = False
 
     # -- Connection no-ops (USB owned by _FX2Connection) ------------------
 

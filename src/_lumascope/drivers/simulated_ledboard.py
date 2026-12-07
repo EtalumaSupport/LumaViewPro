@@ -342,13 +342,15 @@ class SimulatedLEDBoard:
     # State-query methods have been retired; see ledboard.py for
     # rationale.
 
-    def led_on(self, channel: int, mA: int, block: bool = False) -> None:
+    def led_on(self, channel: int, mA: int, block: bool = False, timeout_s: float = 5.0) -> None:
         """Turn on the LED on a channel at a given current.
 
         Args:
             channel: LED address (0-7).
             mA: Drive current in milliamps.
             block: Accepted for API parity; ignored by the simulator.
+            timeout_s: Accepted as the real board's; the simulator's write
+                does not wait.
         """
         if mA == 0:
             # As the real board does: 0 is sent as the board's off.

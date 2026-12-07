@@ -41,7 +41,10 @@ class NullLEDBoard:
         self.driver = True  # truthy sentinel -- satisfies `not self.led.driver`
         self.found = False
         self.port = None
-        self.is_v2 = False
+        # No board, so no firmware to state a version or to answer.
+        self.firmware_version = None
+        self.firmware_date = None
+        self.firmware_responding = False
 
         logger.debug('[NULL LED  ] NullLEDBoard initialized (no LED hardware)')
 
@@ -66,14 +69,6 @@ class NullLEDBoard:
         pass
 
     def leds_off(self) -> None:
-        """Null implementation: no-op."""
-        pass
-
-    def leds_enable(self) -> None:
-        """Null implementation: no-op."""
-        pass
-
-    def leds_disable(self) -> None:
         """Null implementation: no-op."""
         pass
 
