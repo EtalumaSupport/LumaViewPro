@@ -17,7 +17,8 @@ Discovered, not listed: every class in ``src/_lumascope/lib/``,
 ``src/_lumascope/rest/`` whose bases reach a built-in exception. The
 simulator walker's two (``ui/``) never reach an API caller and are not read, and neither does the
 simulated boards' MicroPython side (``src/_lumascope/drivers/sim_wire/mp/``), which runs
-in the board's own process and imports what only MicroPython has.
+in the board's own process and imports what only MicroPython has. One class
+is named outside the root: the Python-floor refusal (``OUTSIDE_THE_ROOT``).
 """
 
 from __future__ import annotations
@@ -58,6 +59,11 @@ LAYERS = (
     'src/_lumascope/drivers',
     'src/_lumascope/rest',
 )
+# The one exception the API raises outside the root: the Python-floor
+# refusal is raised before the root's module can load (it imports StrEnum,
+# which an older Python lacks), so it is a plain exception by construction
+# (Eric, 2026-12-06).
+OUTSIDE_THE_ROOT = {('_lumascope.lib.python_floor', 'PythonBelowFloorError')}
 
 
 def _exception_classes():
@@ -74,7 +80,11 @@ def _exception_classes():
                 if isinstance(node, ast.ClassDef)
             }
             module = module_name(path.relative_to(REPO_ROOT).as_posix())
-            found.extend((module, name) for name, bases in classes.items() if bases)
+            found.extend(
+                (module, name)
+                for name, bases in classes.items()
+                if bases and (module, name) not in OUTSIDE_THE_ROOT
+            )
     return found
 
 
@@ -104,6 +114,9 @@ def test_the_discovery_finds_the_api_s_exceptions():
         'ProtocolRunRefusedError',
         'ServerRefusedError',
     } <= names
+    # The exemption names a class that exists, so a rename cannot leave it naming nothing.
+    for module, name in OUTSIDE_THE_ROOT:
+        assert isinstance(getattr(importlib.import_module(module), name, None), type)
 
 
 def _named(classes):

@@ -2,8 +2,6 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
 
 import os
-
-# Python version check -- must run before any imports that require 3.12+
 import sys
 
 
@@ -24,15 +22,6 @@ def _refuse_to_start(title, message, **fix):
     sys.exit(1)
 
 
-if sys.version_info < (3, 12):  # noqa: UP036 -- runtime check is load-bearing UX (friendly error before a deeper SyntaxError from a dependency on an unsupported Python).
-    _ver = f'{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}'
-    _refuse_to_start(
-        'Unsupported Python Version',
-        f'LumaViewPro requires Python 3.12 or later.\n'
-        f'You are running Python {_ver}.\n\n'
-        f'Supported versions: 3.12, 3.13',
-    )
-
 # This checkout's own API, whatever lumascope.pth the interpreter holds; the
 # link is not followed, so a link farm stays its own launch folder.
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'src'))
@@ -41,14 +30,18 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'src
 # empty: its image-processing DLL fails initialization once the full DLL
 # population (matplotlib->numpy, Kivy/SDL, cv2, pylon) is resident, so the
 # preload precedes every heavy import.
-# The first import of the API judges the installed packages against
-# requirements.txt and raises its refusal. Its class cannot be imported ahead
-# of the try, since that import is the one that raises; the judge's module
-# stays imported when the package's import fails, so the class is read from
-# there and anything else from the import goes up unchanged.
+# The first import of the API refuses a Python older than its floor, then
+# judges the installed packages against requirements.txt, and raises each
+# refusal. Neither class can be imported ahead of the try, since that import
+# is the one that raises; each refusal's module stays imported when the
+# package's import fails, so its class is read from there and anything else
+# from the import goes up unchanged.
 try:
     from _lumascope.modules.app_environment import preload_camera_sdks
 except Exception as _first_import_error:
+    _floor = sys.modules.get('_lumascope.lib.python_floor')
+    if _floor is not None and isinstance(_first_import_error, _floor.PythonBelowFloorError):
+        _refuse_to_start(_first_import_error.title, str(_first_import_error))
     _judge = sys.modules.get('_lumascope.lib.installed_packages')
     if _judge is None or not isinstance(_first_import_error, _judge.PackagesNotAsPinnedError):
         raise

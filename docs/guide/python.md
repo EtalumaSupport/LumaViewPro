@@ -19,7 +19,9 @@ script installs into `venv/` in the source folder, so run your program with
 `venv/bin/python`; on Windows into `venv\`, so run it with
 `venv\Scripts\python`. A Python it did not
 install into fails at the import, `ModuleNotFoundError: No module named
-'lumascope'`. A Python whose installed packages are not the ones
+'lumascope'`. A Python older than 3.12 is refused at the import before
+anything else loads, `PythonBelowFloorError`, whose words name the version
+running and the one needed. A Python whose installed packages are not the ones
 `requirements.txt` pins is refused at the import, `'packages_not_as_pinned'`.
 The refusal names each package, the version installed, the version pinned and
 the install script. When that Python can install into itself, it also gives the
