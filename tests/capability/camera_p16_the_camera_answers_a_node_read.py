@@ -25,10 +25,13 @@ An IDS (U3-34L):
   `DeviceTemperature`);
 - `PixelFormat`, an enumeration, answers its entry's name;
 - a name the camera has no node for answers None;
-- `HighConversionGain`, and the two other names a conversion-gain switch
-  goes by, `GainConversionMode` and `ConversionGain`, answer or are absent
-  (the comparison plan's V0: on 4110032410, 2026-11-30, the first is absent
-  on 3.93 and a boolean on 3.95, the other two absent on both);
+- `HighConversionGain` answers a boolean on a camera whose bring-up probe
+  found the mode (`capabilities.camera_supports_high_conversion_gain`), and
+  is absent on one without it (on 4110032410 absent on 3.93, a boolean on
+  3.95 and 4.0);
+- the two other names a conversion-gain switch goes by,
+  `GainConversionMode` and `ConversionGain`, answer or are absent (absent
+  on 3.93 and 3.95, 2026-11-30);
 - `StreamDeliveredFrameCount` on the `stream` map answers or is absent.
 
 Each read is made idle, then again while live view grabs, which shows whether
@@ -59,6 +62,7 @@ from _lumascope.modules.exceptions import CameraNodeNotReadableError, CameraSett
 FRAME_START = {'value': 'FrameStart', 'unit': ''}
 NUMBER_WITH_UNIT = 'a number with its unit'
 COUNT = 'a count'
+BOOLEAN = 'a boolean'
 ENTRY = "an enumeration entry's name"
 ABSENT = 'None, no such node'
 
@@ -79,7 +83,9 @@ IDS_READS = (
     ('ExposureTime', 'device', NUMBER_WITH_UNIT),
     ('PixelFormat', 'device', ENTRY),
     ('ZZZNoSuchNode', 'device', ABSENT),
-    ('HighConversionGain', 'device', None),
+    # What HighConversionGain must answer is the bring-up probe's
+    # (`_reads_for`): a boolean where the camera has the mode, else absent.
+    ('HighConversionGain', 'device', BOOLEAN),
     ('GainConversionMode', 'device', None),
     ('ConversionGain', 'device', None),
     ('StreamDeliveredFrameCount', 'stream', None),
@@ -91,13 +97,30 @@ READS_BY_MAP = (('instant_camera', BASLER_READS), ('stream', IDS_READS))
 GRAB_WARMUP_S = 2.0
 
 
-def _reads_for(node_maps):
-    """The read table of the first family whose node map the camera declares."""
+def _reads_for(capabilities):
+    """The read table of the first family whose node map the camera declares.
+
+    An IDS's `HighConversionGain` must answer as its bring-up probe found
+    it: a boolean where the camera has the mode, absent where it has none.
+    """
+    node_maps = capabilities.camera_node_maps
     tables = [reads for node_map, reads in READS_BY_MAP if node_map in node_maps]
     check(
         'the camera declares a node map of a family this probe reads', bool(tables), str(node_maps)
     )
-    return tables[0] if tables else ()
+    if not tables:
+        return ()
+    if tables[0] is not IDS_READS:
+        return tables[0]
+    has_mode = capabilities.camera_supports_high_conversion_gain
+    figure('supports.conversion_gain_mode', has_mode)
+    # A probe that failed at bring-up (None) says neither: P15 fails it,
+    # and here the read is recorded unchecked.
+    want_by_probe = {True: BOOLEAN, False: ABSENT, None: None}[has_mode]
+    return tuple(
+        (name, node_map, want_by_probe if name == 'HighConversionGain' else want)
+        for name, node_map, want in IDS_READS
+    )
 
 
 def _read_all(diagnostics, reads, when):
@@ -126,6 +149,8 @@ def _meets(answer, want):
     value = answer['value']
     if want is NUMBER_WITH_UNIT:
         return isinstance(value, float) and answer['unit'] != ''
+    if want is BOOLEAN:
+        return isinstance(value, bool)
     if want is COUNT:
         return isinstance(value, int) and not isinstance(value, bool)
     if want is ENTRY:
@@ -173,7 +198,7 @@ def _probe(session):
     if imaging.read_streaming():
         imaging.disable_streaming()
     check('idle: the camera is not grabbing', not imaging.read_streaming())
-    reads = _reads_for(scope.capabilities.camera_node_maps)
+    reads = _reads_for(scope.capabilities)
     _check_answers(_read_all(scope.diagnostics, reads, 'idle'), reads, 'idle')
 
     imaging.enable_streaming()
