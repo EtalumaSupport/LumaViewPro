@@ -81,7 +81,7 @@ def test_a_protocol_waiting_for_its_next_scan_lights_stop(session, tmp_path):
     protocol.modify_time_params(
         period=datetime.timedelta(seconds=60), duration=datetime.timedelta(seconds=180)
     )
-    run = session.protocol_runner().start_protocol(
+    run = session.protocol_runner.start_protocol(
         protocol,
         parent_dir=str(tmp_path),
         events=RunEvents(scan_ended=lambda *_args: first_scan_ended.set()),

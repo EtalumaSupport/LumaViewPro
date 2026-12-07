@@ -154,7 +154,7 @@ A run is started by the session's protocol runner and returns an
 ```python
 from lumascope import RunStatus
 
-runner = session.protocol_runner()
+runner = session.protocol_runner
 started = runner.start_single_scan(protocol)
 outcome = started.result(timeout=120)
 assert outcome.status is RunStatus.COMPLETED, outcome.message

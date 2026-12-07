@@ -37,7 +37,7 @@ def runs(tmp_path_factory):
     session = ScopeSession.create(complete_settings(live_folder=str(live)), simulate=True)
     try:
         home_sim_scope(session.scope)
-        runner = session.protocol_runner()
+        runner = session.protocol_runner
 
         def run(name: str, fmt: OutputFormat, save: bool = True):
             session.set_setting('image_output_format.sequenced', fmt)

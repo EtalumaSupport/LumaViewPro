@@ -127,7 +127,7 @@ class _Session(SimpleNamespace):
             files_left=0,
             # Nothing holds the scope.
             held_by_other=lambda run: False,
-            protocol_runner=lambda: member,
+            protocol_runner=member,
         )
 
     @property
@@ -237,7 +237,7 @@ def test_a_press_starts_its_run_through_the_apis_runner(
 
     getattr(panel, press)()
 
-    member = getattr(session.protocol_runner(), member_name)
+    member = getattr(session.protocol_runner, member_name)
     member.assert_called_once()
     kwargs = member.call_args.kwargs
     assert starters == [Caller.GUI], 'the press reaches the API stamped as the GUI'
@@ -265,7 +265,7 @@ def test_a_ticked_disable_image_saving_box_starts_a_run_that_saves_none(
 
     getattr(_Panel(saving_disabled=True), press)()
 
-    member = getattr(session.protocol_runner(), member_name)
+    member = getattr(session.protocol_runner, member_name)
     assert member.call_args.kwargs['enable_image_saving'] is False
 
 
@@ -692,7 +692,7 @@ def test_the_step_editor_shows_the_focus_an_autofocus_scan_wrote(
     assert panel.ids['step_focus_z_label'].text == '5005 um'
 
     panel.run_autofocus_scan_from_ui()
-    events = session.protocol_runner().start_autofocus_all_steps.call_args.kwargs['events']
+    events = session.protocol_runner.start_autofocus_all_steps.call_args.kwargs['events']
     # The scan's write, as the runner makes it before run_ended is sent.
     scanned = protocol.copy_for_execution()
     scanned.modify_step_z_height(step_index=0, z=4991.0)

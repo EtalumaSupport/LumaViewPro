@@ -43,7 +43,7 @@ def main():
         session.set_setting('zstack.position', 'center')
         session.set_channel_settings('BF', illumination_ma=5)
 
-        runner = session.protocol_runner()
+        runner = session.protocol_runner
         stacking = runner.start_zstack('BF')
         outcome = stacking.result(timeout=120)
         files = stacking.files.result(timeout=60)

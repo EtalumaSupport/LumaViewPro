@@ -160,7 +160,7 @@ def test_a_preview_of_an_image_with_no_scale_refuses_a_size_filter():
 
     with pytest.raises(PostProcessingRefusedError) as refused:
         PostProcessing().preview_cell_count(
-            image=CellCountImage(_BLOB, 8, None),
+            image=CellCountImage(_BLOB, 8, None, None),
             method=method,
             pixels_per_um=None,
             channel_colors=release_colors(),
@@ -171,7 +171,7 @@ def test_a_preview_of_an_image_with_no_scale_refuses_a_size_filter():
 
 def test_a_preview_without_a_scale_measures_in_pixels():
     _, stats = PostProcessing().preview_cell_count(
-        image=CellCountImage(_BLOB, 8, None),
+        image=CellCountImage(_BLOB, 8, None, None),
         method=CellCountMethod(),
         pixels_per_um=None,
         channel_colors=release_colors(),

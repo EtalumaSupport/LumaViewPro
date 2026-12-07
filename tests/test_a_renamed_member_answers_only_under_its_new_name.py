@@ -329,6 +329,15 @@ RENAMED = [
         'setting',
         {'path': 'jpg_quality', 'value': 80},
     ),
+    # The protocol runner is a field at fixed routes: no call hands out its
+    # handle. Last, since its scan holds the scope while it runs.
+    (
+        'POST',
+        'protocol_runner',
+        {},
+        'protocol_runner/start_single_scan',
+        {'protocol': STEPPED, 'enable_image_saving': False},
+    ),
 ]
 
 # (route, its query, the keys from the answer's top to the record, old

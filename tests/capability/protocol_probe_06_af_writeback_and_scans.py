@@ -17,7 +17,7 @@ try:
     from _lumascope.modules.run_events import RunEvents
 
     settings = session.settings_snapshot
-    runner = session.protocol_runner()
+    runner = session.protocol_runner
     cfg = config_helpers.get_sequenced_capture_config_from_settings(
         settings,
         objective_helper=session.scope.objective_helper,

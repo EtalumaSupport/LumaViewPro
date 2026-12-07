@@ -1705,7 +1705,11 @@ def read_pixel_size_um(path: pathlib.Path) -> float | None:
     Raises:
         InputFramesUnusableError: ``'image_unreadable'``, as read_file_record.
     """
-    record = read_file_record(path)
+    return stated_pixel_size_um(read_file_record(path))
+
+
+def stated_pixel_size_um(record: dict | None) -> float | None:
+    """The scale a record states, in um/pixel, or None when it states none."""
     return record.get('pixel_size_um') if record is not None else None
 
 

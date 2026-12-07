@@ -115,7 +115,6 @@ _SERVER_STATUS = {
     'unsupported_media_type': 415,
     'body_too_large': 413,
     'body_too_slow': 408,
-    'handle_shared': 422,
     'overloaded': 503,
     'session_closing': 503,
     'no_frame_yet': 503,

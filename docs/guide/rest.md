@@ -200,14 +200,15 @@ build, a cell count, a report -- is its `start_` form, read as a job.
 
 ## Handles
 
-A live object -- a protocol, a protocol runner -- crosses as a handle,
+A live object -- a protocol -- crosses as a handle,
 `{"handle": "1", "type": "Protocol"}`. Its members are at
 `/api/v1/handles/<type>/<id>/<member>` (`GET /api/v1/handles/Protocol/1/period_s`),
 and a parameter that takes it is sent its id (`{"protocol": "1"}`).
 `GET /api/v1/handles` lists every handle held, oldest first.
 `DELETE /api/v1/handles/<type>/<id>` forgets the id, never the object (`204`).
-The session's protocol runner is every client's and is kept (`422`,
-`'handle_shared'`). A forget is a write: under another's control session it is
+The session's protocol runner is no handle: it is a field, as
+`manual_capture` is, its members at fixed routes
+(`POST /api/v1/protocol_runner/start_single_scan`). A forget is a write: under another's control session it is
 refused. The handles held are bounded ([Limits](#limits)), so forget the
 handles a client is done with.
 
@@ -221,14 +222,14 @@ taken is echoed in `Preference-Applied`. A call still running then answers
 job:
 
 ```json
-{"id": "3", "member": "handles/ProtocolRunner/2/start_single_scan", "status": "running",
+{"id": "3", "member": "protocol_runner/start_single_scan", "status": "running",
  "requested": "2026-10-29T11:47:56.043-07:00", "ended": null,
  "progress": {"is_last_run": true, "is_live": true, "is_scanning": false,
               "is_stopping": false, "next_scan_at": "2026-10-29T11:47:56-07:00",
               "num_steps": 1, "period_s": null,
               "run_dir": {"name": "ProtocolData/20261029_114756", "host_path": ...},
               "scans_remaining": 1, "step_index": 0},
- "files": {"id": "4", "member": "handles/ProtocolRunner/2/start_single_scan/files",
+ "files": {"id": "4", "member": "protocol_runner/start_single_scan/files",
            "status": "running", "requested": "2026-10-29T11:47:56.043-07:00",
            "ended": null, "progress": null}}
 ```
@@ -357,7 +358,7 @@ refusal's. Every reason and its status is in the reference's
 | Status | Means |
 |---|---|
 | `409` | A refusal the scope's state gave: the same request may succeed later. Also a move or home a stop ended (`kind` `notice`), `'not_stoppable'` and `'job_running'`. |
-| `422` | A refusal of the request as sent: change it. Also `'invalid_request'`, `'handle_shared'` and `'idempotency_key_reused'`. |
+| `422` | A refusal of the request as sent: change it. Also `'invalid_request'` and `'idempotency_key_reused'`. |
 | `403` | `'client_not_allowed'`: a client [`allowed_clients`](#serving-another-computer) does not list; its connection is closed. `'foreign_origin'`: a page from another site sent it ([Serving it](#serving-it)). |
 | `421` | `'wrong_host'`: a request addressed to another server than this one's address and port ([Serving it](#serving-it)). |
 | `500` | A fault: the call failed. |
@@ -535,8 +536,7 @@ PROTOCOL=$(call --json '{}' $API/create_empty_protocol | jq -r .handle)        #
 MOVE=$(call --json '{"well": "B2"}' $API/scope/motion/start_move_to_well | jq -r .id)   # 202
 call -H 'Prefer: wait=60' $API/jobs/$MOVE               # 200: "status": "completed"
 call --json "{\"protocol\": \"$PROTOCOL\", \"channels\": [\"BF\"]}" $API/add_step   # 200: ["custom0000_BF"]
-RUNNER=$(call --json '{}' $API/protocol_runner | jq -r .handle)         # 200
-JOB=$(call --json "{\"protocol\": \"$PROTOCOL\"}" $API/handles/ProtocolRunner/$RUNNER/start_single_scan | jq -r .id)   # 202
+JOB=$(call --json "{\"protocol\": \"$PROTOCOL\"}" $API/protocol_runner/start_single_scan | jq -r .id)   # 202
 call -H 'Prefer: respond-async' $API/jobs/$JOB           # 200: the job as it stands, its "progress" where the run has got
 FILES=$(call -H 'Prefer: wait=60' $API/jobs/$JOB | jq -r .files.id)   # 200: "status": "completed", "result" the RunOutcome
 call -H 'Prefer: wait=60' $API/jobs/$FILES               # 200: "result" the RunFiles, once the images are on disk

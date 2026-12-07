@@ -16,7 +16,7 @@ def body(s):
     m.home('ALL')
     s.select_labware('96 well microplate')
     m.move_z(3000.0)
-    runner = s.protocol_runner()
+    runner = s.protocol_runner
 
     # A first autofocus, run to its end: its handle is the stale one below.
     earlier = runner.start_autofocus(channel='BF')

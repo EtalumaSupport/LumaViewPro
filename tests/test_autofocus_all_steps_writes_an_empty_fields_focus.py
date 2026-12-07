@@ -34,10 +34,8 @@ def test_autofocus_all_steps_on_a_field_with_nothing_in_it_writes_that_focus(
     focusing_session.set_channel_settings('BF', autofocus=False)
     protocol = focusing_session.new_protocol()
 
-    outcome = (
-        focusing_session.protocol_runner()
-        .start_autofocus_all_steps(protocol)
-        .result(timeout=WAIT_S)
+    outcome = focusing_session.protocol_runner.start_autofocus_all_steps(protocol).result(
+        timeout=WAIT_S
     )
 
     assert outcome.status == 'completed', outcome

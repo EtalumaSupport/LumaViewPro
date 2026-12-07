@@ -13,7 +13,7 @@ session, live = make_session('roundtrip', home=True)
 try:
     import _lumascope.modules.config_helpers as config_helpers
 
-    runner = session.protocol_runner()
+    runner = session.protocol_runner
 
     banner('1. create a protocol (no GUI)')
     cfg = config_helpers.get_sequenced_capture_config_from_settings(

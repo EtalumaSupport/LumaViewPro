@@ -44,8 +44,7 @@ call('POST', '/set_protocol_schedule', struct('protocol', protocol.handle, 'peri
 % of its events is missed.
 held = call('GET', '/events/held');
 after = held.next;
-runner = call('POST', '/protocol_runner', struct());
-job = call('POST', ['/handles/ProtocolRunner/' runner.handle '/start_protocol'], ...
+job = call('POST', '/protocol_runner/start_protocol', ...
     struct('protocol', protocol.handle));
 
 % Poll until this run's first scan_ended: for a minute at most, then the run

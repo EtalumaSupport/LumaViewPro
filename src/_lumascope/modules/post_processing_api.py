@@ -1580,13 +1580,35 @@ class PostProcessingAPI:
             pixels_per_um=pixels_per_um, area=stops('area'), perimeter=stops('perimeter')
         )
 
+    @api(in_process=True, reads=True)
+    def read_cell_count_image(self, file_path: FilePath) -> CellCountImage:
+        """The image saved at ``file_path``, as ``preview_cell_count`` counts it.
+
+        One read answers the pixels with their payload depth, the channel
+        and the scale the file states, as ``count_cells`` reads each image
+        of a folder, so a form previewing a method counts what the folder
+        count would. Read on the caller's thread, not the post-processing
+        lane.
+
+        Args:
+            file_path: The image file to read.
+
+        Raises:
+            PathRefusedError: ``'path_not_found'``, nothing is at
+                ``file_path``; ``'not_a_file'``, a folder is.
+            PostProcessingRefusedError: ``'image_unreadable'``, the file is
+                not an image, or the system will not read it; the message
+                names it.
+        """
+        from _lumascope.modules.post_processing import read_cell_count_image
+
+        return read_cell_count_image(file_path)
+
     @api(in_process=True)
     def preview_cell_count(
         self,
         image: CellCountImage,
         method: CellCountMethod,
-        *,
-        pixel_size_um: float | None,
     ) -> CellCountPreview:
         """Count the cells in ``image`` by ``method``, as ``count_cells`` counts
         each image of a folder, and answer the outlines and the counts.
@@ -1594,9 +1616,9 @@ class PostProcessingAPI:
         Counted on the caller's thread, not the post-processing lane, so a
         form previewing a method while a build or a run goes on is not held
         behind it. The image is measured at the scale ``count_cells`` would
-        measure its file at: the method's ``pixels_per_um``, else
-        ``pixel_size_um``, else in pixels. An image of a channel is counted as
-        that channel's mono, as ``count_cells`` counts its file.
+        measure its file at: the method's ``pixels_per_um``, else the image's
+        own ``pixel_size_um``, else in pixels. An image of a channel is
+        counted as that channel's mono, as ``count_cells`` counts its file.
 
         The outlined image is red-green-blue: a mono image in its channel's
         color (``ScopeSession.channel_colors``), gray with no channel, and a
@@ -1604,11 +1626,10 @@ class PostProcessingAPI:
         the image's color, brightened to full, and orange on gray.
 
         Args:
-            image: The pixels the caller holds, with their depth and
-                channel, so a form that adjusts the method reads no file.
+            image: The pixels the caller holds, with their depth, channel
+                and scale (``read_cell_count_image``), so a form that adjusts
+                the method reads no file.
             method: The cell-count method to count by.
-            pixel_size_um: The scale the image states, in um per pixel,
-                or None when it states none.
 
         Raises:
             PostProcessingRefusedError: ``'no_scale'``, the image is
@@ -1616,8 +1637,9 @@ class PostProcessingAPI:
                 perimeter, which are in um.
             ArgumentRefusedError: ``'out_of_range'``, the image's
                 ``significant_bits`` is outside 1 to 16, the depths a frame's
-                16-bit container holds, or ``pixel_size_um`` is not above 0;
-                ``'not_a_number'``, ``pixel_size_um`` is NaN or an infinity;
+                16-bit container holds, or its ``pixel_size_um`` is not
+                above 0; ``'not_a_number'``, its ``pixel_size_um`` is NaN or
+                an infinity;
                 ``'channel_unknown'``, its ``channel`` is not one of this
                 release's channels.
             FrameDepthError: ``'frame_depth_exceeded'``, the image holds a value
@@ -1628,13 +1650,13 @@ class PostProcessingAPI:
         from _lumascope.modules.post_processing import PostProcessing, cell_count_scale
 
         image_utils.refuse_unusable_depth(image.significant_bits)
-        _refuse_unusable_image_scale(pixel_size_um)
+        _refuse_unusable_image_scale(image.pixel_size_um)
         if image.channel is not None:
             channel_record.refuse_unknown_channel(image.channel)
         outlined, stats = PostProcessing().preview_cell_count(
             image,
             method,
-            pixels_per_um=cell_count_scale(method, pixel_size_um),
+            pixels_per_um=cell_count_scale(method, image.pixel_size_um),
             channel_colors=self._channel_colors(),
         )
         summary = stats['summary']

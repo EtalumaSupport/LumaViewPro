@@ -33,7 +33,7 @@ def _blobs() -> np.ndarray:
 def test_the_default_method_counts_both_blobs():
     # The default's size filters are open, so every blob is kept.
     _, stats = PostProcessing().preview_cell_count(
-        image=CellCountImage(_blobs(), 8, None),
+        image=CellCountImage(_blobs(), 8, None, None),
         method=CellCountMethod(),
         pixels_per_um=None,
         channel_colors=release_colors(),

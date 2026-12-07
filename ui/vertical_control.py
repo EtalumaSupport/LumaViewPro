@@ -340,7 +340,7 @@ class VerticalControl(BoxLayout):
         if start_pressed_off_a_refused_edit(focus.idle_text, lambda: self.draw_focus_button(focus)):
             return
 
-        member = ctx.session.protocol_runner()
+        member = ctx.session.protocol_runner
         channel = ctx.session.shown_channel.channel
         engineering_mode = ctx.session.engineering_mode
         events = RunEvents(

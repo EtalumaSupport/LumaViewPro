@@ -241,7 +241,7 @@ def main():
             session.scope.motion.home('T')
             session.scope.motion.move_turret(1)
             try:
-                yield session, session.protocol_runner()
+                yield session, session.protocol_runner
             finally:
                 session.shutdown()
 

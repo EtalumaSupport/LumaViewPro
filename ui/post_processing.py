@@ -517,10 +517,8 @@ class CellCountControls(BoxLayout):
     ):
         super().__init__(**kwargs)
         logger.info('LVP Main: CellCountControls.__init__()')
-        # The image to preview, with its depth and channel, or None.
+        # The image to preview, with its depth, channel and scale, or None.
         self._preview_source = None
-        # The scale the preview file states (um per pixel), or None.
-        self._preview_pixel_size_um = None
         self._preview_image = None
         # The method the panel shows and counts by, replaced whole on each change.
         self._method = method
@@ -569,9 +567,11 @@ class CellCountControls(BoxLayout):
 
     def _take_size_scale(self) -> None:
         """Ask what the size sliders stand for at the preview image and the method, and size them."""
-        shape = None if self._preview_source is None else self._preview_source.pixels.shape
+        source = self._preview_source
         self._size_scale = _app_ctx.ctx.session.post_processing.cell_count_size_scale(
-            self._method, shape=shape, pixel_size_um=self._preview_pixel_size_um
+            self._method,
+            shape=None if source is None else source.pixels.shape,
+            pixel_size_um=None if source is None else source.pixel_size_um,
         )
         for slider_id, stops in (
             ('slider_cell_count_area_id', self._size_scale.area),
@@ -634,12 +634,12 @@ class CellCountControls(BoxLayout):
             self.ids[label_id].text = _range_text(bounds.min, bounds.max, unit)
 
     def set_preview_source_file(self, file) -> None:
-        # One read returns pixels, their payload depth and channel, so the
-        # preview always scales by the source's true depth and shows its
-        # channel's color, and cannot read them out of sync.
+        # One read returns pixels, their payload depth, channel and scale, so
+        # the preview always scales by the source's true depth, shows its
+        # channel's color and measures at its scale, and cannot read them
+        # out of sync.
         def _load():
-            image = post_processing.read_cell_count_image(file)
-            self._preview_pixel_size_um = image_utils.read_pixel_size_um(file)
+            image = _app_ctx.ctx.session.post_processing.read_cell_count_image(file)
             self.set_preview_source(image)
 
         run_reported(_load, None, 'LOAD_CELL_COUNT_INPUT_IMAGE')
@@ -687,9 +687,7 @@ class CellCountControls(BoxLayout):
             return
 
         image = _app_ctx.ctx.session.post_processing.preview_cell_count(
-            self._preview_source,
-            self._method,
-            pixel_size_um=self._preview_pixel_size_um,
+            self._preview_source, self._method
         ).image
 
         self._preview_image = image

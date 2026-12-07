@@ -51,7 +51,6 @@ def test_each_reason_s_status_and_title_are_the_type_s():
         'unsupported_media_type': (415, 'Unsupported Media Type'),
         'body_too_large': (413, 'Body Too Large'),
         'body_too_slow': (408, 'Body Too Slow'),
-        'handle_shared': (422, 'Handle Shared'),
         'overloaded': (503, 'Overloaded'),
         'session_closing': (503, 'Closing'),
         'no_frame_yet': (503, 'No Frame Yet'),

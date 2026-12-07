@@ -123,7 +123,7 @@ def _stack(session, *, reference='center', range_um=100.0):
 
 def _captured_z(session, protocol, run_dir: pathlib.Path) -> list[float]:
     """Each slice's Z, lowest first, as the files a scan of ``protocol`` saved state it."""
-    run = session.protocol_runner().start_single_scan(
+    run = session.protocol_runner.start_single_scan(
         protocol, parent_dir=run_dir, enable_image_saving=True
     )
     outcome = run.result(timeout=WAIT_S)
@@ -173,10 +173,8 @@ def test_autofocus_all_steps_writes_the_ladder_into_the_callers_protocol(focusin
     """The field case: the scan turns every slice's autofocus on in its own copy."""
     focusing_session.set_channel_settings('BF', autofocus=False)
     protocol = _stack(focusing_session)
-    outcome = (
-        focusing_session.protocol_runner()
-        .start_autofocus_all_steps(protocol)
-        .result(timeout=WAIT_S)
+    outcome = focusing_session.protocol_runner.start_autofocus_all_steps(protocol).result(
+        timeout=WAIT_S
     )
     assert outcome.status == 'completed', outcome
     assert outcome.focus_written is True, outcome
@@ -283,11 +281,9 @@ def test_a_groups_sweep_runs_in_its_reference_slices_light(focusing_session, tmp
             lit.append((reading.channel, reading.illumination_ma))
 
     session.scope.illumination.add_led_listener(on_led)
-    outcome = (
-        session.protocol_runner()
-        .start_single_scan(protocol, parent_dir=tmp_path, enable_image_saving=False)
-        .result(timeout=WAIT_S)
-    )
+    outcome = session.protocol_runner.start_single_scan(
+        protocol, parent_dir=tmp_path, enable_image_saving=False
+    ).result(timeout=WAIT_S)
 
     assert outcome.status == 'completed', outcome
     # Nothing is lit before the first slice's sweep, so the first light is the sweep's.

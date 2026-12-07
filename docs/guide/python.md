@@ -377,7 +377,7 @@ protocol = session.create_empty_protocol()
 scope.motion.move_to_well('B2')
 session.add_step(protocol, channels=('BF',))         # one step, at B2
 session.set_protocol_schedule(protocol, period_s=600.0, duration_s=3600.0)
-runner = session.protocol_runner()
+runner = session.protocol_runner
 
 ended = threading.Event()
 events = RunEvents(run_ended=lambda run_ended: ended.set())

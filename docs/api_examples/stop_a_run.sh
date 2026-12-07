@@ -47,8 +47,7 @@ call --json "{\"protocol\": \"$PROTOCOL\", \"period_s\": 60.0, \"duration_s\": 3
 
 # Where a poll of the events begins, read before the run starts so none of its events is missed.
 AFTER=$(call $API/events/held | jq -r .next)   # 200
-RUNNER=$(call --json '{}' $API/protocol_runner | jq -r .handle)         # 200
-JOB=$(call --json "{\"protocol\": \"$PROTOCOL\"}" $API/handles/ProtocolRunner/$RUNNER/start_protocol | jq -r .id)   # 202
+JOB=$(call --json "{\"protocol\": \"$PROTOCOL\"}" $API/protocol_runner/start_protocol | jq -r .id)   # 202
 
 # Poll the events, each poll after the last, until this run's first scan_ended:
 # for a minute at most, then the run is stopped all the same.

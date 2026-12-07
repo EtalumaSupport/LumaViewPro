@@ -1,21 +1,19 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
 """The live objects a client has been handed, each by one id.
 
-A live object -- a protocol, a run, a move in flight, the session's
-protocol runner -- crosses the wire as ``{"handle": <id>, "type": <class
-name>}``; its members are at ``/api/v1/handles/<type>/<id>/<member>``, and
-a client passes it as an argument by its id. One object has one id, so
-two clients handed the same run hold the same id. An id stays until a
-client forgets it; forgetting an id lets go of the
-id, never of the object: a run goes on, and its stop is its own member.
+A live object -- a protocol, a run, a move in flight -- crosses the wire
+as ``{"handle": <id>, "type": <class name>}``; its members are at
+``/api/v1/handles/<type>/<id>/<member>``, and a client passes it as an
+argument by its id. One object has one id, so two clients handed the
+same run hold the same id. An id stays until a client forgets it;
+forgetting an id lets go of the id, never of the object: a run goes on,
+and its stop is its own member.
 """
 
 from __future__ import annotations
 
 import threading
-from collections.abc import Callable
 
-from _lumascope.modules.exceptions import ServerRefusedError
 from _lumascope.rest import problems
 
 # The most handles held at once. A call whose answer can carry a new
@@ -34,15 +32,8 @@ class HandleRegistry:
     Thread-safe: a call's answer is encoded on the call's own thread.
     """
 
-    def __init__(self, *, kept: Callable[[object], bool]) -> None:
-        """Make an empty registry.
-
-        Args:
-            kept: Whether an object's id is never forgotten -- one every
-                client shares and finds by asking again, such as the
-                session's one protocol runner.
-        """
-        self._kept = kept
+    def __init__(self) -> None:
+        """Make an empty registry."""
         self._lock = threading.Lock()
         self._objects: dict[str, object] = {}
         self._ids: dict[int, str] = {}
@@ -90,15 +81,9 @@ class HandleRegistry:
         """Let go of the id *handle*, never of its object.
 
         Raises:
-            ServerRefusedError: ``not_found``, no such id is held for that class;
-                ``handle_shared`` (422), the id is one every client shares.
+            ServerRefusedError: ``not_found``, no such id is held for that class.
         """
         obj = self.get(handle, cls)
-        if self._kept(obj):
-            raise ServerRefusedError(
-                'handle_shared',
-                f'{cls.__name__} handle {handle} is shared by every client and is kept.',
-            )
         with self._lock:
             if self._objects.pop(handle, None) is not None:
                 del self._ids[id(obj)]

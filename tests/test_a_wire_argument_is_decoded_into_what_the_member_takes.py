@@ -151,8 +151,8 @@ def test_every_session_parameter_has_an_inbound_form(classes, aliases):
             if member.segment is not None:
                 queue.append(member.segment)
 
-    # Twelve live objects, the Session's sub-objects among them (scope.camera
-    # and scope.simulation are two; scope.protocols is not, since a protocol
-    # is read and edited through the Session).
-    assert len(seen) == 12
+    # Thirteen live objects, the Session's sub-objects among them (scope.camera,
+    # scope.simulation and protocol_runner are three; scope.protocols is not,
+    # since a protocol is read and edited through the Session).
+    assert len(seen) == 13
     assert parameters > 100

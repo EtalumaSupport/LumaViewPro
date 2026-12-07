@@ -113,7 +113,9 @@ def test_a_folder_named_like_an_image_is_not_counted_and_named(tmp_path):
     assert name == 'stack.tif' and 'stack.tif is a folder, not a file' in cause, cause
 
 
-def test_the_panel_reports_an_unreadable_preview_and_keeps_its_image(tmp_path, monkeypatch):
+def test_the_panel_reports_an_unreadable_preview_and_keeps_its_image(
+    tmp_path, monkeypatch, gui_ctx
+):
     outcomes = []
 
     def reported(call, redraw, label):

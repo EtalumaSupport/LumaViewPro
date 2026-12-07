@@ -56,7 +56,7 @@ def test_a_held_scope_is_refused_by_the_gates_as_by_a_start(make_session, tmp_pa
     with session.diagnostic_claim():
         answered = runner.state_refusal(session._activity_claim)
         with pytest.raises(ProtocolRunRefusedError) as refused:
-            session.protocol_runner().start_single_scan(protocol, parent_dir=str(tmp_path))
+            session.protocol_runner.start_single_scan(protocol, parent_dir=str(tmp_path))
 
     assert answered is not None
     assert answered.reason == 'exclusive_activity_running'
@@ -78,7 +78,7 @@ def test_a_run_between_taking_the_scope_and_starting_is_already_running(make_ses
 
     session.add_status_listener(on_edge)
     try:
-        run = session.protocol_runner().start_single_scan(
+        run = session.protocol_runner.start_single_scan(
             _one_step_protocol(session), parent_dir=str(tmp_path)
         )
         run.result(timeout=RUN_WAIT_S)
@@ -94,7 +94,7 @@ def test_a_part_not_connected_is_told_before_an_empty_protocol(make_session, tmp
     session.scope._led_driver = NullLEDBoard()
 
     with pytest.raises(ProtocolRunRefusedError) as refused:
-        session.protocol_runner().start_single_scan(
+        session.protocol_runner.start_single_scan(
             session.create_empty_protocol(), parent_dir=str(tmp_path)
         )
 
@@ -113,9 +113,8 @@ def test_a_wire_client_is_told_which_boards_are_not_connected(make_session):
 
     with TestClient(build_app(session)) as client:
         protocol = client.post('/api/v1/create_empty_protocol').json()['handle']
-        runner = client.post('/api/v1/protocol_runner').json()['handle']
         answer = client.post(
-            f'/api/v1/handles/ProtocolRunner/{runner}/start_single_scan',
+            '/api/v1/protocol_runner/start_single_scan',
             json={'protocol': protocol},
         )
 
@@ -153,7 +152,7 @@ def test_a_scope_that_cannot_reach_the_wells_is_told_so_before_it_is_told_to_hom
     protocol = session.load_protocol(path)
 
     with pytest.raises(ProtocolRunRefusedError) as refused:
-        session.protocol_runner().start_single_scan(protocol, parent_dir=str(tmp_path))
+        session.protocol_runner.start_single_scan(protocol, parent_dir=str(tmp_path))
 
     assert refused.value.reason == 'positions_unreachable'
     assert session._sequenced_capture_runner.state_refusal(session._activity_claim) is None

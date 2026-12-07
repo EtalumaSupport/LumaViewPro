@@ -246,7 +246,7 @@ def test_a_run_arms_the_camera_at_the_ceiling_the_settings_hold(tmp_path, monkey
 
         monkeypatch.setattr(camera, 'auto_gain', record_auto_gain)
         done = threading.Event()
-        started = session.protocol_runner().start_single_scan(
+        started = session.protocol_runner.start_single_scan(
             protocol=_build_real_protocol([dict(step)]),
             parent_dir=str(tmp_path),
             events=RunEvents(run_ended=lambda *_ended: done.set()),

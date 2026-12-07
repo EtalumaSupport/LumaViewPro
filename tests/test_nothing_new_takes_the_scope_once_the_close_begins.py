@@ -50,7 +50,7 @@ def test_a_run_a_recording_a_home_and_a_diagnostic_are_each_refused(sim_session,
     try:
         assert sim_session.live_work.lifecycle == SessionLifecycle.CLOSING
 
-        runner = sim_session.protocol_runner()
+        runner = sim_session.protocol_runner
         protocol = _build_real_protocol([_make_single_step_protocol().step_row(step_index=0)])
         _refused(
             lambda: runner.start_single_scan(protocol=protocol, parent_dir=str(tmp_path)),

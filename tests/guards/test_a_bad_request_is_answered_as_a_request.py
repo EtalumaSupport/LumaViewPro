@@ -129,8 +129,7 @@ def test_no_route_answers_a_bad_request_as_a_fault(session):
     with TestClient(build_app(session), raise_server_exceptions=False) as client:
         document = client.get('/api/v1/openapi.json').json()
         protocol = client.post('/api/v1/new_protocol').json()['handle']
-        runner = client.post('/api/v1/protocol_runner').json()['handle']
-        handles = {'/Protocol/': protocol, '/ProtocolRunner/': runner}
+        handles = {'/Protocol/': protocol}
         walked = 0
         paths = document['paths']
         # A simulated fault a route injects is what every later route meets

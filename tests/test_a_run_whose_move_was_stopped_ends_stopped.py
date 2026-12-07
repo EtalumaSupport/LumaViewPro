@@ -73,7 +73,7 @@ def test_a_clients_stop_of_its_own_move_that_cuts_the_runs_move_ends_the_run(
         return real_start_move_z(*args, **kwargs)
 
     monkeypatch.setattr(motion, 'start_move_z', start_move_z)
-    run = session.protocol_runner().start_single_scan(
+    run = session.protocol_runner.start_single_scan(
         protocol=_build_real_protocol(_steps(60.0, 80.0)), parent_dir=str(tmp_path)
     )
     outcome = run.result(timeout=COMPLETION_TIMEOUT)
@@ -102,7 +102,7 @@ def test_a_press_whose_tell_found_no_run_ends_the_run_its_stop_cut(session, tmp_
     presser.start()
     assert told.wait(_HOLD_WAIT_S)
     x_held = session.scope.simulation.hold_axis('X')
-    run = session.protocol_runner().start_single_scan(
+    run = session.protocol_runner.start_single_scan(
         protocol=_build_real_protocol(_steps(60.0, 80.0)), parent_dir=str(tmp_path)
     )
     x_held.result(_HOLD_WAIT_S)
@@ -135,7 +135,7 @@ def test_a_clients_stop_that_withholds_the_runs_moves_ends_the_run(
         return real_start_move_xy(*args, **kwargs)
 
     monkeypatch.setattr(motion, 'start_move_xy', start_move_xy)
-    run = session.protocol_runner().start_single_scan(
+    run = session.protocol_runner.start_single_scan(
         protocol=_build_real_protocol(_steps(60.0, 80.0)), parent_dir=str(tmp_path)
     )
 
@@ -159,7 +159,7 @@ def test_a_clients_stop_that_withholds_the_runs_turret_change_ends_the_run(
     held = session.scope.simulation.hold_axis('T')
     theirs = motion.start_move_turret(3 if motion.turret_status.slot != 3 else 2)
     held.result(_HOLD_WAIT_S)
-    run = session.protocol_runner().start_single_scan(
+    run = session.protocol_runner.start_single_scan(
         protocol=_build_real_protocol([{**_steps(60.0)[0], 'Objective': '4x Oly'}]),
         parent_dir=str(tmp_path),
     )
@@ -199,7 +199,7 @@ def test_a_stall_whose_stop_cuts_the_runs_turret_change_keeps_its_lost_position(
     protocol.modify_time_params(
         period=datetime.timedelta(seconds=1), duration=datetime.timedelta(seconds=2)
     )
-    run = session.protocol_runner().start_protocol(
+    run = session.protocol_runner.start_protocol(
         protocol,
         parent_dir=str(tmp_path),
         events=RunEvents(frame_captured=hold_the_return_and_the_next_turn),
@@ -248,7 +248,7 @@ def test_a_stop_that_cuts_the_autofocus_final_move_ends_the_run_and_is_told_once
     motion = session.scope.motion
     motion.move_z(5000.0)
     targets, _ = _hold_the_sweeps_nth_z_start(session, monkeypatch, nth=0)
-    first = session.protocol_runner().start_autofocus('BF').result(timeout=COMPLETION_TIMEOUT)
+    first = session.protocol_runner.start_autofocus('BF').result(timeout=COMPLETION_TIMEOUT)
     assert (first.status, first.reason) == ('completed', 'completed')
     sweep_length = len(targets)
     monkeypatch.undo()
@@ -268,7 +268,7 @@ def test_a_stop_that_cuts_the_autofocus_final_move_ends_the_run_and_is_told_once
     presser = threading.Thread(target=motion.stop_motion, name='the presser')
     presser.start()
     assert told.wait(_HOLD_WAIT_S)
-    run = session.protocol_runner().start_autofocus('BF')
+    run = session.protocol_runner.start_autofocus('BF')
     try:
         assert armed.wait(COMPLETION_TIMEOUT), (
             f'the sweep made {len(targets)} Z moves, not {sweep_length}'

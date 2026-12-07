@@ -45,7 +45,7 @@ def test_a_zstack_that_returns_to_its_centre_ends_with_z_at_rest(session):
     motion = session.scope.motion
     motion.move_z(5000.0)
 
-    run = session.protocol_runner().start_zstack('BF')
+    run = session.protocol_runner.start_zstack('BF')
     outcome = run.result(timeout=COMPLETION_TIMEOUT)
 
     assert outcome.status == 'completed', outcome
@@ -74,7 +74,7 @@ def _a_zstack_ended_mid_stack(session, end):
             second_slice.set()
             ended.wait(_SLICE_WAIT_S)
 
-    run = session.protocol_runner().start_zstack('BF', events=RunEvents(frame_captured=on_frame))
+    run = session.protocol_runner.start_zstack('BF', events=RunEvents(frame_captured=on_frame))
     assert second_slice.wait(_SLICE_WAIT_S), 'the stack never reached its second slice'
     ender = threading.Thread(target=end, args=(run,))
     ender.start()

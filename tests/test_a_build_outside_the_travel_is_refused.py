@@ -113,7 +113,7 @@ def test_a_z_stack_start_refuses_a_stack_past_the_travel(sim_session):
     z_max_um = sim_session.scope.motion.axis_limits('Z').max_um
     sim_session.set_setting('zstack.range', 4 * z_max_um)
     sim_session.set_setting('zstack.step_size', z_max_um)
-    runner = sim_session.protocol_runner()
+    runner = sim_session.protocol_runner
 
     with pytest.raises(ProtocolRunRefusedError) as refusal:
         runner.start_zstack(channel='BF')

@@ -24,7 +24,7 @@ def body(s):
         camera.set_test_pattern(enabled=True, pattern='focus_target')
         camera.set_focal_z(3030.0)
 
-    runner = s.protocol_runner()
+    runner = s.protocol_runner
     z_before = m.get_current_position('Z')
 
     pending = runner.start_autofocus(channel='BF')

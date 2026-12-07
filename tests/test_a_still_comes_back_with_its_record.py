@@ -90,6 +90,19 @@ class TestTheStillIsHandedBackWithItsRecord:
         assert summed.full_scale == 4 * ((1 << bits) - 1)
         assert int(summed.image.max()) <= summed.full_scale
 
+    def test_a_still_is_at_the_cameras_own_depth_unless_8_bits_are_asked(self, session):
+        """The default keeps what the camera captured; a still is cut to 8
+        bits only when its caller asks, as a wire client's never is."""
+        session.scope.camera.set_image_mode('12bit_scientific')
+        # Lit, so the pixels have values above 8 bits to keep.
+        session.scope.simulation.light_outside(40.0)
+
+        still = session.capture_still('BF')
+
+        assert still.image.dtype == np.uint16
+        assert still.significant_bits == 12
+        assert 255 < int(still.image.max()) < 2**12
+
     def test_an_8_bit_rendering_is_8_bits(self, session):
         still = session.capture_still('BF', force_to_8bit=True)
 

@@ -91,9 +91,8 @@ def test_a_shape_or_scale_no_image_has_is_refused_not_answered(post_processing):
         refused.append((raised.value.reason, raised.value.argument))
     with pytest.raises(ArgumentRefusedError) as preview:
         post_processing.preview_cell_count(
-            CellCountImage(np.zeros((8, 8), dtype=np.uint8), 8, None),
+            CellCountImage(np.zeros((8, 8), dtype=np.uint8), 8, None, 0),
             CellCountMethod(),
-            pixel_size_um=0,
         )
 
     assert refused == [

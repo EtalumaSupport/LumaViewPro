@@ -22,7 +22,7 @@ from tests.test_a_saved_position_is_a_settled_one import (  # noqa: F401 -- sess
 
 
 def test_a_start_during_a_live_run_is_refused_already_running_while_an_axis_moves(session):
-    runner = session.protocol_runner()
+    runner = session.protocol_runner
     starts = {
         'start_zstack': lambda: runner.start_zstack('BF'),
         'start_composite': runner.start_composite,

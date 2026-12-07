@@ -84,7 +84,7 @@ def _run_a_video_step(session, tmp_path, monkeypatch, frame_write_disk):
     )
     base = _make_single_step_protocol().step_row(step_index=0)
     video = {**base, 'X': 20.0, 'Y': 20.0, 'Acquire': 'video', 'Name': 'video', 'Step Index': 0}
-    run = session.protocol_runner().start_single_scan(
+    run = session.protocol_runner.start_single_scan(
         protocol=_build_real_protocol([video]), parent_dir=str(tmp_path)
     )
     return run.result(timeout=COMPLETION_TIMEOUT)
