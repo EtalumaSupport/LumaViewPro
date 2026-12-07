@@ -16980,6 +16980,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-settings_unmeasured"></a>`settings_unmeasured` | notice | -- | reported, never an answer | Settings Not Saved | -- |
 | <a id="reason-settled_by_its_producer"></a>`settled_by_its_producer` | refusal | request | reported, never an answer | Operation Settle Refused | -- |
 | <a id="reason-settling_raised"></a>`settling_raised` | fault | -- | REST 500 | Composite Failed | [`CompositeFailedError`](#CompositeFailedError) |
+| <a id="reason-sim_launch_flag_refused"></a>`sim_launch_flag_refused` | refusal | request | reported, never an answer | Simulator Launch Flag Refused | -- |
 | <a id="reason-simulator_tier_fallback"></a>`simulator_tier_fallback` | notice | -- | reported, never an answer | Simulator on the Fast Tier | -- |
 | <a id="reason-single_scan"></a>`single_scan` | notice | -- | reported, never an answer | Single Scan | -- |
 | <a id="reason-slot_not_holding_objective"></a>`slot_not_holding_objective` | refusal | request | REST 422 | Slot Does Not Hold That Objective | [`ArgumentRefusedError`](#ArgumentRefusedError) |
