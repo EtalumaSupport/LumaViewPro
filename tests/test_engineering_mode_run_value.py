@@ -53,7 +53,7 @@ class TestTheSessionRecordsTheMode:
 
         with open_composite_session(settings, engineering_mode=True) as (session, runner):
             assert session.engineering_mode is True
-            runner.run_composite(sequence_name='eng', parent_dir=str(tmp_path))
+            runner.run_composite(parent_dir=str(tmp_path))
             token = _turret_token(session)
 
         frames = _saved_frames(tmp_path)
@@ -66,7 +66,7 @@ class TestTheSessionRecordsTheMode:
         run names its files without the turret position."""
         with open_composite_session(headless_settings(tmp_path)) as (session, runner):
             assert session.engineering_mode is False
-            runner.run_composite(sequence_name='prod', parent_dir=str(tmp_path))
+            runner.run_composite(parent_dir=str(tmp_path))
 
         for name in _saved_frames(tmp_path):
             assert 'Turret' not in name, f'{name} carries a turret token outside engineering mode'
@@ -111,7 +111,6 @@ class TestAModeTurnedOnAfterTheSessionIsBuiltIsTheRuns:
         with open_composite_session(headless_settings(tmp_path)) as (session, runner):
             session.set_engineering_mode(True)
             outcome = runner.start_composite(
-                sequence_name='gui',
                 parent_dir=str(tmp_path),
             )
             settled = outcome.result(timeout=120)
@@ -132,7 +131,7 @@ class TestOneTokenOneSpelling:
             session,
             runner,
         ):
-            runner.run_composite(sequence_name='once', parent_dir=str(tmp_path))
+            runner.run_composite(parent_dir=str(tmp_path))
             token = _turret_token(session)
 
         for name in _saved_frames(tmp_path):

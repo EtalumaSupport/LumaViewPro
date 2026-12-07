@@ -48,7 +48,6 @@ def runs(tmp_path_factory):
                 live,
                 lambda: runner.start_single_scan(
                     protocol=protocol,
-                    sequence_name=name,
                     parent_dir=str(live),
                     enable_image_saving=save,
                 ),

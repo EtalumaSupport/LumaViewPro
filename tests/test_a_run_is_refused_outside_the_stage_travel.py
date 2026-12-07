@@ -105,7 +105,6 @@ def test_a_return_position_off_the_stage_is_refused_before_the_scan(executor, sc
         return executor.prepare(
             protocol=protocol,
             run_mode=SequencedCaptureRunMode.SINGLE_SCAN,
-            sequence_name='return_position',
             image_capture_config=_make_image_capture_config(),
             autogain_settings=_make_autogain_settings(),
             parent_dir=tmp_path / 'output',

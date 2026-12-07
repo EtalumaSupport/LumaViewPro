@@ -242,7 +242,6 @@ def test_a_press_starts_its_run_through_the_apis_runner(
     kwargs = member.call_args.kwargs
     assert starters == [Caller.GUI], 'the press reaches the API stamped as the GUI'
     assert 'engineering_mode' not in kwargs, "the mode is the session's; the panel states none"
-    assert kwargs['sequence_name'] == 'plate', 'the file name is read on the GUI thread'
     assert member.call_args.args[0] is panel._protocol.copy_for_execution.return_value, (
         "the run gets the copy taken at the click; the panel's protocol is the person's"
     )

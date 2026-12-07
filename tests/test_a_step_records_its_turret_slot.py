@@ -80,7 +80,6 @@ def _prepare(session, protocol, tmp_path):
     return session._sequenced_capture_runner.prepare(
         protocol=protocol,
         run_mode=SequencedCaptureRunMode.SINGLE_SCAN,
-        sequence_name='t',
         image_capture_config=ImageCaptureConfig.from_image_mode('8bit'),
         autogain_settings=AutoGainSettings(
             target_brightness=0.3, min_gain_db=0.0, max_gain_db=20.0

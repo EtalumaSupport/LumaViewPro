@@ -30,7 +30,6 @@ def main() -> int:
             live,
             session,
             runner,
-            sequence_name='probe_composite',
             positions=[{'x': here.x_mm, 'y': here.y_mm, 'z': here.z_um, 'name': 'A1'}],
         )
         print('run outcome:', outcome)

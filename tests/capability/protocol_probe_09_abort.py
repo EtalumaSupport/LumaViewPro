@@ -33,7 +33,6 @@ try:
     banner('an earlier scan, run to its end: its handle is the stale one below')
     earlier = runner.start_single_scan(
         p,
-        sequence_name='earlier',
     )
     print('earlier:', earlier.result(timeout=120).status)
     deadline = time.monotonic() + 90
@@ -44,7 +43,6 @@ try:
     banner('start a long protocol, then stop it')
     out = runner.start_protocol(
         p,
-        sequence_name='abortme',
     )
     time.sleep(3)
     print(

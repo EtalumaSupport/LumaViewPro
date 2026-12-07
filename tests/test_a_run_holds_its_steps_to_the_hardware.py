@@ -53,7 +53,6 @@ def _prepare(executor, protocol, tmp_path, **overrides):
         **{
             'protocol': protocol,
             'run_mode': SequencedCaptureRunMode.SINGLE_SCAN,
-            'sequence_name': 'held',
             'image_capture_config': _make_image_capture_config(),
             'autogain_settings': _make_autogain_settings(),
             'parent_dir': tmp_path / 'output',
@@ -165,7 +164,7 @@ def test_the_run_tells_the_clamp_once_when_it_starts_and_records_what_it_used(
     assert _clamp_notices(centre_posts) == [
         str(ValueClampedNotice([(_WHERE, 'gain_db', maximum + 28.0, maximum)]))
     ]
-    (saved,) = (tmp_path / 'output').rglob('held.tsv')
+    (saved,) = (tmp_path / 'output').rglob('unsaved_protocol.tsv')
     assert f'{maximum + 28.0:g}' not in saved.read_text()
     gains = pd.read_csv(saved, sep='\t', skiprows=_header_rows(saved))['Gain']
     assert gains.tolist() == [pytest.approx(maximum)]

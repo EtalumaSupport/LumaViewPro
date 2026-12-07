@@ -115,10 +115,7 @@ class CompositeCapture(FloatLayout):
         events = RunEvents(frame_captured=show_captured_frame)
 
         def _start():
-            started = runner.start_composite(
-                sequence_name='composite',
-                events=events,
-            )
+            started = runner.start_composite(events=events)
             self._composite_run = started
             started.add_done_callback(show_merged_composite)
 

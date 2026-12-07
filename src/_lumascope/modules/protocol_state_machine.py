@@ -68,6 +68,24 @@ class SequencedCaptureRunMode(enum.Enum):
         }[self]
 
     @property
+    def unsaved_name(self) -> str:
+        """The run's name when its protocol has no file.
+
+        A scan or protocol a person built and never saved is an unsaved
+        protocol; the other kinds' protocols the API builds itself from the
+        call, and are named for what they are. An autofocus saves no folder,
+        so its names reach only the log.
+        """
+        return {
+            SequencedCaptureRunMode.FULL_PROTOCOL: 'unsaved_protocol',
+            SequencedCaptureRunMode.SINGLE_SCAN: 'unsaved_protocol',
+            SequencedCaptureRunMode.SINGLE_ZSTACK: 'zstack',
+            SequencedCaptureRunMode.SINGLE_AUTOFOCUS: 'autofocus',
+            SequencedCaptureRunMode.SINGLE_AUTOFOCUS_SCAN: 'autofocus_scan',
+            SequencedCaptureRunMode.SINGLE_COMPOSITE: 'composite',
+        }[self]
+
+    @property
     def doing(self) -> str:
         """The run as the session's work names it while it runs ('Running a Z-stack').
 

@@ -165,7 +165,6 @@ RUN_REFUSAL_REASONS = (
     'positions_unreachable',
     'post_processing_running',
     'recording_active',
-    'sequence_name_invalid',
     'stage_unpowered_before_motion',
     'step_position_missing',
     'turret_objectives_unassigned',
@@ -390,7 +389,9 @@ class RunPlan:
     single_scan: SingleScanNotice | None
     run_mode: SequencedCaptureRunMode
     started_by: Caller
-    sequence_name: str
+    # The name the run saves its protocol under in its folder: the
+    # protocol's file's, else what its kind calls a protocol with no file.
+    protocol_file_name: str
     image_capture_config: image_mode.ImageCaptureConfig
     autogain_settings: AutoGainSettings
     events: RunEvents
@@ -465,6 +466,18 @@ def _channel_whose_focus_it_saves(plan: RunPlan) -> str | None:
     if plan.borrowed_claim is not None:
         return None
     return plan.protocol.step_row(step_index=0)['channel']
+
+
+def _protocol_file_name(protocol: Protocol, run_mode: SequencedCaptureRunMode) -> str:
+    """The name a run saves its protocol under in its folder.
+
+    The protocol's file's, whoever started the run, else what the run's kind
+    calls a protocol with no file; ``.tsv`` is added to a name without it in
+    any case. A file's name is a name on the system that holds it, so joined
+    into the run folder it names a file there.
+    """
+    name = run_mode.unsaved_name if protocol.file_path is None else protocol.file_path.name
+    return name if name.lower().endswith('.tsv') else f'{name}.tsv'
 
 
 @dataclasses.dataclass(frozen=True)
@@ -909,13 +922,7 @@ class SequencedCaptureRunner:
         }
 
     def _initialize_run_dir(self):
-        if self._sequence_name in (None, ''):
-            self._sequence_name = 'unsaved_protocol'
-
-        protocol_filename = self._sequence_name
-        if not protocol_filename.lower().endswith('.tsv'):
-            protocol_filename += '.tsv'
-
+        protocol_filename = self._protocol_file_name
         protocol_file_loc = self._run_dir / protocol_filename
         self._protocol.to_file(file_path=protocol_file_loc)
 
@@ -1442,7 +1449,6 @@ class SequencedCaptureRunner:
         self,
         protocol: Protocol,
         run_mode: SequencedCaptureRunMode,
-        sequence_name: str,
         image_capture_config: image_mode.ImageCaptureConfig,
         autogain_settings: AutoGainSettings,
         *,
@@ -1497,8 +1503,7 @@ class SequencedCaptureRunner:
                 known, the stage's lid open, a step or the
                 ``return_to_position`` outside the stage's travel
                 (``'positions_outside_travel'``), a save location that cannot
-                be used, a sequence_name that is a path rather than a
-                name, a Find focus run whose objective's safe maximum Z is
+                be used, a Find focus run whose objective's safe maximum Z is
                 not above the floor focus (``'no_room_above_the_floor'``)).
             ArgumentRefusedError: ``'not_a_number'``, an axis of
                 ``return_to_position`` is NaN.
@@ -1789,25 +1794,7 @@ class SequencedCaptureRunner:
                     ),
                 )
 
-        # The name becomes the protocol file saved inside the run folder;
-        # joined there, a separator or a drive would put that file anywhere
-        # the process can write, and '..' names no file. A blank name is the
-        # run's own 'unsaved_protocol'.
-        if sequence_name and (
-            '/' in sequence_name
-            or '\\' in sequence_name
-            or pathlib.PureWindowsPath(sequence_name).drive
-            or sequence_name == '..'
-        ):
-            self._refuse(
-                reason='sequence_name_invalid',
-                message=(
-                    f'Cannot start the run: its name {sequence_name!r} is a path, not a '
-                    "name. Name it without '/', '\\', a drive or '..', then try again."
-                ),
-            )
-
-        # The last gate, after the location and name gates: with no usable
+        # The last gate, after the location gate: with no usable
         # folder there is nothing to size against. The whole run is sized
         # here, before it commits, so a run too big for its disk is turned
         # away instead of stopping hours in at the scan that no longer fits;
@@ -1858,7 +1845,7 @@ class SequencedCaptureRunner:
             run_mode=run_mode,
             # Read here, on the starter's own thread, where its host stamped it.
             started_by=current_caller(),
-            sequence_name=sequence_name,
+            protocol_file_name=_protocol_file_name(protocol, run_mode),
             # Frozen value object -- immutable by construction, so the plan
             # holds a true snapshot without copying.
             image_capture_config=image_capture_config,
@@ -2079,7 +2066,7 @@ class SequencedCaptureRunner:
             self._reset_vars()
             self._protocol = plan.protocol
             self._run_mode = plan.run_mode
-            self._sequence_name = plan.sequence_name
+            self._protocol_file_name = plan.protocol_file_name
             self._parent_dir = plan.parent_dir
             self._image_capture_config = plan.image_capture_config
             self._enable_image_saving = plan.enable_image_saving
@@ -2171,7 +2158,7 @@ class SequencedCaptureRunner:
             ):
                 log_helpers.open_window(
                     log_helpers.LogWindow.RUN_START,
-                    f'a {plan.run_mode.words} run of {plan.sequence_name!r} started',
+                    f'a {plan.run_mode.words} run of {plan.protocol_file_name!r} started',
                     owner=handle,
                 )
 
@@ -3196,7 +3183,7 @@ class SequencedCaptureRunner:
             or self._run_mode is not SequencedCaptureRunMode.FULL_PROTOCOL
         ):
             return
-        handoff(run_dir, self._write_batch, self._run_identity.started_by, self._sequence_name)
+        handoff(run_dir, self._write_batch, self._run_identity.started_by, self._protocol_file_name)
 
     def _close_run_writes(
         self, write_batch: RunWriteBatch, ending: RunEnding, run: EngineRun

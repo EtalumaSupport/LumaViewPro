@@ -293,7 +293,6 @@ def _run_and_wait(executor, protocol, tmp_path, **run_kwargs):
     plan = executor.prepare(
         protocol=protocol,
         run_mode=run_kwargs.pop('run_mode', SequencedCaptureRunMode.SINGLE_SCAN),
-        sequence_name='test_run',
         image_capture_config=run_kwargs.pop('image_capture_config', _make_image_capture_config()),
         autogain_settings=run_kwargs.pop('autogain_settings', _make_autogain_settings()),
         parent_dir=tmp_path / 'output',
@@ -1300,7 +1299,6 @@ class TestExecuteCancellation:
         plan = executor.prepare(
             protocol=proto,
             run_mode=SequencedCaptureRunMode.SINGLE_SCAN,
-            sequence_name='test_cancel',
             image_capture_config=_make_image_capture_config(),
             autogain_settings=_make_autogain_settings(),
             parent_dir=tmp_path / 'output',
@@ -1623,7 +1621,6 @@ class TestExecutorEdgeCases:
             real_executor.prepare(
                 protocol=proto,
                 run_mode=SequencedCaptureRunMode.SINGLE_SCAN,
-                sequence_name='empty_test',
                 image_capture_config=_make_image_capture_config(),
                 autogain_settings=_make_autogain_settings(),
                 parent_dir=tmp_path / 'output',

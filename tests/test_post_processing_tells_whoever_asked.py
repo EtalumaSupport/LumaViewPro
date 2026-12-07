@@ -379,7 +379,7 @@ def test_a_composite_run_carries_the_builders_own_reason(tmp_path, monkeypatch):
         open_composite_session(headless_settings(tmp_path)) as (_session, runner),
         pytest.raises(CaptureError) as raised,
     ):
-        runner.run_composite(sequence_name='refused', parent_dir=str(tmp_path))
+        runner.run_composite(parent_dir=str(tmp_path))
 
     assert raised.value.reason == 'merge_raised'
     assert raised.value.merge_failure == 'excluded_inputs'

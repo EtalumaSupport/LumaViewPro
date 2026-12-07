@@ -127,7 +127,7 @@ class TestARunWhoseSaveFails:
             open_composite_session(headless_settings(tmp_path)) as (_session, runner),
             pytest.raises(CaptureError) as failed,
         ):
-            runner.run_composite(sequence_name='e2e', parent_dir=str(tmp_path))
+            runner.run_composite(parent_dir=str(tmp_path))
 
         assert failed.value.reason == 'merge_raised'
         assert failed.value.merge_failure == 'write_batch_save_failed'

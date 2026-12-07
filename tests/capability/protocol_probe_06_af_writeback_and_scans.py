@@ -58,7 +58,6 @@ try:
     )
     out = runner.start_protocol(
         protocol,
-        sequence_name='multi',
     )
     at_start = out.progress()
     print('scans_remaining at start:', at_start.scans_remaining)

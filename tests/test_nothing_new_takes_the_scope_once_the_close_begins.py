@@ -53,9 +53,7 @@ def test_a_run_a_recording_a_home_and_a_diagnostic_are_each_refused(sim_session,
         runner = sim_session.protocol_runner()
         protocol = _build_real_protocol([_make_single_step_protocol().step_row(step_index=0)])
         _refused(
-            lambda: runner.start_single_scan(
-                protocol=protocol, sequence_name='closing', parent_dir=str(tmp_path)
-            ),
+            lambda: runner.start_single_scan(protocol=protocol, parent_dir=str(tmp_path)),
             'protocol',
         )
         _refused(lambda: sim_session.manual_recording.start(), 'recording')

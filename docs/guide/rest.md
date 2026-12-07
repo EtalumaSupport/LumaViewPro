@@ -429,7 +429,7 @@ the top of the picture, as LumaViewPro's window and its saved files have it.
   frames received while someone watches.
 - `GET /api/v1/live_folder_listing?name=<folder>` -- what a folder in the live
   folder holds, one level, each entry by its full name. A download sends that
-  name percent-encoded, its `/` kept as `/`: a run's `sequence_name` can put a
+  name percent-encoded, its `/` kept as `/`: a protocol's file name can put a
   space, `#` or `%` in it (`curl` needs `%20` for a space). A run's folder is its job's `progress.run_dir`
   ([`RunProgress`](../api-reference.md#RunProgress)), there from the run's
   start, so list it once the run's `files` job has ended.

@@ -40,7 +40,6 @@ def test_an_fx2_pulled_mid_run_is_told_by_the_abort_alone(tmp_path, centre_posts
         centre_posts.clear()
         run = session.protocol_runner().start_protocol(
             protocol=_protocol(rows=rows, n_scans=3),
-            sequence_name='pulled',
             parent_dir=str(tmp_path / 'run'),
             events=RunEvents(step_started=step_started),
         )

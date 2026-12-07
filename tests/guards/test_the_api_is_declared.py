@@ -1040,7 +1040,6 @@ _CATALOGUE_TEXT = 'catalog text, as the installation file writes it'
 _WELL = 'a well label of the selected plate'
 _TILE = "a tile label of the step's grid"
 _STEP = "a protocol step's name or label"
-_SEQUENCE = "a run's sequence name, the caller's"
 _NAME = 'a name the caller gives'
 _PROSE = 'words a person reads'
 _REASON = 'a reason word: why a thing happened is a string; what it is, an enum'
@@ -1212,19 +1211,9 @@ OPEN_STRINGS: dict[str, str] = {
     'Protocol.labware_id return': _LABWARE,
     'Protocol.tiling return': _TILING_READ,
     'ProtocolRunner.run_autofocus parameter channel': _CHANNEL,
-    'ProtocolRunner.run_autofocus parameter sequence_name': _SEQUENCE,
-    'ProtocolRunner.run_composite parameter sequence_name': _SEQUENCE,
-    'ProtocolRunner.run_protocol parameter sequence_name': _SEQUENCE,
-    'ProtocolRunner.run_single_scan parameter sequence_name': _SEQUENCE,
     'ProtocolRunner.run_zstack parameter channel': _CHANNEL,
-    'ProtocolRunner.run_zstack parameter sequence_name': _SEQUENCE,
     'ProtocolRunner.start_autofocus parameter channel': _CHANNEL,
-    'ProtocolRunner.start_autofocus parameter sequence_name': _SEQUENCE,
-    'ProtocolRunner.start_composite parameter sequence_name': _SEQUENCE,
-    'ProtocolRunner.start_protocol parameter sequence_name': _SEQUENCE,
-    'ProtocolRunner.start_single_scan parameter sequence_name': _SEQUENCE,
     'ProtocolRunner.start_zstack parameter channel': _CHANNEL,
-    'ProtocolRunner.start_zstack parameter sequence_name': _SEQUENCE,
     'ProtocolSizeAdvisory.message field': _PROSE,
     'MotionAPI.positions_to_keep parameter then': _PROSE,
     'OpticsStatus.objective field': _OBJECTIVE,

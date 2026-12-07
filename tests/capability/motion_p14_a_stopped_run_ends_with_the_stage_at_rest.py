@@ -192,7 +192,6 @@ def _scan_leg(session, runner):
 
     handle = runner.start_single_scan(
         protocol,
-        sequence_name='p14_scan',
         parent_dir=str(SCRATCH / 'p14_runs'),
     )
     _stop_and_read(session, handle, 'X', 'scan', motion.is_any_axis_moving, SCAN_INTO_THE_MOVE_S)

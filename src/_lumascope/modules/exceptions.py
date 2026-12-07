@@ -2578,8 +2578,6 @@ class ProtocolRunRefusedError(Refusal, ProtocolError):
             ``'no_room_above_the_floor'`` -- a Find focus run's objective
             has its safe maximum Z at or below the floor focus, so there is
             no height to search between them.
-            ``'sequence_name_invalid'`` -- the run's name is a path: it
-            holds a separator or a drive, or is ``..``.
             ``'empty_protocol'`` -- the protocol has no steps.
             ``'validation_failed'`` -- the protocol's steps fail the
             pre-run validation; the message names the errors.
@@ -2690,7 +2688,6 @@ class ProtocolRunRefusedError(Refusal, ProtocolError):
         'turret_objectives_unassigned': RefusalCause.STATE,
         'objective_not_mounted': RefusalCause.STATE,
         'no_room_above_the_floor': RefusalCause.STATE,
-        'sequence_name_invalid': RefusalCause.REQUEST,
         'empty_protocol': RefusalCause.REQUEST,
         'validation_failed': RefusalCause.REQUEST,
         'composite_needs_two_channels': RefusalCause.REQUEST,
@@ -2747,7 +2744,6 @@ class ProtocolRunRefusedError(Refusal, ProtocolError):
         'turret_objectives_unassigned': 'Turret Configuration Required',
         'objective_not_mounted': 'Objective Not Mounted',
         'no_room_above_the_floor': 'No Room to Find Focus',
-        'sequence_name_invalid': 'Run Name Not Valid',
         'empty_protocol': 'No Steps',
         'validation_failed': 'Validation Failed',
         'composite_needs_two_channels': 'Not Enough Channels',

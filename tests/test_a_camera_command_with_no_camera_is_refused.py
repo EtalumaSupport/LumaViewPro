@@ -414,7 +414,6 @@ def test_with_no_camera_a_run_an_autofocus_and_a_recording_are_refused_at_the_st
     with pytest.raises(ProtocolRunRefusedError) as run:
         runner.start_single_scan(
             protocol=_protocol(),
-            sequence_name='s',
             parent_dir=str(tmp_path),
         )
     assert run.value.reason == 'not_connected'
@@ -497,7 +496,6 @@ def test_a_camera_removed_mid_run_ends_the_run_camera_disconnected(
 
     run = runner.start_single_scan(
         protocol=_build_real_protocol([first, second]),
-        sequence_name='removed',
         parent_dir=str(tmp_path),
     )
 
@@ -673,7 +671,6 @@ def test_a_camera_removed_as_the_run_takes_the_auto_gain_arm_ends_the_run_camera
 
     run = session.protocol_runner().start_single_scan(
         protocol=_build_real_protocol([step]),
-        sequence_name='removed',
         parent_dir=str(tmp_path),
     )
 

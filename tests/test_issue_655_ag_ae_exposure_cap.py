@@ -248,7 +248,6 @@ def test_a_run_arms_the_camera_at_the_ceiling_the_settings_hold(tmp_path, monkey
         done = threading.Event()
         started = session.protocol_runner().start_single_scan(
             protocol=_build_real_protocol([dict(step)]),
-            sequence_name='ag_ae_ceiling',
             parent_dir=str(tmp_path),
             events=RunEvents(run_ended=lambda *_ended: done.set()),
         )

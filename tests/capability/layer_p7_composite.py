@@ -16,7 +16,7 @@ try:
     # (a) not streaming -- does the ENGINE refuse, or only the GUI pre-check?
     print('streaming?', s.scope.imaging.read_streaming(), 'active', s.scope.camera.active)
     try:
-        out = runner.start_composite(sequence_name='composite', parent_dir=parent)
+        out = runner.start_composite(parent_dir=parent)
         print('a: start_composite while NOT streaming -> ACCEPTED', out)
         res = out.result(timeout=90)
         print('a: outcome', res)
@@ -25,7 +25,7 @@ try:
     # (b) streaming
     s.scope.imaging.enable_streaming()
     try:
-        out = runner.start_composite(sequence_name='composite2', parent_dir=parent)
+        out = runner.start_composite(parent_dir=parent)
         print('b: start_composite streaming -> ACCEPTED', out)
         res = out.result(timeout=120)
         print('b: outcome', res)

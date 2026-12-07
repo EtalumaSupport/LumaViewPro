@@ -121,7 +121,7 @@ def body(session, runner):
         # 1. A run, then a still.
         session.show_channel(fluor)
         session.light_shown_channel(False)
-        outcome = runner.run_single_scan(here, sequence_name='p13_run', timeout_s=300)
+        outcome = runner.run_single_scan(here, timeout_s=300)
         figure('run outcome', (outcome.status, outcome.reason))
         deadline = time.monotonic() + 90
         while time.monotonic() < deadline and session.controls_lock.run_lockout:

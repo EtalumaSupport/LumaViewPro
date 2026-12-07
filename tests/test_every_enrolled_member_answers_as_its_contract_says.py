@@ -349,25 +349,23 @@ def run_folders(tmp_path_factory):
         launch = {'parent_dir': str(live), 'enable_image_saving': True}
         tiled = _saved(
             live,
-            lambda: runner.start_single_scan(protocol=scan('2x2'), sequence_name='tiled', **launch),
+            lambda: runner.start_single_scan(protocol=scan('2x2'), **launch),
         )
         session.set_setting('zstack.step_size', 10.0)
         session.set_setting('zstack.range', 20.0)
         _over_a_well(session)
-        zstack = _saved(live, lambda: runner.start_zstack(channel='BF', sequence_name='zstack'))
+        zstack = _saved(live, lambda: runner.start_zstack(channel='BF'))
         # Minutes and hours, as the protocol settings hold them: three scans a second apart.
         session.set_setting('protocol.period_min', 1 / 60)
         session.set_setting('protocol.duration_h', 3 / 3600)
         timelapse = _saved(
             live,
-            lambda: runner.start_protocol(
-                protocol=scan('1x1'), sequence_name='timelapse', **launch
-            ),
+            lambda: runner.start_protocol(protocol=scan('1x1'), **launch),
         )
         session.set_setting('image_output_format.sequenced', OutputFormat.JPG)
         jpg = _saved(
             live,
-            lambda: runner.start_single_scan(protocol=scan('1x1'), sequence_name='jpg', **launch),
+            lambda: runner.start_single_scan(protocol=scan('1x1'), **launch),
         )
         yield {'tiled': tiled, 'zstack': zstack, 'timelapse': timelapse, 'jpg': jpg}
     finally:

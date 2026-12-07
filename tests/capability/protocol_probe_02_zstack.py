@@ -98,7 +98,6 @@ try:
         protocol=gui_seq,
         run_mode=SequencedCaptureRunMode.SINGLE_ZSTACK,
         max_scans=1,
-        sequence_name='zstack',
         parent_dir=_pl.Path(settings['live_folder']).resolve() / 'Manual' / 'Z-Stacks',
         enable_image_saving=True,  # not ProtocolSettings.saving_disabled -- GUI checkbox
         autogain_settings=config_helpers.get_auto_gain_settings(settings),
@@ -157,7 +156,7 @@ try:
 
     # ---------------- Part B: actually run it ----------------
     banner('B. start_zstack for real, assert slices on disk')
-    outcome = runner.start_zstack(channel='BF', sequence_name='probe_zstack')
+    outcome = runner.start_zstack(channel='BF')
     settled = outcome.result(timeout=300)
     print('status :', settled.status, settled.reason)
     run_dir = outcome.progress().run_dir

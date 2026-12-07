@@ -41,7 +41,6 @@ def test_an_auto_gain_step_arms_captures_and_disarms_inside_its_run(tmp_path):
         files_written = threading.Event()
         run = runner.start_single_scan(
             protocol=_build_real_protocol([step]),
-            sequence_name='auto_gain',
             parent_dir=str(tmp_path),
             events=RunEvents(files_written=lambda *written: files_written.set()),
         )

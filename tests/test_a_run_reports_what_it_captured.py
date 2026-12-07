@@ -229,7 +229,6 @@ class TestACompositeMissingAChannel:
             open_composite_session(settings) as (session, runner),
         ):
             outcome = runner.start_composite(
-                sequence_name='two_of_three',
                 parent_dir=str(tmp_path),
                 events=_fail_these_channels(
                     session.scope._camera_driver, get_composite_channels(settings), {_FAILING}
@@ -261,7 +260,6 @@ class TestACompositeMissingAChannel:
             notifications.report_outcome = recorded
             try:
                 runner.start_composite(
-                    sequence_name='two_of_three',
                     parent_dir=str(tmp_path),
                     events=_fail_these_channels(
                         session.scope._camera_driver, step_colors, {_FAILING}
@@ -660,7 +658,7 @@ class TestTheFilesLineAndItsReport:
             open_composite_session(headless_settings(tmp_path)) as (_session, runner),
         ):
             with pytest.raises(CaptureError) as failed:
-                runner.run_composite(sequence_name='e2e', parent_dir=str(tmp_path))
+                runner.run_composite(parent_dir=str(tmp_path))
             assert files_done.wait(WAIT_S), 'the run never reported its files'
         assert failed.value.reason == 'merge_raised'
         assert failed.value.merge_failure == 'write_batch_save_failed'

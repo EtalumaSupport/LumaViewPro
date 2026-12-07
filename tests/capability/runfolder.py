@@ -16,7 +16,6 @@ def run_protocol_folder(
     *,
     tiling: str = '1x1',
     use_zstacking: bool = False,
-    sequence_name: str = 'probe',
     positions: list | None = None,
     single_scan: bool = True,
 ):
@@ -30,7 +29,6 @@ def run_protocol_folder(
     launch = runner.start_single_scan if single_scan else runner.start_protocol
     pending = launch(
         protocol=protocol,
-        sequence_name=sequence_name,
         parent_dir=str(live),
         enable_image_saving=True,
     )

@@ -50,9 +50,7 @@ class TestASuccessfulCompositeIsSilent:
             open_composite_session(headless_settings(tmp_path)) as (_session, runner),
             _bus_at_popup_threshold() as seen,
         ):
-            artifact = runner.run_composite(
-                sequence_name='quiet', parent_dir=str(tmp_path)
-            ).artifact_path
+            artifact = runner.run_composite(parent_dir=str(tmp_path)).artifact_path
 
         assert pathlib.Path(artifact).exists()
         assert _about_the_composite(seen) == [], (
@@ -84,7 +82,6 @@ class TestAFailedMergeTellsTheUserOnce:
             pytest.raises(CaptureError) as excinfo,
         ):
             runner.run_composite(
-                sequence_name='one_of_two',
                 parent_dir=str(tmp_path),
                 events=_fail_these_channels(session.scope._camera_driver, ('BF', LED0), {LED0}),
             )
@@ -117,7 +114,7 @@ class TestAFailedMergeTellsTheUserOnce:
             _bus_at_popup_threshold() as seen,
             pytest.raises(CaptureError) as excinfo,
         ):
-            runner.run_composite(sequence_name='refused', parent_dir=str(tmp_path))
+            runner.run_composite(parent_dir=str(tmp_path))
 
         # A warning under its own title, never re-typed as a merge failure.
         assert excinfo.value.reason == 'merge_raised'
@@ -137,7 +134,7 @@ class TestAFailedMergeTellsTheUserOnce:
             _bus_at_popup_threshold() as seen,
             pytest.raises(CaptureError) as excinfo,
         ):
-            runner.run_composite(sequence_name='crash', parent_dir=str(tmp_path))
+            runner.run_composite(parent_dir=str(tmp_path))
 
         assert excinfo.value.reason == 'merge_raised'
         self._assert_one_failure_notice(seen)
@@ -167,7 +164,7 @@ class TestAFailedMergeTellsTheUserOnce:
             pytest.raises(CaptureError) as excinfo,
         ):
             # Bounded: a merge whose answer never settles the run waits forever.
-            runner.run_composite(sequence_name='empty', parent_dir=str(tmp_path), timeout_s=30)
+            runner.run_composite(parent_dir=str(tmp_path), timeout_s=30)
 
         assert (excinfo.value.reason, excinfo.value.merge_failure) == ('merge_wrote_no_file', None)
         self._assert_one_failure_notice(seen)
@@ -180,7 +177,7 @@ class TestAFailedMergeTellsTheUserOnce:
             _bus_at_popup_threshold() as seen,
             pytest.raises(CaptureError) as excinfo,
         ):
-            runner.run_composite(sequence_name='defect', parent_dir=str(tmp_path), timeout_s=30)
+            runner.run_composite(parent_dir=str(tmp_path), timeout_s=30)
 
         assert (excinfo.value.reason, excinfo.value.merge_failure) == ('merge_raised', None)
         self._assert_one_failure_notice(seen)
@@ -201,7 +198,7 @@ class TestAFailedMergeTellsTheUserOnce:
             open_composite_session(headless_settings(tmp_path)) as (_session, runner),
             pytest.raises(CaptureError),
         ):
-            runner.run_composite(sequence_name='crash', parent_dir=str(tmp_path))
+            runner.run_composite(parent_dir=str(tmp_path))
 
         # The outcome's own record carries the crash's traceback ...
         outcome_records = [r for r in caplog.records if r.name == 'LVP.outcomes']
@@ -230,7 +227,7 @@ class TestAFailedMergeTellsTheUserOnce:
             _bus_at_popup_threshold() as seen,
             pytest.raises(CaptureError) as excinfo,
         ):
-            runner.run_composite(sequence_name='drain', parent_dir=str(tmp_path))
+            runner.run_composite(parent_dir=str(tmp_path))
 
         # The wait's own outcome, told under its own title as the
         # hyperstack build tells it.

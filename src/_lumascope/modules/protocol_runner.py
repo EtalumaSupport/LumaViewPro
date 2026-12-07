@@ -15,7 +15,7 @@ Usage
     runner = session.protocol_runner()
 
     protocol = session.load_protocol("my_protocol.tsv")
-    run = runner.start_single_scan(protocol, sequence_name="test_scan")
+    run = runner.start_single_scan(protocol)
     result = run.result(timeout=300)     # run.stop() stops it
     print(result.status, result.reason, result.message)
 """
@@ -76,7 +76,6 @@ class ProtocolRunner:
         self,
         protocol: Protocol,
         *,
-        sequence_name: str = 'scan',
         parent_dir: FilePath | None = None,
         enable_image_saving: bool = True,
         events: RunEvents | None = None,
@@ -85,8 +84,6 @@ class ProtocolRunner:
 
         Args:
             protocol: Protocol defining the steps to execute
-            sequence_name: The name of the protocol file the run saves in
-                its folder ('.tsv' added): a name, not a path
             parent_dir: Parent directory for output (defaults to settings['live_folder']/ProtocolData)
             enable_image_saving: Whether to save captured images
             events: The run's event handlers (``RunEvents``); None for none.
@@ -112,7 +109,7 @@ class ProtocolRunner:
                 ``'objective_not_mounted'``, ``'objectives_require_turret'``,
                 ``'position_unknown'``, ``'positions_outside_travel'``,
                 ``'positions_unreachable'``, ``'post_processing_running'``,
-                ``'recording_active'``, ``'sequence_name_invalid'``,
+                ``'recording_active'``,
                 ``'stage_unpowered_before_motion'``, ``'step_position_missing'``,
                 ``'turret_objectives_unassigned'``, ``'objective_in_several_slots'``,
                 ``'turret_slot_reassigned'`` or ``'validation_failed'``.
@@ -136,7 +133,6 @@ class ProtocolRunner:
             protocol=protocol,
             run_mode=SequencedCaptureRunMode.SINGLE_SCAN,
             max_scans=1,
-            sequence_name=sequence_name,
             parent_dir=parent_dir,
             enable_image_saving=enable_image_saving,
             events=events,
@@ -150,7 +146,6 @@ class ProtocolRunner:
         self,
         protocol: Protocol,
         *,
-        sequence_name: str = 'protocol',
         parent_dir: FilePath | None = None,
         enable_image_saving: bool = True,
         events: RunEvents | None = None,
@@ -159,8 +154,6 @@ class ProtocolRunner:
 
         Args:
             protocol: Protocol defining the steps, period, and duration
-            sequence_name: The name of the protocol file the run saves in
-                its folder ('.tsv' added): a name, not a path
             parent_dir: Parent directory for output
             enable_image_saving: Whether to save captured images
             events: The run's event handlers (``RunEvents``); None for none.
@@ -185,7 +178,7 @@ class ProtocolRunner:
                 ``'objective_not_mounted'``, ``'objectives_require_turret'``,
                 ``'position_unknown'``, ``'positions_outside_travel'``,
                 ``'positions_unreachable'``, ``'post_processing_running'``,
-                ``'recording_active'``, ``'sequence_name_invalid'``,
+                ``'recording_active'``,
                 ``'stage_unpowered_before_motion'``, ``'step_position_missing'``,
                 ``'turret_objectives_unassigned'``, ``'objective_in_several_slots'``,
                 ``'turret_slot_reassigned'`` or ``'validation_failed'``.
@@ -209,7 +202,6 @@ class ProtocolRunner:
             protocol=protocol,
             run_mode=SequencedCaptureRunMode.FULL_PROTOCOL,
             max_scans=None,
-            sequence_name=sequence_name,
             parent_dir=parent_dir,
             enable_image_saving=enable_image_saving,
             events=events,
@@ -222,7 +214,6 @@ class ProtocolRunner:
     def start_composite(
         self,
         *,
-        sequence_name: str = 'composite',
         parent_dir: FilePath | None = None,
         events: RunEvents | None = None,
     ) -> 'Operation[RunOutcome]':
@@ -233,8 +224,6 @@ class ProtocolRunner:
         its operation or not.
 
         Args:
-            sequence_name: The name of the protocol file the run saves in
-                its folder ('.tsv' added): a name, not a path.
             parent_dir: Parent directory for output. Defaults to
                 'Manual/Composites' under the live folder, where LumaViewPro's
                 window puts its composites too.
@@ -274,7 +263,7 @@ class ProtocolRunner:
                 ``'objective_not_mounted'``, ``'objectives_require_turret'``,
                 ``'position_unknown'``, ``'positions_outside_travel'``,
                 ``'positions_unreachable'``, ``'post_processing_running'``,
-                ``'recording_active'``, ``'sequence_name_invalid'``,
+                ``'recording_active'``,
                 ``'stage_unpowered_before_motion'``, ``'step_position_missing'``,
                 ``'turret_objectives_unassigned'``, ``'objective_in_several_slots'``,
                 ``'turret_slot_reassigned'`` or ``'validation_failed'``.
@@ -310,7 +299,6 @@ class ProtocolRunner:
             protocol=protocol,
             run_mode=SequencedCaptureRunMode.SINGLE_COMPOSITE,
             max_scans=1,
-            sequence_name=sequence_name,
             parent_dir=parent_dir,
             enable_image_saving=True,
             events=events,
@@ -327,7 +315,6 @@ class ProtocolRunner:
         *,
         from_the_floor: bool = False,
         save_characterization_data: bool = False,
-        sequence_name: str = 'autofocus',
         parent_dir: FilePath | None = None,
         events: RunEvents | None = None,
         claim: HeldClaim | None = None,
@@ -373,8 +360,6 @@ class ProtocolRunner:
                 run's outcome names the file once it was written
                 (autofocus_data_path), which is the only way a headless caller
                 can tell a delivered file from a requested one.
-            sequence_name: The name of the protocol file the run saves in
-                its folder ('.tsv' added): a name, not a path.
             parent_dir: Where characterization data goes. Defaults to
                 'Autofocus Characterization' under the live folder, where
                 LumaViewPro's window puts it too. Unused when no data is saved:
@@ -424,7 +409,7 @@ class ProtocolRunner:
                 ``'objective_not_mounted'``, ``'objectives_require_turret'``,
                 ``'position_unknown'``, ``'positions_outside_travel'``,
                 ``'positions_unreachable'``, ``'post_processing_running'``,
-                ``'recording_active'``, ``'sequence_name_invalid'``,
+                ``'recording_active'``,
                 ``'stage_unpowered_before_motion'``, ``'step_position_missing'``,
                 ``'turret_objectives_unassigned'``, ``'objective_in_several_slots'``,
                 ``'turret_slot_reassigned'`` or ``'validation_failed'``.
@@ -478,7 +463,6 @@ class ProtocolRunner:
             protocol=protocol,
             run_mode=SequencedCaptureRunMode.SINGLE_AUTOFOCUS,
             max_scans=1,
-            sequence_name=sequence_name,
             parent_dir=parent_dir,
             enable_image_saving=False,
             events=events,
@@ -538,7 +522,7 @@ class ProtocolRunner:
                 ``'objective_not_mounted'``, ``'objectives_require_turret'``,
                 ``'position_unknown'``, ``'positions_outside_travel'``,
                 ``'positions_unreachable'``, ``'post_processing_running'``,
-                ``'recording_active'``, ``'sequence_name_invalid'``,
+                ``'recording_active'``,
                 ``'stage_unpowered_before_motion'``, ``'step_position_missing'``,
                 ``'turret_objectives_unassigned'``, ``'objective_in_several_slots'``,
                 ``'turret_slot_reassigned'`` or ``'validation_failed'``.
@@ -564,7 +548,6 @@ class ProtocolRunner:
             protocol=scan,
             run_mode=SequencedCaptureRunMode.SINGLE_AUTOFOCUS_SCAN,
             max_scans=1,
-            sequence_name='af_scan',
             enable_image_saving=False,
             events=events,
             disable_saving_artifacts=True,
@@ -579,7 +562,6 @@ class ProtocolRunner:
         self,
         channel: str | None,
         *,
-        sequence_name: str = 'zstack',
         parent_dir: FilePath | None = None,
         events: RunEvents | None = None,
         enable_image_saving: bool = True,
@@ -611,8 +593,6 @@ class ProtocolRunner:
 
         Args:
             channel: Which channel to capture ('BF', 'Ex488', ...).
-            sequence_name: The name of the protocol file the run saves in
-                its folder ('.tsv' added): a name, not a path.
             parent_dir: Parent directory for output. Defaults to
                 'Manual/Z-Stacks' under the live folder, where LumaViewPro's
                 window puts its z-stacks too.
@@ -657,7 +637,7 @@ class ProtocolRunner:
                 ``'objective_not_mounted'``, ``'objectives_require_turret'``,
                 ``'position_unknown'``, ``'positions_outside_travel'``,
                 ``'positions_unreachable'``, ``'post_processing_running'``,
-                ``'recording_active'``, ``'sequence_name_invalid'``,
+                ``'recording_active'``,
                 ``'stage_unpowered_before_motion'``, ``'step_position_missing'``,
                 ``'turret_objectives_unassigned'``, ``'objective_in_several_slots'``,
                 ``'turret_slot_reassigned'`` or ``'validation_failed'``.
@@ -709,7 +689,6 @@ class ProtocolRunner:
             protocol=protocol,
             run_mode=SequencedCaptureRunMode.SINGLE_ZSTACK,
             max_scans=1,
-            sequence_name=sequence_name,
             parent_dir=parent_dir,
             enable_image_saving=enable_image_saving,
             events=events,
@@ -726,7 +705,6 @@ class ProtocolRunner:
         self,
         protocol: Protocol,
         *,
-        sequence_name: str = 'scan',
         parent_dir: FilePath | None = None,
         enable_image_saving: bool = True,
         events: RunEvents | None = None,
@@ -738,8 +716,6 @@ class ProtocolRunner:
 
         Args:
             protocol: The protocol whose steps the scan runs.
-            sequence_name: The name of the protocol file the run saves in
-                its folder ('.tsv' added): a name, not a path.
             parent_dir: The folder the run's own folder is made in; None for
                 ``ProtocolData`` under the live folder.
             enable_image_saving: Whether the captured images are saved.
@@ -763,7 +739,7 @@ class ProtocolRunner:
                 ``'objective_not_mounted'``, ``'objectives_require_turret'``,
                 ``'position_unknown'``, ``'positions_outside_travel'``,
                 ``'positions_unreachable'``, ``'post_processing_running'``,
-                ``'recording_active'``, ``'sequence_name_invalid'``,
+                ``'recording_active'``,
                 ``'stage_unpowered_before_motion'``, ``'step_position_missing'``,
                 ``'turret_objectives_unassigned'``, ``'objective_in_several_slots'``,
                 ``'turret_slot_reassigned'`` or ``'validation_failed'``.
@@ -786,7 +762,6 @@ class ProtocolRunner:
         return self._waited(
             lambda: self.start_single_scan(
                 protocol=protocol,
-                sequence_name=sequence_name,
                 parent_dir=parent_dir,
                 enable_image_saving=enable_image_saving,
                 events=events,
@@ -799,7 +774,6 @@ class ProtocolRunner:
         self,
         protocol: Protocol,
         *,
-        sequence_name: str = 'protocol',
         parent_dir: FilePath | None = None,
         enable_image_saving: bool = True,
         events: RunEvents | None = None,
@@ -812,8 +786,6 @@ class ProtocolRunner:
         Args:
             protocol: The protocol whose steps, period and duration the run
                 follows.
-            sequence_name: The name of the protocol file the run saves in
-                its folder ('.tsv' added): a name, not a path.
             parent_dir: The folder the run's own folder is made in; None for
                 ``ProtocolData`` under the live folder.
             enable_image_saving: Whether the captured images are saved.
@@ -837,7 +809,7 @@ class ProtocolRunner:
                 ``'objective_not_mounted'``, ``'objectives_require_turret'``,
                 ``'position_unknown'``, ``'positions_outside_travel'``,
                 ``'positions_unreachable'``, ``'post_processing_running'``,
-                ``'recording_active'``, ``'sequence_name_invalid'``,
+                ``'recording_active'``,
                 ``'stage_unpowered_before_motion'``, ``'step_position_missing'``,
                 ``'turret_objectives_unassigned'``, ``'objective_in_several_slots'``,
                 ``'turret_slot_reassigned'`` or ``'validation_failed'``.
@@ -860,7 +832,6 @@ class ProtocolRunner:
         return self._waited(
             lambda: self.start_protocol(
                 protocol=protocol,
-                sequence_name=sequence_name,
                 parent_dir=parent_dir,
                 enable_image_saving=enable_image_saving,
                 events=events,
@@ -875,7 +846,6 @@ class ProtocolRunner:
         *,
         from_the_floor: bool = False,
         save_characterization_data: bool = False,
-        sequence_name: str = 'autofocus',
         parent_dir: FilePath | None = None,
         events: RunEvents | None = None,
         claim: HeldClaim | None = None,
@@ -893,8 +863,6 @@ class ProtocolRunner:
             save_characterization_data: Whether to write the focus scores the
                 sweep measured; the outcome says whether the file was written
                 and names it.
-            sequence_name: The name of the protocol file the run saves in
-                its folder ('.tsv' added): a name, not a path.
             parent_dir: Where characterization data goes; None for
                 ``Autofocus Characterization`` under the live folder. Unused
                 when no data is saved.
@@ -930,7 +898,7 @@ class ProtocolRunner:
                 ``'objective_not_mounted'``, ``'objectives_require_turret'``,
                 ``'position_unknown'``, ``'positions_outside_travel'``,
                 ``'positions_unreachable'``, ``'post_processing_running'``,
-                ``'recording_active'``, ``'sequence_name_invalid'``,
+                ``'recording_active'``,
                 ``'stage_unpowered_before_motion'``, ``'step_position_missing'``,
                 ``'turret_objectives_unassigned'``, ``'objective_in_several_slots'``,
                 ``'turret_slot_reassigned'`` or ``'validation_failed'``.
@@ -953,7 +921,6 @@ class ProtocolRunner:
                 channel=channel,
                 from_the_floor=from_the_floor,
                 save_characterization_data=save_characterization_data,
-                sequence_name=sequence_name,
                 parent_dir=parent_dir,
                 events=events,
                 claim=claim,
@@ -995,7 +962,7 @@ class ProtocolRunner:
                 ``'objective_not_mounted'``, ``'objectives_require_turret'``,
                 ``'position_unknown'``, ``'positions_outside_travel'``,
                 ``'positions_unreachable'``, ``'post_processing_running'``,
-                ``'recording_active'``, ``'sequence_name_invalid'``,
+                ``'recording_active'``,
                 ``'stage_unpowered_before_motion'``, ``'step_position_missing'``,
                 ``'turret_objectives_unassigned'``, ``'objective_in_several_slots'``,
                 ``'turret_slot_reassigned'`` or ``'validation_failed'``.
@@ -1032,7 +999,6 @@ class ProtocolRunner:
         self,
         channel: str | None,
         *,
-        sequence_name: str = 'zstack',
         parent_dir: FilePath | None = None,
         events: RunEvents | None = None,
         enable_image_saving: bool = True,
@@ -1044,8 +1010,6 @@ class ProtocolRunner:
 
         Args:
             channel: Which channel to capture ('BF', 'Ex488', ...).
-            sequence_name: The name of the protocol file the run saves in
-                its folder ('.tsv' added): a name, not a path.
             parent_dir: The folder the run's own folder is made in; None for
                 ``Manual/Z-Stacks`` under the live folder.
             events: The run's event handlers (``RunEvents``); None for none.
@@ -1078,7 +1042,7 @@ class ProtocolRunner:
                 ``'objective_not_mounted'``, ``'objectives_require_turret'``,
                 ``'position_unknown'``, ``'positions_outside_travel'``,
                 ``'positions_unreachable'``, ``'post_processing_running'``,
-                ``'recording_active'``, ``'sequence_name_invalid'``,
+                ``'recording_active'``,
                 ``'stage_unpowered_before_motion'``, ``'step_position_missing'``,
                 ``'turret_objectives_unassigned'``, ``'objective_in_several_slots'``,
                 ``'turret_slot_reassigned'`` or ``'validation_failed'``.
@@ -1099,7 +1063,6 @@ class ProtocolRunner:
         return self._waited(
             lambda: self.start_zstack(
                 channel=channel,
-                sequence_name=sequence_name,
                 parent_dir=parent_dir,
                 events=events,
                 enable_image_saving=enable_image_saving,
@@ -1122,7 +1085,6 @@ class ProtocolRunner:
     def run_composite(
         self,
         *,
-        sequence_name: str = 'composite',
         parent_dir: FilePath | None = None,
         events: RunEvents | None = None,
         timeout_s: float | None = None,
@@ -1148,8 +1110,6 @@ class ProtocolRunner:
         'incomplete' with the failed channels in ``captures``.
 
         Args:
-            sequence_name: The name of the protocol file the run saves in
-                its folder ('.tsv' added): a name, not a path.
             parent_dir: Parent directory for output. Defaults to
                 'Manual/Composites' under the live folder, as start_composite.
             events: The run's event handlers (``RunEvents``); None for none.
@@ -1177,7 +1137,7 @@ class ProtocolRunner:
                 ``'objective_not_mounted'``, ``'objectives_require_turret'``,
                 ``'position_unknown'``, ``'positions_outside_travel'``,
                 ``'positions_unreachable'``, ``'post_processing_running'``,
-                ``'recording_active'``, ``'sequence_name_invalid'``,
+                ``'recording_active'``,
                 ``'stage_unpowered_before_motion'``, ``'step_position_missing'``,
                 ``'turret_objectives_unassigned'``, ``'objective_in_several_slots'``,
                 ``'turret_slot_reassigned'`` or ``'validation_failed'``.
@@ -1219,7 +1179,6 @@ class ProtocolRunner:
         refuse_waiting_on_ui_thread('run_composite')
         settled = self._waited(
             lambda: self.start_composite(
-                sequence_name=sequence_name,
                 parent_dir=parent_dir,
                 events=events,
             ),
@@ -1279,7 +1238,6 @@ class ProtocolRunner:
         protocol: Protocol,
         run_mode: SequencedCaptureRunMode,
         max_scans: int | None,
-        sequence_name: str,
         parent_dir: FilePath | None = None,
         enable_image_saving: bool = True,
         events: RunEvents | None = None,
@@ -1322,7 +1280,6 @@ class ProtocolRunner:
             protocol=protocol,
             run_mode=run_mode,
             max_scans=max_scans,
-            sequence_name=sequence_name,
             parent_dir=parent_dir,
             enable_image_saving=enable_image_saving,
             autogain_settings=autogain_settings,
@@ -1354,7 +1311,7 @@ class ProtocolRunner:
         # format the camera is delivering -- the mode's own depth is only
         # what it asked for, and an 8-bit camera delivers 8 in every mode.
         logger.info(
-            f'[Protocol] scan "{sequence_name}" '
+            f'[Protocol] scan "{plan.protocol_file_name}" '
             f'image_mode={plan.image_capture_config.image_mode} '
             f'pixel_format={self.session.scope.camera.pixel_format} '
             f'save_encoding={plan.image_capture_config.save_encoding}'

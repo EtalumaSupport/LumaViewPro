@@ -147,10 +147,9 @@ def test_two_composites_missing_a_channel_both_say_so(tmp_path, centre_posts):
 
     settings = headless_settings(tmp_path, acquiring=('BF', LED0))
     with open_composite_session(settings) as (session, runner):
-        for name in ('first', 'second'):
+        for _ in range(2):
             with pytest.raises(CaptureError):
                 runner.run_composite(
-                    sequence_name=name,
                     parent_dir=str(tmp_path),
                     events=_fail_these_channels(session.scope._camera_driver, ('BF', LED0), {LED0}),
                 )
@@ -169,9 +168,9 @@ def test_two_composites_whose_merge_raised_both_say_so(tmp_path, centre_posts, m
 
     monkeypatch.setattr(CompositeGeneration, 'load_folder', _explode)
     with open_composite_session(headless_settings(tmp_path)) as (_session, runner):
-        for name in ('first', 'second'):
+        for _ in range(2):
             with pytest.raises(CaptureError):
-                runner.run_composite(sequence_name=name, parent_dir=str(tmp_path))
+                runner.run_composite(parent_dir=str(tmp_path))
 
     assert len(_shown(centre_posts, title='Composite Failed')) == 2
 

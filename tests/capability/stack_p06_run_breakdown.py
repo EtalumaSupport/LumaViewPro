@@ -29,7 +29,7 @@ def _run(session, runner, protocol, parent, name):
     parent.mkdir(parents=True, exist_ok=True)
     started = time.monotonic()
     pending = runner.start_single_scan(
-        protocol=protocol, sequence_name=name, parent_dir=str(parent), enable_image_saving=True
+        protocol=protocol, parent_dir=str(parent), enable_image_saving=True
     )
     outcome = pending.result(timeout=3600)
     ended = time.monotonic()

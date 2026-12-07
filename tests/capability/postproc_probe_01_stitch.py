@@ -27,7 +27,6 @@ def main() -> int:
             session,
             runner,
             tiling='2x2',
-            sequence_name='probe_stitch',
             positions=[{'x': here.x_mm, 'y': here.y_mm, 'z': here.z_um, 'name': 'A1'}],
         )
         print('run outcome:', outcome)

@@ -155,9 +155,7 @@ def _still(session, runner, live):
     try:
         protocol = session.create_empty_protocol()
         session.add_step(protocol)
-        pending = runner.start_single_scan(
-            protocol, sequence_name='recording_p03_still', parent_dir=str(folder)
-        )
+        pending = runner.start_single_scan(protocol, parent_dir=str(folder))
         outcome = pending.result(timeout=120)
         # The run ends before its files are written; they are its own result.
         written = pending.files.result(timeout=120)

@@ -131,7 +131,7 @@ def test_a_composite_takes_every_channel_in_its_colour(installation, model):
 
         runs = installation / 'runs'
         runs.mkdir()
-        outcome = runner.run_composite(sequence_name='added', parent_dir=str(runs))
+        outcome = runner.run_composite(parent_dir=str(runs))
         colors = session.channel_colors
 
     assert outcome.status == 'completed', outcome

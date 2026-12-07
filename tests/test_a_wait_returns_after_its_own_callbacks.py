@@ -38,14 +38,12 @@ BOUND_S = 30.0
 SLOW_S = 0.5
 
 
-def _scan(runner, parent, events, *, save=True, sequence_name=None):
-    kwargs = {} if sequence_name is None else {'sequence_name': sequence_name}
+def _scan(runner, parent, events, *, save=True):
     return runner.start_single_scan(
         enable_image_saving=save,
         protocol=_protocol([_step('C1', 0, x=20.0, gain=1.0)]),
         parent_dir=str(parent),
         events=events,
-        **kwargs,
     )
 
 
@@ -219,7 +217,7 @@ class TestEveryObserverSeesTheOutcomeOnceTheRunLetGo:
             # for here so the next run meets only the blocked callback.
             first_writes = runner.session._sequenced_capture_runner.write_batch()
             assert first_writes.wait_complete(BOUND_S), "the first run's writes never landed"
-            second = _scan(runner, runs, RunEvents(), save=False, sequence_name='second')
+            second = _scan(runner, runs, RunEvents(), save=False)
             assert second.progress().is_live or second.done()
         finally:
             released.set()
@@ -293,7 +291,7 @@ class TestInsideItsOwnRunEnded:
             with monkeypatch.context() as patched:
                 patched.setattr(Protocol, 'to_file', _copy_refused)
                 try:
-                    _scan(runner, runs, RunEvents(run_ended=_b_run_ended), sequence_name='b')
+                    _scan(runner, runs, RunEvents(run_ended=_b_run_ended))
                 except Exception as ex:
                     nested['b_start'] = ex
             _waits_on_its_own_run(answers, run_box)(*args)

@@ -129,7 +129,6 @@ class TestARivalRunRefusesTheComposite:
         gate = _StepGate()
 
         outcome = runner.start_composite(
-            sequence_name='rival_incumbent',
             parent_dir=str(tmp_path),
             events=gate.events(),
         )
@@ -139,7 +138,7 @@ class TestARivalRunRefusesTheComposite:
                 'the parked run does not hold the claim'
             )
             with pytest.raises(ProtocolRunRefusedError) as refusal:
-                runner.start_composite(sequence_name='rival_second', parent_dir=str(tmp_path))
+                runner.start_composite(parent_dir=str(tmp_path))
         finally:
             gate.release.set()
 
@@ -168,7 +167,6 @@ class TestARivalRunRefusesTheComposite:
 
         pending = runner.start_single_scan(
             _plain_scan_protocol(session),
-            sequence_name='scan_incumbent',
             parent_dir=str(tmp_path),
             events=gate.events(),
         )
@@ -178,7 +176,7 @@ class TestARivalRunRefusesTheComposite:
                 'the parked scan does not hold the claim'
             )
             with pytest.raises(ProtocolRunRefusedError) as refusal:
-                runner.start_composite(sequence_name='composite_second', parent_dir=str(tmp_path))
+                runner.start_composite(parent_dir=str(tmp_path))
         finally:
             gate.release.set()
 
@@ -215,7 +213,7 @@ class TestADisconnectedCameraRefusesTheComposite:
         )
 
         with pytest.raises(ProtocolRunRefusedError) as refusal:
-            runner.start_composite(sequence_name='camera_off', parent_dir=str(tmp_path))
+            runner.start_composite(parent_dir=str(tmp_path))
 
         assert refusal.value.reason == 'not_connected', (
             f'a composite with no camera was refused for {refusal.value.reason!r}'
@@ -238,9 +236,9 @@ class TestADisconnectedCameraRefusesTheComposite:
         session.scope._camera_driver.disconnect()
 
         with pytest.raises(ProtocolRunRefusedError):
-            runner.start_composite(sequence_name='camera_off_1', parent_dir=str(tmp_path))
+            runner.start_composite(parent_dir=str(tmp_path))
         with pytest.raises(ProtocolRunRefusedError) as second:
-            runner.start_composite(sequence_name='camera_off_2', parent_dir=str(tmp_path))
+            runner.start_composite(parent_dir=str(tmp_path))
 
         assert second.value.reason == 'not_connected', (
             f'the second click was refused for {second.value.reason!r} -- the first '
@@ -256,14 +254,12 @@ class TestADisconnectedCameraRefusesTheComposite:
         session.scope._camera_driver.disconnect()
 
         with pytest.raises(ProtocolRunRefusedError):
-            runner.start_composite(sequence_name='camera_off', parent_dir=str(tmp_path))
+            runner.start_composite(parent_dir=str(tmp_path))
 
         session.scope._camera_driver.connect()
         session.scope.imaging.enable_streaming()
 
-        artifact = pathlib.Path(
-            runner.run_composite(sequence_name='after', parent_dir=str(tmp_path)).artifact_path
-        )
+        artifact = pathlib.Path(runner.run_composite(parent_dir=str(tmp_path)).artifact_path)
         assert artifact.exists(), 'the composite produced no file after the camera came back'
 
 
@@ -280,7 +276,7 @@ class TestFewerThanTwoChannels:
             open_composite_session(settings) as (_session, runner),
             pytest.raises(ProtocolRunRefusedError) as refusal,
         ):
-            runner.start_composite(sequence_name='too_few', parent_dir=str(tmp_path))
+            runner.start_composite(parent_dir=str(tmp_path))
 
         assert counted in str(refusal.value), str(refusal.value)
 
@@ -308,7 +304,7 @@ class TestFewerThanTwoChannels:
             led_calls = _record_led_calls(monkeypatch, session.scope._led_driver)
 
             with pytest.raises(ProtocolRunRefusedError) as refusal:
-                runner.start_composite(sequence_name='too_few', parent_dir=str(tmp_path))
+                runner.start_composite(parent_dir=str(tmp_path))
 
             assert refusal.value.reason == 'composite_needs_two_channels', (
                 f'{len(acquiring)} acquiring channel(s) refused for '
@@ -337,7 +333,7 @@ class TestEveryChannelSetToCaptureIsInTheComposite:
         with open_composite_session(settings) as (session, runner):
             led_calls = _record_led_calls(monkeypatch, session.scope._led_driver)
             with pytest.raises(ProtocolRunRefusedError) as refusal:
-                runner.start_composite(sequence_name='two_transmitted', parent_dir=str(tmp_path))
+                runner.start_composite(parent_dir=str(tmp_path))
 
         assert refusal.value.reason == 'composite_two_transmitted_channels', refusal.value.reason
         assert 'BF, DF and PC are set to capture' in str(refusal.value), str(refusal.value)
@@ -351,7 +347,7 @@ class TestEveryChannelSetToCaptureIsInTheComposite:
             open_composite_session(settings) as (_session, runner),
             pytest.raises(ProtocolRunRefusedError) as refusal,
         ):
-            runner.start_composite(sequence_name='video', parent_dir=str(tmp_path))
+            runner.start_composite(parent_dir=str(tmp_path))
 
         assert refusal.value.reason == 'composite_video_channel', refusal.value.reason
         assert LED1 in str(refusal.value), str(refusal.value)

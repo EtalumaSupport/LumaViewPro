@@ -76,7 +76,6 @@ def _one_set(session, runner, live, args, overlap, here):
         session,
         runner,
         tiling=args.tiling,
-        sequence_name=name,
         positions=[{'x': here.x_mm, 'y': here.y_mm, 'z': here.z_um, 'name': 'A1'}],
     )
     check(

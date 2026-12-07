@@ -427,7 +427,6 @@ def test_prepare_refusal_names_stalled_writer(tmp_path):
         runner.prepare(
             protocol=MagicMock(),
             run_mode=SequencedCaptureRunMode.SINGLE_SCAN,
-            sequence_name='t',
             image_capture_config=ImageCaptureConfig.from_image_mode('8bit'),
             autogain_settings=AutoGainSettings(
                 target_brightness=0.3, min_gain_db=0.0, max_gain_db=20.0

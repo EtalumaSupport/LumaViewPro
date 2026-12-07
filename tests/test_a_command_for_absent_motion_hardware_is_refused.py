@@ -367,7 +367,6 @@ def test_a_time_lapse_returns_to_its_first_step_on_the_axes_it_has(
 
     run = runner.start_protocol(
         protocol=_protocol(n_scans=3),
-        sequence_name='timelapse',
         parent_dir=str(tmp_path),
     )
 
@@ -383,7 +382,6 @@ def test_a_single_scan_and_a_composite_on_a_manual_scope_complete(make_session, 
 
     run = runner.start_single_scan(
         protocol=_protocol(),
-        sequence_name='scan',
         parent_dir=str(tmp_path),
     )
     assert _wait(run) == ('completed', 'completed')
@@ -441,7 +439,6 @@ def test_an_unhomed_z_only_scope_with_an_xy_protocol_is_told_it_has_no_xy(make_s
     with pytest.raises(ProtocolRunRefusedError) as exc:
         runner.start_single_scan(
             protocol=_build_real_protocol([a, b]),
-            sequence_name='s',
             parent_dir=str(tmp_path),
         )
 

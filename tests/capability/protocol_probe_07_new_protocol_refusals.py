@@ -38,7 +38,6 @@ try:
     try:
         out = runner.start_single_scan(
             p,
-            sequence_name='empty',
         )
         print('NO RAISE:', out.result(timeout=60))
     except Exception as e:

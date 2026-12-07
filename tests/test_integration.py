@@ -201,7 +201,6 @@ def _run_and_wait(executor, protocol, tmp_path, **run_kwargs):
     plan = executor.prepare(
         protocol=protocol,
         run_mode=run_kwargs.pop('run_mode', SequencedCaptureRunMode.SINGLE_SCAN),
-        sequence_name='integ_test',
         image_capture_config=run_kwargs.pop('image_capture_config', _make_image_capture_config()),
         autogain_settings=run_kwargs.pop('autogain_settings', _make_autogain_settings()),
         parent_dir=tmp_path / 'output',
@@ -697,7 +696,6 @@ class TestHeadlessSession:
 
             runner.start_single_scan(
                 protocol=protocol,
-                sequence_name='headless_test',
                 parent_dir=str(tmp_path),
                 events=RunEvents(run_ended=on_complete),
             )

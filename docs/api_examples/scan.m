@@ -11,7 +11,7 @@
 %   Images written: 2, in ProtocolData/20261130_081037
 %     ProtocolData/20261130_081037/custom0000_BF_0000.tiff
 %     ProtocolData/20261130_081037/custom0001_BF_0000.tiff
-%     ProtocolData/20261130_081037/example_scan.tsv
+%     ProtocolData/20261130_081037/unsaved_protocol.tsv
 %     ProtocolData/20261130_081037/protocol_record.tsv
 %
 % The folder is named for the moment the run started.
@@ -44,7 +44,7 @@ end
 % run's images are on disk.
 runner = call('POST', '/protocol_runner', struct());
 job = call('POST', ['/handles/ProtocolRunner/' runner.handle '/start_single_scan'], ...
-    struct('protocol', protocol.handle, 'sequence_name', 'example_scan'));
+    struct('protocol', protocol.handle));
 job = completed(call('GET', ['/jobs/' job.id], [], 'Prefer', 'wait=60'));
 files = completed(call('GET', ['/jobs/' job.files.id], [], 'Prefer', 'wait=60'));
 

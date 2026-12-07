@@ -274,7 +274,7 @@ def test_a_run_names_the_slot_not_the_step_counter(tmp_path, monkeypatch):
             return real_position(axis)
 
         monkeypatch.setattr(motion, 'get_current_position', _counter_between_slots)
-        runner.run_composite(sequence_name='eng', parent_dir=str(tmp_path))
+        runner.run_composite(parent_dir=str(tmp_path))
 
     frames = sorted(p.name for p in single_run_dir(tmp_path).glob('*.tiff'))
     assert frames, 'the run wrote no frames'
