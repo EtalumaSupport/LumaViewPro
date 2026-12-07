@@ -7,6 +7,7 @@ Pure logic -- no threading, no I/O.  Extracted from
 """
 
 import enum
+import typing
 
 from _lumascope.lvp_logger import logger
 from _lumascope.modules.lumascope_api.illumination import LedEndPolicy
@@ -58,14 +59,15 @@ class SequencedCaptureRunMode(enum.Enum):
     @property
     def words(self) -> str:
         """The run's kind as a person reads it mid-sentence ('the Z-stack run')."""
-        return {
-            SequencedCaptureRunMode.FULL_PROTOCOL: 'protocol',
-            SequencedCaptureRunMode.SINGLE_SCAN: 'scan',
-            SequencedCaptureRunMode.SINGLE_ZSTACK: 'Z-stack',
-            SequencedCaptureRunMode.SINGLE_AUTOFOCUS: 'autofocus',
-            SequencedCaptureRunMode.SINGLE_AUTOFOCUS_SCAN: 'autofocus scan',
-            SequencedCaptureRunMode.SINGLE_COMPOSITE: 'composite',
-        }[self]
+        return _NAMES[self].words
+
+    @property
+    def doing(self) -> str:
+        """The run as the session's work names it while it runs ('Running a Z-stack').
+
+        A status, where ``words`` opens a refusal's sentence.
+        """
+        return _NAMES[self].doing
 
     @property
     def unsaved_name(self) -> str:
@@ -76,29 +78,33 @@ class SequencedCaptureRunMode(enum.Enum):
         call, and are named for what they are. An autofocus saves no folder,
         so its names reach only the log.
         """
-        return {
-            SequencedCaptureRunMode.FULL_PROTOCOL: 'unsaved_protocol',
-            SequencedCaptureRunMode.SINGLE_SCAN: 'unsaved_protocol',
-            SequencedCaptureRunMode.SINGLE_ZSTACK: 'zstack',
-            SequencedCaptureRunMode.SINGLE_AUTOFOCUS: 'autofocus',
-            SequencedCaptureRunMode.SINGLE_AUTOFOCUS_SCAN: 'autofocus_scan',
-            SequencedCaptureRunMode.SINGLE_COMPOSITE: 'composite',
-        }[self]
+        return _NAMES[self].unsaved_name
 
-    @property
-    def doing(self) -> str:
-        """The run as the session's work names it while it runs ('Running a Z-stack').
 
-        A status, where ``words`` opens a refusal's sentence.
-        """
-        return {
-            SequencedCaptureRunMode.FULL_PROTOCOL: 'Running the protocol',
-            SequencedCaptureRunMode.SINGLE_SCAN: 'Running a scan',
-            SequencedCaptureRunMode.SINGLE_ZSTACK: 'Running a Z-stack',
-            SequencedCaptureRunMode.SINGLE_AUTOFOCUS: 'Autofocusing',
-            SequencedCaptureRunMode.SINGLE_AUTOFOCUS_SCAN: 'Autofocusing all steps',
-            SequencedCaptureRunMode.SINGLE_COMPOSITE: 'Capturing a composite',
-        }[self]
+class _Names(typing.NamedTuple):
+    """What a run of one kind is called: ``SequencedCaptureRunMode``'s reads."""
+
+    words: str
+    doing: str
+    unsaved_name: str
+
+
+# Every name of every run kind, one row a kind, so a kind added has all of
+# them or none.
+_NAMES = {
+    SequencedCaptureRunMode.FULL_PROTOCOL: _Names(
+        'protocol', 'Running the protocol', 'unsaved_protocol'
+    ),
+    SequencedCaptureRunMode.SINGLE_SCAN: _Names('scan', 'Running a scan', 'unsaved_protocol'),
+    SequencedCaptureRunMode.SINGLE_ZSTACK: _Names('Z-stack', 'Running a Z-stack', 'zstack'),
+    SequencedCaptureRunMode.SINGLE_AUTOFOCUS: _Names('autofocus', 'Autofocusing', 'autofocus'),
+    SequencedCaptureRunMode.SINGLE_AUTOFOCUS_SCAN: _Names(
+        'autofocus scan', 'Autofocusing all steps', 'autofocus_scan'
+    ),
+    SequencedCaptureRunMode.SINGLE_COMPOSITE: _Names(
+        'composite', 'Capturing a composite', 'composite'
+    ),
+}
 
 
 class ProtocolState(enum.Enum):
