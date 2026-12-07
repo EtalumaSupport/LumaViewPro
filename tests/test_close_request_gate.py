@@ -189,8 +189,8 @@ def test_the_window_close_runs_the_sessions_close_on_its_own_thread():
         if kw.arg == 'target' and isinstance(kw.value, ast.Attribute)
     ]
 
-    assert targets == ['_end_the_session'], (
-        f'_run_the_close must start one thread running _end_the_session: {targets}'
+    assert targets == ['end_session'], (
+        f'_run_the_close must start one thread running rest.end_session: {targets}'
     )
     assert 'shutdown' in _attrs(_method(_app_class(_module_tree()), '_shut_the_session_down'))
 
@@ -208,14 +208,20 @@ def test_every_close_ends_the_session_through_the_served_rest_server():
     """With REST served beside the GUI, the session closes inside the server's close.
 
     So its clients are answered and its stream carries the close; with no
-    server serving, the GUI shuts the session down itself. The close thread
-    and on_stop both end the session this one way.
+    server serving, ``ServedBeside.end_session`` runs the GUI's shutdown
+    itself. The window makes its one ``rest`` in build(), before any close,
+    with its shutdown; the close thread and on_stop both end the session
+    through it.
     """
     class_node = _app_class(_module_tree())
-    end = _called(_method(class_node, '_end_the_session'))
+    built = [
+        ast.unparse(node)
+        for node in ast.walk(_method(class_node, 'build'))
+        if isinstance(node, ast.Assign) and ast.unparse(node.targets[0]) == 'self.rest'
+    ]
 
-    assert 'server.close' in end and 'self._shut_the_session_down' in end, end
-    assert 'self._end_the_session' in _called(_method(class_node, 'on_stop'))
+    assert built == ['self.rest = ServedBeside(self._shut_the_session_down)'], built
+    assert 'self.rest.end_session' in _called(_method(class_node, 'on_stop'))
     assert 'self._shut_the_session_down' not in _called(_method(class_node, 'on_stop'))
 
 
@@ -225,7 +231,7 @@ def test_the_close_refuses_rest_calls_before_it_takes_control_back():
     admitting calls first."""
     calls = _called(_method(_app_class(_module_tree()), '_prepare_the_close'))
 
-    refused = calls.index('self._rest_server.refuse_calls')
+    refused = calls.index('self.rest.refuse_calls')
     taken_back = next(i for i, c in enumerate(calls) if c == 'run_unasked')
     assert refused < taken_back, calls
 

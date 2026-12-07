@@ -90,7 +90,7 @@ class AdvancedSettings(Popup, SettingControls):
         ctx = _app_ctx.ctx
         settings = ctx.settings
 
-        self.rest_reach = App.get_running_app().rest_reach()
+        self.rest_reach = App.get_running_app().rest.line
 
         caps = ctx.lumaview.scope.capabilities
         # Shown unless the camera lacks it: a None (its probe failed at

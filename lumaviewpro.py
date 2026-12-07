@@ -31,6 +31,10 @@ import pathlib
 import threading
 import typing
 
+if typing.TYPE_CHECKING:
+    # For the annotation only: build() imports it where it makes the window's.
+    from _lumascope.rest.server import ServedBeside
+
 import matplotlib
 
 matplotlib.use('Agg')  # Must be set before pyplot import to avoid Tk/macOS conflict
@@ -477,14 +481,10 @@ class LumaViewProApp(TooltipMixin, App):
     # forgets.
     _close_thread = None
 
-    # The REST server served beside the window (``_lumascope.rest.server.Server``), or
-    # None while none has been started; every close ends the session
+    # The REST server beside the window (``_lumascope.rest.server.ServedBeside``),
+    # made in build() so every close finds it; every close ends the session
     # through it.
-    _rest_server = None
-    # Why the server was not started (``RestServerNotStartedError``), or None.
-    _rest_refused = None
-    # True once the start found REST turned off, so nothing serves.
-    _rest_off = False
+    rest: 'ServedBeside'
 
     # The fit's 1 Hz labware and XY-readout schedules, each the one handle
     # that stops it; the close stops both before the scope is torn down.
@@ -745,6 +745,10 @@ class LumaViewProApp(TooltipMixin, App):
         # lifetime of the app. The instance is a module-global below;
         # take it onto self for symmetry with the rest of the app state.
         self._lvp_lock = _lvp_lock_singleton
+
+        from _lumascope.rest.server import ServedBeside
+
+        self.rest = ServedBeside(self._shut_the_session_down)
 
         global Window
 
@@ -1237,7 +1241,7 @@ class LumaViewProApp(TooltipMixin, App):
             # Served after the metrics, as the headless launcher serves after
             # its own. A port already taken is reported, and the window runs
             # on without a server.
-            run_unasked(self._start_the_rest_server, 'START_REST_SERVER')
+            run_unasked(lambda: self.rest.start(ctx.session), 'START_REST_SERVER')
 
             # The atexit emergency-shutdown hook is registered in Lumascope.__init__
             # so every Lumascope user gets the same safety net automatically.
@@ -1489,7 +1493,7 @@ class LumaViewProApp(TooltipMixin, App):
     ) -> None:
         """Run ``session``'s close on its own thread, keeping the close's popup current; stop the app when it returns."""
         self._close_thread = threading.Thread(
-            target=self._end_the_session, args=(session,), name='session-close', daemon=True
+            target=self.rest.end_session, args=(session,), name='session-close', daemon=True
         )
         self._close_thread.start()
 
@@ -1547,8 +1551,7 @@ class LumaViewProApp(TooltipMixin, App):
         # A client's take_control landing after the take-back below would
         # hold the scope again and refuse the popup's Discard, so the server
         # refuses every call first.
-        if self._rest_server is not None:
-            self._rest_server.refuse_calls()
+        self.rest.refuse_calls()
 
         # A held control session is taken back first: the close's popup
         # offers its Discard before the session's own close has begun, and
@@ -1585,51 +1588,6 @@ class LumaViewProApp(TooltipMixin, App):
         except Exception as e:  # grain: ignore NAKED_EXCEPT
             logger.warning(f'[LVP Main  ] Failed to suppress notifications on shutdown: {e}')
 
-    def _start_the_rest_server(self) -> None:
-        """Serve the API beside the window, on its own session, when ``rest_api.enabled`` is true.
-
-        On ``rest_api.address`` and ``rest_api.port`` (shipped this computer
-        only), on a thread and loop of its own; ``python -m lumascope.rest`` is the
-        headless way. Where it serves is logged, and shown in Advanced
-        Settings. Whether it serves is ``serve_beside``'s to decide.
-        """
-        from _lumascope.modules.exceptions import RestServerNotStartedError
-        from _lumascope.rest.server import serve_beside
-
-        session = ctx.session
-        try:
-            server = serve_beside(session, shut_down=lambda: self._shut_the_session_down(session))
-        except RestServerNotStartedError as refused:
-            # Kept for the window's label; reported where the start's raise stops.
-            self._rest_refused = refused
-            raise
-        if server is None:
-            self._rest_off = True
-            return
-        self._rest_server = server
-        logger.info(f'[LVP Main  ] REST server serving {server.reach}')
-
-    def rest_reach(self) -> str:
-        """What the window shows of the REST server: where it serves and whom it admits, or that it does not serve."""
-        if self._rest_server is not None:
-            return f'Serving {self._rest_server.reach}'
-        if self._rest_off:
-            return 'Off'
-        # Its start was refused, and reported then.
-        if self._rest_refused is not None:
-            return f'Not started ({self._rest_refused.brief})'
-        return 'Not started'
-
-    def _end_the_session(self, session: 'ScopeSession') -> None:
-        """The session's close: inside the REST server's close while one serves, else directly.
-
-        Inside the server's, its clients are answered and its stream carries
-        what the close reports; the server runs ``_shut_the_session_down``.
-        """
-        server = self._rest_server
-        if server is None or not server.close():
-            self._shut_the_session_down(session)
-
     def _shut_the_session_down(self, session: 'ScopeSession') -> None:
         """The session's close: it stops a live run and recording, finishes the rest, then tears down."""
         logger.info('[LVP Main  ] session.shutdown()')
@@ -1659,7 +1617,7 @@ class LumaViewProApp(TooltipMixin, App):
             # this thread, and nothing draws while it waits. A close still
             # running on its own thread is waited for by this call.
             self._prepare_the_close()
-            self._end_the_session(session)
+            self.rest.end_session(session)
 
         logger.info('[LVP Main  ] LumaViewProApp exiting.', extra={'force_error': True})
 
