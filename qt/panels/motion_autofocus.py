@@ -108,7 +108,6 @@ class FocusButton(QPushButton):
         if gui_request.start_pressed_off_a_refused_edit(kind.idle_text, self._done):
             return
         channel = session.shown_channel.channel
-        engineering_mode = session.engineering_mode
         events = RunEvents(
             frame_captured=hold_brief(self._context.live_view),
             run_ended=lambda _ended: self.redraw(),
@@ -118,7 +117,6 @@ class FocusButton(QPushButton):
         def start() -> None:
             self.run = session.protocol_runner.start_autofocus(
                 channel=channel,
-                save_characterization_data=engineering_mode,
                 from_the_floor=kind.from_the_floor,
                 events=events,
             )
