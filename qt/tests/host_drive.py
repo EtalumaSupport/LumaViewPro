@@ -22,14 +22,19 @@ class Steps:
         self._report = report
 
     def closing_on_raise(self, step: Callable) -> Callable:
-        """``step``, closing the window when it raises, its error kept in the report."""
+        """``step``, closing the window when it raises, its error kept in the report.
+
+        The close is the confirmed one, asking nothing: a step that raised
+        may leave unsaved changes or work in flight, and a close question
+        nobody answers would hold the run until its test's timeout.
+        """
 
         def run(*args) -> None:
             try:
                 step(*args)
             except BaseException as error:
                 self._report['raised'] = repr(error)
-                self._host.request_close()
+                self._host._close(self._host.session)
                 raise
 
         return run

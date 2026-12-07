@@ -149,6 +149,7 @@ def test_a_close_commits_the_typed_protocol_stops_on_a_refusal_and_names_unsaved
         mark = 'CLOSE_QUESTION_REPORT '
         line = next(line for line in done.stdout.splitlines() if line.startswith(mark))
         report = json.loads(line[len(mark) :])
+        assert 'raised' not in report, report['raised']
         # The drive's own premise: the interval is the window's focus widget, as a person's typing leaves it.
         assert report['focused'][0] is True
 
