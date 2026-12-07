@@ -429,12 +429,12 @@ class TestReadDiagnosticSnapshot:
 # --- optional-feature node probe (bench-confirms candidate nodes) ------------
 
 
-class _AccessEnumNode:
-    """Enum node exposing AccessStatus + AvailableEntries (the shape a probed
+class _AccessEnumNode(ids_peak_stub.EnumerationNode):
+    """An enumeration with its access status and entries (the shape a probed
     remote node like TestPattern has on the real body)."""
 
     def __init__(self, current, entries, access='ReadWrite'):
-        self._current = current
+        super().__init__(current)
         self._entries = entries
         self._access = access
 
@@ -444,41 +444,42 @@ class _AccessEnumNode:
     def AvailableEntries(self):
         return [_Entry(name) for name in self._entries]
 
-    def CurrentEntry(self):
-        return _Entry(self._current)
 
-
-class _AccessValueNode:
-    """Scalar node exposing AccessStatus + Value (the shape a probed stream
-    node like U3vStreamChannelBulkTransferSize has)."""
+class _AccessValueNode(ids_peak_stub.IntegerNode):
+    """An integer with its access status (the shape a probed stream node like
+    U3vStreamChannelBulkTransferSize has)."""
 
     def __init__(self, value, access='ReadWrite'):
-        self._value = value
+        super().__init__(value)
         self._access = access
 
     def AccessStatus(self):
         return self._access
 
-    def Value(self):
-        return self._value
 
-
-class _AccessCommandNode:
-    """Command node (e.g. DeviceReset): exposes AccessStatus but has no entries
-    and no readable value -- AvailableEntries and Value both raise, the shape a
-    SFNC command has on the real body."""
+class _AccessCommandNode(ids_peak_stub.CommandNode):
+    """A command (DeviceReset) with its access status: the SDK's CommandNode
+    has no Value, as on the real body."""
 
     def __init__(self, access='ReadWrite'):
+        super().__init__()
         self._access = access
 
     def AccessStatus(self):
         return self._access
 
-    def AvailableEntries(self):
-        raise RuntimeError('command node: no entries')
 
-    def Value(self):
-        raise RuntimeError('command node: no value')
+class _AccessCategoryNode(ids_peak_stub.CategoryNode):
+    """A category (Root, AcquisitionControl) with its access status: it groups
+    nodes and the SDK's CategoryNode has no Value, as a whole node map's dump
+    meets on every IDS body."""
+
+    def __init__(self, access='ReadOnly'):
+        super().__init__()
+        self._access = access
+
+    def AccessStatus(self):
+        return self._access
 
 
 class TestFeatureNodeProbe:
@@ -555,6 +556,17 @@ class TestFeatureNodeProbe:
         reset = snap['feature_nodes']['remote']['DeviceReset']
         assert reset['present'] is True
         assert reset['access'] == 'ReadWrite'
+        assert reset['holds_no_value'] == 'command'
+        assert 'value' not in reset
+
+    def test_probe_names_a_category_node_for_what_it_is(self):
+        # A dump of a whole node map (camera P11) probes every node, the
+        # categories among them: each is recorded as holding no value, never
+        # as a failed read of one (2026-12-07, `<error: AttributeError>`).
+        cam = bare_ids_camera()
+        nodemap = _Nodemap(special={'AcquisitionControl': _AccessCategoryNode()})
+        info = cam._diag_probe_node(nodemap, 'AcquisitionControl')
+        assert info == {'present': True, 'access': 'ReadOnly', 'holds_no_value': 'category'}
 
     def test_snapshot_feature_nodes_self_reports_stream_access_error(self):
         cam = bare_ids_camera()
@@ -579,7 +591,7 @@ class TestFeatureNodeProbe:
     def test_probe_node_with_entries_but_failing_current_is_not_both_shaped(self):
         # If AvailableEntries() succeeds but CurrentEntry() raises, the record
         # stays enum-shaped (entries + current sentinel), never also scalar.
-        class _BadCurrentEnum:
+        class _BadCurrentEnum(ids_peak_stub.EnumerationNode):
             def AccessStatus(self):
                 return 'ReadWrite'
 
@@ -587,7 +599,7 @@ class TestFeatureNodeProbe:
                 return [_Entry('Off'), _Entry('On')]
 
             def CurrentEntry(self):
-                raise RuntimeError('current unavailable')
+                raise ids_peak_stub.Exception('current unavailable')
 
         cam = bare_ids_camera()
         info = cam._diag_probe_node(

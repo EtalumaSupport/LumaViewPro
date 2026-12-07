@@ -977,6 +977,13 @@ class IDSCamera(Camera):
         absent or read-only on a given camera. This lets a single bench snapshot
         confirm a node is actually usable here before any setter is wired to it.
         Never raises: a missing node records ``present=False``.
+
+        The value is the driver's one node reader's (``_read_node_in``): an
+        enumeration records its entries and its ``current`` entry, any other
+        value node its ``value``, and a node that holds no value (a command,
+        a category, a register, or a value node not readable now) records
+        ``holds_no_value`` with why, so a dump of a whole node map reads
+        every node.
         """
         try:
             node = self._node_in(nodemap, name)
@@ -993,25 +1000,24 @@ class IDSCamera(Camera):
             )
         except Exception as e:
             info['access'] = f'<error: {type(e).__name__}>'
-        # Enum nodes report symbolic entries; scalar nodes a value. Resolve the
-        # enum shape first and fall back to a scalar read on any failure, so a
-        # node is never left both entry- and value-shaped (a non-enum node that
-        # happens to expose AvailableEntries falls through cleanly to Value()).
+        # The node's type decides its shape, so a node is never left both
+        # entry- and value-shaped.
+        is_enum = isinstance(node, ids_peak.EnumerationNode)
+        if is_enum:
+            try:
+                info['entries'] = list(self._entries_of(node))
+            except ids_peak.Exception as e:
+                info['entries'] = f'<error: {type(e).__name__}>'
         try:
-            entries = [entry.SymbolicValue() for entry in node.AvailableEntries()]
-        except Exception:
-            entries = None
-        if entries is not None:
-            info['entries'] = entries
-            try:
-                info['current'] = node.CurrentEntry().SymbolicValue()
-            except Exception as e:
-                info['current'] = f'<error: {type(e).__name__}>'
+            read = self._read_node_in(nodemap, name)
+        except CameraReadFailedError as e:
+            read = f'<error: {type(e).__name__}>'
+        if isinstance(read, CameraNodeHasNoValue):
+            info['holds_no_value'] = read.value
         else:
-            try:
-                info['value'] = node.Value()
-            except Exception as e:
-                info['value'] = f'<error: {type(e).__name__}>'
+            info['current' if is_enum else 'value'] = (
+                read.value if isinstance(read, CameraNodeValue) else read
+            )
         return info
 
     def _probe_feature_nodes(self) -> dict:
