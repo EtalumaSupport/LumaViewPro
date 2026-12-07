@@ -37,7 +37,7 @@ def _record_rows(folder: pathlib.Path, name: str) -> int:
 
 
 def _projections(session, folder) -> list[pathlib.Path]:
-    return sorted(session.post_processing.zproject(folder, method='Max').artifact_paths)
+    return sorted(session.post_processing.zproject(folder, method='max').artifact_paths)
 
 
 def test_a_stitch_missing_one_projection_fails_that_mosaic_and_builds_the_rest(session, run_folder):
@@ -67,7 +67,7 @@ def test_a_deleted_output_is_built_again_and_recorded_once(session, run_folder):
     gone = _projections(session, run_folder)[0]
     gone.unlink()
 
-    again = session.post_processing.zproject(run_folder, method='Max')
+    again = session.post_processing.zproject(run_folder, method='max')
 
     assert len(again.artifact_paths) == 1
     assert [path.name for path in again.artifact_paths] == [gone.name]

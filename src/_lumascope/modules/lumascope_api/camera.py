@@ -19,6 +19,7 @@ import logging as _logging
 import threading
 import time
 import types
+import typing
 from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any
 
@@ -133,10 +134,10 @@ class AutoGainConvergence(enum.StrEnum):
     the achieved values and a run continues.
     """
 
-    CONVERGED = 'CONVERGED'
-    AT_MAXIMUM = 'AT_MAXIMUM'
-    AT_MINIMUM = 'AT_MINIMUM'
-    FAILED = 'FAILED'
+    CONVERGED = 'converged'
+    AT_MAXIMUM = 'at_maximum'
+    AT_MINIMUM = 'at_minimum'
+    FAILED = 'failed'
 
 
 # How near an axis's limit the achieved value is still at it: an exposure is
@@ -180,9 +181,21 @@ class CameraAutoMode(enum.StrEnum):
         done, so it is the one mode that changes without a write.
     """
 
-    OFF = 'Off'
-    ONCE = 'Once'
-    CONTINUOUS = 'Continuous'
+    OFF = 'off'
+    ONCE = 'once'
+    CONTINUOUS = 'continuous'
+
+
+# The auto modes a caller sets: a one-shot is ``auto_gain_once``'s, which runs
+# both loops.
+type SettableAutoMode = typing.Literal[CameraAutoMode.OFF, CameraAutoMode.CONTINUOUS]
+
+# A driver reads a mode as GenICam's ``GainAuto`` and ``ExposureAuto`` name it.
+_AUTO_MODE_OF_GENICAM = {
+    'Off': CameraAutoMode.OFF,
+    'Once': CameraAutoMode.ONCE,
+    'Continuous': CameraAutoMode.CONTINUOUS,
+}
 
 
 @api_fields(
@@ -979,25 +992,10 @@ def _has_settable_feature(published: bool | None, probe: Callable[[], bool]) -> 
 # What stays as it is when an auto mode the camera lacks is refused.
 _AUTO_MODE_STAYS = 'The gain and exposure stay as they are set.'
 
-# The auto modes a caller sets: a one-shot is ``auto_gain_once``'s, which runs
-# both loops.
-_SETTABLE_AUTO_MODES = (CameraAutoMode.OFF, CameraAutoMode.CONTINUOUS)
-
 
 def _mode_of(state: bool) -> CameraAutoMode:
     """The continuous mode an on/off write puts a loop in."""
     return CameraAutoMode.CONTINUOUS if state else CameraAutoMode.OFF
-
-
-def _refuse_unless_settable_auto_mode(mode: CameraAutoMode, argument: str) -> None:
-    """Refuse ``mode`` unless it is one of ``_SETTABLE_AUTO_MODES``; the
-    door has already refused a value that is not a ``CameraAutoMode``.
-
-    Raises:
-        ArgumentRefusedError: ``'not_offered'``, naming ``argument`` and
-            offering the settable modes.
-    """
-    refuse_unless_offered(CameraAutoMode, mode, argument, within=_SETTABLE_AUTO_MODES)
 
 
 def _arm_of(
@@ -1097,14 +1095,14 @@ _LIVE_SETTING_READS = {
     'auto_gain': (
         'auto gain mode',
         lambda driver: driver.get_auto_gain_mode(),
-        lambda mode: mode in tuple(CameraAutoMode),
-        CameraAutoMode,
+        lambda mode: isinstance(mode, str) and mode in _AUTO_MODE_OF_GENICAM,
+        _AUTO_MODE_OF_GENICAM.__getitem__,
     ),
     'auto_exposure': (
         'auto exposure mode',
         lambda driver: driver.get_auto_exposure_mode(),
-        lambda mode: mode in tuple(CameraAutoMode),
-        CameraAutoMode,
+        lambda mode: isinstance(mode, str) and mode in _AUTO_MODE_OF_GENICAM,
+        _AUTO_MODE_OF_GENICAM.__getitem__,
     ),
     # None is a camera that reports no black level, held as such.
     'black_level': (
@@ -2176,7 +2174,7 @@ class CameraAPI:
     @api(admitted_by=(Admission.LANE_CALL,))
     def set_auto_gain(
         self,
-        mode: CameraAutoMode,
+        mode: SettableAutoMode,
         settings: AutoGainSettings | None = None,
     ) -> None:
         """Put the camera's auto-gain in ``mode``, and wait for it.
@@ -2191,7 +2189,7 @@ class CameraAPI:
 
         Args:
             mode: ``CameraAutoMode.CONTINUOUS`` to arm auto-gain, or ``OFF``
-                (``'Continuous'`` or ``'Off'`` on the wire). Continuous
+                (``'continuous'`` or ``'off'`` on the wire). Continuous
                 auto-gain runs the camera's exposure loop with it.
             settings: What the arm aims for and settles in; given with
                 ``CONTINUOUS``, and only with it. A capture that locks the
@@ -2220,7 +2218,6 @@ class CameraAPI:
                 maximum; ``'not_offered'``, their ``profile`` is not an
                 ``AutoGainProfile``. Nothing is sent.
         """
-        _refuse_unless_settable_auto_mode(mode, 'mode')
         arm = _arm_of(mode, settings, 'settings')
         return self._dispatch_camera(
             self._no_channels_write(self._set_auto_gain_impl),
@@ -2603,7 +2600,7 @@ class CameraAPI:
             self._report_refused_write(not_rearmed)
 
     @api(sets='auto_exposure', admitted_by=(Admission.LANE_CALL,))
-    def set_auto_exposure(self, mode: CameraAutoMode) -> None:
+    def set_auto_exposure(self, mode: SettableAutoMode) -> None:
         """Put the camera's auto-exposure in ``mode``, and wait for it.
 
         One command on the camera's lane, waited for; a write the camera
@@ -2613,8 +2610,8 @@ class CameraAPI:
         never had, with nothing written.
 
         Args:
-            mode: ``CameraAutoMode.OFF`` or ``CONTINUOUS`` (``'Off'`` or
-                ``'Continuous'`` on the wire).
+            mode: ``CameraAutoMode.OFF`` or ``CONTINUOUS`` (``'off'`` or
+                ``'continuous'`` on the wire).
 
         Raises:
             ArgumentRefusedError: ``'not_offered'``, for any other
@@ -2631,7 +2628,6 @@ class CameraAPI:
                 or one removed during the write; turning it off is satisfied
                 either way.
         """
-        _refuse_unless_settable_auto_mode(mode, 'mode')
         return self._dispatch_camera(
             self._no_channels_write(self._set_auto_exposure_impl),
             'set_auto_exposure',
@@ -4984,7 +4980,7 @@ class CameraAPI:
         self,
         gain_db: float,
         exposure_ms: float,
-        auto_gain: CameraAutoMode | None = None,
+        auto_gain: SettableAutoMode | None = None,
         auto_gain_settings: AutoGainSettings | None = None,
         resume_after_capture: bool = True,
         channel: str | None = None,
@@ -5047,7 +5043,13 @@ class CameraAPI:
         """
         arm = None
         if auto_gain is not None:
-            _refuse_unless_settable_auto_mode(auto_gain, 'auto_gain')
+            # No door judges this member's arguments, so it judges its own.
+            refuse_unless_offered(
+                CameraAutoMode,
+                auto_gain,
+                'auto_gain',
+                within=typing.get_args(SettableAutoMode.__value__),
+            )
             arm = _arm_of(auto_gain, auto_gain_settings, 'auto_gain_settings')
         elif auto_gain_settings is not None:
             raise ArgumentRefusedError(

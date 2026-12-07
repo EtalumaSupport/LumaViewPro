@@ -189,6 +189,14 @@ def _value_text(value: object) -> str:
     return text
 
 
+def _uses(text: str, aliases: dict[str, str]) -> set[str]:
+    """Every name an annotation's text uses, through the aliases it names."""
+    found = _names(text)
+    for alias in found & aliases.keys():
+        found |= _uses(aliases[alias], aliases)
+    return found
+
+
 def _names(text: str) -> set[str]:
     """Every name an annotation's text uses."""
     found = set()
@@ -361,7 +369,7 @@ def _index(marked: dict[str, Marked], universe: dict[str, type], aliases: dict[s
             entered |= set(admitted_by_of(item.value))
         for edge, text in _edges(item):
             handed = _callback_arguments(text) if edge == 'parameter' else set()
-            for used in sorted(_names(text) & universe.keys()):
+            for used in sorted(_uses(text, aliases) & universe.keys()):
                 # A parameter that is a callback taking the record hands
                 # the record out; the member does not take one.
                 named = 'callback' if used in handed else edge

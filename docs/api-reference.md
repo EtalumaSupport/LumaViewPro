@@ -23,6 +23,7 @@ A name in a signature with no section of its own is a type alias: it stands for 
 - <a id="BoardConfigValue"></a>`BoardConfigValue`: `str | int | float | bool | list | dict | None`
 - <a id="FilePath"></a>`FilePath`: `str | PathLike[str]`
 - <a id="ProgressCallback"></a>`ProgressCallback`: `Callable[[float, str | None], None]`
+- <a id="SettableAutoMode"></a>`SettableAutoMode`: `Literal[CameraAutoMode.OFF, CameraAutoMode.CONTINUOUS]`
 - <a id="SettingValue"></a>`SettingValue`: `str | int | float | bool | list | dict | None`
 
 <a id="to_dict"></a>A **record** crosses the wire as its data, unless its entry says it is in-process only. A field shown with `= value` takes that value when it is left out, by a Python maker and in a wire body alike, and one shown with `= ...` a value the record makes as it is built, as its description says; every other field is required. In the same process every record also answers `to_dict()`, *in-process*, for a caller that takes a dict and not a record, such as MATLAB's `struct()`:
@@ -6412,7 +6413,7 @@ str: The format.
 ### `CameraAPI.set_auto_exposure`
 
 ```python
-def set_auto_exposure(self, mode: CameraAutoMode) -> None
+def set_auto_exposure(self, mode: SettableAutoMode) -> None
 ```
 
 Marks: sets [`auto_exposure`](#CameraAPI.auto_exposure); enters: `lane_call`.  
@@ -6428,7 +6429,7 @@ never had, with nothing written.
 
 **Args**
 
-- `mode`: `CameraAutoMode.OFF` or `CONTINUOUS` (`'Off'` or `'Continuous'` on the wire).
+- `mode`: `CameraAutoMode.OFF` or `CONTINUOUS` (`'off'` or `'continuous'` on the wire).
 
 **Raises**
 
@@ -6450,7 +6451,7 @@ never had, with nothing written.
 ```python
 def set_auto_gain(
     self,
-    mode: CameraAutoMode,
+    mode: SettableAutoMode,
     settings: AutoGainSettings | None = None,
 ) -> None
 ```
@@ -6470,7 +6471,7 @@ that channel uses, is `ScopeSession.set_channel_settings`' `auto_gain`.
 
 **Args**
 
-- `mode`: `CameraAutoMode.CONTINUOUS` to arm auto-gain, or `OFF` (`'Continuous'` or `'Off'` on the wire). Continuous auto-gain runs the camera's exposure loop with it.
+- `mode`: `CameraAutoMode.CONTINUOUS` to arm auto-gain, or `OFF` (`'continuous'` or `'off'` on the wire). Continuous auto-gain runs the camera's exposure loop with it.
 - `settings`: What the arm aims for and settles in; given with `CONTINUOUS`, and only with it. A capture that locks the arm re-arms it afterwards, as live view does.
 
 **Raises**
@@ -13796,10 +13797,10 @@ FAILED: the camera reported no usable achieved value, so the capture
 The limit states are outcomes, not failures: the frame is saved with
 the achieved values and a run continues.
 
-- `CONVERGED`
-- `AT_MAXIMUM`
-- `AT_MINIMUM`
-- `FAILED`
+- `converged`
+- `at_maximum`
+- `at_minimum`
+- `failed`
 
 <a id="AutoGainProfile"></a>
 ### `lumascope.AutoGainProfile`
@@ -13897,9 +13898,9 @@ What one of the camera's auto loops is doing, as the camera reports it.
 ONCE: a one-shot the camera is still running; it turns itself Off when
     done, so it is the one mode that changes without a write.
 
-- `Off`
-- `Once`
-- `Continuous`
+- `off`
+- `once`
+- `continuous`
 
 <a id="CameraReadAnswer"></a>
 ### `lumascope.CameraReadAnswer`
@@ -14672,11 +14673,13 @@ Taken by: [`PostProcessingAPI.graph`](#PostProcessingAPI.graph).
 
 The kind of curve a graph's trendline is fitted as.
 
-- `Linear`
-- `Quadratic`
-- `Exponential`
-- `Power`
-- `Logarithmic`
+Each kind carries `label`, the word a window shows for it.
+
+- `linear`
+- `quadratic`
+- `exponential`
+- `power`
+- `logarithmic`
 
 <a id="UIMountPoint"></a>
 ### `lumascope.UIMountPoint`
@@ -14755,17 +14758,17 @@ Held in: [`ZProject.method`](#ZProject.method).
 
 How a z-stack's slices are reduced to one image, pixel by pixel.
 
-Each value is the word a caller sends (`'Max'`); the member is its
+Each value is the word a caller sends (`'max'`); the member is its
 UPPER_CASE spelling in Python (`ZProjectMethod.MAX`). A projection's
-file name and derivation record carry the value lower-cased
-(`zproj_max`).
+file name and derivation record carry the value (`zproj_max`). Each
+method carries `label`, the word a window shows for it.
 
-- `Min`
-- `Max`
-- `Average`
-- `Median`
-- `Sum`
-- `StdDev` (`STD_DEV`)
+- `min`
+- `max`
+- `average`
+- `median`
+- `sum`
+- `stddev` (`STD_DEV`)
 
 ## Outcomes
 

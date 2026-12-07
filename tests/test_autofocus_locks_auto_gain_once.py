@@ -191,6 +191,6 @@ def test_a_lock_carries_values_exactly_when_its_state_reached_them():
         AutoGainLock(AutoGainConvergence.FAILED, exposure_ms=5.0, gain_db=1.0)
     with pytest.raises(ValueError, match='exactly when it reached them'):
         AutoGainLock(None, exposure_ms=5.0, gain_db=1.0)
-    for state in ('CONVERGED', 'AT_MAXIMUM', 'AT_MINIMUM'):
+    for state in ('converged', 'at_maximum', 'at_minimum'):
         with pytest.raises(ValueError, match='exactly when it reached them'):
             AutoGainLock(state)

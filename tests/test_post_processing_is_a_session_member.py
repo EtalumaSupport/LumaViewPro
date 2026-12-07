@@ -176,9 +176,9 @@ def test_a_stitch_record_built_with_a_word_that_is_no_mode_is_refused():
 
 def test_a_zproject_record_built_with_a_word_that_is_no_method_is_refused():
     with pytest.raises(ArgumentRefusedError) as refused:
-        ZProject(method='max')
+        ZProject(method='Max')
     assert (refused.value.reason, refused.value.argument) == ('not_offered', 'ZProject.method')
-    assert ZProject(method='Sum').method is ZProjectMethod.SUM
+    assert ZProject(method='sum').method is ZProjectMethod.SUM
 
 
 def test_a_degraded_output_names_its_algorithms_by_the_set(tmp_path):

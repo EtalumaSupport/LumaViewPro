@@ -227,7 +227,7 @@ def test_auto_gain_capture_reports_maxed_and_saves(caplog):
     assert record.auto_gain_convergence is AutoGainConvergence.AT_MAXIMUM
     assert record.exposure_ms == 200.0
     lock_lines = [
-        m for m in _logged(caplog, logging.INFO) if '[AG CONVERGE] locked: state=AT_MAXIMUM' in m
+        m for m in _logged(caplog, logging.INFO) if '[AG CONVERGE] locked: state=at_maximum' in m
     ]
     assert len(lock_lines) == 1
 
@@ -360,7 +360,7 @@ def test_live_view_lock_tells_the_user_and_a_protocol_lock_does_not(centre_posts
     _arm(camera, AG_SETTINGS_FLUORESCENCE, resume_after_capture=True)
     grab_a_frame_made_after_now(_cam)  # the lock reads the newest frame's chunks
     lock = camera._lock_auto_gain_impl()
-    assert lock.state.value == 'AT_MINIMUM'
+    assert lock.state.value == 'at_minimum'
     assert [(n.kind, n.reason) for n in centre_posts] == [
         (OutcomeKind.NOTICE, ExposureAtMinimumNotice.reason)
     ]
@@ -370,7 +370,7 @@ def test_live_view_lock_tells_the_user_and_a_protocol_lock_does_not(centre_posts
     _imaging, camera, _cam = _build(ae_lands_on_ms=0.4)
     _arm(camera, AG_SETTINGS_FLUORESCENCE, resume_after_capture=False)
     grab_a_frame_made_after_now(_cam)  # the lock reads the newest frame's chunks
-    assert camera._lock_auto_gain_impl().state.value == 'AT_MINIMUM'
+    assert camera._lock_auto_gain_impl().state.value == 'at_minimum'
     assert centre_posts == []
 
 
@@ -394,7 +394,7 @@ def test_public_lock_runs_the_impl_without_an_executor():
     _arm(camera, AG_SETTINGS_TRANSMITTED, resume_after_capture=True)
     grab_a_frame_made_after_now(cam)  # the lock reads the newest frame's chunks
     lock = camera.lock_auto_gain()
-    assert lock.state.value == 'CONVERGED'
+    assert lock.state.value == 'converged'
     assert lock.stored_exposure_ms == 8.0
     assert cam._auto_gain_enabled is False
     assert camera.lock_auto_gain().state is None
@@ -422,7 +422,7 @@ def test_converged_lock_leaves_an_info_line(caplog):
     _arm(camera, AG_SETTINGS_FLUORESCENCE, resume_after_capture=False)
     assert imaging._capture_still_impl(timeout_s=1.0, member='capture_still').image is not None
     lock_lines = [
-        m for m in _logged(caplog, logging.INFO) if '[AG CONVERGE] locked: state=CONVERGED' in m
+        m for m in _logged(caplog, logging.INFO) if '[AG CONVERGE] locked: state=converged' in m
     ]
     assert len(lock_lines) == 1, _logged(caplog, logging.INFO)
 
@@ -497,7 +497,7 @@ def test_arm_clamps_exposure_above_the_class_cap(caplog):
     grab_a_frame_made_after_now(cam)  # the lock reads the newest frame's chunks
     lock = camera._lock_auto_gain_impl()
     assert lock.exposure_ms == 50.0
-    assert lock.state.value == 'AT_MAXIMUM'
+    assert lock.state.value == 'at_maximum'
 
     imaging, camera, cam = _build_inert()
     caplog.clear()

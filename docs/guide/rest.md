@@ -177,6 +177,11 @@ is a session route (`POST /api/v1/show_channel`) and the hardware is under
   read. The parameter names are the member's, in its
   [reference](../api-reference.md) entry and its route's body in `/docs`:
   `move_to_well(well)` is `{"well": "B2"}`.
+- **A closed set crosses as its value**, the member's name in lower snake
+  case: `CameraAutoMode.CONTINUOUS` is `"continuous"`, `ZProjectMethod.MAX`
+  is `"max"`. The values a parameter takes are in its route's body in
+  `/docs`, and a refusal's `offered` lists them. Axis letters (`"Z"`,
+  `"ALL"`) and the output formats (`"OME-TIFF"`) keep their own spelling.
 - **A body carries only the keys its record names.** A key it does not name,
   in a nested record too, is refused `422` `invalid_request`. A key the
   record defaults may be left out and takes that default, as its field's

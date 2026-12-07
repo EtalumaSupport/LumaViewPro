@@ -152,8 +152,10 @@ settings, which a capture of that channel uses:
 sets the channel's settings. A raw write is for work on the camera itself.
 
 **Auto gain and exposure.** `set_auto_gain(mode, settings)` and
-`set_auto_exposure(mode)` take a `CameraAutoMode` (`OFF`, `CONTINUOUS`), the
-closed set their reads answer. Auto-gain is armed with an `AutoGainSettings`,
+`set_auto_exposure(mode)` take `CameraAutoMode.OFF` or `CONTINUOUS` (`"off"`
+or `"continuous"` over REST), the closed set their reads answer; a read also
+answers `ONCE` while a one-shot `auto_gain_once()` started is still running.
+Auto-gain is armed with an `AutoGainSettings`,
 its target and the bounds it settles in, given with `CONTINUOUS` and only
 with it. `lock_auto_gain()` fixes the gain and exposure it reached. On a
 camera without the feature the reads answer `OFF`, and turning it on is

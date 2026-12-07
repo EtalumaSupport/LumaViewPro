@@ -125,8 +125,9 @@ NAMED_FORMS = {
     'Mapping': OBJECT,
     'Series': OBJECT,
 }
-# Names that wrap a type without changing its form.
-_TRANSPARENT = {'ClassVar', 'Optional', 'Union'}
+# Names that wrap a type without changing its form; a ``Literal`` of a
+# closed set's members has the set's.
+_TRANSPARENT = {'ClassVar', 'Literal', 'Optional', 'Union'}
 # A parameter of one of these types is filled by the host, never sent: a
 # callback, or the bundle of a run's event handlers.
 _HOST_FILLED = {'Callable', 'ProgressCallback', 'RunEvents'}
@@ -352,6 +353,10 @@ def annotation_text(annotation: object) -> str | None:
         return None
     if isinstance(annotation, str):
         return annotation
+    if typing.get_origin(annotation) is typing.Literal:
+        # Spelled as the source names its members, which a member's repr is not.
+        members = typing.get_args(annotation)
+        return f'Literal[{", ".join(f"{type(m).__name__}.{m.name}" for m in members)}]'
     return inspect.formatannotation(annotation)
 
 
@@ -376,6 +381,15 @@ def _names(text: str) -> list[str]:
             base = node.value.attr if isinstance(node.value, ast.Attribute) else node.value.id
             found.append(base)
             if base in _HOST_FILLED:
+                return
+            if base == 'Literal':
+                # ``Set.MEMBER``: the type it names is the set, not the member.
+                parts = node.slice.elts if isinstance(node.slice, ast.Tuple) else [node.slice]
+                found.extend(
+                    p.value.id
+                    for p in parts
+                    if isinstance(p, ast.Attribute) and isinstance(p.value, ast.Name)
+                )
                 return
             visit(node.slice)
             return
@@ -731,6 +745,8 @@ class Inbound:
         items: An array's or object's value alternatives, scalars or records; empty
             when the annotation does not say.
         fields: A record's published fields, each with its alternatives.
+        within: For a ``Literal`` of a closed set's members, the members it
+            takes; empty for the whole set.
     """
 
     form: str
@@ -738,6 +754,12 @@ class Inbound:
     cls: type | None = None
     items: tuple[Inbound, ...] = ()
     fields: tuple[tuple[str, tuple[Inbound, ...]], ...] = ()
+    within: tuple[enum.StrEnum, ...] = ()
+
+    @property
+    def offered(self) -> tuple[enum.StrEnum, ...]:
+        """A closed set's members this alternative takes: the ``Literal``'s, else the whole set's."""
+        return self.within or tuple(self.cls)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -897,6 +919,9 @@ def inbound(
         if name in aliases and name not in NAMED_FORMS:
             found += inbound(aliases[name], classes, aliases, handed_out=handed_out)
             continue
+        if name == 'Literal':
+            found.append(_part_of_a_set(node, text, classes))
+            continue
         form = NAMED_FORMS.get(name)
         cls = classes.get(name) if form is None else None
         if cls is not None:
@@ -933,6 +958,26 @@ def inbound(
     if converted and (len(converted) > 1 or others):
         raise NoWireFormError(f'{text}: a sent value could be read as more than one of its types')
     return tuple(found)
+
+
+def _part_of_a_set(node: ast.Subscript, text: str, classes: dict[str, type]) -> Inbound:
+    """A ``Literal`` of one closed set's members, as the part of the set it takes.
+
+    Raises:
+        NoWireFormError: the ``Literal`` holds anything but members of one
+            closed set, each named as ``Set.MEMBER``.
+    """
+    parts = node.slice.elts if isinstance(node.slice, ast.Tuple) else [node.slice]
+    named = [
+        (p.value.id, p.attr)
+        for p in parts
+        if isinstance(p, ast.Attribute) and isinstance(p.value, ast.Name)
+    ]
+    sets = {set_name for set_name, _ in named}
+    cls = classes.get(next(iter(sets))) if len(named) == len(parts) and len(sets) == 1 else None
+    if cls is None or not issubclass(cls, enum.StrEnum):
+        raise NoWireFormError(f"{text}: a Literal is sent only as one closed set's members")
+    return Inbound(ENUM, cls.__name__, cls, within=tuple(cls[member] for _, member in named))
 
 
 def _items(

@@ -24,13 +24,24 @@ TRENDLINE_OPERATION = PostProcessingOperation.TRENDLINE
 
 
 class Trendline(enum.StrEnum):
-    """The kind of curve a graph's trendline is fitted as."""
+    """The kind of curve a graph's trendline is fitted as.
 
-    LINEAR = 'Linear'
-    QUADRATIC = 'Quadratic'
-    EXPONENTIAL = 'Exponential'
-    POWER = 'Power'
-    LOGARITHMIC = 'Logarithmic'
+    Each kind carries ``label``, the word a window shows for it.
+    """
+
+    label: str
+
+    def __new__(cls, value: str, label: str) -> Trendline:
+        member = str.__new__(cls, value)
+        member._value_ = value
+        member.label = label
+        return member
+
+    LINEAR = 'linear', 'Linear'
+    QUADRATIC = 'quadratic', 'Quadratic'
+    EXPONENTIAL = 'exponential', 'Exponential'
+    POWER = 'power', 'Power'
+    LOGARITHMIC = 'logarithmic', 'Logarithmic'
 
 
 # Power and Logarithmic take the log of X; a time is measured from the first

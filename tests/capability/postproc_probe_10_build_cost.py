@@ -134,7 +134,7 @@ def _zstack(args):
         if not records:
             return
         folder = records[0].parent
-        _timed('zproject', lambda own: session.post_processing.zproject(own, method='Max'), folder)
+        _timed('zproject', lambda own: session.post_processing.zproject(own, method='max'), folder)
 
 
 def _timelapse(args):

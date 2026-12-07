@@ -264,7 +264,7 @@ def test_an_old_folder_per_channel_is_read_from_its_old_names_folders(old_sessio
             moved.append(name)
     record.write_text(''.join(lines))
 
-    result = old_session.post_processing.zproject(run_folder, method='Max')
+    result = old_session.post_processing.zproject(run_folder, method='max')
 
     assert len(moved) == 24
     assert len(result.artifact_paths) == 8

@@ -56,12 +56,14 @@ class _NotOffered:
     """What a closed set's check answers for a string outside the set: refused by membership, not type.
 
     ``at`` is the item's index in a container, as ``'[1]'``; '' for the
-    argument itself.
+    argument itself. ``within`` is the part of the set a ``Literal`` of its
+    members takes; None for the whole set.
     """
 
     cls: type[enum.StrEnum]
     value: object
     at: str = ''
+    within: tuple[enum.StrEnum, ...] | None = None
 
 
 type _Check = Callable[[object], object]
@@ -126,12 +128,14 @@ def _instance_of(cls: type) -> _Check:
     return check
 
 
-def _member_of(cls: type[enum.StrEnum]) -> _Check:
+def _member_of(cls: type[enum.StrEnum], within: tuple[enum.StrEnum, ...] | None = None) -> _Check:
     def check(value: object) -> object:
         if not isinstance(value, str):
             return _REFUSED
         member = closed_sets.member_of(cls, value)
-        return _NotOffered(cls, value) if member is None else member
+        if member is None or (within is not None and member not in within):
+            return _NotOffered(cls, value, within=within)
+        return member
 
     return check
 
@@ -217,6 +221,8 @@ def _check(hint: object) -> _Check:
         return _callable
     if origin is None and _is_closed_set(hint):
         return _member_of(hint)
+    if origin is typing.Literal:
+        return _member_of(*_part_of_a_set(hint))
     items = typing.get_args(hint)
     if origin in _ITEM_KINDS and items and _is_closed_set(items[0]):
         kind, made = _ITEM_KINDS[origin]
@@ -233,6 +239,21 @@ def _is_closed_set(hint: object) -> bool:
     return isinstance(hint, type) and issubclass(hint, enum.StrEnum)
 
 
+def _part_of_a_set(hint: object) -> tuple[type[enum.StrEnum], tuple[enum.StrEnum, ...]]:
+    """The set a ``Literal`` of its members is part of, and the members it takes.
+
+    Raises:
+        TypeError: the ``Literal`` holds anything but members of one closed
+            set; a literal of plain values would be a closed set no class
+            names, judged by no one set's refusal.
+    """
+    members = typing.get_args(hint)
+    classes = {type(m) for m in members}
+    if len(classes) != 1 or not _is_closed_set(next(iter(classes))):
+        raise TypeError(f"the @api door takes a Literal only of one closed set's members: {hint!r}")
+    return next(iter(classes)), members
+
+
 def _declared(hint: object) -> str:
     """The annotation as a caller reads it: an alias by its name."""
     if isinstance(hint, typing.TypeAliasType):
@@ -241,6 +262,8 @@ def _declared(hint: object) -> str:
         return ' | '.join(_declared(arm) for arm in typing.get_args(hint))
     if hint is type(None):
         return 'None'
+    if typing.get_origin(hint) is typing.Literal:
+        return wire_encoding.annotation_text(hint)
     if isinstance(hint, type) and typing.get_origin(hint) is None:
         return hint.__name__
     return repr(hint).replace('typing.', '').replace('collections.abc.', '')
@@ -277,7 +300,7 @@ def door_for(function: Callable, *, bound: bool) -> _Door:
         converted = check(value)
         if isinstance(converted, _NotOffered):
             closed_sets.refuse_unless_offered(
-                converted.cls, converted.value, f'{name}{converted.at}'
+                converted.cls, converted.value, f'{name}{converted.at}', within=converted.within
             )
         if converted is _REFUSED:
             raise ArgumentTypeRefusedError(

@@ -650,7 +650,7 @@ def test_a_body_record_left_without_a_field_its_record_defaults_takes_the_record
     answer = client.post(
         '/api/v1/scope/camera/set_auto_gain',
         json={
-            'mode': 'Continuous',
+            'mode': 'continuous',
             'settings': {'target_brightness': 0.5, 'min_gain_db': 0.0, 'max_gain_db': 10.0},
         },
     )
@@ -664,7 +664,7 @@ def test_a_body_record_left_without_a_field_its_record_defaults_takes_the_record
 def test_a_body_record_left_without_a_field_its_record_requires_is_refused(client, session):
     answer = client.post(
         '/api/v1/scope/camera/set_auto_gain',
-        json={'mode': 'Continuous', 'settings': {'min_gain_db': 0.0, 'max_gain_db': 10.0}},
+        json={'mode': 'continuous', 'settings': {'min_gain_db': 0.0, 'max_gain_db': 10.0}},
     )
 
     assert answer.status_code == 422, answer.text

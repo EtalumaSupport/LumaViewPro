@@ -51,7 +51,7 @@ EXPOSURE_STEADY_FRACTION = 0.005
 
 
 def _modes(camera):
-    return str(camera.read_auto_gain()), str(camera.read_auto_exposure())
+    return camera.read_auto_gain(), camera.read_auto_exposure()
 
 
 def _one_shot(camera):
@@ -66,7 +66,7 @@ def _one_shot(camera):
         if not seen or seen[-1][1:] != (gain, exposure):
             seen.append((t, gain, exposure))
         for name, mode in (('gain', gain), ('exposure', exposure)):
-            if mode == 'Off' and name not in off_at:
+            if mode is CameraAutoMode.OFF and name not in off_at:
                 off_at[name] = t
         if len(off_at) == 2:
             break
@@ -86,7 +86,7 @@ def _continuous_hold(camera):
     while time.monotonic() - t0 < CONTINUOUS_HOLD_S:
         readings.append((round(time.monotonic() - t0, 1), *_modes(camera)))
         time.sleep(1.0)
-    left = [r for r in readings if r[1:] != ('Continuous', 'Continuous')]
+    left = [r for r in readings if r[1:] != (CameraAutoMode.CONTINUOUS,) * 2]
     figure('continuous_hold', {'reads': len(readings), 'not_continuous': left})
     check('a continuous loop never turns itself off', left == [], str(left[:5]))
 
@@ -114,7 +114,10 @@ def _gain_write_under_the_loop(camera):
             'modes_after': modes,
         },
     )
-    check('the loop is still on after a gain write under it', modes == ('Continuous', 'Continuous'))
+    check(
+        'the loop is still on after a gain write under it',
+        modes == (CameraAutoMode.CONTINUOUS,) * 2,
+    )
 
 
 def _steady_after(series, window):
@@ -201,7 +204,7 @@ def _probe(session):
     finally:
         camera.set_auto_gain(CameraAutoMode.OFF)
         scope.illumination.leds_off()
-    check('both loops read Off at the end', _modes(camera) == ('Off', 'Off'))
+    check('both loops read Off at the end', _modes(camera) == (CameraAutoMode.OFF,) * 2)
 
 
 def main():

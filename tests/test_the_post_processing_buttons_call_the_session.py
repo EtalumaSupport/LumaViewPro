@@ -81,7 +81,7 @@ def test_zprojection_asks_for_the_selected_method(session):
     panel = SimpleNamespace(ids={'zprojection_method_spinner': SimpleNamespace(text='Max')})
     _body(post_processing.ZProjectionControls, 'run_zprojection')(panel, MagicMock(), '/data/z')
     session.post_processing.zproject.assert_called_once_with(
-        '/data/z', method='Max', on_progress=ANY
+        '/data/z', method='max', on_progress=ANY
     )
 
 
