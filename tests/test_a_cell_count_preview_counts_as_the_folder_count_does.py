@@ -24,7 +24,7 @@ from _lumascope.modules import image_utils
 from _lumascope.modules.cell_count_method import CellCountFilters, CellCountMethod, FilterBounds
 from _lumascope.modules.exceptions import ArgumentRefusedError, PostProcessingRefusedError
 from _lumascope.modules.channel_record import release_color
-from _lumascope.modules.post_processing import CellCountImage, read_cell_count_image
+from _lumascope.modules.post_processing import CellCountImage
 from _lumascope.modules.scope_session import ScopeSession
 from tests.settings_fixtures import complete_settings
 from tests.stock_channels import LED1
@@ -72,19 +72,23 @@ def test_the_preview_counts_an_image_as_the_folder_count_counts_its_file(session
     with open(folder / 'results.csv', encoding='utf-8', newline='') as f:
         (row,) = csv.DictReader(f)
 
-    image = read_cell_count_image(path)
-    preview = session.post_processing.preview_cell_count(
-        image, _METHOD, pixel_size_um=image_utils.read_pixel_size_um(path)
-    )
+    image = session.post_processing.read_cell_count_image(path)
+    preview = session.post_processing.preview_cell_count(image, _METHOD)
 
     counts = preview.counts
-    assert image.channel == LED1
+    assert (image.channel, image.pixel_size_um) == (LED1, 0.5)
     assert counts.num_cells == int(row['num_cells']) == 1
     assert counts.total_object_area_px2 == pytest.approx(float(row['total_object_area_px2']))
     assert counts.total_object_area_um2 == pytest.approx(float(row['total_object_area_um2']))
     assert counts.total_object_intensity == pytest.approx(float(row['total_object_intensity']))
     assert preview.image.shape == (*image.pixels.shape, 3)
     assert _colours(preview.image) == {_BLACK, _GREEN, _MAGENTA}, 'no outline was drawn'
+
+
+def test_an_image_that_states_no_scale_is_read_with_none(session, tmp_path):
+    path = _capture(tmp_path / 'unscaled.tiff', pixel_size_um=None)
+
+    assert session.post_processing.read_cell_count_image(path).pixel_size_um is None
 
 
 _BLACK, _GREY_255 = (0, 0, 0), (255, 255, 255)
@@ -97,9 +101,8 @@ def _colours(image: np.ndarray) -> set[tuple[int, ...]]:
 
 def test_an_image_of_a_channel_is_shown_in_its_colour_with_its_complement_outlined(session):
     preview = session.post_processing.preview_cell_count(
-        CellCountImage(_FIELD, 8, LED1),
+        CellCountImage(_FIELD, 8, LED1, None),
         CellCountMethod(),
-        pixel_size_um=None,
     )
 
     # The squares are the channel's green; their outlines magenta, never white.
@@ -109,9 +112,8 @@ def test_an_image_of_a_channel_is_shown_in_its_colour_with_its_complement_outlin
 
 def test_an_image_that_states_no_channel_is_grey_with_orange_outlines(session):
     preview = session.post_processing.preview_cell_count(
-        CellCountImage(_FIELD, 8, None),
+        CellCountImage(_FIELD, 8, None, None),
         CellCountMethod(),
-        pixel_size_um=None,
     )
 
     assert _colours(preview.image) == {_BLACK, _GREY_255, _ORANGE}
@@ -121,9 +123,8 @@ def test_a_pale_colour_is_outlined_in_its_complement_brightened_to_full(session)
     session.set_channel_settings(LED1, display_color='#ffffef')
 
     preview = session.post_processing.preview_cell_count(
-        CellCountImage(_FIELD, 8, LED1),
+        CellCountImage(_FIELD, 8, LED1, None),
         CellCountMethod(),
-        pixel_size_um=None,
     )
 
     # The complement of #ffffef is (0, 0, 16): drawn at full, blue.
@@ -135,9 +136,8 @@ def test_a_colour_image_is_shown_in_its_own_colours_outlined_against_its_mean(se
     red[..., 0] = _FIELD
 
     preview = session.post_processing.preview_cell_count(
-        CellCountImage(red, 8, None),
+        CellCountImage(red, 8, None, None),
         CellCountMethod(),
-        pixel_size_um=None,
     )
 
     # Red objects, outlined in red's complement, cyan.
@@ -152,15 +152,13 @@ def test_a_save_baked_in_its_channels_colour_counts_as_its_mono(session):
     yellow[..., 1] = _FIELD
     session.set_channel_settings(LED1, display_color='#ffff00')
     mono = session.post_processing.preview_cell_count(
-        CellCountImage(_FIELD, 8, LED1),
+        CellCountImage(_FIELD, 8, LED1, None),
         CellCountMethod(),
-        pixel_size_um=None,
     ).counts
 
     baked = session.post_processing.preview_cell_count(
-        CellCountImage(yellow, 8, LED1),
+        CellCountImage(yellow, 8, LED1, None),
         CellCountMethod(),
-        pixel_size_um=None,
     ).counts
 
     assert baked == mono
@@ -169,9 +167,8 @@ def test_a_save_baked_in_its_channels_colour_counts_as_its_mono(session):
 def test_a_channel_this_release_does_not_know_is_refused(session):
     with pytest.raises(ArgumentRefusedError) as refused:
         session.post_processing.preview_cell_count(
-            CellCountImage(_FIELD, 8, 'Ex999'),
+            CellCountImage(_FIELD, 8, 'Ex999', None),
             CellCountMethod(),
-            pixel_size_um=None,
         )
     assert refused.value.reason == 'channel_unknown'
 
@@ -179,9 +176,8 @@ def test_a_channel_this_release_does_not_know_is_refused(session):
 def test_the_methods_scale_overrides_the_images_own(session):
     method = CellCountMethod(pixels_per_um=1.0, filters=_METHOD.filters)
     counts = session.post_processing.preview_cell_count(
-        CellCountImage(_FIELD, 8, None),
+        CellCountImage(_FIELD, 8, None, 0.5),
         method,
-        pixel_size_um=0.5,
     ).counts
     # At 1 pixel per um both squares are over 100 um2.
     assert counts.num_cells == 2
@@ -190,16 +186,14 @@ def test_the_methods_scale_overrides_the_images_own(session):
 
 def test_an_image_with_no_scale_is_counted_in_pixels_and_refuses_a_size_filter(session):
     counts = session.post_processing.preview_cell_count(
-        CellCountImage(_FIELD, 8, None),
+        CellCountImage(_FIELD, 8, None, None),
         CellCountMethod(),
-        pixel_size_um=None,
     ).counts
     assert (counts.num_cells, counts.total_object_area_um2) == (2, None)
     with pytest.raises(PostProcessingRefusedError) as refused:
         session.post_processing.preview_cell_count(
-            CellCountImage(_FIELD, 8, None),
+            CellCountImage(_FIELD, 8, None, None),
             _METHOD,
-            pixel_size_um=None,
         )
     assert refused.value.reason == 'no_scale'
 
@@ -210,17 +204,15 @@ def test_a_depth_no_frame_has_is_refused_with_its_limits(session):
     for depth in (-1, 0, 17):
         with pytest.raises(ArgumentRefusedError) as raised:
             session.post_processing.preview_cell_count(
-                CellCountImage(twelve_bit, depth, None),
+                CellCountImage(twelve_bit, depth, None, None),
                 CellCountMethod(),
-                pixel_size_um=None,
             )
         refused[depth] = (raised.value.reason, raised.value.limits)
 
     assert refused == dict.fromkeys((-1, 0, 17), ('out_of_range', (1, 16)))
     counts = session.post_processing.preview_cell_count(
-        CellCountImage(twelve_bit, 12, None),
+        CellCountImage(twelve_bit, 12, None, None),
         CellCountMethod(),
-        pixel_size_um=None,
     ).counts
     assert counts.num_cells == 2
 
@@ -241,8 +233,7 @@ def test_the_panel_shows_the_sessions_preview(session, monkeypatch):
         lambda image, existing: textures.append(image) or 'texture',
     )
     panel = SimpleNamespace(
-        _preview_source=CellCountImage(_FIELD, 8, LED1),
-        _preview_pixel_size_um=0.5,
+        _preview_source=CellCountImage(_FIELD, 8, LED1, 0.5),
         _preview_image=None,
         _method=_METHOD,
     )
@@ -250,9 +241,8 @@ def test_the_panel_shows_the_sessions_preview(session, monkeypatch):
     panel_module.CellCountControls._regenerate_image_preview(panel)
 
     expected = session.post_processing.preview_cell_count(
-        CellCountImage(_FIELD, 8, LED1),
+        CellCountImage(_FIELD, 8, LED1, 0.5),
         _METHOD,
-        pixel_size_um=0.5,
     ).image
     assert np.array_equal(panel._preview_image, expected)
     assert len(textures) == 1 and np.array_equal(textures[0], expected)

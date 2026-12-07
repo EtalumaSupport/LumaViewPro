@@ -61,18 +61,11 @@ def main() -> int:
 
         import numpy as np
 
-        import _lumascope.modules.image_utils as image_utils
-
         post = session.post_processing
         source = sorted(folder.glob('*.tiff'))[0]
-        image, bits, _ = image_utils.load_pixels(source)
 
-        # 6a -- one image, through the session's member
-        preview = post.preview_cell_count(
-            CellCountImage(image, bits, None),
-            METHOD,
-            pixel_size_um=image_utils.read_pixel_size_um(source),
-        )
+        # 6a -- one image, through the session's members
+        preview = post.preview_cell_count(post.read_cell_count_image(source), METHOD)
         print('6a preview shape:', preview.image.shape)
         print('6a counts:', preview.counts)
 
@@ -81,9 +74,7 @@ def main() -> int:
         blobs = np.zeros((200, 200), dtype=np.uint16)
         for cy, cx in ((50, 50), (50, 150), (150, 50), (150, 150)):
             blobs[cy - 8 : cy + 8, cx - 8 : cx + 8] = 60000
-        blob_counts = post.preview_cell_count(
-            CellCountImage(blobs, 16, None), METHOD, pixel_size_um=None
-        ).counts
+        blob_counts = post.preview_cell_count(CellCountImage(blobs, 16, None, None), METHOD).counts
         print("6a' synthetic-blob counts:", blob_counts)
 
     # 6c -- is there a DEFAULT method below ui/?

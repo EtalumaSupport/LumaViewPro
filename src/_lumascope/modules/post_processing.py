@@ -86,7 +86,7 @@ def cell_count_scale(method: CellCountMethod, image_pixel_size_um: float | None)
     """The pixels per micron a count measures an image at, or None for pixels.
 
     The method's ``pixels_per_um`` when a person set one; else the image's
-    own scale (``image_utils.read_pixel_size_um``, microns per pixel); else
+    own scale (``CellCountImage.pixel_size_um``, microns per pixel); else
     None, and the image is counted in pixels.
     """
     override = method.pixels_per_um
@@ -159,11 +159,12 @@ def _refuse_size_filters_without_a_scale(method: CellCountMethod, name: str) -> 
             )
 
 
-@api_fields('pixels', 'significant_bits', 'channel')
+@api_fields('pixels', 'significant_bits', 'channel', 'pixel_size_um')
 @dataclasses.dataclass(frozen=True)
 class CellCountImage:
-    """An image to count, with what its pixels mean: one value, so the depth
-    and the channel cannot be dropped from the pixels or mismatched with them.
+    """An image to count, with what its pixels mean: one value, so the depth,
+    the channel and the scale cannot be dropped from the pixels or mismatched
+    with them.
 
     Attributes:
         pixels: The stored pixels, values verbatim (right-aligned, dtype kept).
@@ -172,15 +173,19 @@ class CellCountImage:
         channel: The channel the image was taken in, by this release's key,
             or None when it states none. An image of a channel is shown in its
             color and counted as its mono.
+        pixel_size_um: The image's own scale, in um per pixel, or None when
+            it states none. A count measures at it unless the method sets
+            its own ``pixels_per_um``.
     """
 
     pixels: np.ndarray
     significant_bits: int
     channel: str | None
+    pixel_size_um: float | None
 
 
 def read_cell_count_image(path: str | os.PathLike) -> CellCountImage:
-    """Read an image to count: its pixels, their payload depth and its channel.
+    """Read an image to count: its pixels, their payload depth, its channel and its scale.
 
     One read returns pixels AND their payload depth together, so a
     right-aligned 12-bit TIFF scales to 8-bit by its true depth and the two
@@ -193,6 +198,7 @@ def read_cell_count_image(path: str | os.PathLike) -> CellCountImage:
     The channel is the one the file states, as this release's key (an old
     name read as the channel it names today), or None when it states none
     or a name this release does not know, which no color can be given for.
+    The scale is the one the file states (``image_utils.stated_pixel_size_um``).
 
     Raises:
         PathRefusedError: ``'path_not_found'``, nothing is at ``path``;
@@ -203,9 +209,15 @@ def read_cell_count_image(path: str | os.PathLike) -> CellCountImage:
     path = path_utils.existing_file(path)
     try:
         pixels, significant_bits, _ = image_utils.load_pixels(path)
-        channel = _counted_as(image_utils.read_file_record(path), None)
+        record = image_utils.read_file_record(path)
+        channel = _counted_as(record, None)
         known = channel in channel_record.release_catalog()
-        return CellCountImage(pixels, significant_bits, channel if known else None)
+        return CellCountImage(
+            pixels,
+            significant_bits,
+            channel if known else None,
+            image_utils.stated_pixel_size_um(record),
+        )
     except ValueError as e:
         raise PostProcessingRefusedError(
             operation=CELL_COUNT_OPERATION,
@@ -606,9 +618,7 @@ class PostProcessing:
                 _, region_info = self._count(
                     dataclasses.replace(image, channel=counted_as),
                     method,
-                    pixels_per_um=cell_count_scale(
-                        method, image_utils.read_pixel_size_um(file_path)
-                    ),
+                    pixels_per_um=cell_count_scale(method, image.pixel_size_um),
                     name=filename,
                     color=None,
                     include_images=[],

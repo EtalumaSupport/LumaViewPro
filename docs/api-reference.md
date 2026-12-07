@@ -4177,6 +4177,7 @@ The post-processing builds, each run on the post-processing lane.
 | [`graph_options`](#PostProcessingAPI.graph_options) | The columns of the cell-count `results` file a graph can take, and the trendlines the axes given so far take. |
 | [`load_cell_count_method`](#PostProcessingAPI.load_cell_count_method) | The cell-count method saved in the file at `file_path`. |
 | [`preview_cell_count`](#PostProcessingAPI.preview_cell_count) | Count the cells in `image` by `method`, as `count_cells` counts each image of a folder, and answer the outlines and the counts. |
+| [`read_cell_count_image`](#PostProcessingAPI.read_cell_count_image) | The image saved at `file_path`, as `preview_cell_count` counts it. |
 | [`save_cell_count_method`](#PostProcessingAPI.save_cell_count_method) | Write `method` to `file_path` as a cell-count method file, which `load_cell_count_method` reads back. |
 
 <a id="PostProcessingAPI.build"></a>
@@ -4704,8 +4705,6 @@ def preview_cell_count(
     self,
     image: CellCountImage,
     method: CellCountMethod,
-    *,
-    pixel_size_um: float | None,
 ) -> CellCountPreview
 ```
 
@@ -4717,9 +4716,9 @@ each image of a folder, and answer the outlines and the counts.
 Counted on the caller's thread, not the post-processing lane, so a
 form previewing a method while a build or a run goes on is not held
 behind it. The image is measured at the scale `count_cells` would
-measure its file at: the method's `pixels_per_um`, else
-`pixel_size_um`, else in pixels. An image of a channel is counted as
-that channel's mono, as `count_cells` counts its file.
+measure its file at: the method's `pixels_per_um`, else the image's
+own `pixel_size_um`, else in pixels. An image of a channel is
+counted as that channel's mono, as `count_cells` counts its file.
 
 The outlined image is red-green-blue: a mono image in its channel's
 color (`ScopeSession.channel_colors`), gray with no channel, and a
@@ -4728,14 +4727,13 @@ the image's color, brightened to full, and orange on gray.
 
 **Args**
 
-- `image`: The pixels the caller holds, with their depth and channel, so a form that adjusts the method reads no file.
+- `image`: The pixels the caller holds, with their depth, channel and scale (`read_cell_count_image`), so a form that adjusts the method reads no file.
 - `method`: The cell-count method to count by.
-- `pixel_size_um`: The scale the image states, in um per pixel, or None when it states none.
 
 **Raises**
 
 - `PostProcessingRefusedError`: `'no_scale'`, the image is counted in pixels and `method` bounds an area or a perimeter, which are in um.
-- `ArgumentRefusedError`: `'out_of_range'`, the image's `significant_bits` is outside 1 to 16, the depths a frame's 16-bit container holds, or `pixel_size_um` is not above 0; `'not_a_number'`, `pixel_size_um` is NaN or an infinity; `'channel_unknown'`, its `channel` is not one of this release's channels.
+- `ArgumentRefusedError`: `'out_of_range'`, the image's `significant_bits` is outside 1 to 16, the depths a frame's 16-bit container holds, or its `pixel_size_um` is not above 0; `'not_a_number'`, its `pixel_size_um` is NaN or an infinity; `'channel_unknown'`, its `channel` is not one of this release's channels.
 - `FrameDepthError`: `'frame_depth_exceeded'`, the image holds a value above the significant bits it states, so it cannot be scaled; a fault in what wrote it.
 
 **Outcomes**
@@ -4743,6 +4741,37 @@ the image's color, brightened to full, and orange on gray.
 - [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`no_scale`](#reason-no_scale)
 - [`ArgumentRefusedError`](#ArgumentRefusedError): [`out_of_range`](#reason-out_of_range), [`not_a_number`](#reason-not_a_number), [`channel_unknown`](#reason-channel_unknown)
 - [`FrameDepthError`](#FrameDepthError): [`frame_depth_exceeded`](#reason-frame_depth_exceeded)
+
+<a id="PostProcessingAPI.read_cell_count_image"></a>
+### `PostProcessingAPI.read_cell_count_image`
+
+```python
+def read_cell_count_image(self, file_path: FilePath) -> CellCountImage
+```
+
+Marks: in-process; reads (changes nothing).
+
+The image saved at `file_path`, as `preview_cell_count` counts it.
+
+One read answers the pixels with their payload depth, the channel
+and the scale the file states, as `count_cells` reads each image
+of a folder, so a form previewing a method counts what the folder
+count would. Read on the caller's thread, not the post-processing
+lane.
+
+**Args**
+
+- `file_path`: The image file to read.
+
+**Raises**
+
+- `PathRefusedError`: `'path_not_found'`, nothing is at `file_path`; `'not_a_file'`, a folder is.
+- `PostProcessingRefusedError`: `'image_unreadable'`, the file is not an image, or the system will not read it; the message names it.
+
+**Outcomes**
+
+- [`PathRefusedError`](#PathRefusedError): [`path_not_found`](#reason-path_not_found), [`not_a_file`](#reason-not_a_file)
+- [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`image_unreadable`](#reason-image_unreadable)
 
 <a id="PostProcessingAPI.save_cell_count_method"></a>
 ### `PostProcessingAPI.save_cell_count_method`
@@ -9670,14 +9699,17 @@ Which regions a count keeps, each bound checked as the filters are built.
 ## `lumascope.CellCountImage`
 
 In-process only: `pixels` has no wire form.  
+Returned by: [`PostProcessingAPI.read_cell_count_image`](#PostProcessingAPI.read_cell_count_image).  
 Taken by: [`PostProcessingAPI.preview_cell_count`](#PostProcessingAPI.preview_cell_count).
 
-An image to count, with what its pixels mean: one value, so the depth
-and the channel cannot be dropped from the pixels or mismatched with them.
+An image to count, with what its pixels mean: one value, so the depth,
+the channel and the scale cannot be dropped from the pixels or mismatched
+with them.
 
 **Fields**
 
 - <a id="CellCountImage.channel"></a>`channel`: `str | None` -- The channel the image was taken in, by this release's key, or None when it states none. An image of a channel is shown in its color and counted as its mono.
+- <a id="CellCountImage.pixel_size_um"></a>`pixel_size_um`: `float | None` -- The image's own scale, in um per pixel, or None when it states none. A count measures at it unless the method sets its own `pixels_per_um`.
 - <a id="CellCountImage.pixels"></a>`pixels`: `ndarray` -- The stored pixels, values verbatim (right-aligned, dtype kept).
 - <a id="CellCountImage.significant_bits"></a>`significant_bits`: `int` -- Their payload depth, by which a 16-bit image is scaled to the 8 bits the count reads.
 
