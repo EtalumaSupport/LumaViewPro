@@ -592,15 +592,6 @@ class MicroscopeSettings(BoxLayout, SettingControls):
                 )
                 protocol_stage_holder._lvp_height_bound = True
 
-        # UI-1 follow-up (2026-05-03): cheap "reset on switch" -- explicit
-        # resort of both accordions after any scope-config change so
-        # successive LS850 <-> LS820 <-> LS620 transitions can't leave the
-        # children list in a non-canonical state. Eric 2026-05-03:
-        # "maybe it could do a fully reset when you switch" -- this is
-        # that approach.
-        ctx.motion_settings._resort_accordion()
-        image_settings._resort_accordion()
-
     def _typed_frame_dimensions(self) -> dict:
         """The text currently TYPED into the frame fields, unparsed.
 

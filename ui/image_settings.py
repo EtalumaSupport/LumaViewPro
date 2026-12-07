@@ -168,10 +168,10 @@ class ImageSettings(BoxLayout):
             self.channel_control_lookup(channel=channel).focus_support = visible
 
     def _resort_accordion(self):
-        """Put the channel accordion back in catalog order after a model switch.
+        """Show the unit's channel drawers, in catalog order, and no others.
 
-        Live scope-model transitions (LS620 -> LS850, etc.) change which
-        drawers are shown; each change puts them back in order. Display order
+        Runs from ``show_drawers``, once at startup; a model chosen later is
+        saved for the next start and changes no drawer here. Display order
         IS the catalog order (a channel's id is its position there), so no
         second order is authored here.
         """
