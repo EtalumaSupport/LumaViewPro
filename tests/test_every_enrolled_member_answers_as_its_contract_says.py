@@ -906,7 +906,7 @@ def _bad_rows() -> list[Bad]:
         (
             'video',
             lambda: {'video': Video()},
-            {'video': {'frame_rate_fps': None, 'timestamp_overlay': False}},
+            {'video': {'frame_rate_fps': None, 'timestamp_overlay': True}},
         ),
     ):
         for case, given, reason in (
