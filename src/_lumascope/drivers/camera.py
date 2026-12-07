@@ -678,7 +678,7 @@ def link_info(
     transport: str | None = None,
     link_speed: tuple[float, str] | None = None,
     packet_size_bytes: int | None = None,
-    inter_packet_delay: int | None = None,
+    inter_packet_delay_ticks: int | None = None,
 ) -> dict:
     """The one shape of a camera's link report; None where the camera does
     not report a field. ``transport`` is mapped to 'USB3' / 'GigE' / 'USB2'
@@ -696,7 +696,7 @@ def link_info(
         'link_speed': speed,
         'link_speed_unit': unit,
         'packet_size_bytes': packet_size_bytes,
-        'inter_packet_delay': inter_packet_delay,
+        'inter_packet_delay_ticks': inter_packet_delay_ticks,
     }
 
 
@@ -1997,7 +1997,7 @@ class Camera(ABC):
 
     def get_link_info(self) -> dict | None:
         """Read the camera's link, live: ``{transport, link_speed,
-        link_speed_unit, packet_size_bytes, inter_packet_delay}``
+        link_speed_unit, packet_size_bytes, inter_packet_delay_ticks}``
         (``link_info``), None where
         the camera does not report a field. The default describes a camera
         that reports none.

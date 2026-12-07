@@ -85,7 +85,7 @@ FAMILIES = [
     ),
     ('camera', 'set_auto_exposure', {'mode': CameraAutoMode.CONTINUOUS}, 'camera'),
     ('camera', 'set_frame_size', {'width': 640, 'height': 480}, 'camera'),
-    ('camera', 'set_binning', {'size': 1}, 'camera'),
+    ('camera', 'set_binning', {'binning': 1}, 'camera'),
     ('camera', 'set_image_mode', {'mode': '8bit'}, 'camera'),
     ('camera', 'set_high_conversion_gain', {'enabled': True}, 'camera'),
     ('camera', 'set_line_noise_reduction', {'enabled': True}, 'camera'),

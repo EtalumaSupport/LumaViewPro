@@ -47,7 +47,7 @@ _WRITES = {
         _RecordWith(acquire='video', gain_db=5.0, focus_z_um=None),
     ),
     'scope/camera/image_mode': ({'mode': '12bit_scientific'}, None, '12bit_scientific'),
-    'scope/camera/binning': ({'size': 2}, None, 2),
+    'scope/camera/binning': ({'binning': 2}, None, 2),
     'scope/camera/frame_size': ({'width': 600, 'height': 400}, None, {'width': 600, 'height': 400}),
     'scope/camera/gain_db': ({'gain_db': 5.0}, None, 5.0),
     'scope/camera/exposure_ms': ({'exposure_ms': 20.0}, None, 20.0),
@@ -146,7 +146,7 @@ def test_a_setter_has_no_route_of_its_own(client):
     assert '/api/v1/scope/camera/set_binning' in setters
     served = {path: client.post(path, json={}).status_code for path in sorted(setters)}
     assert served == dict.fromkeys(sorted(setters), 404)
-    assert client.post('/api/v1/scope/camera/binning', json={'size': 1}).status_code == 405
+    assert client.post('/api/v1/scope/camera/binning', json={'binning': 1}).status_code == 405
 
 
 def test_a_put_that_outlives_its_wait_is_a_job_whose_result_is_the_read(

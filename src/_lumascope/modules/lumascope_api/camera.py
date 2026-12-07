@@ -2834,8 +2834,8 @@ class CameraAPI:
 
     @api(sets='binning', admitted_by=(Admission.LANE_CALL, Admission.GUARDED_WRITE))
     @_guarded_write
-    def set_binning(self, size: int) -> FrameSize:
-        """Bin the camera by ``size``, keep the framed region, and save both.
+    def set_binning(self, binning: int) -> FrameSize:
+        """Bin the camera by ``binning``, keep the framed region, and save both.
 
         The one writer of the binning for every host. The framed region is
         saved unbinned (``frame.native_width`` / ``frame.native_height``), so
@@ -2847,7 +2847,7 @@ class CameraAPI:
         out against a binning the camera has not reached.
 
         Args:
-            size: The binning factor, one the camera offers
+            binning: The binning factor, one the camera offers
                 (``ScopeCapabilities.camera_binning_sizes``).
 
         Returns:
@@ -2860,7 +2860,7 @@ class CameraAPI:
                 started with). ``'not_connected'``, naming the camera, with none
                 connected or one removed during the write. Nothing is saved.
             CameraSettingUnsupportedError: ``'binning_unsupported'``, this
-                camera does not offer ``size``. Nothing reaches the camera.
+                camera does not offer ``binning``. Nothing reaches the camera.
             CameraSettingRejected: The camera did not take the binning
                 (nothing is saved) or the frame after it (the binning is
                 saved, with the frame the camera reports holding at it, and no
@@ -2871,12 +2871,12 @@ class CameraAPI:
                 ``'camera_read_failed'``, a read the write needs failed, so
                 that write was not sent.
         """
-        self._refuse_unusable_binning(size, 'set_binning')
+        self._refuse_unusable_binning(binning, 'set_binning')
         # One lane task restarts the grab twice: the binning, then the frame.
         return self._dispatch_camera(
             self._bin_and_save_impl,
             'set_binning',
-            args=(size,),
+            args=(binning,),
             timeout_s=2 * self._CAMERA_GEOMETRY_TIMEOUT_S,
             falsifies_recording=True,
         )
@@ -3000,8 +3000,8 @@ class CameraAPI:
         return factor, held
 
     @api(reads=True)
-    def frame_at_binning(self, size: int) -> FrameSize:
-        """The frame ``set_binning(size)`` will ask the camera for; nothing is applied.
+    def frame_at_binning(self, binning: int) -> FrameSize:
+        """The frame ``set_binning(binning)`` will ask the camera for; nothing is applied.
 
         The same arithmetic the apply uses, answered from the saved region
         and the camera's limits, so a display can show the new frame beside
@@ -3010,20 +3010,20 @@ class CameraAPI:
         saved frame after the apply is the truth.
 
         Args:
-            size: The binning factor, one the camera offers.
+            binning: The binning factor, one the camera offers.
 
         Returns:
-            FrameSize: The displayed frame, in pixels, at ``size``.
+            FrameSize: The displayed frame, in pixels, at ``binning``.
 
         Raises:
             HardwareCommandRefusedError: ``'not_connected'``, naming the
                 camera, with none connected.
             CameraSettingUnsupportedError: ``'binning_unsupported'``, this
-                camera does not offer ``size``, as ``set_binning`` refuses
+                camera does not offer ``binning``, as ``set_binning`` refuses
                 it.
         """
-        self._refuse_unusable_binning(size, 'frame_at_binning')
-        frame = self._target_frame(self._native_frame(), size)
+        self._refuse_unusable_binning(binning, 'frame_at_binning')
+        frame = self._target_frame(self._native_frame(), binning)
         return FrameSize(width=frame['width'], height=frame['height'])
 
     def _refuse_unusable_binning(self, size: int, member: str) -> None:
