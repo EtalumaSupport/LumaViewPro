@@ -31,9 +31,18 @@ absent. The FX2 driver package is carried by every build, from the repo.
 - Python 3.12 or 3.13: the installer is built on 3.13; 3.14 is not yet a build Python
 - Git, available in PATH
 - Quarto 1.11.9, available in PATH, which renders the user manual into the
-  installer. Install it as `docs/manual/README.md` says ("Install Quarto
-  1.11.9"); the build refuses any other version and stops when Quarto is
-  missing.
+  installer; the build refuses any other version and stops when Quarto is
+  missing. On the build box:
+  1. From the [v1.11.9 release](https://github.com/quarto-dev/quarto-cli/releases/tag/v1.11.9),
+     download `quarto-1.11.9-win.msi` and `quarto-1.11.9-checksums.txt`.
+  2. Check the download: `certutil -hashfile quarto-1.11.9-win.msi SHA256`
+     must print the hash on the MSI's line of the checksums file.
+  3. Run the MSI; it puts `quarto` on PATH.
+  4. In a new PowerShell window (an open one does not see the new PATH),
+     `quarto --version` prints `1.11.9`.
+
+  Typst, which writes the PDF, comes with Quarto. Other platforms:
+  `docs/manual/README.md`, "Install Quarto 1.11.9".
 - .NET SDK, required by WiX
 - WiX Toolset v6 — pinned. **Do not use WiX v7.** This build's `Bundle.wxs`
   is authored for the v4–v6 `WixToolset.Bal.wixext` API; v7 restructured
@@ -439,6 +448,11 @@ rmdir _getscript -Recurse -Force
 ```
 
 Use the branch that contains the desired build script.
+
+A branch can also need a tool the build box does not have yet; the build
+stops naming it. From `4.0.0-beta50` on, the build needs Quarto 1.11.9
+(One-Time Setup, Install Tools), so a box set up for an earlier beta
+installs it once.
 
 ## Troubleshooting
 
