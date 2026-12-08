@@ -1721,31 +1721,31 @@ class DiskCheckInterval:
 def get_extra_disks_info(exclude_path: str = '/') -> str | None:
     """The free space of every disk but the one holding ``exclude_path``.
 
-    A partition whose usage cannot be read is left out.
+    The disk holding it is every mount on its device (``st_dev``), never a
+    mountpoint its path starts with: on macOS the home folder lives on
+    ``/System/Volumes/Data`` while its path starts only with ``/``, and on
+    Linux ``/`` is a prefix of every path. A volume the system hides from
+    the user (macOS's ``dontbrowse``: VM, Preboot and the other system
+    volumes) is no disk a person saves to. A partition whose usage cannot
+    be read is left out.
 
     Returns:
         A string like "D: 250.5 GB free (15.2% used) | E: 100.3 GB free
         (8.5% used)"; None when no other disk is mounted.
 
     Raises:
-        OSError: the partitions could not be listed.
+        OSError: the partitions could not be listed, or ``exclude_path``
+            cannot be read.
     """
-    disk_partitions = psutil.disk_partitions(all=False)
-
-    # Find which partition contains the exclude_path
-    excluded_device = None
-    for partition in disk_partitions:
-        if exclude_path.startswith(partition.mountpoint):
-            excluded_device = partition.device
-            break
+    excluded_device = os.stat(exclude_path).st_dev
 
     disk_info_list = []
-    for partition in disk_partitions:
-        # Skip the excluded device/path
-        if excluded_device and partition.device == excluded_device:
+    for partition in psutil.disk_partitions(all=False):
+        if 'dontbrowse' in partition.opts.split(','):
             continue
-
         try:
+            if os.stat(partition.mountpoint).st_dev == excluded_device:
+                continue
             usage = psutil.disk_usage(partition.mountpoint)
         except OSError:
             continue

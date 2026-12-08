@@ -484,3 +484,42 @@ def test_a_refused_defender_io_read_is_its_fields_refusal(monkeypatch):
     assert (reading.private_mb, reading.rss_mb) == (210.0, 150.0)
     assert isinstance(reading.io_read_total_mb, psutil.AccessDenied)
     assert isinstance(reading.io_read_mbps, psutil.AccessDenied)
+
+
+def test_the_extra_disks_are_those_off_the_save_folders_device(monkeypatch):
+    # a stand-in by design: a macOS host's mounts, which no test host has.
+    # The save folder's path starts only with '/', yet it lives on the Data
+    # volume; the system volumes are hidden from the user.
+    mounts = {
+        '/': (1, 'ro,local,rootfs'),
+        '/System/Volumes/Data': (1, 'rw,local,dontbrowse'),
+        '/System/Volumes/VM': (2, 'rw,noexec,local,dontbrowse'),
+        '/Volumes/USB': (3, 'rw,local'),
+    }
+    device_of = {**{mount: dev for mount, (dev, _opts) in mounts.items()}, '/Users/someone/LVP': 1}
+    monkeypatch.setattr(
+        common_utils.psutil,
+        'disk_partitions',
+        lambda **_listing: [
+            types.SimpleNamespace(device=f'disk{dev}:{mount}', mountpoint=mount, opts=opts)
+            for mount, (dev, opts) in mounts.items()
+        ],
+    )
+    monkeypatch.setattr(
+        common_utils.psutil,
+        'disk_usage',
+        lambda path: types.SimpleNamespace(free=100 * 1024**3, percent=25.0),
+    )
+    real_stat = common_utils.os.stat
+
+    def stat(path, *args, **kwargs):
+        # The host's own files stay real: pytest reads them as it reports.
+        if path in device_of:
+            return types.SimpleNamespace(st_dev=device_of[path])
+        return real_stat(path, *args, **kwargs)
+
+    monkeypatch.setattr(common_utils.os, 'stat', stat)
+
+    listed = common_utils.get_extra_disks_info(exclude_path='/Users/someone/LVP')
+
+    assert listed == 'disk3:/Volumes/USB: 100.0 GB free (25.0% used)'
