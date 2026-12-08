@@ -165,12 +165,9 @@ def get_next_save_path(path: pathlib.Path | str) -> pathlib.Path:
         as ``generate_image_save_path`` promises its callers after a
         collision as well as before one.
     """
-    # Handle both .tiff and .ome.tiff by detecting multiple extensions
-    # if present -- pathlib doesn't handle multi-extension stems
-    # natively.
     path2 = pathlib.Path(path)
-    extension = ''.join(path2.suffixes)
-    stem = path2.name[: len(path2.name) - len(extension)]
+    stem = image_utils.name_without_format(path2)
+    extension = path2.name[len(stem) :]
     seq_separator_idx = stem.rfind('_')
     stem_base = stem[:seq_separator_idx]
     seq_num_str = stem[seq_separator_idx + 1 :]

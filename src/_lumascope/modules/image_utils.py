@@ -1491,6 +1491,18 @@ def is_ome_tiff(path: pathlib.Path | str) -> bool:
     )
 
 
+def name_without_format(path: pathlib.Path | str) -> str:
+    """*path*'s name without its format's suffix: ``.ome.tiff`` taken off whole, else the last suffix.
+
+    Never every suffix: a dot inside the name (an objective's ``2.5x``) is
+    the name's, so ``B2_2.5x_BF_000001.tiff`` is ``B2_2.5x_BF_000001``.
+    """
+    path = pathlib.Path(path)
+    if is_ome_tiff(path):
+        return path.name[: -len(''.join(path.suffixes[-2:]))]
+    return path.stem
+
+
 def derived_file_suffix(output_format: image_mode.OutputFormat) -> str:
     """The suffix a derived file of *output_format* is named with: ``.ome.tiff`` or ``.tiff``."""
     return '.ome.tiff' if output_format == image_mode.OutputFormat.OME_TIFF else '.tiff'

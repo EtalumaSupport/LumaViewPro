@@ -41,21 +41,13 @@ QUANTITATIVE_USE_WARNING = (
 MAX_IMAGE_PIXELS = 100_000_000
 
 
-def _name_base(path: pathlib.Path) -> str:
-    """*path*'s name without its format's suffix: ``.ome.tiff`` taken off
-    whole, else only the last suffix."""
-    if image_utils.is_ome_tiff(path):
-        return path.name[: -len(''.join(path.suffixes[-2:]))]
-    return path.stem
-
-
 def recipe_of(image_path: pathlib.Path) -> pathlib.Path:
     """Where the recipe of *image_path* is, were it an enhance's copy.
 
     An enhance names its copy and the copy's recipe from one stem, so the
     recipe beside an image is what makes it a copy.
     """
-    return image_path.with_name(f'{_name_base(image_path)}.recipe.json')
+    return image_path.with_name(f'{image_utils.name_without_format(image_path)}.recipe.json')
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -674,7 +666,7 @@ class QuickEnhancer:
                 ``path_utils.MAX_COLLISION_SUFFIX`` numbered variants are all
                 taken.
         """
-        base = _name_base(source_path)
+        base = image_utils.name_without_format(source_path)
         if image_utils.is_ome_tiff(source_path):
             output_format = image_mode.OutputFormat.OME_TIFF
         else:

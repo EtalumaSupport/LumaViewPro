@@ -597,7 +597,7 @@ class ManualCaptureController:
                 overlay = capture_overlays.add_crosshairs(overlay)
             # Named after the unmarked file it copies, so the pair sorts
             # together and cannot be mismatched.
-            raw_stem = raw_path.name[: len(raw_path.name) - len(''.join(raw_path.suffixes))]
+            raw_stem = image_utils.name_without_format(raw_path)
             # The 8-bit rendering's depth, whatever the frame's.
             overlay_bits = 8
             overlay_path = save_image(
