@@ -40,6 +40,7 @@ from _lumascope.modules.zstack_config import ZStackReference
 from qt.commit_box import CommitBox
 from qt.panels.held_frames import hold_brief
 from qt.panels.rows import heading, narrow
+from qt.style import kivy_padded
 
 if TYPE_CHECKING:
     from lumascope import SettingsChanged
@@ -65,7 +66,7 @@ class ZStack(QWidget):
         self._pending = False
         self._closed = False
 
-        column = QVBoxLayout(self)
+        column = kivy_padded(QVBoxLayout(self))
         column.addWidget(heading('Acquire Z Stack', 'Acquire and save Z-stack images'))
         # Kivy's two rows: three headings over the two boxes and the count.
         grid = QGridLayout()

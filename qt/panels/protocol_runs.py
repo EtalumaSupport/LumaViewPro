@@ -36,6 +36,7 @@ from _lumascope.modules.run_events import RunEvents
 from _lumascope.modules.timedelta_formatter import strfdelta
 from qt.panels.held_frames import hold_brief
 from qt.panels.rows import narrow
+from qt.style import kivy_padded
 
 if TYPE_CHECKING:
     from _lumascope.modules.operation import Operation
@@ -150,7 +151,7 @@ class ProtocolRuns(QWidget):
         self._tick = None
         self._closed = False
 
-        column = QVBoxLayout(self)
+        column = kivy_padded(QVBoxLayout(self))
         self._buttons: dict[str, QPushButton] = {}
         for look in _BUTTONS:
             if look.trigger == 'scan':

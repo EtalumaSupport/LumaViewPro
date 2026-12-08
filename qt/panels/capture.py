@@ -47,6 +47,7 @@ from _lumascope.modules.ui_queue import schedule_ui_latest
 from qt.icon_button import ICON_SIZE, icon_button
 from qt.panels import Panel, PanelContext, Place
 from qt.panels.held_frames import hold, hold_brief
+from qt.style import kivy_padded
 
 if TYPE_CHECKING:
     from _lumascope.modules.operation import Operation
@@ -54,8 +55,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger('LVP.qt.panels.capture')
 
-# Kivy's row: 40 dp buttons, 5 dp apart and padded 5 dp (the window's style,
-# ``qt.style``), a 30 dp gap before STOP.
+# Kivy's row: 40 dp buttons, 5 dp apart and padded 5 dp, a 30 dp gap before STOP.
 STOP_GAP = 30
 
 # How often the panel redraws from the API: Record as a recording ends, and
@@ -115,7 +115,7 @@ class CapturePanel(Panel):
         self._stop.setToolTip('Stop the stage and whatever is driving it')
         self._stop.clicked.connect(self._stop_pressed)
 
-        row = QHBoxLayout(self)
+        row = kivy_padded(QHBoxLayout(self))
         # Packed at its own width, as Kivy's minimum_width row, whatever width it is given.
         row.addStretch(1)
         for widget in (
