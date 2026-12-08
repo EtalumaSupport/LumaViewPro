@@ -40,7 +40,7 @@ def _hyperstack_runner(tmp_path, run_mode=SequencedCaptureRunMode.FULL_PROTOCOL,
     runner = bare_capture_runner(**overrides)
     runner._run_mode = run_mode
     runner._image_capture_config = ImageCaptureConfig.from_image_mode(
-        '8bit', output_format_sequenced=OutputFormat.HYPERSTACK
+        '8bit', output_format_run=OutputFormat.HYPERSTACK
     )
     # A run of stills, its recordings (it has none) saved as one MP4.
     runner._protocol = _steps('image')
@@ -193,7 +193,7 @@ class TestRunnerHyperstackTrigger:
         def check(sequenced, recording_format, acquired, families):
             runner = _hyperstack_runner(tmp_path)
             runner._image_capture_config = ImageCaptureConfig.from_image_mode(
-                '8bit', output_format_sequenced=sequenced
+                '8bit', output_format_run=sequenced
             )
             runner._protocol = _steps(*acquired)
             runner._recording_format = recording_format
@@ -339,4 +339,4 @@ def test_a_composite_run_never_carries_the_hyperstack_format():
     config = config_helpers.get_composite_image_capture_config_from_settings(
         _settings(acquiring=('BF', LED0), sequenced_format=OutputFormat.HYPERSTACK)
     )
-    assert config.output_format_sequenced != OutputFormat.HYPERSTACK
+    assert config.output_format_run != OutputFormat.HYPERSTACK

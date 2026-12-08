@@ -31,7 +31,7 @@ _HOLD_WAIT_S = 10.0
 def session(tmp_path):
     settings = complete_settings(live_folder=str(tmp_path))
     settings['BF']['acquire'] = 'image'
-    settings['BF']['focus'] = 5000.0
+    settings['BF']['focus_z_um'] = 5000.0
     s = ScopeSession.create(settings, simulate=True)
     try:
         home_sim_scope(s.scope)
@@ -65,7 +65,7 @@ def test_every_member_that_keeps_the_live_position_refuses_while_z_moves(session
     runner = session.protocol_runner
     before = {
         'bookmark': session.bookmark,
-        'focus': session.channel_settings('BF').focus_z_um,
+        'focus_z_um': session.channel_settings('BF').focus_z_um,
         'steps': protocol.steps().to_dict('records'),
     }
     keepers = {
@@ -101,7 +101,7 @@ def test_every_member_that_keeps_the_live_position_refuses_while_z_moves(session
 
     assert offenders == {}
     assert session.bookmark == before['bookmark']
-    assert session.channel_settings('BF').focus_z_um == before['focus']
+    assert session.channel_settings('BF').focus_z_um == before['focus_z_um']
     assert protocol.steps().to_dict('records') == before['steps']
     assert not runner.session._sequenced_capture_runner.run_in_progress()
 

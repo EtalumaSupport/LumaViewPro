@@ -35,8 +35,8 @@ MOVE=$(call --json '{"well": "B2"}' $API/scope/motion/start_move_to_well | jq -r
 call -H 'Prefer: wait=60' $API/jobs/$MOVE | jq -c "$COMPLETED"   # 200
 
 # The stack's extent and step, and where the stage sits in it.
-call -X PUT --json '{"path": "zstack.range", "value": 20.0}' $API/setting            # 200
-call -X PUT --json '{"path": "zstack.step_size", "value": 5.0}' $API/setting         # 200
+call -X PUT --json '{"path": "zstack.range_um", "value": 20.0}' $API/setting         # 200
+call -X PUT --json '{"path": "zstack.step_size_um", "value": 5.0}' $API/setting      # 200
 call -X PUT --json '{"path": "zstack.position", "value": "center"}' $API/setting     # 200
 call -X PUT --json '{"channel": "BF", "illumination_ma": 5}' $API/channel_settings   # 200
 

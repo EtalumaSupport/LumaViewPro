@@ -26,7 +26,7 @@ from tests.stock_channels import LED1
 
 
 def _stim(session, layer):
-    return session.settings[layer]['stim_config']['enabled']
+    return session.settings[layer]['stim_enabled']
 
 
 class TestTheSessionSetsTheMode:

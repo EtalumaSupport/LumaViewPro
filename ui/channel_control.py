@@ -14,14 +14,10 @@ import _lumascope.modules.channel_record as channel_record
 import _lumascope.modules.image_mode as image_mode
 from _lumascope.modules import gui_logger
 from _lumascope.modules.acquire_mode import AcquireMode
-from _lumascope.modules.protocol import CHANNEL_SETTING_KEYS
 from _lumascope.modules.gui_request import run_reported, submit_reported
 from ui.ui_helpers import show_on_slider, slider_value, typed_number
 
 logger = logging.getLogger('LVP.ui.channel_control')
-
-# The channel-settings field each stored key is written as.
-_FIELD_OF_KEY = {key: field for field, key in CHANNEL_SETTING_KEYS}
 
 # Every channel's slider spans, brightfield's included, are the session's
 # answer (ScopeSession.channel_sliders), set in image_settings.
@@ -118,7 +114,7 @@ class ChannelControl(BoxLayout):
         scope_display = getattr(_app_ctx.ctx, 'scope_display', None)
         if scope_display is None:
             return
-        sum_count = _app_ctx.ctx.settings[self.channel]['sum']
+        sum_count = _app_ctx.ctx.settings[self.channel]['frames_summed']
         self.sum_depth_hint_active = image_mode.depth_truncation_warning_active(
             sum_count, scope_display.image_mode
         )
@@ -128,9 +124,8 @@ class ChannelControl(BoxLayout):
         self,
         text_id: str,
         slider_id: str,
-        settings_key: str,
+        field: str,
         cast=float,
-        settings_path: str | None = None,
         lane=None,
     ) -> bool:
         """Hand a typed channel value to the settings writer; True when the store changed.
@@ -146,10 +141,9 @@ class ChannelControl(BoxLayout):
         Args:
             text_id: Kivy widget id for the text input (e.g., 'gain_text')
             slider_id: Kivy widget id for the slider (e.g., 'gain_slider')
-            settings_key: Key in settings[self.channel] (e.g., 'gain_db')
+            field: The ChannelSettings field, which is its key in
+                settings[self.channel] (e.g., 'gain_db')
             cast: Type to cast the text value (float or int)
-            settings_path: Dot-separated sub-path for nested settings
-                          (e.g., 'video_config.duration' or 'stim_config.frequency')
             lane: For a setting the Session puts on the hardware (gain and
                 exposure on the camera lane, illumination on the IO lane),
                 that lane: the write runs there and the box shows the store
@@ -174,13 +168,8 @@ class ChannelControl(BoxLayout):
         # carry what the user actually typed rather than what we made of it.
         typed_text = self.ids[text_id].text
 
-        field = _FIELD_OF_KEY[settings_path or settings_key]
-
         def stored_value():
-            val = settings[self.channel]
-            for p in (settings_path or settings_key).split('.'):
-                val = val[p]
-            return val
+            return settings[self.channel][field]
 
         def show_stored():
             # The display half, read back from the store: what the writer
@@ -312,7 +301,7 @@ class ChannelControl(BoxLayout):
             self._show_value_on_widgets(slider_id, text_id, stored)
 
         submit_reported(
-            lambda: session.set_channel_settings(self.channel, **{_FIELD_OF_KEY[key]: value}),
+            lambda: session.set_channel_settings(self.channel, **{key: value}),
             show_stored,
             f'{name}_{self.channel}',
             lane=lane,
@@ -358,7 +347,7 @@ class ChannelControl(BoxLayout):
 
     def sum_text(self):
         logger.info('[LVP Main  ] ChannelControl.sum_text()')
-        if self._validate_and_apply_text_input('sum_text', 'sum_slider', 'sum', cast=int):
+        if self._validate_and_apply_text_input('sum_text', 'sum_slider', 'frames_summed', cast=int):
             self._refresh_sum_depth_hint()
 
     def video_duration_slider(self):
@@ -372,8 +361,7 @@ class ChannelControl(BoxLayout):
         self._validate_and_apply_text_input(
             'video_duration_text',
             'video_duration_slider',
-            'duration',
-            settings_path='video_config.duration',
+            'video_duration_s',
         )
 
     def update_auto_gain(self):
@@ -432,7 +420,7 @@ class ChannelControl(BoxLayout):
         self._validate_and_apply_text_input(
             'composite_threshold_text',
             'composite_threshold_slider',
-            'composite_brightness_threshold',
+            'composite_brightness_threshold_pct',
         )
 
     def exp_slider(self):
@@ -482,8 +470,7 @@ class ChannelControl(BoxLayout):
         self._validate_and_apply_text_input(
             'stim_freq_text',
             'stim_freq_slider',
-            'frequency',
-            settings_path='stim_config.frequency',
+            'stim_frequency_hz',
         )
 
     def stim_pulse_count_text(self):
@@ -491,9 +478,8 @@ class ChannelControl(BoxLayout):
         self._validate_and_apply_text_input(
             'stim_pulse_count_text',
             'stim_pulse_count_slider',
-            'pulse_count',
+            'stim_pulse_count',
             cast=int,
-            settings_path='stim_config.pulse_count',
         )
 
     def stim_pulse_width_text(self):
@@ -501,9 +487,8 @@ class ChannelControl(BoxLayout):
         self._validate_and_apply_text_input(
             'stim_pulse_width_text',
             'stim_pulse_width_slider',
-            'pulse_width',
+            'stim_pulse_width_ms',
             cast=int,
-            settings_path='stim_config.pulse_width',
         )
 
     def stim_ill_slider(self):
@@ -520,9 +505,8 @@ class ChannelControl(BoxLayout):
         self._validate_and_apply_text_input(
             'stim_ill_text',
             'stim_ill_slider',
-            'illumination_ma',
+            'stim_illumination_ma',
             cast=int,
-            settings_path='stim_config.illumination_ma',
         )
 
     def false_color(self):
@@ -561,7 +545,7 @@ class ChannelControl(BoxLayout):
             self.ids['stim_disable_btn'].active = True
             self.show_stim_controls = False
 
-        if 'stim_config' in settings[self.channel]:
+        if 'stim_enabled' in settings[self.channel]:
             self.update_stim_controls_visibility()
 
     def update_stim_enable(self):
@@ -796,16 +780,16 @@ class ChannelControl(BoxLayout):
         gui_logger.display(f'CHANNEL_PANEL_{self.channel}', 'settings')
         self._initializing = True
         try:
-            if 'composite_brightness_threshold' in channel_config:
+            if 'composite_brightness_threshold_pct' in channel_config:
                 show_on_slider(
                     self.ids['composite_threshold_slider'],
-                    channel_config['composite_brightness_threshold'],
+                    channel_config['composite_brightness_threshold_pct'],
                 )
 
             self.render_channel_values_from_settings(channel_config)
 
             self.ids['false_color'].active = channel_config['false_color']
-            show_on_slider(self.ids['sum_slider'], channel_config.get('sum', 1))
+            show_on_slider(self.ids['sum_slider'], channel_config.get('frames_summed', 1))
 
             if channel_config['acquire'] == AcquireMode.IMAGE:
                 self.ids['acquire_image'].active = True
@@ -814,35 +798,34 @@ class ChannelControl(BoxLayout):
             else:
                 self.ids['acquire_none'].active = True
 
-            video_config = channel_config['video_config']
-            self.ids['video_duration_text'].text = str(video_config['duration'])
-            show_on_slider(self.ids['video_duration_slider'], video_config['duration'])
+            self.ids['video_duration_text'].text = str(channel_config['video_duration_s'])
+            show_on_slider(self.ids['video_duration_slider'], channel_config['video_duration_s'])
 
             self.ids['autofocus'].active = channel_config['autofocus']
             # The box shows the enable actually in force, not the bare
             # stored preference, the same way apply_settings shows it.
             self.ids['auto_gain'].active = self.effective_auto_gain()
 
-            # Shipped settings carry no stim_config on the transmitted
-            # channels, and a None is representable.
-            stim_config = channel_config.get('stim_config')
-            if stim_config:
+            # Shipped settings carry no stimulation on the transmitted
+            # channels.
+            if 'stim_enabled' in channel_config:
                 # Default to hidden until enabled
                 self.show_stim_controls = False
 
-                self.ids['stim_enable_btn'].active = stim_config['enabled']
-                self.ids['stim_disable_btn'].active = not stim_config['enabled']
-                ill = stim_config.get('illumination_ma', 100)
+                self.ids['stim_enable_btn'].active = channel_config['stim_enabled']
+                self.ids['stim_disable_btn'].active = not channel_config['stim_enabled']
+                ill = channel_config['stim_illumination_ma']
                 self.ids['stim_ill_text'].text = str(ill)
                 show_on_slider(self.ids['stim_ill_slider'], float(ill))
-                self.ids['stim_freq_text'].text = str(stim_config['frequency'])
-                show_on_slider(self.ids['stim_freq_slider'], float(stim_config['frequency']))
-                self.ids['stim_pulse_width_text'].text = str(stim_config['pulse_width'])
-                show_on_slider(
-                    self.ids['stim_pulse_width_slider'], float(stim_config['pulse_width'])
-                )
-                self.ids['stim_pulse_count_text'].text = str(stim_config['pulse_count'])
-                show_on_slider(self.ids['stim_pulse_count_slider'], int(stim_config['pulse_count']))
+                frequency = channel_config['stim_frequency_hz']
+                self.ids['stim_freq_text'].text = str(frequency)
+                show_on_slider(self.ids['stim_freq_slider'], float(frequency))
+                pulse_width = channel_config['stim_pulse_width_ms']
+                self.ids['stim_pulse_width_text'].text = str(pulse_width)
+                show_on_slider(self.ids['stim_pulse_width_slider'], float(pulse_width))
+                pulse_count = channel_config['stim_pulse_count']
+                self.ids['stim_pulse_count_text'].text = str(pulse_count)
+                show_on_slider(self.ids['stim_pulse_count_slider'], int(pulse_count))
 
                 # Force hide until enabled
                 for box in (

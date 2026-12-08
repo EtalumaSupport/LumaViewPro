@@ -84,10 +84,10 @@ LAYER_CONFIG = {
     'gain_db': 0.0,
     'auto_gain': False,
     'exposure_ms': 10.0,
-    'sum': 1,
+    'frames_summed': 1,
     'acquire': 'image',
-    'video_config': {},
-    'focus': None,
+    'video_duration_s': 5,
+    'focus_z_um': None,
 }
 
 

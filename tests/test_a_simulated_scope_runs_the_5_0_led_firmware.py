@@ -149,7 +149,7 @@ def test_a_scope_on_the_5_0_led_board_shows_a_channel_takes_a_still_and_runs_a_p
     still of it, and a run that lights its channel at each slice."""
     settings = {'simulator_tier': 'firmware', 'simulator_led_firmware': '5.0'}
     settings['BF'] = {**complete_settings()['BF'], 'acquire': 'image'}
-    settings['zstack'] = {'range': 20.0, 'step_size': 5.0, 'position': 'center'}
+    settings['zstack'] = {'range_um': 20.0, 'step_size_um': 5.0, 'position': 'center'}
     session = _session(tmp_path, **settings)
     try:
         session.startup_motion()

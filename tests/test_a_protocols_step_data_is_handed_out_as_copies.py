@@ -135,9 +135,9 @@ class TestEveryStoredCellIsReadOnly:
                 'gain_db': 0.0,
                 'auto_gain': False,
                 'exposure_ms': 2.0,
-                'sum': 1,
+                'frames_summed': 1,
                 'acquire': 'image',
-                'video_config': {'duration': 5},
+                'video_duration_s': 5,
             },
             plate_position=PlateLocation(x_mm=step['X'], y_mm=step['Y'], z_um=step['Z']),
             objective_id=step['Objective'],
@@ -227,32 +227,6 @@ class TestACellIsFrozenAllTheWayDown:
 
 class TestAWritersConfigIsCopiedOnce:
     """A writer's plain dict is copied where it is read; a stored cell is shared, never copied again."""
-
-    def test_a_write_to_the_callers_config_after_a_modify_leaves_the_protocol(self, protocol):
-        step = protocol.step_row(0)
-        video_config = {'duration': 5}
-        protocol.modify_step(
-            turret_slot=-1,
-            step_index=0,
-            channel='BF',
-            channel_config={
-                'autofocus': False,
-                'false_color': False,
-                'illumination_ma': 5.0,
-                'gain_db': 0.0,
-                'auto_gain': False,
-                'exposure_ms': 2.0,
-                'sum': 1,
-                'acquire': 'image',
-                'video_config': video_config,
-            },
-            plate_position=PlateLocation(x_mm=step['X'], y_mm=step['Y'], z_um=step['Z']),
-            objective_id=step['Objective'],
-        )
-
-        video_config['duration'] = 99
-
-        assert protocol.step_row(0)['Video Config'] == {'duration': 5}
 
     def test_the_tiles_of_one_step_share_its_config_cells(self, session):
         protocol = session.create_empty_protocol()

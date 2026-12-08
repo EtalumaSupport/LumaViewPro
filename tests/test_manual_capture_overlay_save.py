@@ -96,7 +96,7 @@ def _run_capture(ctx, sum_count=1):
     settings = complete_settings(
         live_folder=str(ctx.tmp_path), separate_folder_per_channel=False, image_mode='8bit'
     )
-    settings[LAYER].update({'exposure_ms': 100, 'sum': sum_count, 'illumination_ma': 0})
+    settings[LAYER].update({'exposure_ms': 100, 'frames_summed': sum_count, 'illumination_ma': 0})
     capture = ManualCaptureController(
         on_saved=lambda folder: None,
         scope=ctx.scope,

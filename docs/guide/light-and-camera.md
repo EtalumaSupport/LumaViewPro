@@ -161,8 +161,8 @@ with it. `lock_auto_gain()` fixes the gain and exposure it reached. On a
 camera without the feature the reads answer `OFF`, and turning it on is
 refused `CameraSettingUnsupportedError`. A channel stored with `auto_gain`
 (`set_channel_settings(..., auto_gain=True)`) is armed from the settings:
-`protocol.autogain.target_brightness`, `min_gain_db` and `max_gain_db`, with its
-exposure capped by `ag_ae_max_exposure_ms.<transmitted|fluorescence|luminescence>`
+`auto_gain.target_brightness`, `min_gain_db` and `max_gain_db`, with its
+exposure capped by `auto_gain.max_exposure_ms.<transmitted|fluorescence|luminescence>`
 for its kind of light, each written by path with `set_setting`
 ([Settings](../api-reference.md#settings)). Its kind of light also sets the
 axis the loop moves first (`AutoGainSettings.profile`): transmitted light

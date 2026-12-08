@@ -38,10 +38,10 @@ LAYER_CONFIG = {
     'gain_db': 1.0,
     'auto_gain': False,
     'exposure_ms': 10.0,
-    'sum': 1,
+    'frames_summed': 1,
     'acquire': 'image',
-    'video_config': {'duration': 5},
-    'focus': None,
+    'video_duration_s': 5,
+    'focus_z_um': None,
 }
 PLATE_POSITION = PlateLocation(x_mm=10.0, y_mm=20.0, z_um=5000.0)
 

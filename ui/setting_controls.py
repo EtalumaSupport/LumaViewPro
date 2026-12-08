@@ -95,7 +95,7 @@ ADVANCED_SETTINGS: tuple[SettingControl, ...] = (
     Toggle('keep_led_between_steps_btn', 'keep_led_between_steps', 'KEEP_LED_BETWEEN_STEPS'),
     Toggle('stimulation_settings_btn', 'stimulation_enabled', 'STIMULATION_ENABLED'),
     Toggle('show_step_locations_id', 'show_step_locations', 'SHOW_STEP_LOCATIONS'),
-    Picker('tiling_overlap_spinner', 'tiling_overlap_percent', (0.0, 10.0, 15.0, 20.0), _percent),
+    Picker('tiling_overlap_spinner', 'tiling_overlap_pct', (0.0, 10.0, 15.0, 20.0), _percent),
 )
 
 MICROSCOPE_SETTINGS: tuple[SettingControl, ...] = (
@@ -107,7 +107,7 @@ MICROSCOPE_SETTINGS: tuple[SettingControl, ...] = (
     ),
     Picker(
         'sequenced_image_output_format_spinner',
-        'image_output_format.sequenced',
+        'image_output_format.run',
         tuple(OUTPUT_FORMAT_LABELS),
         OUTPUT_FORMAT_LABELS.__getitem__,
     ),

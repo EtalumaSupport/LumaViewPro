@@ -262,7 +262,7 @@ class TestOverlays:
         scaling against the per-frame depth refuses the frame."""
         settings = _settings(tmp_path)
         settings['image_mode'] = image_mode.ImageMode.SCIENTIFIC
-        settings['BF']['sum'] = 3
+        settings['BF']['frames_summed'] = 3
         with _open_session(settings) as session:
             # At the sample: homing leaves Z at the floor, where the
             # simulated specimen is a defocused blur with no bright detail.
@@ -282,7 +282,7 @@ class TestTheStillSendsItsSavedFrame:
     def test_a_summed_still_sends_the_frame_its_file_holds_once_its_file_is_written(self, tmp_path):
         settings = _settings(tmp_path)
         settings['image_mode'] = image_mode.ImageMode.SCIENTIFIC
-        settings['BF']['sum'] = 3
+        settings['BF']['frames_summed'] = 3
         sent = []
 
         def _captured(captured):
@@ -340,7 +340,7 @@ class TestASumIsTakenBackToBack:
         be under way when the still starts."""
         sum_count = 4
         settings = _settings(tmp_path)
-        settings['BF']['sum'] = sum_count
+        settings['BF']['frames_summed'] = sum_count
         settings['BF']['exposure_ms'] = 50.0
         with _open_session(settings) as session:
             # The simulated camera's hand-over ordinal is the frame count
@@ -393,7 +393,7 @@ class TestRefusalsAndFailures:
         is still running on the lane when its caller stops waiting; a second
         press then must not start a still beside it."""
         settings = _settings(tmp_path)
-        settings['BF']['sum'] = 3
+        settings['BF']['frames_summed'] = 3
         settings['BF']['exposure_ms'] = 400.0
         with _open_session(settings) as session:
             body_running = threading.Event()
@@ -717,7 +717,7 @@ class TestTheObjectiveAStillStates:
         # frames, so the change, asked once the sum is under way, starts
         # before it ends: the case is a change during the still.
         settings['image_mode'] = image_mode.ImageMode.SCIENTIFIC
-        settings['BF']['sum'] = 10
+        settings['BF']['frames_summed'] = 10
         with _open_session(settings) as session:
             capture = session.manual_capture
             # At the sample, where the two objectives draw different images.

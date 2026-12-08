@@ -27,7 +27,7 @@ from _lumascope.modules.exceptions import (
     ValueClampedNotice,
 )
 from _lumascope.modules.lumascope_api.camera import CameraAutoMode
-from _lumascope.modules.protocol import CHANNEL_SETTING_KEYS, ChannelSettings
+from _lumascope.modules.protocol import ChannelSettings
 from _lumascope.modules.scope_session import ScopeSession
 from _lumascope.rest.app import build_app
 from tests.scope_fakes import channel_reading
@@ -52,9 +52,9 @@ def test_a_write_stores_the_fields_named_and_answers_the_record_the_read_answers
     assert answered == dataclasses.replace(
         before, gain_db=7.5, frames_summed=3, video_duration_s=8.0, stim_frequency_hz=2.0
     )
-    assert session.settings[STIM_CHANNEL]['sum'] == 3
-    assert session.settings[STIM_CHANNEL]['video_config']['duration'] == 8.0
-    assert session.settings[STIM_CHANNEL]['stim_config']['frequency'] == 2.0
+    assert session.settings[STIM_CHANNEL]['frames_summed'] == 3
+    assert session.settings[STIM_CHANNEL]['video_duration_s'] == 8.0
+    assert session.settings[STIM_CHANNEL]['stim_frequency_hz'] == 2.0
 
 
 def test_none_is_a_value_written(session):
@@ -66,7 +66,7 @@ def test_none_is_a_value_written(session):
 
     assert (answered.acquire, answered.focus_z_um, answered.display_color) == (None, None, None)
     assert session.settings['BF']['acquire'] is None
-    assert session.settings['BF']['focus'] is None
+    assert session.settings['BF']['focus_z_um'] is None
 
 
 def test_a_write_with_one_value_refused_stores_none_of_them(session):
@@ -75,7 +75,7 @@ def test_a_write_with_one_value_refused_stores_none_of_them(session):
     with pytest.raises(SettingRefusedError) as refused:
         session.set_channel_settings('BF', gain_db=4.0, frames_summed=0)
 
-    assert (refused.value.reason, refused.value.path) == ('out_of_range', 'BF.sum')
+    assert (refused.value.reason, refused.value.path) == ('out_of_range', 'BF.frames_summed')
     assert session.settings_snapshot == before
 
 
@@ -89,7 +89,7 @@ def test_a_refused_field_is_named_as_the_caller_passed_it(session):
 
     assert (out_of_range.value.reason, out_of_range.value.path, out_of_range.value.limits) == (
         'out_of_range',
-        f'{STIM_CHANNEL}.composite_brightness_threshold',
+        f'{STIM_CHANNEL}.composite_brightness_threshold_pct',
         (0, 100),
     )
     assert str(out_of_range.value).startswith(
@@ -97,7 +97,7 @@ def test_a_refused_field_is_named_as_the_caller_passed_it(session):
     )
     assert (not_carried.value.reason, not_carried.value.path) == (
         'not_offered',
-        'BF.stim_config.frequency',
+        'BF.stim_frequency_hz',
     )
     assert str(not_carried.value).startswith("BF's stim_frequency_hz was not changed: ")
 
@@ -107,12 +107,12 @@ def _clamp_notices(centre_posts):
 
 
 def test_a_sum_above_100_frames_is_stored_at_100_and_told(session, centre_posts):
-    before = session.settings['BF']['sum']
+    before = session.settings['BF']['frames_summed']
 
     assert session.set_channel_settings('BF', frames_summed=150).frames_summed == 100
 
-    assert session.settings['BF']['sum'] == 100
-    # Told by the field the caller wrote, not the setting's key (``sum``).
+    assert session.settings['BF']['frames_summed'] == 100
+    # Told by the field the caller wrote, which is the setting's key.
     (told,) = _clamp_notices(centre_posts)
     assert 'BF frames_summed 150 was set to 100' in told
     session.set_channel_settings('BF', frames_summed=before)
@@ -184,18 +184,28 @@ def test_a_field_the_channel_does_not_carry_is_refused_and_read_none(session):
     with pytest.raises(SettingRefusedError) as refused:
         session.set_channel_settings('BF', gain_db=4.0, stim_frequency_hz=2.0)
 
-    assert (refused.value.reason, refused.value.path) == ('not_offered', 'BF.stim_config.frequency')
+    assert (refused.value.reason, refused.value.path) == ('not_offered', 'BF.stim_frequency_hz')
     assert session.settings_snapshot == before
     record = session.channel_settings('BF')
     assert (record.stim_frequency_hz, record.composite_brightness_threshold_pct) == (None, None)
 
 
 def test_one_stimulation_field_leaves_the_others(session):
-    stim = dict(session.settings[STIM_CHANNEL]['stim_config'])
+    stim_fields = (
+        'stim_enabled',
+        'stim_illumination_ma',
+        'stim_frequency_hz',
+        'stim_pulse_width_ms',
+        'stim_pulse_count',
+    )
+    stim = {field: session.settings[STIM_CHANNEL][field] for field in stim_fields}
 
     session.set_channel_settings(STIM_CHANNEL, stim_pulse_count=42)
 
-    assert session.settings[STIM_CHANNEL]['stim_config'] == {**stim, 'pulse_count': 42}
+    assert {field: session.settings[STIM_CHANNEL][field] for field in stim_fields} == {
+        **stim,
+        'stim_pulse_count': 42,
+    }
 
 
 def test_the_shown_lit_channel_takes_its_values_on_the_camera_and_led(session):
@@ -246,8 +256,8 @@ def test_a_channel_the_scope_lacks_is_refused_acquiring(session):
 
 
 def test_every_stored_channel_setting_is_a_field_of_the_one_write(session):
-    """A key a channel's block holds with no field would have no writer once the dotted paths close."""
-    fields = [field for field, _ in CHANNEL_SETTING_KEYS]
+    """A key a channel's block holds with no field of the same name would have no writer."""
+    fields = [f.name for f in dataclasses.fields(ChannelSettings)]
     keywords = [
         name
         for name, parameter in inspect.signature(
@@ -258,12 +268,9 @@ def test_every_stored_channel_setting_is_a_field_of_the_one_write(session):
     template = session.scope.settings_template
     unwritten = {}
     for channel in common_utils.get_channels():
-        keys = set()
-        for key, value in template[channel].items():
-            keys |= {f'{key}.{sub}' for sub in value} if isinstance(value, dict) else {key}
-        unwritten[channel] = sorted(keys - {key for _, key in CHANNEL_SETTING_KEYS})
+        unwritten[channel] = sorted(set(template[channel]) - set(fields))
 
-    assert fields == [f.name for f in dataclasses.fields(ChannelSettings)] == keywords
+    assert fields == keywords
     assert {channel: keys for channel, keys in unwritten.items() if keys} == {}
 
 

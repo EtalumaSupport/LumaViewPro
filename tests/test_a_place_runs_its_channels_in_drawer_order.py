@@ -35,8 +35,8 @@ def _acquiring(session):
 
 def _stacked_ten_um_by_five(session):
     """A stack 10 um deep in 5 um steps, centred on each step's Z."""
-    session.set_setting('zstack.range', 10.0)
-    session.set_setting('zstack.step_size', 5.0)
+    session.set_setting('zstack.range_um', 10.0)
+    session.set_setting('zstack.step_size_um', 5.0)
     session.set_setting('zstack.position', 'center')
 
 

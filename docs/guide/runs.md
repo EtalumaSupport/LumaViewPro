@@ -40,8 +40,8 @@ assert session.load_protocol(path).num_steps == 1
 ```
 
 ```python
-session.set_setting('zstack.range', 20.0)    # a stack's extent and step are settings
-session.set_setting('zstack.step_size', 5.0)
+session.set_setting('zstack.range_um', 20.0)    # a stack's extent and step are settings
+session.set_setting('zstack.step_size_um', 5.0)
 plate = session.new_protocol(tiling='2x2', use_zstacking=True)
 print(plate.num_steps, plate.tiling)
 ```
@@ -50,8 +50,8 @@ print(plate.num_steps, plate.tiling)
 
 Every z-stack is the stored one. `new_protocol` and `add_step` with
 `use_zstacking=True`, `apply_zstacking(protocol)` on steps already made, and
-the runner's `start_zstack` all read the same settings: `zstack.range` and
-`zstack.step_size`, both in micrometers and shipped 0, so a stack is refused
+the runner's `start_zstack` all read the same settings: `zstack.range_um` and
+`zstack.step_size_um`, both in micrometers and shipped 0, so a stack is refused
 `'zstack_not_configured'` until both are written, and `zstack.position` (top, center or
 bottom: where each step's Z sits in its stack). So a different stack is those
 settings written first. A stack is `floor(range / step_size) + 1` slices

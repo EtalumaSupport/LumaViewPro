@@ -9,7 +9,7 @@ import datetime
 import errno
 import math
 import pathlib
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import TYPE_CHECKING, ClassVar, NamedTuple
@@ -1009,29 +1009,19 @@ class ValueClampedNotice(Notice, Exception):  # noqa: N818 -- a notice, not an e
             was written to (``'camera'``, a channel, or a run's step), the
             setting, the value asked for and the limit it was set at. Every
             value is here; the words name the first five and count the rest.
-
-    ``named`` maps a setting to the name a caller writes it by, where the
-    two differ (a channel's ``sum`` is its ``frames_summed``): the words use
-    that name, and ``clamped`` keeps the setting.
     """
 
     title = 'Set at the Hardware Limit'
     causes: ClassVar[dict[str, RefusalCause | None]] = {'value_clamped': None}
 
-    def __init__(
-        self,
-        clamped: list[tuple[str, str, float, float]],
-        *,
-        named: Mapping[str, str] | None = None,
-    ):
+    def __init__(self, clamped: list[tuple[str, str, float, float]]):
         # Deferred: common_utils imports this module. A run's list grows
         # with its protocol, so the words name the first few.
         from _lumascope.modules.common_utils import first_few
 
-        names = named or {}
         listed = first_few(
             [
-                f'{where} {names.get(setting, setting)} {asked!r} was set to {applied!r}'
+                f'{where} {setting} {asked!r} was set to {applied!r}'
                 for where, setting, asked, applied in clamped
             ],
             separator='; ',

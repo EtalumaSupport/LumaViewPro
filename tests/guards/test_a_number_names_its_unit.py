@@ -137,7 +137,7 @@ def test_the_rule_reads_the_names_words():
     assert unitless('inter_packet_delay')
     assert unitless('period')
     assert unitless('target_brightness')
-    assert not unitless('period_min')
+    assert not unitless('period_minutes')
     assert not unitless('exposure_ms')
     assert not unitless('frames_summed')
     assert not unitless('write_failures')

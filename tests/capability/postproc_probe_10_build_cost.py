@@ -120,8 +120,8 @@ def _tiled(args):
 def _zstack(args):
     live = probe_dir('build_cost_zstack')
     zstack = {
-        'step_size': ZSTACK_STEP_UM,
-        'range': ZSTACK_STEP_UM * (args.slices - 1),
+        'step_size_um': ZSTACK_STEP_UM,
+        'range_um': ZSTACK_STEP_UM * (args.slices - 1),
         'position': 'center',
     }
     with headless_session(live, acquiring=('BF',), zstack=zstack) as (session, runner):

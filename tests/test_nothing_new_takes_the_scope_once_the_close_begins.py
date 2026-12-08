@@ -158,11 +158,11 @@ def test_a_setting_written_once_the_session_has_closed_is_refused(tmp_path):
     from tests.settings_fixtures import complete_settings
 
     session = ScopeSession.create(complete_settings(live_folder=str(tmp_path)), simulate=True)
-    before = session.setting('zstack.step_size')
+    before = session.setting('zstack.step_size_um')
     session.shutdown()
 
     with pytest.raises(SessionClosingError) as refused:
-        session.set_setting('zstack.step_size', before + 1)
+        session.set_setting('zstack.step_size_um', before + 1)
 
     assert refused.value.reason == 'session_closing'
-    assert session.setting('zstack.step_size') == before
+    assert session.setting('zstack.step_size_um') == before

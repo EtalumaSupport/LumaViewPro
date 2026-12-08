@@ -41,15 +41,15 @@ def _make_layer_settings(**overrides):
     """Build a minimal layer settings dict."""
     defaults = {
         'acquire': True,
-        'video_config': {'enabled': False},
+        'video_duration_s': 5,
         'autofocus': False,
         'false_color': [1, 1, 1, 1],
         'illumination_ma': 50.123456,
         'gain_db': 1.23456,
         'auto_gain': False,
         'exposure_ms': 10.56789,
-        'sum': 1,
-        'focus': 0.0,
+        'frames_summed': 1,
+        'focus_z_um': 0.0,
     }
     defaults.update(overrides)
     return defaults
@@ -66,13 +66,11 @@ def _make_settings(layers=None):
     for layer in layers:
         settings[layer] = _make_layer_settings()
 
-    settings['protocol'] = {
-        'autogain': {
-            'target_brightness': 0.3,
-            'min_gain_db': 0.0,
-            'max_gain_db': 20.0,
-        },
-        'labware': '96 well microplate',
+    settings['protocol'] = {'labware': '96 well microplate'}
+    settings['auto_gain'] = {
+        'target_brightness': 0.3,
+        'min_gain_db': 0.0,
+        'max_gain_db': 20.0,
     }
     settings['objective_id'] = '4x Oly'
     settings['stage_offset'] = {'x': 0, 'y': 0}
@@ -207,15 +205,15 @@ class TestGetLayerConfigs:
         configs = config_helpers.get_channel_configs(settings, specific_channels=['BF'])
         expected_keys = {
             'acquire',
-            'video_config',
+            'video_duration_s',
             'autofocus',
             'false_color',
             'illumination_ma',
             'gain_db',
             'auto_gain',
             'exposure_ms',
-            'sum',
-            'focus',
+            'frames_summed',
+            'focus_z_um',
         }
         assert set(configs['BF'].keys()) == expected_keys
 
@@ -227,7 +225,7 @@ class TestGetAutoGainSettings:
         from _lumascope.modules.lumascope_api.camera import AutoGainSettings
 
         settings = _make_settings()
-        stored = settings['protocol']['autogain']
+        stored = settings['auto_gain']
         result = config_helpers.get_auto_gain_settings(settings)
         assert result == AutoGainSettings(
             target_brightness=stored['target_brightness'],

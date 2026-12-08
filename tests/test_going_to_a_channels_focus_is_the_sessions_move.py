@@ -26,8 +26,8 @@ _FOCUS = 7000.0
 @pytest.fixture
 def session(tmp_path):
     settings = complete_settings(live_folder=str(tmp_path), microscope='LS850')
-    settings['BF']['focus'] = _FOCUS
-    settings[LED0]['focus'] = None
+    settings['BF']['focus_z_um'] = _FOCUS
+    settings[LED0]['focus_z_um'] = None
     built = ScopeSession.create(settings, simulate=True)
     home_sim_scope(built.scope)
     yield built

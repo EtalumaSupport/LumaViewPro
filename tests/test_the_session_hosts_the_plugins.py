@@ -129,7 +129,7 @@ def _drain_lane(session):
 
 
 def _run_protocol(runner, tmp_path, *, sequenced_format='TIFF'):
-    runner.session.set_setting('image_output_format.sequenced', sequenced_format)
+    runner.session.set_setting('image_output_format.run', sequenced_format)
     run = runner.start_protocol(
         protocol=_one_scan_protocol(),
         parent_dir=str(tmp_path / 'runs'),

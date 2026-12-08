@@ -4,7 +4,7 @@
 Behavior
 --------
 New Protocol resets every step to its channel's saved focus baseline
-(channel_config['focus']). A per-(well, channel) Z carry-over from the prior
+(channel_config['focus_z_um']). A per-(well, channel) Z carry-over from the prior
 in-memory protocol was added on an external request, but it harvested
 autofocus-refined Z along with user-tuned Z and overrode a freshly-saved
 focus, so it was removed as the default. Per-well focus is re-established on
@@ -18,7 +18,7 @@ Test approach
 -------------
 1. Functional tests on Protocol.from_config lock the dormant opt-in
    machinery: an explicit previous_well_z map is applied; an empty/missing
-   map falls back to channel_config['focus'].
+   map falls back to channel_config['focus_z_um'].
 2. AST structural lock on ProtocolSettings.new_protocol: it must NOT build a
    previous_well_z carry-over (New resets to the per-channel baseline).
 """
@@ -44,7 +44,7 @@ def _build_input_config(previous_well_z=None):
     cfg = {
         'labware_id': '96 well microplate',
         'objective_id': '4x Oly',
-        'zstack_params': {'range': 0, 'step_size': 0, 'z_reference': 'center'},
+        'zstack_params': {'range_um': 0, 'step_size_um': 0, 'z_reference': 'center'},
         'use_zstacking': False,
         'tiling': '1x1',
         'channel_configs': {
@@ -56,9 +56,9 @@ def _build_input_config(previous_well_z=None):
                 'gain_db': 1.0,
                 'auto_gain': False,
                 'exposure_ms': 10.0,
-                'sum': 1,
-                'focus': 100.0,
-                'video_config': {'duration': 30},
+                'frames_summed': 1,
+                'focus_z_um': 100.0,
+                'video_duration_s': 30,
             },
         },
         'period': None,

@@ -24,7 +24,7 @@ from tests.protocol_fixtures import protocol_from_file
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
 
-_ZSTACK = {'range': 100.0, 'step_size': 20.0, 'z_reference': 'center'}
+_ZSTACK = {'range_um': 100.0, 'step_size_um': 20.0, 'z_reference': 'center'}
 _WIDE_Z = {'Z': AxisLimits(min_um=0.0, max_um=10000.0)}
 
 

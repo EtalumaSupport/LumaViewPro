@@ -34,7 +34,7 @@ def af_session(tmp_path):
     settings = headless_settings(tmp_path, acquiring=('BF',))
     # A protocol built from these focuses each step from the same Z.
     settings['BF']['autofocus'] = True
-    settings['BF']['focus'] = 3000.0
+    settings['BF']['focus_z_um'] = 3000.0
     settings['BF']['illumination_ma'] = FOCUS_TARGET_BF_MA
     with open_composite_session(settings) as (session, runner):
         # Clear of the travel limit the home leaves Z at, over a scene with a

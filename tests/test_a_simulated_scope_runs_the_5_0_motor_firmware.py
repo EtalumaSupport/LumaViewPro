@@ -44,7 +44,7 @@ def test_a_scope_on_the_5_0_firmware_starts_up_homes_and_runs_a_z_stack(tmp_path
     steps Z and captures at each slice."""
     settings = {'simulator_tier': 'firmware', 'simulator_firmware': '5.0'}
     settings['BF'] = {**complete_settings()['BF'], 'acquire': 'image'}
-    settings['zstack'] = {'range': 20.0, 'step_size': 5.0, 'position': 'center'}
+    settings['zstack'] = {'range_um': 20.0, 'step_size_um': 5.0, 'position': 'center'}
     session = _session(tmp_path, **settings)
     try:
         scope = session.scope

@@ -170,7 +170,7 @@ class TestTheCleanupSendsNothingToAPartTheEndingNamesGone:
         with (
             _reports_of(RunCleanupFailedError) as cleanup_reported,
             _session_on(
-                tmp_path, 'fast', zstack={'step_size': 2, 'range': 10, 'position': 'center'}
+                tmp_path, 'fast', zstack={'step_size_um': 2, 'range_um': 10, 'position': 'center'}
             ) as (session, runner),
         ):
 
@@ -196,7 +196,9 @@ class TestTheCleanupSendsNothingToAPartTheEndingNamesGone:
         with (
             _reports_of(RunCleanupFailedError) as cleanup_reported,
             _session_on(
-                tmp_path, 'firmware', zstack={'step_size': 2, 'range': 10, 'position': 'center'}
+                tmp_path,
+                'firmware',
+                zstack={'step_size_um': 2, 'range_um': 10, 'position': 'center'},
             ) as (session, runner),
         ):
             # Pulled while the first slice's light is on: a board pulled

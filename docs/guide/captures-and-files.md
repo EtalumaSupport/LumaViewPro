@@ -162,7 +162,7 @@ which saves nothing, is not refused.
 
 **What a still holds.** A still is saved under the live folder in the format
 `image_output_format.live` names (TIFF, shipped; OME-TIFF; JPG); a run's is
-`image_output_format.sequenced`, which may also be OME-TIFF Hyperstack, an
+`image_output_format.run`, which may also be OME-TIFF Hyperstack, an
 OME-TIFF hyperstack per well. A TIFF or OME-TIFF keeps mono pixels.
 With false color off they are gray and carry no color. With it on, the
 channel's color (gray for BF, PC and DF, so they stay gray) is carried beside

@@ -189,7 +189,7 @@ def _conversion_gain_survives(session, label, write):
         {
             'camera_node': on_camera,
             'api_held': camera.high_conversion_gain,
-            'range': _range(camera),
+            'range_um': _range(camera),
         },
     )
     check(

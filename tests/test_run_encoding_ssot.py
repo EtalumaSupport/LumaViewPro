@@ -454,8 +454,8 @@ class TestIllegalConfigStatesUnrepresentable:
         # An unrecognised format reaches the writer as a plain .tiff with
         # ome=False, so a run configured for a hyperstack silently produces
         # per-step files and no stack. Refuse it where the config is built.
-        with pytest.raises(ConfigError, match='output_format_sequenced'):
-            ImageCaptureConfig.from_image_mode('8bit', output_format_sequenced='ImageJ Hyperstack')
+        with pytest.raises(ConfigError, match='output_format_run'):
+            ImageCaptureConfig.from_image_mode('8bit', output_format_run='ImageJ Hyperstack')
 
     def test_unknown_live_output_format_is_refused(self):
         with pytest.raises(ConfigError, match='output_format_live'):
@@ -480,9 +480,7 @@ class TestIllegalConfigStatesUnrepresentable:
             )
         for fmt in ('TIFF', 'OME-TIFF', 'OME-TIFF Hyperstack', 'JPG'):
             assert (
-                ImageCaptureConfig.from_image_mode(
-                    '8bit', output_format_sequenced=fmt
-                ).output_format_sequenced
+                ImageCaptureConfig.from_image_mode('8bit', output_format_run=fmt).output_format_run
                 == fmt
             )
 

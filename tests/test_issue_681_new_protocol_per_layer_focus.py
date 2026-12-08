@@ -37,9 +37,9 @@ def _layer(focus: float) -> dict:
         'gain_db': 1.0,
         'auto_gain': False,
         'exposure_ms': 10.0,
-        'sum': 1,
-        'focus': focus,
-        'video_config': {'duration': 30},
+        'frames_summed': 1,
+        'focus_z_um': focus,
+        'video_duration_s': 30,
     }
 
 
@@ -48,7 +48,7 @@ def _build_input_config(previous_well_z=None):
     cfg = {
         'labware_id': '96 well microplate',
         'objective_id': '4x Oly',
-        'zstack_params': {'range': 0, 'step_size': 0, 'z_reference': 'center'},
+        'zstack_params': {'range_um': 0, 'step_size_um': 0, 'z_reference': 'center'},
         'use_zstacking': False,
         'tiling': '1x1',
         'channel_configs': {

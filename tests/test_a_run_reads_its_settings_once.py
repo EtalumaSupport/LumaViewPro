@@ -43,8 +43,8 @@ def _at_start():
     settings = _run_settings(acquiring=('BF', LED1), sequenced_format=OutputFormat.TIFF)
     settings['image_mode'] = ImageMode.EIGHT_BIT
     settings['zstack'] = {
-        'range': 20.0,
-        'step_size': 5.0,
+        'range_um': 20.0,
+        'step_size_um': 5.0,
         'position': 'center',
     }
     return settings
@@ -54,7 +54,7 @@ def _edited():
     """What the store holds once a write lands after the run's first read."""
     settings = _at_start()
     settings['image_mode'] = ImageMode.SCIENTIFIC
-    settings['image_output_format']['sequenced'] = OutputFormat.OME_TIFF
+    settings['image_output_format']['run'] = OutputFormat.OME_TIFF
     settings['protocol']['labware'] = '6 well microplate'
     return settings
 
@@ -156,7 +156,7 @@ def unhomed_session(tmp_path):
     }
     built = ScopeSession.create(
         complete_settings(
-            **_settings(tmp_path), **acquiring, zstack={'range': 20.0, 'step_size': 5.0}
+            **_settings(tmp_path), **acquiring, zstack={'range_um': 20.0, 'step_size_um': 5.0}
         ),
         simulate=True,
     )

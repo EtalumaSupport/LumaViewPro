@@ -32,7 +32,7 @@ from tests.test_a_run_needs_every_axis_position import COMPLETION_TIMEOUT
 def session(tmp_path):
     settings = complete_settings(live_folder=str(tmp_path))
     settings['BF']['acquire'] = 'image'
-    settings['zstack'] = {'range': 20.0, 'step_size': 5.0, 'position': 'center'}
+    settings['zstack'] = {'range_um': 20.0, 'step_size_um': 5.0, 'position': 'center'}
     s = ScopeSession.create(settings, simulate=True)
     try:
         home_sim_scope(s.scope)

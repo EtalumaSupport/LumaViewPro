@@ -251,7 +251,7 @@ def test_auto_gain_is_turned_off_with_no_settings(session):
 
 
 def test_an_auto_gain_argument_takes_what_the_stored_setting_takes(session):
-    # One rule for the stored ``protocol.autogain`` block and the settings a
+    # One rule for the stored ``auto_gain`` block and the settings a
     # caller hands the arm: each value the setting's own range refuses is
     # refused as an argument, in that range's words, and each it takes arms.
     # A gain past the camera's own limit is in the setting's range; the
@@ -270,7 +270,7 @@ def test_an_auto_gain_argument_takes_what_the_stored_setting_takes(session):
     wrong = []
     for key, value in cases:
         try:
-            settings_paths.check_value(template, f'protocol.autogain.{key}', value)
+            settings_paths.check_value(template, f'auto_gain.{key}', value)
             stored = None
         except SettingRefusedError as refused:
             # The setting's clause, 'it must be <range>, not <value>', less its ends.

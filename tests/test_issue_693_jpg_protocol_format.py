@@ -37,7 +37,7 @@ def test_sequenced_format_offers_jpg():
     # table, shown by the panel's show rather than repeated in the kv.
     from ui.setting_controls import MICROSCOPE_SETTINGS
 
-    (row,) = [r for r in MICROSCOPE_SETTINGS if r.path == 'image_output_format.sequenced']
+    (row,) = [r for r in MICROSCOPE_SETTINGS if r.path == 'image_output_format.run']
     assert OutputFormat.JPG in row.choices
     assert row.label(OutputFormat.JPG) == 'JPG'
 

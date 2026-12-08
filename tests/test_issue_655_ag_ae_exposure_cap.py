@@ -16,7 +16,7 @@ AG/AE gets its own per-channel-class exposure ceiling, separate from
 the manual exposure-slider limits:
   transmitted (BF/PC/DF) = 50 ms, fluorescence = 200 ms,
   luminescence = 1000 ms.
-The ceilings ship in settings['ag_ae_max_exposure_ms'][<class>], set per
+The ceilings ship in settings['auto_gain']['max_exposure_ms'][<class>], set per
 install there; config_helpers.get_ag_ae_max_exposure_ms resolves a
 layer's from that map, and the ceiling is plumbed down to the driver, which
 sets AutoExposureTimeUpperLimit to that cap (in microseconds, clamped
@@ -59,7 +59,9 @@ PYLON_SRC = REPO / 'src/_lumascope/drivers' / 'pyloncamera.py'
 def test_the_shipped_ceilings_per_channel_class():
     """Transmitted 50 ms, fluorescence 200 ms, luminescence 1000 ms, from
     the shipped settings, the one store of the ceilings."""
-    shipped = json.loads((REPO / 'data' / 'settings.json').read_text())['ag_ae_max_exposure_ms']
+    shipped = json.loads((REPO / 'data' / 'settings.json').read_text())['auto_gain'][
+        'max_exposure_ms'
+    ]
     expected = {
         'BF': 50.0,
         'PC': 50.0,

@@ -293,8 +293,8 @@ def _only_acquiring(session, *layers):
 
 
 def _stack_settings(session, *, range_um, step_size_um):
-    session.set_setting('zstack.range', range_um)
-    session.set_setting('zstack.step_size', step_size_um)
+    session.set_setting('zstack.range_um', range_um)
+    session.set_setting('zstack.step_size_um', step_size_um)
     session.set_setting('zstack.position', 'center')
 
 

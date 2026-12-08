@@ -297,7 +297,7 @@ class TestTheSelectorAndTheGuiStarterAgree:
             'zstack_params',
             'use_zstacking',
             'tiling',
-            'tiling_overlap_percent',
+            'tiling_overlap_pct',
             'channel_configs',
             'period',
             'duration',
@@ -321,7 +321,7 @@ class TestTheSelectorAndTheGuiStarterAgree:
         # steps and a period would make it recur.
         for use_zstacking in (False, True):
             config = self._selector_config(use_zstacking=use_zstacking)
-            assert config['tiling_overlap_percent'] == 0.0
+            assert config['tiling_overlap_pct'] == 0.0
             assert config['period'] is None
             assert config['duration'] is None
 

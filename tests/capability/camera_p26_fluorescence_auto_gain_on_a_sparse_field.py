@@ -116,8 +116,8 @@ def _probe(session, args):
         scope.motion.move_z(args.z)
     figure('field', {'x_mm': args.x, 'y_mm': args.y, 'z_um': args.z})
     layer = session.get_channel_configs([args.layer])[args.layer]
-    channel_arm = AutoGainSettings.of_stored(session.settings['protocol']['autogain']).for_channel(
-        args.layer, session.settings['ag_ae_max_exposure_ms']
+    channel_arm = AutoGainSettings.of_stored(session.settings['auto_gain']).for_channel(
+        args.layer, session.settings['auto_gain']['max_exposure_ms']
     )
     figure(
         'layer',

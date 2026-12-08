@@ -168,7 +168,7 @@ KIND_IS_THE_RANGE: typing.Final[frozenset[str]] = frozenset(
         'separate_folder_per_channel',
         '*.autofocus',
         '*.false_color',
-        '*.stim_config.enabled',
+        '*.stim_enabled',
         'logging.autofocus',
         'focus_score_enabled',
         'preview_host_downscale',
@@ -218,7 +218,7 @@ SETTING_MEANINGS: typing.Final[dict[str, str]] = {
     'image_output_format.live': (
         'The format a still is saved in, and each frame of a manual recording saved as frames.'
     ),
-    'image_output_format.sequenced': (
+    'image_output_format.run': (
         "The format a run saves its images in, and each frame of a run's recording saved as "
         'frames; a composite run whose format cannot be merged saves OME-TIFF and logs it.'
     ),
@@ -238,29 +238,29 @@ SETTING_MEANINGS: typing.Final[dict[str, str]] = {
         'Where the plate is mounted on the stage along Y, in um: the offset between plate and '
         'stage coordinates.'
     ),
-    'zstack.step_size': (
+    'zstack.step_size_um': (
         'The spacing between the slices of a z-stack, in um; 0, the new-install value, is no '
         'stack, and stacking is refused.'
     ),
-    'zstack.range': (
+    'zstack.range_um': (
         'The Z extent a z-stack covers, in um; 0, the new-install value, is no stack, and '
         'stacking is refused.'
     ),
     'zstack.position': "Where a step's Z sits in its z-stack: at the stack's top, center or bottom.",
-    'protocol.period_min': (
+    'protocol.period_minutes': (
         "The time between a new protocol's scans, in minutes; a protocol loaded keeps its own."
     ),
-    'protocol.duration_h': (
+    'protocol.duration_hours': (
         "How long a new protocol's run lasts, in hours; a protocol loaded keeps its own."
     ),
-    'protocol.autogain.target_brightness': (
+    'auto_gain.target_brightness': (
         'The brightness auto-gain drives a frame to, as a fraction of full scale, in the live '
         'view and in a run alike.'
     ),
-    'protocol.autogain.min_gain_db': (
+    'auto_gain.min_gain_db': (
         'The lowest gain auto-gain may set, in dB, in the live view and in a run alike.'
     ),
-    'protocol.autogain.max_gain_db': (
+    'auto_gain.max_gain_db': (
         'The highest gain auto-gain may set, in dB, in the live view and in a run alike.'
     ),
     'logging.default.level': (
@@ -318,17 +318,17 @@ SETTING_MEANINGS: typing.Final[dict[str, str]] = {
         "How long the GUI shows a still or a run's composite just taken before the live view "
         'returns, in seconds.'
     ),
-    'ag_ae_max_exposure_ms.transmitted': (
+    'auto_gain.max_exposure_ms.transmitted': (
         'The longest exposure auto-gain may set on a transmitted-light channel, in ms.'
     ),
-    'ag_ae_max_exposure_ms.fluorescence': (
+    'auto_gain.max_exposure_ms.fluorescence': (
         'The longest exposure auto-gain may set on a fluorescence channel, and on any channel '
         'neither transmitted nor luminescence, in ms.'
     ),
-    'ag_ae_max_exposure_ms.luminescence': (
+    'auto_gain.max_exposure_ms.luminescence': (
         'The longest exposure auto-gain may set on a luminescence channel, in ms.'
     ),
-    'tiling_overlap_percent': (
+    'tiling_overlap_pct': (
         'How much neighboring tiles overlap when a protocol is tiled, in percent of a field.'
     ),
     'show_step_locations': "The GUI's stage map marks the loaded protocol's step positions.",
@@ -395,7 +395,7 @@ SETTING_MEANINGS: typing.Final[dict[str, str]] = {
 # for any channel as a first segment, and for any key as a last one.
 _NULLABLE_KINDS: typing.Final[dict[str, tuple[str, ...]]] = {
     '*.acquire': ('string',),
-    '*.focus': ('number',),
+    '*.focus_z_um': ('number',),
     '*.display_color': ('string',),
     'turret_objectives.*': ('string',),
     # True is a confirmation stored before the topology was recorded.
@@ -612,19 +612,19 @@ _RANGES: typing.Final[dict[str, typing.Callable[[str, typing.Any], None]]] = {
         takes=f'a whole number between {ACCELERATION_PCT_MIN} and {ACCELERATION_PCT_MAX}',
         limits=(ACCELERATION_PCT_MIN, ACCELERATION_PCT_MAX),
     ),
-    'protocol.period_min': functools.partial(
+    'protocol.period_minutes': functools.partial(
         _judged,
         functools.partial(schedule_from_units, 'period'),
         ProtocolScheduleRefusedError,
         takes='0 (one scan) or at least 1/60 (one second)',
     ),
-    'protocol.duration_h': functools.partial(
+    'protocol.duration_hours': functools.partial(
         _judged,
         functools.partial(schedule_from_units, 'duration'),
         ProtocolScheduleRefusedError,
         takes='0 (one scan) or more',
     ),
-    'tiling_overlap_percent': functools.partial(
+    'tiling_overlap_pct': functools.partial(
         _judged,
         TilingGrids.validate_overlap_percent,
         ValueError,
@@ -634,9 +634,7 @@ _RANGES: typing.Final[dict[str, typing.Callable[[str, typing.Any], None]]] = {
     'image_output_format.live': functools.partial(
         _refuse_unless_member, closed_set=OutputFormat, within=LIVE_OUTPUT_FORMATS
     ),
-    'image_output_format.sequenced': functools.partial(
-        _refuse_unless_member, closed_set=OutputFormat
-    ),
+    'image_output_format.run': functools.partial(_refuse_unless_member, closed_set=OutputFormat),
     'video_recording_format': functools.partial(_refuse_unless_member, closed_set=RecordingFormat),
     'video.max_fps': functools.partial(_refuse_outside, limits=(0, VIDEO_MAX_FPS_LIMIT)),
     'video.max_duration_s': functools.partial(_refuse_outside, limits=VIDEO_MAX_DURATION_S_RANGE),
@@ -645,20 +643,18 @@ _RANGES: typing.Final[dict[str, typing.Callable[[str, typing.Any], None]]] = {
     'live_view_fps': functools.partial(_refuse_outside, limits=(0, LIVE_VIEW_FPS_LIMIT)),
     # Whole seconds: a half second's difference is not a preference anyone states.
     'capture_shown_s': functools.partial(_refuse_outside, limits=CAPTURE_SHOWN_S_RANGE, whole=True),
-    'zstack.step_size': _NON_NEGATIVE,
-    'zstack.range': _NON_NEGATIVE,
-    'protocol.autogain.target_brightness': functools.partial(
-        _refuse_outside, limits=(0, 1), low_open=True
-    ),
-    'protocol.autogain.min_gain_db': _NON_NEGATIVE,
-    'protocol.autogain.max_gain_db': _NON_NEGATIVE,
+    'zstack.step_size_um': _NON_NEGATIVE,
+    'zstack.range_um': _NON_NEGATIVE,
+    'auto_gain.target_brightness': functools.partial(_refuse_outside, limits=(0, 1), low_open=True),
+    'auto_gain.min_gain_db': _NON_NEGATIVE,
+    'auto_gain.max_gain_db': _NON_NEGATIVE,
     # Shipped null, the default cadence; a value set is seconds between samples.
     'profiling.metrics_interval_s': functools.partial(_or_none, _POSITIVE),
     'memory_profile_interval_s': _POSITIVE,
     # A ceiling under its class's floor leaves a gain-first loop no range,
     # and every lock under any profile at a limit.
     **{
-        f'ag_ae_max_exposure_ms.{modality}': functools.partial(
+        f'auto_gain.max_exposure_ms.{modality}': functools.partial(
             _refuse_below, floor=floor_ms, inclusive=True
         )
         for modality, floor_ms in DEFAULT_AG_AE_MIN_EXPOSURE_MS.items()
@@ -670,21 +666,19 @@ _RANGES: typing.Final[dict[str, typing.Callable[[str, typing.Any], None]]] = {
     '*.exposure_ms': _POSITIVE,
     '*.gain_db': _NON_NEGATIVE,
     '*.illumination_ma': _NON_NEGATIVE,
-    '*.sum': _COUNT,
-    '*.video_config.duration': functools.partial(
+    '*.frames_summed': _COUNT,
+    '*.video_duration_s': functools.partial(
         _refuse_outside, limits=(0, VIDEO_STEP_DURATION_S_MAX), low_open=True
     ),
-    '*.composite_brightness_threshold': functools.partial(
+    '*.composite_brightness_threshold_pct': functools.partial(
         _refuse_outside, limits=COMPOSITE_THRESHOLD_RANGE
     ),
-    '*.stim_config.frequency': functools.partial(_refuse_outside, limits=STIM_FREQUENCY_HZ_RANGE),
-    '*.stim_config.pulse_width': functools.partial(
-        _refuse_outside, limits=STIM_PULSE_WIDTH_MS_RANGE
-    ),
-    '*.stim_config.pulse_count': functools.partial(
+    '*.stim_frequency_hz': functools.partial(_refuse_outside, limits=STIM_FREQUENCY_HZ_RANGE),
+    '*.stim_pulse_width_ms': functools.partial(_refuse_outside, limits=STIM_PULSE_WIDTH_MS_RANGE),
+    '*.stim_pulse_count': functools.partial(
         _refuse_outside, limits=STIM_PULSE_COUNT_RANGE, count=True
     ),
-    '*.stim_config.illumination_ma': _NON_NEGATIVE,
+    '*.stim_illumination_ma': _NON_NEGATIVE,
     '*.display_color': functools.partial(_display_color, takes="None or a '#rrggbb' color"),
 }
 
@@ -737,7 +731,7 @@ def refused_channel_values(
     The one table of channel ranges, read for values that are not yet in the
     settings: a protocol step's, or its Layer Settings row's. ``values``
     maps a ranged number under the channel (``'exposure_ms'``,
-    ``'video_config.duration'``, ``'stim_config.frequency'``) to its value. The
+    ``'video_duration_s'``, ``'stim_frequency_hz'``) to its value. The
     rule is the channel's whatever ``channel`` names, so a step whose color is
     no channel is still judged; ``channel`` names the refusal's path. No
     hardware limit is judged: a value past one is clamped where it is
@@ -997,12 +991,12 @@ def replace_refused_stored_values(
     for path, holder, leaf, shipped, _refused in _values_the_writer_refuses(settings, template):
         replaced.append((path, holder[leaf], shipped))
         holder[leaf] = copy.deepcopy(shipped)
-    stored, shipped = settings['protocol']['autogain'], template['protocol']['autogain']
+    stored, shipped = settings['auto_gain'], template['auto_gain']
     try:
-        refuse_inverted_gain_range(stored, 'protocol.autogain')
+        refuse_inverted_gain_range(stored, 'auto_gain')
     except ArgumentRefusedError:
         for leaf in ('min_gain_db', 'max_gain_db'):
-            replaced.append((f'protocol.autogain.{leaf}', stored[leaf], shipped[leaf]))
+            replaced.append((f'auto_gain.{leaf}', stored[leaf], shipped[leaf]))
             stored[leaf] = shipped[leaf]
     return StoredSettingReplacedNotice(replaced) if replaced else None
 
@@ -1021,8 +1015,8 @@ def refuse_handed_values(settings: dict, template: dict) -> None:
         SettingRefusedError: as ``check_write`` raises it for that value.
         ArgumentRefusedError: ``'gain_range_inverted'``, an auto-gain range
             whose minimum gain is above its maximum, naming
-            ``protocol.autogain`` and both bounds.
+            ``auto_gain`` and both bounds.
     """
     for *_, refused in _values_the_writer_refuses(settings, template):
         raise refused
-    refuse_inverted_gain_range(settings['protocol']['autogain'], 'protocol.autogain')
+    refuse_inverted_gain_range(settings['auto_gain'], 'auto_gain')

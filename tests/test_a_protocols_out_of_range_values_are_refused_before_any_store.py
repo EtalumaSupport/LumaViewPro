@@ -92,7 +92,7 @@ def test_a_file_whose_layer_settings_sum_more_than_100_frames_loads_and_applies_
     session.apply_channel_settings(protocol)
 
     assert protocol.channel_settings['BF'].frames_summed == 101
-    assert session.settings['BF']['sum'] == 100
+    assert session.settings['BF']['frames_summed'] == 100
 
 
 def test_a_protocol_built_in_memory_is_refused_by_the_apply_storing_nothing(session):

@@ -299,7 +299,7 @@ class ManualCaptureController:
                 args=(request,),
                 waiter=waiter,
                 timeout_s=_CAPTURE_RETRY_BUDGET_S,
-                frames_summed=channel_config['sum'],
+                frames_summed=channel_config['frames_summed'],
                 sum_delay_s=channel_config['exposure_ms'] / 1000,
                 write_bound_s=WRITE_STALL_FATAL_S,
             )
@@ -417,7 +417,7 @@ class ManualCaptureController:
             # run that took it after the still was put on the lane would refuse
             # the still it waits for. A sum is counted from before its first
             # frame, nothing kept yet, and a retake counts its own channel's sum.
-            sum_count = channel_config['sum']
+            sum_count = channel_config['frames_summed']
             self._sum_progress = SumProgress(kept=0, of=sum_count) if sum_count > 1 else None
             still = scope.imaging.capture_holding_channel_on_lane(
                 channel,

@@ -53,7 +53,7 @@ def ctx(monkeypatch):
     )
     # The one dict the stand-in holds: the context's read of it, and the
     # store a Session method handed this stand-in as self reads.
-    stored = {LED1: {'illumination_ma': 120.0, 'focus': 4321.0}}
+    stored = {LED1: {'illumination_ma': 120.0, 'focus_z_um': 4321.0}}
     context = SimpleNamespace(
         scope=scope,
         lumaview=SimpleNamespace(scope=scope),

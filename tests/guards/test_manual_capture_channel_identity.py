@@ -67,7 +67,7 @@ def _run_manual_capture(tmp_path, scope, *, shown_channel, false_color_on, separ
         image_mode='8bit',
     )
     for name in release_catalog():
-        settings[name].update({'exposure_ms': 10, 'sum': 1, 'illumination_ma': 0})
+        settings[name].update({'exposure_ms': 10, 'frames_summed': 1, 'illumination_ma': 0})
     # How the file is rendered is the shown channel's stored choice.
     settings[shown_channel]['false_color'] = false_color_on
     capture = ManualCaptureController(

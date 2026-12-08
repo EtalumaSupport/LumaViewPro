@@ -86,8 +86,8 @@ def test_a_stored_period_and_duration_load_under_their_unit_suffixed_names(tmp_p
     shutil.copy(TEMPLATE, data_dir / 'settings.json')
     current = json.loads(TEMPLATE.read_text())
     protocol = current['protocol']
-    protocol.pop('period_min', None)
-    protocol.pop('duration_h', None)
+    protocol.pop('period_minutes', None)
+    protocol.pop('duration_hours', None)
     protocol.update(period=600, duration=2)
     (data_dir / 'current.json').write_text(json.dumps(current))
 
@@ -95,5 +95,8 @@ def test_a_stored_period_and_duration_load_under_their_unit_suffixed_names(tmp_p
         logging.getLogger(__name__), str(tmp_path), fall_back_to_template=False
     )
 
-    assert (settings['protocol']['period_min'], settings['protocol']['duration_h']) == (600, 2)
-    assert {'period', 'duration'}.isdisjoint(settings['protocol'])
+    assert (settings['protocol']['period_minutes'], settings['protocol']['duration_hours']) == (
+        600,
+        2,
+    )
+    assert {'period', 'duration', 'period_min', 'duration_h'}.isdisjoint(settings['protocol'])

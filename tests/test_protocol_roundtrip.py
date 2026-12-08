@@ -1678,7 +1678,7 @@ def _layer_config(
     exposure=10.0,
     sum=1,
     acquire='image',
-    video_config=None,
+    video_duration_s=1,
 ):
     """Build a channel_config dict matching what the UI passes to Protocol.modify_step/insert_step."""
     return {
@@ -1688,9 +1688,9 @@ def _layer_config(
         'gain_db': gain,
         'auto_gain': auto_gain,
         'exposure_ms': exposure,
-        'sum': sum,
+        'frames_summed': sum,
         'acquire': acquire,
-        'video_config': video_config or {'duration': 1},
+        'video_duration_s': video_duration_s,
     }
 
 
@@ -1762,13 +1762,12 @@ class TestProtocolInsertStep:
 
     def test_insert_with_video_config(self):
         proto = _build_protocol([_make_step()])
-        vc = {'duration': 5.0}
         proto.insert_step(
             channel_group_id=proto.new_channel_group_id(),
             turret_slot=-1,
             step_name='video_step',
             channel=LED2,
-            channel_config=_layer_config(acquire='video', video_config=vc),
+            channel_config=_layer_config(acquire='video', video_duration_s=5.0),
             plate_position=PlateLocation(x_mm=10.0, y_mm=20.0, z_um=5000.0),
             objective_id='10x Oly',
             before_step_index=None,
@@ -1776,7 +1775,8 @@ class TestProtocolInsertStep:
         )
         step = proto.step_row(step_index=1)
         assert step['Acquire'] == 'video'
-        assert isinstance(step['Video Config'], dict)
+        # The protocol file's cell keeps its own word for the length.
+        assert step['Video Config'] == {'duration': 5.0}
 
     def test_insert_save_load_run(self, real_executor, scope, tmp_path):
         """Insert a step, save, reload, and run -- full pipeline."""

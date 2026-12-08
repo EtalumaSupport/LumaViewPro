@@ -2,7 +2,7 @@
 
 GUI entry points probed headlessly:
   live image format      ui/lumaviewpro.kv:2306 -> ui/microscope_settings.py:642
-  sequenced image format ui/lumaviewpro.kv:2328 -> ui/microscope_settings.py:659
+  run image format ui/lumaviewpro.kv:2328 -> ui/microscope_settings.py:659
   jpg quality            ui/lumaviewpro.kv:2364 -> ui/microscope_settings.py:651
   video recording format ui/lumaviewpro.kv:2391 -> ui/microscope_settings.py:665
   scale bar              ui/lumaviewpro.kv:2499 -> ui/microscope_settings.py:673
@@ -27,15 +27,15 @@ try:
     print('scale_bar             :', snap.get('scale_bar'))
     print('show_tooltips         :', snap.get('show_tooltips'))
 
-    # --- live / sequenced output format ---------------------------------
+    # --- live / run output format -------------------------------------
     # Each is one setting, written by its dotted path.
     before = dict(snap['image_output_format'])
     s.set_setting('image_output_format.live', 'JPG')
-    s.set_setting('image_output_format.sequenced', 'OME-TIFF')
+    s.set_setting('image_output_format.run', 'OME-TIFF')
     back = s.settings_snapshot['image_output_format']
     _common.ok(
-        'live/sequenced format took effect',
-        back['live'] == 'JPG' and back['sequenced'] == 'OME-TIFF',
+        'live/run format took effect',
+        back['live'] == 'JPG' and back['run'] == 'OME-TIFF',
         str(back),
     )
 
@@ -56,7 +56,7 @@ try:
         ImageCaptureConfig.from_image_mode(
             s.settings['image_mode'],
             output_format_live='BMP-o-matic',
-            output_format_sequenced=s.settings['image_output_format']['sequenced'],
+            output_format_run=s.settings['image_output_format']['run'],
         )
         _common.ok('bogus live format refused at ImageCaptureConfig', False)
     except Exception as e:
@@ -64,7 +64,7 @@ try:
             'bogus live format refused at ImageCaptureConfig', True, f'{type(e).__name__}: {e}'
         )
     s.set_setting('image_output_format.live', before['live'])
-    s.set_setting('image_output_format.sequenced', before['sequenced'])
+    s.set_setting('image_output_format.run', before['run'])
 
     # --- jpg quality ------------------------------------------------------
     s.set_setting('jpg_quality', 55)

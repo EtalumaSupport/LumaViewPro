@@ -6,7 +6,7 @@ Bug
 ---
 ``CompositeCapture.live_capture`` saves two files (the original and an
 overlay). Both save_image calls passed ``output_format=settings
-['image_output_format']`` -- the dict ``{'live': ..., 'sequenced': ...}``
+['image_output_format']`` -- the dict ``{'live': ..., 'run': ...}``
 -- instead of ``settings['image_output_format']['live']``. Since the
 dict never equals the strings "TIFF" / "OME-TIFF" / "JPG", the format
 branch in save_image always fell through to the .tiff default, so the

@@ -141,7 +141,6 @@ from _lumascope.modules.config_helpers import DisplayRates, log_environment_once
 from _lumascope.modules.coord_transformations import PlateLocation
 from _lumascope.modules.acquire_mode import AcquireMode
 from _lumascope.modules.protocol import (
-    CHANNEL_SETTING_KEYS,
     NOT_THIS_FIELD,
     ChannelSettings,
     protocol_row_of,
@@ -225,21 +224,9 @@ _WORK_WORDS = {
 _CAMERA_FIELDS = frozenset({'gain_db', 'exposure_ms', 'auto_gain'})
 _HARDWARE_FIELDS = _CAMERA_FIELDS | {'illumination_ma'}
 
-# Each ChannelSettings field's key under a channel's settings block.
-_CHANNEL_FIELD_KEYS = dict(CHANNEL_SETTING_KEYS)
-# Each channel setting by the field a caller writes it by, for the words of
-# a value set at a limit.
-_CHANNEL_FIELD_OF_KEY = {key: field for field, key in CHANNEL_SETTING_KEYS}
-
-
-def _channel_value(block: dict, key: str) -> tuple[bool, object]:
-    """Whether a channel's settings ``block`` carries ``key`` (dotted), and its value there; None where it does not."""
-    value: object = block
-    for segment in key.split('.'):
-        if not isinstance(value, dict) or segment not in value:
-            return False, None
-        value = value[segment]
-    return True, value
+# Each ChannelSettings field, which is the key it is stored at under a
+# channel's settings block.
+_CHANNEL_FIELDS = tuple(field.name for field in dataclasses.fields(ChannelSettings))
 
 
 # ProtocolRunner is referenced only in the field's annotation; it is
@@ -2132,7 +2119,7 @@ class ScopeSession:
                 ``settings`` that is not the kind the shipped template holds
                 (``argument`` names it). ``'gain_range_inverted'``, the
                 auto-gain range in ``settings`` with its minimum gain above
-                its maximum (``argument`` names ``protocol.autogain``).
+                its maximum (``argument`` names ``auto_gain``).
                 ``'needs_simulated_firmware'``, the record's ``unit_config``
                 for a scope whose motor board is not the simulated field
                 motor firmware: the ``fast`` simulator tier (chosen, or run
@@ -3039,8 +3026,8 @@ class ScopeSession:
                 )
                 continue
             fields[name] = {
-                key: getattr(row, field)
-                for field, key in CHANNEL_SETTING_KEYS
+                field: getattr(row, field)
+                for field in _CHANNEL_FIELDS
                 if getattr(row, field) is not None
             }
         self._write_channels(
@@ -3138,10 +3125,7 @@ class ScopeSession:
     def _stored_channel_settings(self, channel: str) -> ChannelSettings:
         """Under ``settings_lock``: ``channel``'s stored settings as their record."""
         block = self._settings[channel]
-        values = {
-            field: copy.deepcopy(_channel_value(block, key)[1])
-            for field, key in CHANNEL_SETTING_KEYS
-        }
+        values = {field: copy.deepcopy(block.get(field)) for field in _CHANNEL_FIELDS}
         if values['acquire'] is not None:
             values['acquire'] = AcquireMode(values['acquire'])
         if not self.scope.capabilities.has_focus:
@@ -3264,25 +3248,18 @@ class ScopeSession:
         asked = {
             field: value
             for field, value in locals().items()
-            if field in _CHANNEL_FIELD_KEYS and value is not NOT_THIS_FIELD
+            if field in _CHANNEL_FIELDS and value is not NOT_THIS_FIELD
         }
         refuse_unknown_channel(channel)
         with self.settings_lock:
-            carried = {
-                key
-                for _, key in CHANNEL_SETTING_KEYS
-                if _channel_value(self._settings[channel], key)[0]
-            }
+            carried = self._settings[channel].keys() & set(_CHANNEL_FIELDS)
         template = self.scope.settings_template
         fields = {}
         for field, value in asked.items():
             value = python_values(value)
-            key = _CHANNEL_FIELD_KEYS[field]
-            path = f'{channel}.{key}'
-            # The caller's argument, where the setting's path may name it
-            # otherwise (``frames_summed`` writes ``sum``).
+            path = f'{channel}.{field}'
             subject = f"{channel}'s {field}"
-            if key not in carried:
+            if field not in carried:
                 raise SettingRefusedError(
                     'not_offered', path, 'the channel does not carry it', subject=subject
                 )
@@ -3290,11 +3267,11 @@ class ScopeSession:
                 settings_paths.check_value(template, path, value)
             except SettingRefusedError as refused:
                 raise refused.naming(subject) from None
-            fields[key] = value
+            fields[field] = value
         if (
             fields.get('acquire') is not None
             or fields.get('auto_gain') is True
-            or fields.get('focus') is not None
+            or fields.get('focus_z_um') is not None
         ):
             self.scope.channel_identity.refuse_unless_on_scope(
                 channel, 'set_channel_settings', then='take these settings'
@@ -3526,7 +3503,7 @@ class ScopeSession:
         channel_configs = config['channel_configs']
         self.scope.protocols.refuse_no_acquiring_channel(channel_configs)
         if any(
-            Protocol.channel_acquires(cfg) and cfg['focus'] is None
+            Protocol.channel_acquires(cfg) and cfg['focus_z_um'] is None
             for cfg in channel_configs.values()
         ):
             self.scope.motion.refuse_unknown_positions(
@@ -3758,9 +3735,9 @@ class ScopeSession:
 
     def _store_channel_focus(self, channel: str, z_um: float) -> float:
         """A channel's focus through the one channel write, refused unless Z can reach it; returns the Z stored."""
-        self._store_channel_fields({channel: {'focus': z_um}})
+        self._store_channel_fields({channel: {'focus_z_um': z_um}})
         with self.settings_lock:
-            return self._settings[channel]['focus']
+            return self._settings[channel]['focus_z_um']
 
     @api(admitted_by=(Admission.GUARDED_WRITE,))
     @_guarded_write
@@ -3954,7 +3931,7 @@ class ScopeSession:
 
         refuse_unknown_channel(channel)
         with self.settings_lock:
-            focus = self._settings[channel]['focus']
+            focus = self._settings[channel]['focus_z_um']
         if focus is None:
             raise NoSavedFocusError(channel)
         return self.scope.motion.start_move_z(focus)
@@ -4018,7 +3995,7 @@ class ScopeSession:
         # Every focus judged before the bookmark is, so a refusal stores
         # neither; then both in one hold.
         foci = self._channel_writing(
-            self._judge_channel_fields({channel: {'focus': z} for channel in channels}), {}
+            self._judge_channel_fields({channel: {'focus_z_um': z} for channel in channels}), {}
         )
         with self.settings_lock:
             self._store_setting('bookmark.z', z)
@@ -4284,7 +4261,7 @@ class ScopeSession:
             tiling,
             frame_dimensions=config_helpers.get_frame_dimensions_from_settings(self._settings),
             binning_size=config_helpers.get_binning_from_settings(self._settings),
-            overlap_percent=self._settings['tiling_overlap_percent'],
+            overlap_percent=self._settings['tiling_overlap_pct'],
         )
 
     @api(admitted_by=(Admission.GUARDED_WRITE,))
@@ -4293,8 +4270,8 @@ class ScopeSession:
         """Expand every step of ``protocol`` not already in a stack into the stored z-stack.
 
         The stack is the stored ``zstack``, as ``new_protocol`` and
-        ``add_step`` stack: its extent ``zstack.range`` and slice spacing
-        ``zstack.step_size`` in micrometers, and ``zstack.position``, where
+        ``add_step`` stack: its extent ``zstack.range_um`` and slice spacing
+        ``zstack.step_size_um`` in micrometers, and ``zstack.position``, where
         each step's Z sits in its stack. A caller wanting another stack
         writes those settings first.
 
@@ -4315,8 +4292,8 @@ class ScopeSession:
             stack = config_helpers.get_zstack_params_from_settings(self._settings)
         self.scope.protocols.apply_zstacking(
             protocol,
-            range_um=stack['range'],
-            step_size_um=stack['step_size'],
+            range_um=stack['range_um'],
+            step_size_um=stack['step_size_um'],
             z_reference=stack['z_reference'],
         )
 
@@ -4326,8 +4303,8 @@ class ScopeSession:
         """How many slices the stored z-stack takes at each position: 0 when it takes none.
 
         The count ``start_zstack``, ``apply_zstacking`` and a step added with
-        ``use_zstacking`` lay down from ``zstack.range`` and
-        ``zstack.step_size``: a slice at each end and one every step between.
+        ``use_zstacking`` lay down from ``zstack.range_um`` and
+        ``zstack.step_size_um``: a slice at each end and one every step between.
         0 while either is not greater than zero (the shipped stack), which
         those members refuse as ``'zstack_not_configured'``.
 
@@ -4340,8 +4317,8 @@ class ScopeSession:
         with self.settings_lock:
             stack = config_helpers.get_zstack_params_from_settings(self._settings)
         return ZStackConfig(
-            range=stack['range'],
-            step_size=stack['step_size'],
+            range=stack['range_um'],
+            step_size=stack['step_size_um'],
             current_z_reference=stack['z_reference'],
         ).number_of_steps()
 
@@ -4720,11 +4697,12 @@ class ScopeSession:
             'gain_db': step['Gain'],
             'auto_gain': step['Auto_Gain'],
             'exposure_ms': step['Exposure'],
-            'sum': step['Sum'],
+            'frames_summed': step['Sum'],
         }
+        # The step's Video Config cell keeps the protocol file's ``duration``.
         video_config = step.get('Video Config')
-        if isinstance(video_config, dict):
-            channel_config['video_config'] = copy.deepcopy(video_config)
+        if isinstance(video_config, dict) and 'duration' in video_config:
+            channel_config['video_duration_s'] = video_config['duration']
         channel_config['acquire'] = step['Acquire']
         return {step['channel']: channel_config}
 
@@ -5225,7 +5203,7 @@ class ScopeSession:
 
     @api(sets='setting', admitted_by=(Admission.LANE_CALL, Admission.GUARDED_WRITE))
     def set_setting(self, path: str, value: 'SettingValue') -> None:
-        """Write one setting, named by its dotted path: ``'video.max_fps'``, ``'zstack.range'``.
+        """Write one setting, named by its dotted path: ``'video.max_fps'``, ``'zstack.range_um'``.
 
         The one write to the live settings for any caller, on any thread;
         a setting is read by ``setting``, or by its own member where it has
@@ -5260,8 +5238,8 @@ class ScopeSession:
                 only by the installation; ``'not_a_setting'``, it is not a
                 setting; ``'block'``, it names a block; ``'wrong_kind'``,
                 ``value`` is not the setting's kind; ``'out_of_range'``, it
-                is outside its range (a ``protocol.period_min`` or
-                ``protocol.duration_h`` no protocol can run among them).
+                is outside its range (a ``protocol.period_minutes`` or
+                ``protocol.duration_hours`` no protocol can run among them).
                 Nothing is written.
             ConfigurationDefectError: ``'channels_unresolved'``, the write is
                 an auto-gain bound the shown channel's camera takes and this
@@ -5356,7 +5334,7 @@ class ScopeSession:
         """Whether ``path`` is an auto-gain bound, which the camera takes while the shown channel is on auto-gain."""
         with self.settings_lock:
             auto_gain = self._settings[self._shown_channel]['auto_gain']
-        return auto_gain and path.startswith(('protocol.autogain.', 'ag_ae_max_exposure_ms'))
+        return auto_gain and (path == 'auto_gain' or path.startswith('auto_gain.'))
 
     def _judge_channel_fields(
         self, fields: Mapping[str, Mapping[str, object]]
@@ -5384,14 +5362,14 @@ class ScopeSession:
         judged = {}
         for channel, values in fields.items():
             values = dict(values)
-            if values.get('focus') is not None:
-                values['focus'] = self.scope.protocols.check_focus_z(
-                    values['focus'], then='save the focus'
+            if values.get('focus_z_um') is not None:
+                values['focus_z_um'] = self.scope.protocols.check_focus_z(
+                    values['focus_z_um'], then='save the focus'
                 )
             if values.get('auto_gain') is True:
                 with self.settings_lock:
-                    autogain = copy.deepcopy(self._settings['protocol']['autogain'])
-                refuse_inverted_gain_range(autogain, 'protocol.autogain')
+                    autogain = copy.deepcopy(self._settings['auto_gain'])
+                refuse_inverted_gain_range(autogain, 'auto_gain')
             judged[channel] = values
         return judged
 
@@ -5400,8 +5378,8 @@ class ScopeSession:
     ) -> '_AskedChannelWrite':
         """The asking half of the one channel write: ``fields`` judged whole and held to the hardware's limits.
 
-        ``fields`` maps each channel to its values by key under the channel
-        (``'gain_db'``, ``'stim_config.frequency'``), each number already
+        ``fields`` maps each channel to its values by field
+        (``'gain_db'``, ``'stim_frequency_hz'``), each number already
         judged by its door's ranges. The Session's own rules
         (``_judge_channel_fields``), then each value past the hardware's
         limit set at the limit (``_clamp_channel_fields``), so the camera,
@@ -5435,7 +5413,7 @@ class ScopeSession:
         the stored values (``apply_channel_camera``). Then every value is
         stored (``_write_channel_fields``), and the values set at a limit
         are told once (``'value_clamped'``), each by its ``ChannelSettings``
-        field (``frames_summed``, not ``sum``). While a run or a diagnostic
+        field. While a run or a diagnostic
         holds the scope the values are stored only, and its end puts the
         shown channel on (``_apply_shown_channel``).
 
@@ -5491,7 +5469,7 @@ class ScopeSession:
             self._write_channel_fields(writing)
         if clamped:
             notifications.report_outcome(
-                ValueClampedNotice(clamped, named=_CHANNEL_FIELD_OF_KEY),
+                ValueClampedNotice(clamped),
                 solicited=True,
                 category='Settings',
             )
@@ -5526,8 +5504,8 @@ class ScopeSession:
         written = {}
         held_to = {
             'illumination_ma': self._held_to_the_led_board,
-            'stim_config.illumination_ma': self._held_to_the_led_board,
-            'sum': lambda v: cap_stored_value(v, None, SUM_COUNT_RANGE[1])[1],
+            'stim_illumination_ma': self._held_to_the_led_board,
+            'frames_summed': lambda v: cap_stored_value(v, None, SUM_COUNT_RANGE[1])[1],
         }
         for channel, values in fields.items():
             values = dict(values)
@@ -5603,11 +5581,8 @@ class ScopeSession:
                     writing[f'{channel}.exposure_ms'] = round(lock.stored_exposure_ms, 2)
                 for key, value in values.items():
                     writing[f'{channel}.{key}'] = value
-                if (
-                    values.get('acquire') is not None
-                    and self._settings[channel].get('stim_config') is not None
-                ):
-                    writing[f'{channel}.stim_config.enabled'] = False
+                if values.get('acquire') is not None and 'stim_enabled' in self._settings[channel]:
+                    writing[f'{channel}.stim_enabled'] = False
         return _ChannelWriting(
             paths=types.MappingProxyType(writing), locks=types.MappingProxyType(dict(locks))
         )

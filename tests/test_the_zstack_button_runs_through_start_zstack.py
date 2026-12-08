@@ -112,8 +112,8 @@ def stacked(clicked):
     scope = clicked.session.scope
     home_sim_scope(scope)
     scope.motion.move_z(5000.0)
-    clicked.session.set_setting('zstack.step_size', 10.0)
-    clicked.session.set_setting('zstack.range', 60.0)
+    clicked.session.set_setting('zstack.step_size_um', 10.0)
+    clicked.session.set_setting('zstack.range_um', 60.0)
     yield clicked
     scope.simulation.clear()
     scope.motion.stop_motion()

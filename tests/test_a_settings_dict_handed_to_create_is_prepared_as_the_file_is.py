@@ -79,13 +79,13 @@ def test_a_hand_dict_comes_up_with_every_template_key_and_is_told_nothing(tmp_pa
         ('motion.acceleration_max_pct', ACCELERATION_PCT_MAX + 400, 'out_of_range'),
         # A fraction where a whole number is held is the wrong kind of number.
         ('motion.acceleration_max_pct', 62.5, 'wrong_kind'),
-        ('BF.sum', 2.5, 'wrong_kind'),
-        ('BF.sum', 0, 'out_of_range'),
+        ('BF.frames_summed', 2.5, 'wrong_kind'),
+        ('BF.frames_summed', 0, 'out_of_range'),
         # A number setting given anything but a finite number.
         ('motion.acceleration_max_pct', '50', 'not_a_number'),
         ('motion.acceleration_max_pct', None, 'not_a_number'),
-        ('zstack.range', 10**400, 'not_a_number'),
-        ('BF.focus', 'abc', 'not_a_number'),
+        ('zstack.range_um', 10**400, 'not_a_number'),
+        ('BF.focus_z_um', 'abc', 'not_a_number'),
         # Another kind of setting given a value of another kind.
         ('show_tooltips', 'yes', 'wrong_kind'),
         # A closed set's leaf: a value outside the set is not one it offers.
@@ -121,13 +121,13 @@ def test_an_inverted_auto_gain_range_is_refused_as_an_arm_refuses_it_and_nothing
     auto_gain_paths = [path for path, _ in _leaf_paths(settings) if path.endswith('.auto_gain')]
     assert auto_gain_paths
     assert [path for path in auto_gain_paths if _value_at(settings, path)] == []
-    settings['protocol']['autogain'].update(min_gain_db=15.0, max_gain_db=5.0)
+    settings['auto_gain'].update(min_gain_db=15.0, max_gain_db=5.0)
     before = set(threading.enumerate())
     with pytest.raises(ArgumentRefusedError) as refused:
         ScopeSession.create(settings, simulate=True)
     assert (refused.value.reason, refused.value.argument, refused.value.value) == (
         'gain_range_inverted',
-        'protocol.autogain',
+        'auto_gain',
         {'min_gain_db': 15.0, 'max_gain_db': 5.0},
     )
     assert [t.name for t in threading.enumerate() if t not in before] == []
@@ -221,10 +221,10 @@ def test_a_count_written_as_a_whole_float_is_stored_as_an_int_and_captured(tmp_p
     rather than refusing a float count.
     """
     session = ScopeSession.create(
-        complete_settings(live_folder=str(tmp_path), BF={'sum': 2.0}), simulate=True
+        complete_settings(live_folder=str(tmp_path), BF={'frames_summed': 2.0}), simulate=True
     )
     try:
-        stored = session.settings['BF']['sum']
+        stored = session.settings['BF']['frames_summed']
         assert (stored, type(stored)) == (2, int)
         record = session.capture_still(
             frames_summed=stored, force_to_8bit=False, accept_dark=True, timeout_s=2.0

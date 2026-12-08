@@ -29,8 +29,8 @@ def test_the_count_is_the_slices_a_stacked_build_lays_down_at_each_position(sim_
     # 0.3 / 0.1 divides to 2.999... in floating point: a count of its own
     # that divided as floats would answer 3 where the build lays down 4.
     home_sim_scope(sim_session.scope)
-    sim_session.set_setting('zstack.range', 0.3)
-    sim_session.set_setting('zstack.step_size', 0.1)
+    sim_session.set_setting('zstack.range_um', 0.3)
+    sim_session.set_setting('zstack.step_size_um', 0.1)
     sim_session.set_channel_settings('BF', acquire='image')
 
     protocol = sim_session.new_protocol(use_zstacking=True)
@@ -41,8 +41,8 @@ def test_the_count_is_the_slices_a_stacked_build_lays_down_at_each_position(sim_
 
 
 def test_rest_serves_the_count(sim_session):
-    sim_session.set_setting('zstack.range', 20.0)
-    sim_session.set_setting('zstack.step_size', 5.0)
+    sim_session.set_setting('zstack.range_um', 20.0)
+    sim_session.set_setting('zstack.step_size_um', 5.0)
 
     with TestClient(build_app(sim_session)) as client:
         answer = client.get('/api/v1/zstack_slice_count')

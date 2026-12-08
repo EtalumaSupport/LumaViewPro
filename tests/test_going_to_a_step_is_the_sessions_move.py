@@ -162,7 +162,7 @@ def no_motor_session():
 def stimulating_session():
     """Homed, with BF acquiring nothing, stimulating, and focused at 7000 um."""
     built = ScopeSession.create(
-        complete_settings(BF={'acquire': None, 'stim_config': {'enabled': True}, 'focus': 7000.0}),
+        complete_settings(BF={'acquire': None, 'stim_enabled': True, 'focus_z_um': 7000.0}),
         simulate=True,
     )
     home_sim_scope(built.scope)
@@ -424,12 +424,11 @@ class TestTheStepIntoItsLayer:
         assert layer['exposure_ms'] == 33.0
         assert layer['illumination_ma'] == 120.0
         # The saved focus is where New starts; visiting a step leaves it.
-        assert layer['focus'] == 7000.0
+        assert layer['focus_z_um'] == 7000.0
         assert layer['acquire'] == 'video'
-        assert layer['video_config'] == step['Video Config']
-        assert layer['video_config'] is not step['Video Config'], 'the protocol owns its dicts'
+        assert layer['video_duration_s'] == step['Video Config']['duration']
         # A layer set to acquire stops stimulating: the one channel write's rule.
-        assert layer['stim_config']['enabled'] is False
+        assert layer['stim_enabled'] is False
 
     def test_a_scope_with_no_motor_still_loads_the_step_into_its_layer(self, no_motor_session):
         step = _step(10.0, 10.0, 0.0, _objective_of(no_motor_session))
@@ -460,21 +459,21 @@ class TestTheStepIntoItsLayer:
         stimulating = [
             layer
             for layer, values in no_motor_session.settings_snapshot.items()
-            if isinstance(values, dict) and values.get('stim_config') is not None
+            if isinstance(values, dict) and 'stim_enabled' in values
         ]
         for layer in stimulating:
             no_motor_session.set_channel_settings(layer, stim_pulse_count=7)
-        before = {
-            layer: copy.deepcopy(no_motor_session.settings[layer]['stim_config'])
-            for layer in stimulating
-        }
+
+        def stimulation(layer):
+            held = no_motor_session.settings[layer]
+            return {key: copy.deepcopy(held[key]) for key in held if key.startswith('stim_')}
+
+        before = {layer: stimulation(layer) for layer in stimulating}
         assert before, 'no layer carries a stimulation to protect'
 
         no_motor_session.go_to_step(protocol, 0)
 
-        assert {
-            layer: no_motor_session.settings[layer]['stim_config'] for layer in before
-        } == before
+        assert {layer: stimulation(layer) for layer in before} == before
 
 
 class TestTheLedPreview:
@@ -701,9 +700,8 @@ STEP_TO_SETTINGS = {
     'Gain': 'gain_db',
     'Auto_Gain': 'auto_gain',
     'Exposure': 'exposure_ms',
-    'Sum': 'sum',
+    'Sum': 'frames_summed',
     'Acquire': 'acquire',
-    'Video Config': 'video_config',
 }
 
 
@@ -731,10 +729,8 @@ class TestEveryStepValueReachesTheLayer:
         layer = no_motor_session.settings['BF']
         for column, key in STEP_TO_SETTINGS.items():
             assert layer[key] == step[column], f"{key} did not take the step's {column}"
-        # The step's dicts are the protocol's: a later edit to them must not
-        # reach into the live settings.
-        step['Video Config']['duration'] = 999
-        assert layer['video_config']['duration'] == 30
+        # The Video Config cell's length, under the protocol file's word.
+        assert layer['video_duration_s'] == 30
 
     def test_a_scope_with_no_motor_previews_the_step(self, no_motor_session):
         no_motor_session.set_setting('protocol_led_on', True)

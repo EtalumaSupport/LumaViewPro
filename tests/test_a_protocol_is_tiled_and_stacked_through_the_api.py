@@ -137,7 +137,7 @@ class TestTiling:
     @pytest.mark.parametrize(
         'store',
         [
-            pytest.param(lambda s: s.set_setting('tiling_overlap_percent', 25.0), id='overlap'),
+            pytest.param(lambda s: s.set_setting('tiling_overlap_pct', 25.0), id='overlap'),
             pytest.param(
                 lambda s: s.scope.camera.set_frame_size(600, s.settings['frame']['height']),
                 id='frame',
@@ -151,7 +151,7 @@ class TestTiling:
             xs = protocol.steps()['X']
             return xs.max() - xs.min()
 
-        session.set_setting('tiling_overlap_percent', 0.0)
+        session.set_setting('tiling_overlap_pct', 0.0)
         before = span()
         store(session)
 
@@ -218,8 +218,8 @@ def _bf_steps_at_center(session):
 
 def _store_stack(session, *, range_um, step_size_um, position):
     """The stored z-stack, written as the GUI's z-stack fields write it."""
-    session.set_setting('zstack.range', range_um)
-    session.set_setting('zstack.step_size', step_size_um)
+    session.set_setting('zstack.range_um', range_um)
+    session.set_setting('zstack.step_size_um', step_size_um)
     session.set_setting('zstack.position', position)
 
 
@@ -305,8 +305,8 @@ def _new_bf_and_blue(session, *, bf_focus, blue_focus, range_um=10.0):
         session.set_channel_settings(layer, acquire='image')
         session.set_channel_settings(layer, focus_z_um=focus)
     session.set_channel_settings('BF', autofocus=True)
-    session.set_setting('zstack.range', range_um)
-    session.set_setting('zstack.step_size', 5.0)
+    session.set_setting('zstack.range_um', range_um)
+    session.set_setting('zstack.step_size_um', 5.0)
     session.set_setting('zstack.position', 'center')
     return session.new_protocol(use_zstacking=True)
 

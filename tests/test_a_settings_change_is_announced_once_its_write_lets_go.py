@@ -56,7 +56,7 @@ def test_a_write_of_several_paths_in_one_hold_is_announced_once_after_the_releas
         session.remove_settings_listener(listener)
 
     ((paths, locked, acquire),) = heard
-    assert set(paths) == {f'{LED0}.acquire', f'{LED0}.stim_config.enabled'}
+    assert set(paths) == {f'{LED0}.acquire', f'{LED0}.stim_enabled'}
     assert (locked, acquire) == (False, 'image')
 
 

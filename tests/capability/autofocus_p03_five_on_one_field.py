@@ -99,7 +99,7 @@ def main():
         start_z = (
             args.z
             if args.z is not None
-            else (session.settings_snapshot[args.layer]['focus'] if HARDWARE else 3000.0)
+            else (session.settings_snapshot[args.layer]['focus_z_um'] if HARDWARE else 3000.0)
         )
         figure('start_z_um', start_z)
         figure('objective', session.settings_snapshot['objective_id'])

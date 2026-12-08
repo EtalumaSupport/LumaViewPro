@@ -931,8 +931,7 @@ UNITLESS: dict[str, str] = {
     ),
     'FrameRecord.saturated_fraction field': "a fraction of the frame's pixels",
     'AutoGainSettings.target_brightness field': (
-        'a fraction of full-scale brightness; named as the stored protocol.autogain '
-        'setting it is read from'
+        'a fraction of full-scale brightness; named as the stored auto_gain setting it is read from'
     ),
     'SimulationAPI.start_hold_axis parameter at_fraction': "a fraction of the move's travel",
     'MotionAPI.start_jog parameter steps': "a count of the active objective's jog steps",

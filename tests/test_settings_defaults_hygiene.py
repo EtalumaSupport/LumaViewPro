@@ -36,11 +36,12 @@ def test_dead_disable_protocol_accordions_removed():
     assert 'disable_protocol_accordions' not in SETTINGS
 
 
-def test_no_layer_video_config_holds_a_rate():
-    # A recording's one rate limit is video.max_fps; a layer's own rate was
-    # copied into every video step it made and capped it there unseen.
-    layers = [k for k, v in SETTINGS.items() if isinstance(v, dict) and 'video_config' in v]
-    assert layers, 'expected per-layer video_config blocks'
-    for layer in layers:
-        vc = SETTINGS[layer]['video_config']
-        assert 'fps' not in vc, f'{layer} video_config holds a rate: {vc}'
+def test_no_channel_block_holds_a_recording_rate():
+    # A recording's one rate limit is video.max_fps; a channel's own rate was
+    # copied into every video step it made and capped it there unseen. A
+    # channel's recording is its length alone, flattened into its block.
+    channels = [k for k, v in SETTINGS.items() if isinstance(v, dict) and 'video_duration_s' in v]
+    assert channels, 'expected channel blocks with a recording length'
+    for channel in channels:
+        held = sorted(key for key in SETTINGS[channel] if key.startswith('video'))
+        assert held == ['video_duration_s'], f'{channel} holds more of a recording: {held}'

@@ -355,7 +355,7 @@ def scan_ready_runner(step, **state):
     runner._recording_format = RecordingFormat.MP4
     runner._run_mode = SequencedCaptureRunMode.FULL_PROTOCOL
     runner._keep_led_between_steps = False
-    runner._ag_ae_max_exposure_ms = complete_settings()['ag_ae_max_exposure_ms']
+    runner._ag_ae_max_exposure_ms = complete_settings()['auto_gain']['max_exposure_ms']
     runner._write_focus_to = None
     runner._save_autofocus_data = False
     runner._parent_dir = None

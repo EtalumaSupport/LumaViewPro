@@ -155,7 +155,7 @@ def test_a_refused_capture_setting_pick_shows_the_stored_value_again(session, he
     ids['sequenced_image_output_format_spinner'].text = next(
         label
         for fmt, label in OUTPUT_FORMAT_LABELS.items()
-        if fmt != settings['image_output_format']['sequenced']
+        if fmt != settings['image_output_format']['run']
     )
     panel.pick_control('sequenced_image_output_format_spinner')
     panel.update_jpg_quality(settings['jpg_quality'] - 5)
@@ -227,7 +227,7 @@ def test_a_frames_changes_are_redrawn_once_each_on_the_ui_thread():
     try:
         bridge._on_settings_changed(SettingsChanged(('BF.gain_db', 'jpg_quality')))
         bridge._on_settings_changed(
-            SettingsChanged(('BF.exposure_ms', 'zstack.range', 'scale_bar.enabled'))
+            SettingsChanged(('BF.exposure_ms', 'zstack.range_um', 'scale_bar.enabled'))
         )
         assert drawn == []
         ui.run_all()

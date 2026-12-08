@@ -503,7 +503,7 @@ def _still_session(tmp_path, sum_count):
     from tests.test_manual_capture_member import _open_session, _settings
 
     settings = _settings(tmp_path)
-    settings['BF']['sum'] = sum_count
+    settings['BF']['frames_summed'] = sum_count
     return _open_session(settings)
 
 

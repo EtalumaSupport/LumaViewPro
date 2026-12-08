@@ -54,12 +54,8 @@ def _file_with_block(tmp_path, *rows, header=BLOCK_HEADER):
 
 def _set_layer(session, layer, **values):
     # Through the writer a caller uses, the channel resource, each value by
-    # the stored key ``protocol.CHANNEL_SETTING_KEYS`` names its field for.
-    from _lumascope.modules.protocol import CHANNEL_SETTING_KEYS
-
-    field_of = {key: field for field, key in CHANNEL_SETTING_KEYS}
-    for key, value in values.items():
-        session.set_channel_settings(layer, **{field_of[key]: value})
+    # its field, which is the key it is stored at.
+    session.set_channel_settings(layer, **values)
 
 
 def _layer_fields(session, layer):
@@ -70,7 +66,7 @@ def _layer_fields(session, layer):
         'auto_gain',
         'exposure_ms',
         'false_color',
-        'sum',
+        'frames_summed',
     )
     return {key: session.settings[layer][key] for key in keys}
 
@@ -88,7 +84,7 @@ def _only_bf_acquiring(session):
         auto_gain=False,
         exposure_ms=12.0,
         false_color=False,
-        sum=2,
+        frames_summed=2,
     )
 
 
@@ -107,7 +103,7 @@ class TestSaveThenRestore:
         protocol = session.new_protocol()
         written = session.save_protocol(protocol, tmp_path / 'plate.tsv')
 
-        _set_layer(session, 'BF', illumination_ma=99.0, sum=1)
+        _set_layer(session, 'BF', illumination_ma=99.0, frames_summed=1)
         _set_layer(session, LED1, acquire='image')
         loaded = session.load_protocol(written)
         session.apply_channel_settings(loaded)

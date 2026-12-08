@@ -38,7 +38,6 @@ from unittest.mock import MagicMock
 import pytest
 
 from tests.ast_seams import direct_call_names, find_def, parse_module
-from _lumascope.modules.protocol import CHANNEL_SETTING_KEYS
 from _lumascope.modules.scope_session import ScopeSession
 from tests.test_issue_733_step_nav_preview_led_button import (  # noqa: F401 -- stepnav_env is a fixture
     _run_manual_nav,
@@ -57,18 +56,24 @@ GREEN_LAYER_SETTINGS = {
     'gain_db': 0.0,
     'auto_gain': False,
     'exposure_ms': 10.0,
-    'sum': 1,
+    'frames_summed': 1,
     'acquire': True,
-    'focus': 0.0,
-    'video_config': {'duration': 5},
-    'stim_config': {
-        'enabled': False,
-        'illumination_ma': 50,
-        'frequency': 1,
-        'pulse_width': 10,
-        'pulse_count': 1,
-    },
+    'focus_z_um': 0.0,
+    'video_duration_s': 5,
+    'stim_enabled': False,
+    'stim_illumination_ma': 50,
+    'stim_frequency_hz': 1,
+    'stim_pulse_width_ms': 10,
+    'stim_pulse_count': 1,
 }
+
+_STIMULATION = (
+    'stim_enabled',
+    'stim_illumination_ma',
+    'stim_frequency_hz',
+    'stim_pulse_width_ms',
+    'stim_pulse_count',
+)
 
 
 # A step whose every field differs from GREEN_LAYER_SETTINGS, so a write of
@@ -334,7 +339,7 @@ class _CountingLock:
 
 def _layer_settings(**overrides):
     base = copy.deepcopy(GREEN_LAYER_SETTINGS)
-    base['composite_brightness_threshold'] = 60
+    base['composite_brightness_threshold_pct'] = 60
     base.update(overrides)
     return base
 
@@ -361,9 +366,9 @@ class TestRunEndResyncsEveryLayerOnceFromSettings:
 
     @pytest.mark.parametrize('layer', ['BF', LED1, LUMI])
     def test_sync_widgets_from_settings_sets_every_widget(self, monkeypatch, layer):
-        """Each layer in its shipped shape: BF with a None stim_config and no
+        """Each layer in its shipped shape: BF with no stimulation and no
         composite threshold, LED 1 with both, Lumi with a threshold and no
-        stim_config. Each syncs without raising, every widget carries the
+        stimulation. Each syncs without raising, every widget carries the
         settings value -- the CBT slider the stored threshold of every layer
         that stores one, so Lumi's drawer shows what its composite uses --
         the auto_gain box carries the effective auto-gain, and the settings
@@ -371,24 +376,22 @@ class TestRunEndResyncsEveryLayerOnceFromSettings:
         from ui.channel_control import ChannelControl
 
         stim = {
-            'enabled': True,
-            'illumination_ma': 120,
-            'frequency': 3,
-            'pulse_width': 15,
-            'pulse_count': 2,
+            'stim_enabled': True,
+            'stim_illumination_ma': 120,
+            'stim_frequency_hz': 3,
+            'stim_pulse_width_ms': 15,
+            'stim_pulse_count': 2,
         }
         settings = {
-            # A None stim_config is representable and ships that way.
-            'BF': _layer_settings(auto_gain=True, acquire='image', sum=2, stim_config=None),
-            LED1: _layer_settings(
-                auto_gain=False, acquire=None, stim_config=stim, video_config={'duration': 12}
-            ),
-            LUMI: _layer_settings(auto_gain=False, acquire=None, sum=4),
+            'BF': _layer_settings(auto_gain=True, acquire='image', frames_summed=2),
+            LED1: _layer_settings(auto_gain=False, acquire=None, video_duration_s=12, **stim),
+            LUMI: _layer_settings(auto_gain=False, acquire=None, frames_summed=4),
         }
         # Shipped settings store no composite threshold on a transmitted
-        # layer and no stim_config on Lumi.
-        del settings['BF']['composite_brightness_threshold']
-        del settings[LUMI]['stim_config']
+        # layer and no stimulation on BF or Lumi.
+        del settings['BF']['composite_brightness_threshold_pct']
+        for key in _STIMULATION:
+            del settings['BF'][key], settings[LUMI][key]
         lock = _CountingLock()
         monkeypatch.setattr(
             '_lumascope.modules.app_context.ctx',
@@ -409,20 +412,20 @@ class TestRunEndResyncsEveryLayerOnceFromSettings:
         assert ids['gain_slider'].value == channel_config['gain_db']
         assert ids['exp_slider'].value == channel_config['exposure_ms']
         assert ids['false_color'].active == channel_config['false_color']
-        assert ids['sum_slider'].value == channel_config['sum']
-        assert ids['video_duration_text'].text == str(channel_config['video_config']['duration'])
-        assert ids['video_duration_slider'].value == channel_config['video_config']['duration']
+        assert ids['sum_slider'].value == channel_config['frames_summed']
+        assert ids['video_duration_text'].text == str(channel_config['video_duration_s'])
+        assert ids['video_duration_slider'].value == channel_config['video_duration_s']
         assert ids['autofocus'].active == channel_config['autofocus']
         assert ids['auto_gain'].active == bool(channel_config['auto_gain'])
         if layer == 'BF':
             assert ids['acquire_image'].active is True
             assert ids['composite_threshold_slider'].value is None, 'BF has no composite threshold'
-            assert ids['stim_enable_btn'].active is None, 'no stim_config: stim widgets untouched'
+            assert ids['stim_enable_btn'].active is None, 'no stimulation: stim widgets untouched'
             assert stand.visibility_calls == 0
         elif layer == LUMI:
             assert ids['acquire_none'].active is True
             assert ids['composite_threshold_slider'].value == 60
-            assert ids['stim_enable_btn'].active is None, 'no stim_config: stim widgets untouched'
+            assert ids['stim_enable_btn'].active is None, 'no stimulation: stim widgets untouched'
             assert stand.visibility_calls == 0
         else:
             assert ids['acquire_none'].active is True
@@ -476,7 +479,7 @@ class TestRunEndResyncsEveryLayerOnceFromSettings:
 
 
 def _constant_key_path(target: ast.AST) -> str:
-    """'stim_config.illumination_ma' for ``settings[self.layer]['stim_config']['illumination_ma']``:
+    """'stim_illumination_ma' for ``settings[self.layer]['stim_illumination_ma']``:
     the constant subscript keys, outermost last, the non-constant layer index dropped."""
     keys = []
     node = target
@@ -503,17 +506,16 @@ class TestStimIlluminationTextWritesTheSliderKey:
             and isinstance(node.func, ast.Attribute)
             and node.func.attr == '_validate_and_apply_text_input'
         )
-        text_path = next(kw.value.value for kw in call.keywords if kw.arg == 'settings_path')
+        text_field = call.args[2].value
 
         slider_fn = find_def(
             'ui/channel_control.py', 'stim_ill_slider', class_name='ChannelControl'
         )
         assert slider_fn is not None
         # The slider writes its field through the channel write, stored at
-        # the key the one table maps it to.
-        keys = dict(CHANNEL_SETTING_KEYS)
-        slider_paths = {
-            keys[keyword.arg]
+        # the field's own name.
+        slider_fields = {
+            keyword.arg
             for node in ast.walk(slider_fn)
             if isinstance(node, ast.Call)
             and isinstance(node.func, ast.Attribute)
@@ -521,8 +523,8 @@ class TestStimIlluminationTextWritesTheSliderKey:
             for keyword in node.keywords
         }
 
-        assert text_path == 'stim_config.illumination_ma'
-        assert text_path in slider_paths, slider_paths
+        assert text_field == 'stim_illumination_ma'
+        assert text_field in slider_fields, slider_fields
 
 
 class TestARunsEndRestoresTheLayerShader_ShaderHygiene:

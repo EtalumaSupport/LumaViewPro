@@ -73,8 +73,8 @@ class TestAProtocolArrivesUnchanged:
 
     def test_a_z_stacked_new(self, make_session):
         session = _ready(make_session('LS850'))
-        session.set_setting('zstack.range', 20.0)
-        session.set_setting('zstack.step_size', 5.0)
+        session.set_setting('zstack.range_um', 20.0)
+        session.set_setting('zstack.step_size_um', 5.0)
 
         protocol = session.new_protocol(use_zstacking=True)
 
@@ -112,8 +112,8 @@ def _stack_as_stored(session, protocol):
     # The stored stack stays written for the edits after this one on the
     # shared session; of those only ``insert_step`` reads the store, and it
     # adds without stacking.
-    session.set_setting('zstack.range', 10.0)
-    session.set_setting('zstack.step_size', 5.0)
+    session.set_setting('zstack.range_um', 10.0)
+    session.set_setting('zstack.step_size_um', 5.0)
     session.set_setting('zstack.position', 'bottom')
     session.apply_zstacking(protocol)
 

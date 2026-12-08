@@ -68,7 +68,7 @@ def _built(reference: str, range_um: float, auto_focus: bool):
         [_make_step(z=LAYER_FOCUS_UM, z_slice=-1, zstack_group_id=-1, auto_focus=auto_focus)]
     )
     protocol.apply_zstacking(
-        zstack_params={'range': range_um, 'step_size': STEP_UM, 'z_reference': reference},
+        zstack_params={'range_um': range_um, 'step_size_um': STEP_UM, 'z_reference': reference},
         axis_limits=_WIDE_Z,
     )
     return protocol
@@ -110,14 +110,14 @@ def focusing_session():
     session.set_channel_settings('BF', acquire='image', illumination_ma=FOCUS_TARGET_BF_MA)
     session.set_channel_settings('BF', focus_z_um=LAYER_FOCUS_UM)
     session.set_channel_settings('BF', autofocus=True)
-    session.set_setting('zstack.step_size', STEP_UM)
+    session.set_setting('zstack.step_size_um', STEP_UM)
     yield session
     session.shutdown()
 
 
 def _stack(session, *, reference='center', range_um=100.0):
     session.set_setting('zstack.position', reference)
-    session.set_setting('zstack.range', range_um)
+    session.set_setting('zstack.range_um', range_um)
     return session.new_protocol(use_zstacking=True)
 
 

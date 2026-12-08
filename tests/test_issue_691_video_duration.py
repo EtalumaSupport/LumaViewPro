@@ -92,9 +92,9 @@ def test_video_duration_text_allows_beyond_slider():
         "video_duration_text must hand the writer no ceiling; the range is the writer's"
     )
     template = json.loads((REPO_ROOT / 'data' / 'settings.json').read_text(encoding='utf-8'))
-    check_value(template, 'BF.video_config.duration', 600)
+    check_value(template, 'BF.video_duration_s', 600)
     with pytest.raises(SettingRefusedError):
-        check_value(template, 'BF.video_config.duration', VIDEO_STEP_DURATION_S_MAX + 1)
+        check_value(template, 'BF.video_duration_s', VIDEO_STEP_DURATION_S_MAX + 1)
 
 
 def test_video_duration_slider_ceiling_is_60():
