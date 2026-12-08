@@ -105,24 +105,3 @@ QPushButton:pressed { background: rgb(64, 71, 82); }
 QPushButton:checked { background: rgb(51, 140, 209); }
 QPushButton:disabled { color: rgba(255, 255, 255, 77); }
 """
-
-# Kivy's ScrollView bar (``kivy/uix/scrollview.py``): 2 dp wide, its
-# ``bar_color``, no track and no arrows. The platform's bar stands beside a
-# page, 17 of a side panel's 270 px, room Kivy's bar gives the page. Only a
-# scroll area's own bar: a list's or a text box's inside a page keeps the
-# platform's.
-KIVY_SCROLL_BAR_SHEET = """
-QScrollArea > QWidget > QScrollBar:vertical {
-    width: 2px;
-    background: transparent;
-    margin: 0;
-}
-QScrollArea > QWidget > QScrollBar::handle:vertical {
-    background: rgba(179, 179, 179, 230);
-    min-height: 20px;
-}
-QScrollArea > QWidget > QScrollBar::add-line:vertical,
-QScrollArea > QWidget > QScrollBar::sub-line:vertical { height: 0; }
-QScrollArea > QWidget > QScrollBar::add-page:vertical,
-QScrollArea > QWidget > QScrollBar::sub-page:vertical { background: none; }
-"""
