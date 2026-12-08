@@ -116,7 +116,7 @@ if TYPE_CHECKING:
 HEALTH_CHECK_INTERVAL_S = 0.1
 
 
-def sweep_recording_scratch(live_folder) -> None:
+def sweep_recording_scratch(live_folder: str) -> None:
     """Delete a leftover pre-engine recording scratch file at startup.
 
     Earlier releases recorded through a multi-GB ``recording_temp.dat``
@@ -125,9 +125,14 @@ def sweep_recording_scratch(live_folder) -> None:
     writes final artifacts directly, so any such file is pure litter:
     delete it with one INFO line carrying its size. Only the current
     live folder is swept; an orphan in a previously-used folder is
-    unreachable and stays.
+    unreachable and stays. A live folder that is not there (an unplugged
+    drive) holds no scratch, and the settings' preparation has warned
+    about it once, so it is passed over in silence.
     """
-    path = Path(live_folder) / 'recording_temp.dat'
+    folder = Path(live_folder)
+    if not folder.is_dir():
+        return
+    path = folder / 'recording_temp.dat'
     try:
         size_mb = path.stat().st_size / (1024 * 1024)
     except FileNotFoundError:

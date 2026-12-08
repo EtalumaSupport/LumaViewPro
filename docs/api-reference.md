@@ -1261,7 +1261,8 @@ first, so every host logs as its settings say, bring-up included.
 
 The scope is brought up before this returns (configured from the
 settings, then the camera start gate released) and is torn down by
-`shutdown()`.
+`shutdown()`. A recording scratch an earlier release left in the
+live folder is deleted before anything records.
 
 **Args**
 

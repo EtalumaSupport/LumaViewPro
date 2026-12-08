@@ -982,12 +982,6 @@ class LumaViewProApp(TooltipMixin, App):
         )
         graphing_controls = GraphingControls()
 
-        # A crash in a pre-engine release can strand a multi-GB recording
-        # scratch in the live folder; sweep it before anything records.
-        from _lumascope.modules.manual_recording import sweep_recording_scratch
-
-        sweep_recording_scratch(session.setting('live_folder'))
-
         # Create AppContext -- central service registry over the session.
         ctx = AppContext.over_session(
             session,

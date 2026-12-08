@@ -135,7 +135,7 @@ from _lumascope.modules.lumascope_api.runtime_state import slots_holding
 from _lumascope.modules.manual_capture import ManualCaptureController
 from _lumascope.modules.notification_center import Notification, notifications
 from _lumascope.modules.operation import Operation, refuse_waiting_on_ui_thread
-from _lumascope.modules.manual_recording import ManualRecordingController
+from _lumascope.modules.manual_recording import ManualRecordingController, sweep_recording_scratch
 from _lumascope.modules.config_helpers import DisplayRates, log_environment_once
 from _lumascope.modules.coord_transformations import PlateLocation
 from _lumascope.modules.acquire_mode import AcquireMode
@@ -2037,7 +2037,8 @@ class ScopeSession:
 
         The scope is brought up before this returns (configured from the
         settings, then the camera start gate released) and is torn down by
-        ``shutdown()``.
+        ``shutdown()``. A recording scratch an earlier release left in the
+        live folder is deleted before anything records.
 
         Args:
             settings: The user configuration the session configures the
@@ -2499,6 +2500,7 @@ class ScopeSession:
         session._place_old_channel_blocks(old_channel_blocks)
         session._configure_scope(replaced)
         session._stop_acquiring_absent_channels()
+        sweep_recording_scratch(session.setting('live_folder'))
         # The one marker for "the session is up": a host measures its own
         # consumer's start against it. It says whether the camera is
         # grabbing, which a launch without a camera does not.
