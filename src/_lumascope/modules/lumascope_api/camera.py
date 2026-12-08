@@ -3241,7 +3241,7 @@ class CameraAPI:
             member='set_frame_size',
             refusal=_refused,
             force_invalidate=(FrameValiditySource.FRAME_SIZE,),
-            holds=('frame_size',),
+            holds=('frame_size', *self._reset_by_a_readout_write()),
         )
         delivered_size = {'width': int(delivered['width']), 'height': int(delivered['height'])}
         self._commit_camera_writes({'frame_size': dict(delivered_size)})
@@ -3290,7 +3290,7 @@ class CameraAPI:
             cache_update={'binning': int(size)},
             # The frame follows the binning, so a binning not known leaves it
             # not known, and a refused one has it read.
-            holds=('frame_size',),
+            holds=('frame_size', *self._reset_by_a_readout_write()),
         )
         # The delivered frame size is binning-dependent: it halves at 2x, so
         # the size held before the write no longer describes the camera and
@@ -3339,7 +3339,22 @@ class CameraAPI:
             refusal=_refused,
             invalidates=(FrameValiditySource.PIXEL_FORMAT,),
             cache_update={'pixel_format': pixel_format},
+            holds=self._reset_by_a_readout_write(),
         )
+
+    def _reset_by_a_readout_write(self) -> tuple[str, ...]:
+        """The held toggles a refused image-mode, binning or frame write leaves not known.
+
+        A camera may reset its conversion gain when its readout is written
+        (the IDS U3-34L does), and its driver puts the mode back once the
+        write lands; a write refused midway may have reset it and not put it
+        back, so the API holds it None rather than say the camera holds it.
+        A camera without the mode has nothing to reset and keeps its False;
+        one whose probe failed at bring-up (None) may have it.
+        """
+        if self._scope.capabilities.camera_supports_high_conversion_gain is False:
+            return ()
+        return ('high_conversion_gain',)
 
     def _set_high_conversion_gain_impl(self, enabled: bool) -> None:
         """Set the camera sensor's high conversion gain on or off.
