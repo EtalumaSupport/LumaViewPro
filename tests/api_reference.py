@@ -1341,7 +1341,8 @@ def render(sections: Declared) -> str:
     )
     sections.append(
         '## Saved-file facts\n\nWhat a saved file holds is in [Saved files]'
-        '(guide/captures-and-files.md#saved-files).\n\n' + _file_facts_table()
+        '(guide/captures-and-files.md#saved-files). [`read_file_record`](#read_file_record) '
+        "reads a saved file's record, keyed by these facts.\n\n" + _file_facts_table()
     )
     sections.append('## Settings\n\n' + _settings_table())
     body = '\n\n'.join(sections[1:])

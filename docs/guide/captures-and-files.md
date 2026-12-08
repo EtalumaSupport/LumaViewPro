@@ -209,18 +209,24 @@ TIFF's first `ImageDescription`, an ImageJ TIFF's `Info`), which an image
 viewer lists with the file's metadata (in Fiji, the Bio-Formats importer's
 *Display metadata*).
 
-**The view a program reads.** A program reads the view: its keys are the
-API's words, the same in every container, and the reference's saved-file
-facts table gives each one's unit. The typed record is LumaViewPro's own, its
-names OME's and LumaViewPro's, kept for the readers that parse it, so a view
-key and its Plane name can differ in one file (`camera_timestamp_tick_hz` and
-`TimestampCameraTickHz`). The view's keys are the API's words where the API has one fact
+**The record a program reads.** `lumascope.read_file_record(path)` reads a
+saved file's record into one dict, whatever container holds it and whichever
+build wrote it: its keys are the API's words, the same in every container,
+and each value is typed (`pixel_size_um` a number, `dark` a bool, `datetime` a
+time, a structured fact such as `objective` a dict of its fields). It answers
+None for a file that carries no record (a PNG, another program's TIFF), and
+refuses a file it cannot open or whose record does not parse
+(`'image_unreadable'`). The reference's saved-file facts table gives each
+key's unit. The Plane block is LumaViewPro's own, its names OME's and
+LumaViewPro's, kept for the readers that parse it, so a key and its Plane name
+can differ in one file (`camera_timestamp_tick_hz` and
+`TimestampCameraTickHz`). The keys are the API's words where the API has one fact
 for them (`exposure_ms`, `z_um`, `held_channel`), and differ where the file
-states a fact its own way: `plate_pos_mm.x` and `.y` the pair a `SavedStill`
-states as `x_mm` and `y_mm`,
-and `illumination_ma` the one current, with
-`illumination_by_channel_ma.<channel>` each lit channel's, where the record
-keys its currents by LED address (`illumination_by_address_ma`). The channel and its light are `channel`,
+states a fact its own way: `plate_pos_mm`, its `x` and `y`, the pair a
+`SavedStill` states as `x_mm` and `y_mm`, and `illumination_ma` the one
+current, with `illumination_by_channel_ma` each lit channel's, where the
+frame's `FrameRecord` keys its currents by LED address
+(`illumination_by_address_ma`). The channel and its light are `channel`,
 `held_channel`, `illumination_ma` and `dark`. `filterset` is the scope's
 filter set, whatever channel was imaged. Every key, its unit, what a sum
 does to it, its name in the Plane block and every key an older file states
@@ -247,31 +253,27 @@ frames handed over after the change when it ended: turning auto-gain off
 ends the settle its arm recorded, so a frame after the off counts for the
 arm's change without its `skip` frames.
 
-The API has no reader of a saved file's record: read it with any TIFF reader,
-or keep the `SavedStill` or the run's record the capture answered. A
-`SavedStill` carries no scale: the file's `pixel_size_um` does, as
-`scope.runtime_state.pixel_size_um` did at the capture. In Python:
+Read a saved file's record with `read_file_record`, or keep the `SavedStill`
+or the run's record the capture answered. A `SavedStill` carries no scale:
+the file's `pixel_size_um` does, as `scope.runtime_state.pixel_size_um` did at
+the capture. In Python:
 
 ```python
-import tifffile
+import lumascope
 
 session.show_channel('BF')
 session.light_shown_channel(True)
 path = session.manual_capture.start_save_still().result(timeout=30)[0].file
 session.light_shown_channel(False)
 
-with tifffile.TiffFile(path) as tif:
-    # A full-depth mono TIFF is an ImageJ TIFF, its view in Info; an 8-bit or
-    # color one is plain, its view the first description.
-    text = (tif.imagej_metadata or {}).get('Info') or tif.pages[0].description
-    view = dict(line.split(' = ', 1) for line in text.splitlines() if ' = ' in line)
-print(view['channel'], view['illumination_ma'], view['dark'])
-assert view['channel'] == 'BF' and view['dark'] == 'false'
-print(view['objective.id'], view.get('labware.well_label'))   # a nested fact is dotted
+record = lumascope.read_file_record(path)
+print(record['channel'], record['illumination_ma'], record['pixel_size_um'])
+assert record['channel'] == 'BF' and record['dark'] is False
+print(record['objective']['id'], record['labware'].get('well_label'))   # a structured fact is a dict
 ```
 
-Every value in the view is text, `dark` the word false, and a nested fact's key
-is dotted, `objective.id` or `plate_pos_mm.x`.
+The view a person reads carries the same keys as text: `dark` the word false,
+and a structured fact's field dotted, `objective.id` or `plate_pos_mm.x`.
 
 **Derived files.** A z-projection, a stitch, a composite or a video states a
 fact only when every input states the same: a composite of several channels

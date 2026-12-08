@@ -69,6 +69,7 @@ NaN stays a NaN, and a key keeps its type.
 - [`build_server`](#build_server)
 - [`configure_logging`](#configure_logging)
 - [`outcome_of`](#outcome_of)
+- [`read_file_record`](#read_file_record)
 
 **Records**
 
@@ -316,6 +317,7 @@ NaN stays a NaN, and a key keeps its type.
 - [`HomingFaultError`](#HomingFaultError)
 - [`HomingStoppedError`](#HomingStoppedError)
 - [`ImageSaveError`](#ImageSaveError)
+- [`InputFramesUnusableError`](#InputFramesUnusableError)
 - [`InstallationFileError`](#InstallationFileError)
 - [`LaneCallStillRunningError`](#LaneCallStillRunningError)
 - [`LiveFolderFileNotWrittenError`](#LiveFolderFileNotWrittenError)
@@ -13811,6 +13813,40 @@ The `Outcome` the API reports for `exception`: its kind, title, words and remedy
 
 - `exception`: The exception to read, raised or not: any exception, a cancellation and one the API does not declare included.
 
+<a id="read_file_record"></a>
+## `lumascope.read_file_record`
+
+```python
+def read_file_record(path: FilePath) -> dict | None
+```
+
+Marks: in-process.
+
+A saved frame's record, read from its file whatever container holds it.
+
+The one reader of a saved file's record, for every consumer: a shaped
+(8-bit, color) or ImageJ (16-bit mono) TIFF's structured block, an OME
+TIFF's schema attributes with its LVP MapAnnotation, and every recorded
+frame LVP has shipped (v2.3 to v4.0.0-beta30 wrote a flat dict), each
+read into the record's keys, so a fact a file states is found whichever
+container it landed in. A PNG or JPEG carries no record.
+
+**Args**
+
+- `path`: The saved file: a TIFF any build of LumaViewPro wrote, or any other image, which carries no record.
+
+**Returns**
+
+The record, a dict keyed by the facts the reference's Saved-file facts table names, each with its value typed, or None when the file opens and carries no LVP record (a bare `tifffile.imwrite`, another producer's file, a PNG). A scale the file does not state reads back as `pixel_size_um` None.
+
+**Raises**
+
+- `InputFramesUnusableError`: `'image_unreadable'`, the path does not exist, the file cannot be opened or decoded (a ValueError), or its record states a fact that does not parse (a time that is no time, a scale that is no number).
+
+**Outcomes**
+
+- [`InputFramesUnusableError`](#InputFramesUnusableError): [`image_unreadable`](#reason-image_unreadable)
+
 ## Closed sets
 
 A closed set crosses the wire as its value, and in Python equals its value's string. Each value is listed as it is sent; its Python member is the value upper-cased, or named in parentheses where it is spelled otherwise.
@@ -15734,6 +15770,28 @@ is not this and propagates as itself.
 
 Reason `image_save_failed`: no cause, REST 500.
 
+<a id="InputFramesUnusableError"></a>
+### `lumascope.InputFramesUnusableError`
+
+A refusal; bases `Refusal`, `CaptureError`, `ValueError`.
+
+Frames handed to an image operation cannot be used, naming each frame.
+
+Raised by the image reader for a frame that is missing or will not
+decode, by the canvas check for frames of different shapes, and by the
+hyperstack builder for frames whose pixel types cannot share one stack.
+A post-processing build answers it as the one group's failure and goes
+on with the others, so a damaged frame costs its group, not the run's
+other outputs. A `ValueError`, so a caller that skips a frame it
+cannot read keeps doing so.
+
+**Attributes**
+
+- `reason`: `'image_unreadable'` -- a frame is missing or will not decode; `'images_not_one_shape'` -- the frames are not all one shape: their rows and columns differ, or a mono frame is beside a color one; `'mixed_pixel_types'` -- the frames' pixel types cannot share one output.
+- `detail`: What is wrong with the one frame, without naming it ("Permission denied"), for a build that names its frames itself; None when the message alone says it.
+
+Reasons `image_unreadable`, `images_not_one_shape`, `mixed_pixel_types`: cause request, REST 422.
+
 <a id="InstallationFileError"></a>
 ### `lumascope.InstallationFileError`
 
@@ -16883,8 +16941,8 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-hyperstacks_saving"></a>`hyperstacks_saving` | notice | -- | reported, never an answer | Saving Hyperstacks | -- |
 | <a id="reason-idempotency_key_reused"></a>`idempotency_key_reused` | refusal | request | REST 422, the server | Idempotency Key Reused | -- |
 | <a id="reason-image_save_failed"></a>`image_save_failed` | fault | -- | REST 500 | Image Save Failed | [`ImageSaveError`](#ImageSaveError) |
-| <a id="reason-image_unreadable"></a>`image_unreadable` | refusal | request | REST 422 | Image Not Readable | [`PostProcessingRefusedError`](#PostProcessingRefusedError) |
-| <a id="reason-images_not_one_shape"></a>`images_not_one_shape` | refusal | request | reported, never an answer | Images Not One Shape | -- |
+| <a id="reason-image_unreadable"></a>`image_unreadable` | refusal | request | REST 422 | Image Not Readable | [`InputFramesUnusableError`](#InputFramesUnusableError), [`PostProcessingRefusedError`](#PostProcessingRefusedError) |
+| <a id="reason-images_not_one_shape"></a>`images_not_one_shape` | refusal | request | REST 422 | Images Not One Shape | [`InputFramesUnusableError`](#InputFramesUnusableError) |
 | <a id="reason-input_frames_not_one_size"></a>`input_frames_not_one_size` | fault | -- | reported, never an answer | Hyperstack Not Built | -- |
 | <a id="reason-installation_file_unusable"></a>`installation_file_unusable` | fault | -- | REST 500 | Installation File Unusable | [`InstallationFileError`](#InstallationFileError) |
 | <a id="reason-installation_only"></a>`installation_only` | refusal | request | REST 422 | Setting Not Changed | [`SettingRefusedError`](#SettingRefusedError) |
@@ -16920,7 +16978,7 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-metrics_running"></a>`metrics_running` | refusal | state | REST 409 | Already Started | [`AlreadyStartedError`](#AlreadyStartedError) |
 | <a id="reason-missing_key"></a>`missing_key` | refusal | request | REST 422 | Value Missing | [`ArgumentRefusedError`](#ArgumentRefusedError) |
 | <a id="reason-mixed_input_pixel_types"></a>`mixed_input_pixel_types` | fault | -- | reported, never an answer | Hyperstack Not Built | -- |
-| <a id="reason-mixed_pixel_types"></a>`mixed_pixel_types` | refusal | request | reported, never an answer | Images Not One Pixel Type | -- |
+| <a id="reason-mixed_pixel_types"></a>`mixed_pixel_types` | refusal | request | REST 422 | Images Not One Pixel Type | [`InputFramesUnusableError`](#InputFramesUnusableError) |
 | <a id="reason-model_named_by_board"></a>`model_named_by_board` | refusal | request | REST 422 | Setting Not Changed | [`SettingRefusedError`](#SettingRefusedError) |
 | <a id="reason-model_unknown"></a>`model_unknown` | refusal | request | REST 422 | Scope Model Not Known | [`CatalogNameRefusedError`](#CatalogNameRefusedError) |
 | <a id="reason-monitor_ended"></a>`monitor_ended` | refusal | restart | REST 503 | Motion Monitor Stopped | [`HardwareCommandRefusedError`](#HardwareCommandRefusedError) |
@@ -17375,7 +17433,7 @@ The events the event stream sends of its own, which no member delivers.
 
 ## Saved-file facts
 
-What a saved file holds is in [Saved files](guide/captures-and-files.md#saved-files).
+What a saved file holds is in [Saved files](guide/captures-and-files.md#saved-files). [`read_file_record`](#read_file_record) reads a saved file's record, keyed by these facts.
 
 Every fact a saved file's record can state, by its key, in the order the writer writes them: what it means, or the field of the frame's record that says, and its kind, what it describes:
 

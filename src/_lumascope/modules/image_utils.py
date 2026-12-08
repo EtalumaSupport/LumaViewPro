@@ -18,7 +18,7 @@ import cv2
 import numpy as np
 import tifffile as tf
 
-from _lumascope.modules.api_surface import api_fields, fields_of
+from _lumascope.modules.api_surface import FilePath, api, api_fields, fields_of
 from _lumascope.modules.exceptions import (
     ArgumentRefusedError,
     FrameDepthError,
@@ -1442,21 +1442,27 @@ def _structured_metadata(tif: 'tf.TiffFile') -> dict | None:
     return None
 
 
-def read_file_record(path: pathlib.Path) -> dict | None:
+@api(in_process=True)
+def read_file_record(path: FilePath) -> dict | None:
     """A saved frame's record, read from its file whatever container holds it.
 
     The one reader of a saved file's record, for every consumer: a shaped
     (8-bit, color) or ImageJ (16-bit mono) TIFF's structured block, an OME
     TIFF's schema attributes with its LVP MapAnnotation, and every recorded
     frame LVP has shipped (v2.3 to v4.0.0-beta30 wrote a flat dict), each
-    read into the record's keys (``FILE_FACTS``), so a fact a file states is
-    found whichever container it landed in. A PNG or JPEG carries no record.
+    read into the record's keys, so a fact a file states is found whichever
+    container it landed in. A PNG or JPEG carries no record.
+
+    Args:
+        path: The saved file: a TIFF any build of LumaViewPro wrote, or any
+            other image, which carries no record.
 
     Returns:
-        The record, as ``write_tiff``'s ``metadata`` names its facts, or
-        None when the file opens and carries no LVP record (a bare
-        ``tifffile.imwrite``, another producer's file, a PNG). A scale the
-        file does not state reads back as ``pixel_size_um`` None.
+        The record, a dict keyed by the facts the reference's Saved-file
+        facts table names, each with its value typed, or None when the file
+        opens and carries no LVP record (a bare ``tifffile.imwrite``,
+        another producer's file, a PNG). A scale the file does not state
+        reads back as ``pixel_size_um`` None.
 
     Raises:
         InputFramesUnusableError: ``'image_unreadable'``, the path does not exist,

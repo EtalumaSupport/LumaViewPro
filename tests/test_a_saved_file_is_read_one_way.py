@@ -4,7 +4,8 @@
 ``image_utils.read_file_record`` is the one reader: a shaped, ImageJ or OME
 still, and every recorded frame LVP has shipped, read into the same record
 keys. Every case writes through the writer the release used and reads back
-from disk.
+from disk. It is published as ``lumascope.read_file_record``, so a caller
+reads back what a capture saved without parsing the file.
 """
 
 from __future__ import annotations
@@ -18,10 +19,15 @@ import pandas as pd
 import pytest
 import tifffile as tf
 
+import lumascope
 from _lumascope.modules import image_utils
+from _lumascope.modules.common_utils import max_decimal_precision
 from _lumascope.modules.exceptions import InputFramesUnusableError
 from _lumascope.modules.channel_record import GRAY, release_colors
+from _lumascope.modules.scope_session import ScopeSession
 from _lumascope.modules.stack_builder import StackBuilder
+from tests.scope_fakes import home_sim_scope
+from tests.settings_fixtures import complete_settings
 from tests.ome_schema import q, valid_description
 from tests.stock_channels import LED1
 
@@ -509,3 +515,44 @@ def test_a_record_whose_facts_do_not_parse_is_refused_by_both_record_readers(tmp
                 misread.append(f'{read.__name__} {path.name}: read as {answer!r:.80}')
 
     assert misread == []
+
+
+def test_a_saved_still_reads_back_its_record_through_the_published_reader(tmp_path):
+    """A caller reads a still's record from its file through ``lumascope``,
+    each fact typed as the capture knew it, with no TIFF parsing of its own."""
+    session = ScopeSession.create(
+        complete_settings(
+            BF={'exposure_ms': 2.0, 'gain_db': 1.0, 'auto_gain': False},
+            live_folder=str(tmp_path),
+            separate_folder_per_channel=False,
+        ),
+        simulate=True,
+    )
+    try:
+        home_sim_scope(session.scope)
+        session.show_channel('BF')
+        session.light_shown_channel(True)
+        (still,) = session.manual_capture.start_save_still().result(timeout=30)
+        session.light_shown_channel(False)
+        scale = session.scope.runtime_state.pixel_size_um
+
+        record = lumascope.read_file_record(still.file)
+    finally:
+        session.shutdown()
+
+    assert {key: record[key] for key in ('channel', 'dark', 'exposure_ms', 'gain_db')} == {
+        'channel': 'BF',
+        'dark': False,
+        'exposure_ms': 2.0,
+        'gain_db': 1.0,
+    }
+    # The file states the scale to the precision the writer keeps.
+    assert record['pixel_size_um'] == round(scale, max_decimal_precision('pixel_size'))
+    assert isinstance(record['datetime'], datetime.datetime)
+
+
+def test_a_caller_catches_the_published_readers_refusal_by_its_published_class(tmp_path):
+    with pytest.raises(lumascope.InputFramesUnusableError) as refused:
+        lumascope.read_file_record(tmp_path / 'never_saved.tiff')
+
+    assert refused.value.reason == 'image_unreadable'
