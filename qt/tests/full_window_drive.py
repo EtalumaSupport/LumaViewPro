@@ -229,8 +229,22 @@ def _drive(host, arguments) -> None:
     report: dict = {'outcomes': [], 'finished': False}
 
     def write_and_close() -> None:
-        REPORT.write_text(json.dumps(report, indent=2, default=str), encoding='utf-8')
+        """Close as a person would: the close asks first when work is running or the protocol is unsaved
+        (the script leaves its two steps unsaved), and the person confirms; what it asked is reported."""
+        from PySide6.QtWidgets import QMessageBox
+
         host.request_close()
+        # The box is on screen once the close returns; no events are pumped
+        # while it is up (``close_question_drive``).
+        shown = [
+            box
+            for box in host.window.findChildren(QMessageBox)
+            if box.isVisible() and box.text() == 'Confirm Exit'
+        ]
+        report['close_asked'] = [box.informativeText() for box in shown]
+        REPORT.write_text(json.dumps(report, indent=2, default=str), encoding='utf-8')
+        for box in shown:
+            next(b for b in box.buttons() if b.text() == 'Confirm Exit').click()
 
     def when_started(session) -> None:
         session.add_outcome_listener(
