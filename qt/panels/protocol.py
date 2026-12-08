@@ -886,11 +886,10 @@ class ProtocolPanel(Panel):
         step = protocol.step_row(self.curr_step)
         if step['Auto_Named'] or step['Label'] == '':
             # A step on its auto name shows it as the hint, the field
-            # blank, so typing replaces it; blank means keep.
+            # blank, so typing replaces it; blank means keep. The name is
+            # the protocol's, rendered and stored as its fields change.
             self.step_name.show_text('')
-            self.step_name.setPlaceholderText(
-                common_utils.build_step_name(common_utils.step_components(step))
-            )
+            self.step_name.setPlaceholderText(step['Name'])
         else:
             self.step_name.show_text(step['Label'])
         self.focus_z.setText('' if step['Z'] is None else f'{float(step["Z"]):.0f} um')

@@ -190,6 +190,12 @@ def main() -> None:
         report['pointer_after_prev'] = panel.curr_step
         report['channel_panel_opened_by_prev'] = len(channel_panel_opens) > opens_before
         report['step_number_box'] = panel.step_number.text()
+        # Step 1 is on its auto name: the box blank, its hint the name the protocol holds.
+        report['name_box_on_auto'] = [
+            panel.step_name.text(),
+            panel.step_name.placeholderText(),
+            panel.protocol.step_records[0].name,
+        ]
         # A step number that is no number moves nothing; the box goes back, both recorded.
         records_before = len(recorded)
         type_into(panel.step_number, '-')
@@ -204,6 +210,7 @@ def main() -> None:
         type_into(panel.step_name, 'first_well')
         pump_until(settled, 10)
         report['label_after_rename'] = panel.protocol.step_row(0)['Label']
+        report['name_box_after_rename'] = panel.step_name.text()
         type_into(panel.period, '0.05')
         pump_until(settled, 10)
         report['period_s'] = panel.protocol.period_s

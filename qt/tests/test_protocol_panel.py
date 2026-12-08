@@ -143,7 +143,12 @@ def test_the_protocol_panel_edits_saves_runs_and_stops_through_the_session():
             ['text_input', 'STEP_NUMBER', '-'],
             ['text_input', 'STEP_NUMBER_APPLIED', '1'],
         ]
+        # A step on its auto name shows the protocol's name for it as the hint, the box blank;
+        # a labelled step shows its label.
+        box, hint, name = report['name_box_on_auto']
+        assert box == '' and name != '' and hint == name
         assert report['label_after_rename'] == 'first_well'
+        assert report['name_box_after_rename'] == 'first_well'
 
         # The schedule: the period taken in minutes; a duration that is no number refused and put back.
         assert report['period_s'] == 3.0
