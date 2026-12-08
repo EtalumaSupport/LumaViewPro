@@ -23,7 +23,6 @@ from _lumascope.drivers import host_clock
 from _lumascope.drivers.exceptions import (
     BoardNoReplyError,
     BoardPortFailedError,
-    BoardReportedError,
 )
 from _lumascope.drivers.ledboard import FIRMWARE_LED_CH_MAX_MA, firmware_commanded_ma
 from _lumascope.drivers.registry import led_registry
@@ -455,74 +454,3 @@ class SimulatedLEDBoard:
         if ch in self._channel_states:
             return float(self._channel_states[ch])
         return 0.0
-
-    # ------------------------------------------------------------------
-    # Raw REPL stubs (match SerialBoard API surface)
-    # ------------------------------------------------------------------
-    def enter_raw_repl(self) -> bool:
-        """Stub: simulated raw REPL entry always succeeds.
-
-        Returns:
-            bool: Always True.
-        """
-        return True
-
-    def exit_raw_repl(self) -> None:
-        """Stub: simulated raw REPL exit is a no-op."""
-        pass
-
-    def repl_exec(self, code: str, timeout: int = 10) -> tuple[bytes, bytes]:
-        """Stub: pretend to execute code in raw REPL.
-
-        Args:
-            code: Source code to run (accepted but unused).
-            timeout: Execution timeout (accepted but unused).
-
-        Returns:
-            tuple[bytes, bytes]: Empty ``(stdout, stderr)`` tuple.
-        """
-        return (b'', b'')
-
-    def repl_list_files(self) -> list:
-        """Stub: simulator has no on-board filesystem.
-
-        Returns:
-            list: Always empty.
-        """
-        return []
-
-    def repl_read_file(self, filename: str, verify: bool = True) -> bytes:
-        """Stub: simulator has no on-board filesystem, so no file is there.
-
-        Args:
-            filename: File name, named in the refusal.
-            verify: SHA256 verify flag (accepted but unused).
-
-        Raises:
-            BoardReportedError: always, as a board answers a file it does not
-                hold.
-        """
-        raise BoardReportedError(f'read {filename}: the simulated board holds no files')
-
-    def repl_write_file(self, filename: str, data) -> bool:
-        """Stub: simulator pretends every write succeeds.
-
-        Args:
-            filename: File name (accepted but unused).
-            data: File contents (accepted but unused).
-
-        Returns:
-            bool: Always True.
-        """
-        return True
-
-    def verify_firmware_running(self, timeout: int = 10) -> str:
-        """Stub: simulator firmware always reports running.
-
-        Args:
-            timeout: Maximum wait time in seconds (accepted but unused).
-
-        Returns:
-            str: Always ``'Simulated firmware running'``.
-        """
-        return 'Simulated firmware running'

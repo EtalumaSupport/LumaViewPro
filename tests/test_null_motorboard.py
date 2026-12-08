@@ -160,9 +160,3 @@ class TestNullMotionBoardNoOps:
     def test_it_takes_no_text_commands(self, board):
         assert board.takes_text_commands is False
         assert not hasattr(board, 'exchange_command')
-
-    def test_enter_raw_repl(self, board):
-        assert board.enter_raw_repl() is False
-
-    def test_repl_list_files(self, board):
-        assert board.repl_list_files() == []

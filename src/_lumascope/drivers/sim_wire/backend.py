@@ -22,10 +22,12 @@ import platform
 import sys
 from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import NoReturn
 
 from serial.serialutil import SerialException
 from serial.tools.list_ports_common import ListPortInfo
 
+from _lumascope.drivers.exceptions import BoardPortFailedError
 from _lumascope.drivers.serial_backend import EL0940_LED_USB_ID, EL0940_MOTOR_USB_ID
 from _lumascope.drivers.sim_wire.mp.tmc5072 import AXES, FAULTS
 from _lumascope.drivers.sim_wire.port import BoardImage, EmulatedBoard, EmulatedPort
@@ -428,3 +430,9 @@ class SimWireBackend:
             if board is not None and port == device:
                 return EmulatedPort(board, **kwargs)
         raise SerialException(f'no simulated board at {port!r}')
+
+    def open_file_transport(self, port: str) -> NoReturn:
+        raise BoardPortFailedError(
+            f'{port}: a simulated board has no files to read or write; a file session '
+            f'needs a real board'
+        )

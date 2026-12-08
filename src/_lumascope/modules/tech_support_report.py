@@ -96,10 +96,6 @@ logger = logging.getLogger('LVP.support_report')
 
 REPORT_VERSION = '1.0.0'
 
-# Config files to exclude when reading from board filesystem
-FIRMWARE_EXCLUDE_FILES = {'main.py', 'boot.py'}
-FIRMWARE_CONFIG_EXTENSIONS = {'.json', '.ini'}
-
 RECENT_PROTOCOL_COUNT = 10
 
 RECENT_VIDEO_RECEIPT_COUNT = 20
@@ -712,16 +708,6 @@ def _collect_usb_devices():
 
 
 # ---------------------------------------------------------------------------
-# Raw REPL file transfer (Thonny-style) -- delegated to _lumascope.drivers.raw_repl
-# ---------------------------------------------------------------------------
-
-
-# Raw REPL file operations are accessed through the board's production
-# driver methods (board.enter_raw_repl(), board.repl_list_files(), etc.)
-# rather than importing raw_repl functions directly.
-
-
-# ---------------------------------------------------------------------------
 # Motorconfig Validator
 # ---------------------------------------------------------------------------
 
@@ -1269,55 +1255,15 @@ class FirmwareDiagnostics:
             return _unread_text(unread)
         return self._cmd(self.led_board, 'I2CSCAN')
 
-    def read_config_files(self, board, label=''):
-        """Read config files from a board via raw REPL (Thonny-style).
+    def read_config_files(self, board: object, label: str = '') -> dict[str, bytes] | None:
+        """A board's config files as {filename: bytes}; None when they were
+        not read, which is every board today.
 
-        Uses the production driver's raw REPL methods (enter_raw_repl,
-        repl_list_files, repl_read_file, exit_raw_repl) instead of
-        accessing the serial port directly.
-
-        Interrupts running firmware, reads config files, then soft-resets.
-        Returns dict of {filename: bytes} or None.
+        A board's files are read through a file session on its port
+        (`board_files`), which opens the port itself and restarts the
+        firmware; no driver a scope holds has a way to its files.
         """
-        if board is None:
-            return None
-        if not hasattr(board, 'enter_raw_repl'):
-            return None
-
-        result = {}
-        try:
-            if not board.enter_raw_repl():
-                logger.warning(f'Could not enter raw REPL on {label} board')
-                return None
-
-            files = board.repl_list_files()
-            logger.info(f'Files on {label} board: {files}')
-
-            for fname in files:
-                if fname in FIRMWARE_EXCLUDE_FILES:
-                    continue
-                ext = os.path.splitext(fname)[1].lower()
-                if ext not in FIRMWARE_CONFIG_EXTENSIONS:
-                    continue
-                content = board.repl_read_file(fname)
-                if content is not None:
-                    result[fname] = content
-                    logger.info(f'  Read {label}/{fname} ({len(content)} bytes)')
-
-        except Exception as e:
-            logger.warning(f'Raw REPL file read error ({label}): {e}')
-        finally:
-            board.exit_raw_repl()
-            # Verify firmware restarted after raw REPL exit -- the serial
-            # state may be dirty and normal commands (LED on/off) would
-            # fail silently without this check.
-            try:
-                board.verify_firmware_running(timeout=10)
-                logger.info(f'{label} board firmware verified after raw REPL')
-            except Exception as e:
-                logger.warning(f'{label} board firmware not responding after raw REPL: {e}')
-
-        return result if result else None
+        return None
 
     # -- New hardware diagnostics --
 

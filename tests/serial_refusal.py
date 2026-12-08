@@ -1,7 +1,8 @@
 """A real serial port is unreachable from a test, in the suite's process and in its children.
 
 Both boards connect inside their constructors: SerialBoard enumerates with
-list_ports.comports and opens the match with serial.Serial. A test that
+list_ports.comports and opens the match with serial.Serial; a board's file
+session opens its port by name through serial.serial_for_url. A test that
 reaches a real board therefore opens the bench's port when a scope is
 attached (two concurrent full-suite runs held both boards' ports and
 interrupted the motor firmware; a test's child process held a Pico on the
@@ -50,8 +51,20 @@ def install():
             touches.append(('open', str(port)))
             raise serial.SerialException(f'{SERIAL_REFUSAL_BANNER}: {port} (no --run-hardware)')
 
+    real_for_url = serial.serial_for_url
+
+    def refused_for_url(url, *args, **kwargs):
+        # A device's name is opened as serial.Serial, which pyserial builds
+        # with no port and names afterwards: refused here, where the name is
+        # known. A URL with a scheme is a handler's object and no device.
+        if '://' not in str(url):
+            touches.append(('open', str(url)))
+            raise serial.SerialException(f'{SERIAL_REFUSAL_BANNER}: {url} (no --run-hardware)')
+        return real_for_url(url, *args, **kwargs)
+
     list_ports.comports = refused_comports
     serial.Serial = RefusedSerial
+    serial.serial_for_url = refused_for_url
 
 
 def _fail_the_child_that_touched():

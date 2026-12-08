@@ -1,0 +1,124 @@
+# Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
+"""``mpy://<name>``: the simulator's MicroPython 1.29.0 at its prompt, its
+stdin and stdout the wire and its files in the folder registered as
+``boards[name]`` (a `RuntimeBoard`).
+
+What the runtime answers is MicroPython's, so a write, a read, a hash and a
+rename through it are the real ones. The two edits a `RuntimeBoard` can make
+to the bytes in flight stand for a link that corrupts them.
+
+One thing here is not the runtime's: a soft reset ends the desktop runtime's
+process where it restarts a board's, so this port starts the runtime again
+on the same folder, says ``MPY: soft reboot`` as a board does, and puts the
+new process back in the raw REPL when the reset was asked from it.
+"""
+
+import os
+import pathlib
+import subprocess
+import time
+from dataclasses import dataclass
+
+from _lumascope.drivers.sim_wire.backend import _runtime_at
+from tests.board_file_ports import boards
+
+
+@dataclass
+class RuntimeBoard:
+    """Where the runtime's files are, and what the link does to the bytes.
+
+    ``to_board`` and ``to_host``, each ``(old, new)``, replace ``old`` with
+    ``new`` in every write the host makes and in everything the host reads.
+    """
+
+    folder: pathlib.Path
+    to_board: tuple[bytes, bytes] | None = None
+    to_host: tuple[bytes, bytes] | None = None
+
+
+class Serial:
+    """The pyserial surface mpremote and the file session use."""
+
+    def __init__(self, port=None, timeout=None, **_kwargs):
+        self.port = port
+        self.timeout = timeout
+        self.write_timeout = None
+        self._process = None
+        self._board = None
+        self._held = bytearray()
+        self._in_raw_repl = False
+
+    def isOpen(self) -> bool:
+        return self._process is not None
+
+    def open(self) -> None:
+        self._board = boards[self.port.partition('://')[2]]
+        self._start()
+
+    def _start(self) -> None:
+        self._process = subprocess.Popen(
+            [str(_runtime_at('v1.29.0')), '-i', '-c', 'pass'],
+            cwd=self._board.folder,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            bufsize=0,
+        )
+        os.set_blocking(self._process.stdout.fileno(), False)
+
+    def close(self) -> None:
+        process, self._process = self._process, None
+        if process is not None:
+            self._end(process)
+
+    @staticmethod
+    def _end(process) -> None:
+        process.kill()
+        process.wait()
+        process.stdin.close()
+        process.stdout.close()
+
+    def write(self, data: bytes) -> int:
+        sent = bytes(data)
+        if self._board.to_board is not None:
+            sent = sent.replace(*self._board.to_board)
+        # Ctrl-A enters the raw REPL and Ctrl-B leaves it; a file's own
+        # bytes never hold either, mpremote sending them as Python text.
+        for byte in sent:
+            if byte in (1, 2):
+                self._in_raw_repl = byte == 1
+        self._process.stdin.write(sent)
+        return len(data)
+
+    def _pull(self) -> None:
+        try:
+            arrived = os.read(self._process.stdout.fileno(), 65536)
+        except BlockingIOError:
+            return
+        if not arrived:
+            # End of output: the runtime ended, which is its soft reset.
+            self._end(self._process)
+            self._held += b'MPY: soft reboot\r\n'
+            self._start()
+            if self._in_raw_repl:
+                self._process.stdin.write(b'\x01')
+            return
+        if self._board.to_host is not None:
+            arrived = arrived.replace(*self._board.to_host)
+        self._held += arrived
+
+    @property
+    def in_waiting(self) -> int:
+        self._pull()
+        return len(self._held)
+
+    def inWaiting(self) -> int:
+        return self.in_waiting
+
+    def read(self, size: int = 1) -> bytes:
+        deadline = None if self.timeout is None else time.monotonic() + self.timeout
+        while self.in_waiting < size and (deadline is None or time.monotonic() < deadline):
+            time.sleep(0.001)
+        taken = bytes(self._held[:size])
+        del self._held[:size]
+        return taken
