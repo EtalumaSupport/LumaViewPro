@@ -487,9 +487,10 @@ def test_every_project_name_the_reference_shows_is_anchored(
     the reference anchors it, as an entry or a member, or it is a word the
     entry itself defines, a parameter, an outcome's attribute, a closed
     value, a reason, an event the stream sends or a saved file's key, its
-    own or its Plane block's (``FrameValidity``, ``judgments``'s). Any
-    other is a name from inside the code the reader cannot look up
-    (``grab_record``, ``HANDLER_BUDGET_MS``)."""
+    own, a former one its facts table row names, or its Plane block's
+    (``FrameValidity``, ``judgments``'s). Any other is a name from inside
+    the code the reader cannot look up (``grab_record``,
+    ``HANDLER_BUDGET_MS``)."""
     anchors = set(_ANCHOR.findall(rendered))
     words = anchors | {anchor.rsplit('.', 1)[-1] for anchor in anchors}
     words |= {r for cls in outcome_classes().values() for r in getattr(cls, 'causes', None) or {}}
@@ -497,6 +498,7 @@ def test_every_project_name_the_reference_shows_is_anchored(
         a for cls in outcome_classes().values() for a in entries_of(own_doc(cls), 'Attributes')
     }
     words |= set(FILE_FACTS) | set(STREAM_EVENTS)
+    words |= {former.key for fact in FILE_FACTS.values() for former in fact.formerly}
     words |= {fact.plane for fact in FILE_FACTS.values() if fact.plane}
     words |= {
         str(said)

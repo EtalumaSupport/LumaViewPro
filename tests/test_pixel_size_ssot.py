@@ -148,7 +148,7 @@ class TestARecordedFrameCarriesItsScale:
                 path,
                 save_encoding='right_aligned',
                 objective_id='10x Oly',
-                record=recorded_record(binning_size=binning, frame_significant_bits=12),
+                record=recorded_record(binning=binning, frame_significant_bits=12),
             )
             written[binning] = image_utils.read_pixel_size_um(path)
 

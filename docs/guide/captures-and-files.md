@@ -17,6 +17,16 @@ sums 1 to 100 frames (one above 100 sums 100 and reports `'value_clamped'`).
 `illumination_by_address_ma` is keyed by LED board address; `scope.channel_identity` maps
 a channel to its addresses.
 
+Three of the record's words have a near twin, each its own fact. Its
+`frame_significant_bits` is the depth each summed frame was delivered at;
+`still.significant_bits` is the image's, which a sum raises. Its `frame_id`
+is the camera's own frame counter; a judgment's `frame_seq` is the frame's
+place in the order LumaViewPro was handed frames, so the two need not
+agree. Its `binning` is the factor the frame was delivered at, as
+`scope.camera.binning` and `set_binning` name it; the stored setting
+`binning.size` holds the selector's label, `'2x2'`, and a label that is not
+`NxN` is refused `'binning_size_invalid'`.
+
 ```python
 scope.motion.move_to_well('B2')
 session.show_channel('BF')
@@ -85,7 +95,8 @@ returns the files. The file is
 `<live folder>/Manual/live_<well>_<channel>_<number>.<ext>`, the well left out
 where the position has none and the number counting up from `000001`. In
 engineering mode (`session.engineering_mode`) on a scope with a turret,
-`_Turret<slot>` comes before the number. The mode is off unless
+`_Slot<slot>` comes before the number (`_Turret<slot>` in a file an earlier
+build saved). The mode is off unless
 `session.set_engineering_mode(True)` or a plugin, as the host loads plugins,
 turns it on; read it before you rely on a name. With
 `separate_folder_per_channel` set, it is in a folder per channel under

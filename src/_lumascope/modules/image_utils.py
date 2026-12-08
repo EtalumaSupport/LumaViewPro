@@ -660,7 +660,9 @@ FILE_FACTS: dict[str, FileFact] = {
     'frames_summed': FileFact(FactKind.CHANNEL, 'FramesSummed', dropped_by_a_sum=True),
     # The pixel size already folds the binning in, so without it a reader
     # cannot tell a binned frame from a finer objective.
-    'binning_size': FileFact(FactKind.SHARED, 'Binning'),
+    'binning': FileFact(
+        FactKind.SHARED, 'Binning', formerly=(FormerKey('binning_size', '4.0.0-beta49'),)
+    ),
     # The frame's time, and what that time is (frame_record.TimestampSource):
     # a time is written only with its source, which the producer states -- a
     # still and a recorded frame take their time from different clocks, and a

@@ -236,14 +236,14 @@ and 0 for a capture that left no file. `Duration (s)` is a video step's. A
 capture taken with saving off is named `unsaved`.
 
 An image's name is built from its step, in this order:
-`[<file name prefix>_]<step name>[_T<tile>][_<objective>][_Turret<slot>][_Z<slice>]_<scan>[_video]`.
+`[<file name prefix>_]<step name>[_T<tile>][_<objective>][_Slot<slot>][_Z<slice>]_<scan>[_video]`.
 A tiled step's image carries its tile, `T<row><column>`: rows lettered from A,
 columns numbered from 1 (`custom0000_BF_TA1_0000.tiff`); the tile is a place
 in the step's grid, not a well. On a scope with a turret it carries the
 short name of the objective in the light path when it was taken
 (`custom0000_BF_20xCollar_0000.tiff`); without a turret, none. In engineering
-mode on a scope with a turret it also carries the slot, `Turret<slot>`
-(`custom0000_BF_20xCollar_Turret2_0000.tiff`;
+mode on a scope with a turret it also carries the slot, `Slot<slot>`
+(`custom0000_BF_20xCollar_Slot2_0000.tiff`;
 [Saved files](captures-and-files.md#saved-files)). A z-stack's
 slice carries `Z<slice>`. A build from the folder appends what it made, as
 `_zproj_max` for a maximum projection or `_stitched` for a stitch

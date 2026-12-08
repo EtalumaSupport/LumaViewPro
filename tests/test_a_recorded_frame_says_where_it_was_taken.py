@@ -58,7 +58,7 @@ A_TIME = FrameTime(
     at=wall_time.local_time(1_755_000_000_000_000_000), source=TimestampSource.HOST_ARRIVAL
 )
 A_CAMERA = RecordingCamera(
-    binning_size=2, camera_model='simulated', camera_timestamp_tick_hz=1_000_000_000
+    binning=2, camera_model='simulated', camera_timestamp_tick_hz=1_000_000_000
 )
 
 # A simulated manual recording here ends itself at its time limit, the
@@ -211,7 +211,7 @@ class TestTheRecord:
         assert record.frame_significant_bits == 12
         assert record.frames_summed == 1
         assert (
-            record.binning_size,
+            record.binning,
             record.camera_model,
             record.camera_timestamp_tick_hz,
         ) == A_CAMERA
@@ -369,7 +369,7 @@ class TestTheFrameFile:
         written = _written(sim_scope, tmp_path, arrived)
 
         assert (written['exposure_ms'], written['gain_db']) == (25.0, 6.0)
-        assert written['binning_size'] == A_CAMERA.binning_size
+        assert written['binning'] == A_CAMERA.binning
         assert written['objective'] == _stated_fields(sim_scope.objectives['10x Oly'])
         assert written['labware']['id'] == plate().id
         assert written['timestamp_iso'] == A_TIME.at.isoformat(timespec='microseconds')

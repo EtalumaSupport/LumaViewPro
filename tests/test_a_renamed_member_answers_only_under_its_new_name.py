@@ -489,6 +489,8 @@ RENAMED_FIELDS = [
     (lumascope.AppliedGain, 'capped', 'clamped'),
     (lumascope.AppliedExposure, 'capped', 'clamped'),
     (lumascope.AppliedAutoGain, 'capped', 'clamped'),
+    # A binning factor is named binning, as the camera's own members name it.
+    (lumascope.FrameRecord, 'binning_size', 'binning'),
 ]
 
 # (class, old member, new member): a member no route serves, or whose

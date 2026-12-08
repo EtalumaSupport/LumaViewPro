@@ -279,5 +279,5 @@ def test_a_run_names_the_slot_not_the_step_counter(tmp_path, monkeypatch):
     frames = sorted(p.name for p in single_run_dir(tmp_path).glob('*.tiff'))
     assert frames, 'the run wrote no frames'
     for name in frames:
-        assert f'Turret{slot}' in name, name
-        assert f'Turret{int(slot + 1.5)}' not in name, name
+        assert f'Slot{slot}' in name, name
+        assert f'Slot{int(slot + 1.5)}' not in name, name

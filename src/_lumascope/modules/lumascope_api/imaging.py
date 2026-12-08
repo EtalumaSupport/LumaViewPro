@@ -1246,7 +1246,7 @@ class ImagingAPI:
             lit=dict(lit),
             frames_summed=frames_summed,
             frame_significant_bits=frame_significant_bits,
-            binning_size=self._camera._held_or_read('binning'),
+            binning=self._camera._held_or_read('binning'),
             camera_model=camera.camera_model,
             camera_timestamp_tick_hz=camera.camera_timestamp_tick_hz,
             clock_mapping=clock_mapping,

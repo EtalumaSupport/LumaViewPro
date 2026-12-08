@@ -11171,7 +11171,7 @@ recorded frame's are built the same way.
 **Fields**
 
 - <a id="FrameRecord.auto_gain_convergence"></a>`auto_gain_convergence`: `AutoGainConvergence | None` -- Where the standing auto-gain arm landed when the capture locked it (`AutoGainConvergence`); None when no arm stood. The lock's exposure and gain are `exposure_ms` and `gain_db`.
-- <a id="FrameRecord.binning_size"></a>`binning_size`: `int` -- Binning the frame was delivered at.
+- <a id="FrameRecord.binning"></a>`binning`: `int` -- Binning the frame was delivered at.
 - <a id="FrameRecord.black_level"></a>`black_level`: `float | None` -- The camera's black level parameter the frame was taken at, in the camera's own units (`CameraAPI.read_black_level`). None for a recorded frame: no frame reports it.
 - <a id="FrameRecord.camera_model"></a>`camera_model`: `str | None` -- The camera that took it.
 - <a id="FrameRecord.camera_timestamp_tick_hz"></a>`camera_timestamp_tick_hz`: `int | None` -- Ticks per second of that clock (`ScopeCapabilities.camera_timestamp_tick_hz`).
@@ -17473,7 +17473,7 @@ Then its key in the file's Plane block, the unit written beside it, whether a su
 | `gain_db` | [`FrameRecord.gain_db`](#FrameRecord.gain_db) | channel | `Gain` | dB | no | -- | -- |
 | `black_level` | [`FrameRecord.black_level`](#FrameRecord.black_level) | channel | `BlackLevel` | -- | no | -- | -- |
 | `frames_summed` | [`FrameRecord.frames_summed`](#FrameRecord.frames_summed) | channel | `FramesSummed` | -- | yes | -- | -- |
-| `binning_size` | [`FrameRecord.binning_size`](#FrameRecord.binning_size) | shared | `Binning` | -- | no | -- | -- |
+| `binning` | [`FrameRecord.binning`](#FrameRecord.binning) | shared | `Binning` | -- | no | -- | `binning_size` through 4.0.0-beta49, in the view only |
 | `timestamp_iso` | When the frame was taken, an ISO 8601 time to the microsecond, on the clock `timestamp_source` names. | capture | `Timestamp` | -- | no | -- | -- |
 | `timestamp_source` | The clock `timestamp_iso` was read from, a `TimestampSource` value. | capture | `TimestampSource` | -- | no | -- | -- |
 | `camera_timestamp_ticks` | [`FrameRecord.camera_timestamp_ticks`](#FrameRecord.camera_timestamp_ticks) | capture | `TimestampCameraTicks` | -- | no | -- | `timestamp_camera_ticks` through 4.0.0-beta48, read back |
