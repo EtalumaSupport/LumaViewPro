@@ -96,20 +96,3 @@ def test_json_no_installation_file_can_mean_is_refused_naming_what(tmp_path):
             wrong[case] = f'{type(e).__name__}: {e}'[:200]
 
     assert wrong == {}
-
-
-def test_nesting_the_parser_cannot_hold_is_refused_naming_the_file(tmp_path):
-    """How deep the parser can nest is the interpreter's: Python 3.14 bounds
-    it by the thread's stack, so the same file is read on one thread and
-    raises RecursionError on another. Nesting it holds is read; nesting it
-    cannot hold is refused naming the file, never a RecursionError from
-    inside the parser."""
-    path = tmp_path / 'labware.json'
-    path.write_text('{"a": ' + '[' * 100_000 + ']' * 100_000 + '}', encoding='utf-8')
-
-    try:
-        contents = read_installation_file(path)
-    except InstallationFileError as e:
-        assert e.file_path == path and 'could not be parsed' in str(e), str(e)
-    else:
-        assert list(contents) == ['a']

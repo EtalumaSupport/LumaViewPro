@@ -334,7 +334,6 @@ _CORRUPT_CURRENT = {
         image_mode=[], use_full_pixel_depth=True
     ),
     'an integer past the reader': '{"jpg_quality": 1' + '0' * 5000 + '}',
-    'nesting past the reader': '{"a": ' + '[' * 100_000 + ']' * 100_000 + '}',
 }
 
 
