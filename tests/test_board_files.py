@@ -164,14 +164,14 @@ def test_a_missing_file_is_the_boards_error_naming_the_file(runtime):
 @pytest.mark.firmware_tier
 def test_a_board_left_at_its_prompt_fails_the_close_at_once_with_what_it_printed(runtime):
     """No firmware starts on the bare runtime, as on a board whose main.py
-    raised: the prompt answers INFO, and the close says so without waiting
-    out its bound."""
+    raised: the restart ends at the prompt, and the close says so without
+    waiting out its bound, with what the board printed at its restart."""
     files = _on_the_runtime()
 
     with pytest.raises(BoardReportedError, match='no firmware is running') as told:
         files.close()
 
-    assert 'NameError: name' in str(told.value)
+    assert 'MPY: soft reboot' in str(told.value)
 
 
 # ---------------------------------------------------------------------------
@@ -288,6 +288,30 @@ def test_a_firmware_that_never_answers_fails_the_close_with_what_the_board_sent(
         files.close()
 
     assert 'MPY: soft reboot' in str(told.value)
+    assert board.closed
+
+
+def test_a_prompt_that_runs_no_line_feed_line_fails_the_close_as_no_firmware_running(
+    file_ports, monkeypatch
+):
+    """The prompt of MicroPython 1.19.1, the field LED boards' runtime,
+    echoes INFO and runs nothing on a line feed. A main.py that raised
+    leaves the board there: the close raises that no firmware is running,
+    with the traceback, and never as a firmware that did not answer."""
+    monkeypatch.setattr(board_files, 'FIRMWARE_ANSWER_S', 0.5)
+    board = _scripted(
+        file_ports,
+        answers={'INFO': FIELD_INFO},
+        start_up=['Traceback (most recent call last):', 'RuntimeError: this main.py raises'],
+        starts=False,
+        prompt_runs_a_line_feed=False,
+    )
+    files = _on_the_script()
+
+    with pytest.raises(BoardReportedError, match='no firmware is running') as told:
+        files.close()
+
+    assert 'RuntimeError: this main.py raises' in str(told.value)
     assert board.closed
 
 

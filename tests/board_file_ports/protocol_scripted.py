@@ -43,6 +43,10 @@ class ScriptedBoard:
         starts: Whether a restart reaches the loop at all; False leaves the
             board at its prompt after ``start_up``, as a ``main.py`` that
             raised does.
+        prompt_runs_a_line_feed: Whether the prompt runs a line ended by a
+            line feed alone, as MicroPython 1.29.0's does. False is the
+            prompt of 1.19.1, which echoes what is typed and runs nothing
+            on a line feed.
         answers_after_restart: The loop's answers once it has restarted;
             None keeps ``answers``.
         deaf_after_restart: How many lines the restarted firmware takes and
@@ -65,6 +69,7 @@ class ScriptedBoard:
     leaves_on: str | None = None
     start_up: list[str] = field(default_factory=list)
     starts: bool = True
+    prompt_runs_a_line_feed: bool = True
     answers_after_restart: dict[str, list[str]] | None = None
     deaf_after_restart: int = 0
     state: str = 'firmware'
@@ -149,6 +154,9 @@ class Serial:
             self._out += _RAW_BANNER
         elif byte == 4 and board.state == 'prompt':
             self._restart()
+        elif board.state == 'prompt' and not board.prompt_runs_a_line_feed:
+            if byte not in (1, 2, 4, ord('\r'), ord('\n')):
+                self._out.append(byte)
         elif byte == ord('\n'):
             line, self._line = self._line.decode().strip(), bytearray()
             if board.state == 'firmware':

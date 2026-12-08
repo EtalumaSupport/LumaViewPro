@@ -82,6 +82,9 @@ FIRMWARE_ANSWER_S = 20.0
 
 _PROMPT = b'>>> '
 
+# What MicroPython prints as a soft reset begins, on every runtime.
+_RESTART_MARK = 'soft reboot'
+
 # The id the one REPL request carries. The session sends no other request
 # in the 5.0 language, so no reply can be another's.
 _REPL_REQUEST_ID = 'bf'
@@ -306,8 +309,9 @@ class BoardFiles:
             The lines the firmware answered with, also kept as ``answered``.
 
         Raises:
-            BoardReportedError: the prompt answered: no firmware is running,
-                and what the board printed, its traceback, is in the words.
+            BoardReportedError: the restart ended at the prompt: no firmware
+                is running, and what the board printed, its traceback, is in
+                the words.
             BoardNoReplyError: no firmware answered in ``FIRMWARE_ANSWER_S``.
             BoardPortFailedError: the port failed.
         """
@@ -420,16 +424,25 @@ class BoardFiles:
         such a line once as they start, before their loop reads anything:
         so a ``Firmware:`` line counts only when its ``INFO`` was sent after
         an earlier one had been read, which makes it the loop's.
+
+        A board with no firmware running is read, not asked: after the
+        restart's own line it prints what its ``main.py`` raised and then the
+        prompt, an unfinished line. The prompt of MicroPython 1.19.1 runs
+        nothing on the line feed ``INFO`` ends with, so it never answers.
+        The prompt printed before the restart, on leaving the raw REPL, is
+        finished by the restart's line and is not that one.
         """
         deadline = time.monotonic() + FIRMWARE_ANSWER_S
         start_up_line_read = False
+        restarted = False
         while time.monotonic() < deadline:
             was_read = start_up_line_read
             lines = self._ask_info()
-            if any(PROMPT_ANSWER_MARK in line for line in lines):
+            restarted = restarted or any(_RESTART_MARK in line for line in lines)
+            if restarted and self._unread.startswith(_PROMPT):
                 raise self._failure(
                     BoardReportedError,
-                    'after the restart the MicroPython prompt answered INFO: no firmware '
+                    'after the restart the board is at the MicroPython prompt: no firmware '
                     'is running',
                 )
             if any(_info_of_a_5_0_board(line) is not None for line in lines):
