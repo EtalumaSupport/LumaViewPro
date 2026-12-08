@@ -242,6 +242,9 @@ class MicroscopeSettingsPanel(Panel):
     def _build_saving(self) -> QGroupBox:
         box = QGroupBox('Saving')
         form = QFormLayout(box)
+        # A picker too wide beside its label (Sequenced image format) goes
+        # under it, so the rows fit the panel; the form's own wrap.
+        form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
         for row in (LIVE_IMAGE_FORMAT, SEQUENCED_IMAGE_FORMAT):
             form.addRow(self._tip(QLabel(row.text), row.tip), self._rows.widget(row))
         quality = QWidget()
