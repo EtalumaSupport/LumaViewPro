@@ -247,6 +247,28 @@ def test_a_key_saved_twice_keeps_its_last_value_and_is_told(tmp_path):
     assert notice.reason == 'stored_setting_replaced'
 
 
+def test_a_file_set_aside_tells_nothing_it_would_have_replaced(tmp_path):
+    """A current.json the load cannot use is set aside whole (the GUI) or
+    refused (a headless caller); a key it held twice was never loaded, so no
+    replacement of it is told beside the app's own settings."""
+    data_dir = _data_dir(tmp_path)
+    current = settings_init.load_template(logger, SHIPPED_TEMPLATE)
+    del current['frame']
+    text = json.dumps(current).replace('"BF": {', '"BF": {"gain_db": 7.0, ', 1)
+    (data_dir / 'current.json').write_text(text)
+    settings_init.take_stored_replacements()
+
+    _prepared, rejected = settings_init.prepare_settings(
+        logger, str(tmp_path), fall_back_to_template=True
+    )
+    assert rejected is not None
+    assert settings_init.take_stored_replacements() == []
+
+    with pytest.raises(settings_init.SettingsFileError, match='frame'):
+        settings_init.prepare_settings(logger, str(tmp_path), fall_back_to_template=False)
+    assert settings_init.take_stored_replacements() == []
+
+
 def test_a_settings_file_not_in_utf8_is_refused_whatever_the_locale(tmp_path):
     """A hand edit saved as cp1252 is refused as an unreadable file is, even
     where the locale would decode it: never decoded a second way."""

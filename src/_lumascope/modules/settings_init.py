@@ -921,6 +921,7 @@ def prepare_settings(
         # is never reported as "current.json could not be used", which
         # would send the user to delete the one file that was still good.
         template = load_template(logger, template_path)
+        told_before = len(_stored_replacements)
         try:
             prepared = _load_and_validate(logger, current_path)
             _retire_shipped_values(logger, prepared)
@@ -928,6 +929,9 @@ def prepare_settings(
                 logger, prepared, template, directory, source=current_path, handed=False
             )
         except (json.JSONDecodeError, ValueError) as e:
+            # Nothing in a file the app does not run on was replaced: what
+            # its read recorded is not this load's to tell.
+            del _stored_replacements[told_before:]
             if not fall_back_to_template:
                 raise
             # current.json is unusable. Come up on the shipped template so the
