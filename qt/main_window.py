@@ -66,10 +66,12 @@ OPENING_SHARE = 0.9
 # it never grows past on a very large display.
 OPENING_MIN = (1024, 640)
 OPENING_MAX = (2400, 1500)
-# Each side panel's width, its fold tab included, and the tab's size: Kivy's
-# ``settings_width`` and ``tab_width`` (dp(300), dp(30) by dp(120)).
+# Each side panel's width, its fold tab included: Kivy's ``settings_width``
+# (dp(300)). The tab is four fifths of Kivy's ``tab_width`` (dp(30) by
+# dp(120)), its arrow drawn at the same share; the 6 px it gives back are the
+# page's, room a scroll bar that stands beside it takes.
 SIDE_PANEL_WIDTH = 300
-FOLD_TAB_SIZE = QSize(30, 120)
+FOLD_TAB_SIZE = QSize(24, 96)
 # The side panels' text: Kivy's ``font_size: '12sp'`` on their labels and buttons, in Kivy's face.
 SIDE_PANEL_FONT_PX = 12
 CAMERA_FOLLOW_TICK_S = 1.0
