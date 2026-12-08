@@ -50,7 +50,7 @@ sys.path.insert(0, str(_LVP_ROOT / 'src'))
 
 from _lumascope.drivers.exceptions import HardwareError
 from _lumascope.lvp_logger import logger
-from _lumascope.modules.exceptions import CameraSettingRejected
+from _lumascope.modules.exceptions import CameraSettingFailedError
 from _lumascope.modules.image_mode import ImageMode
 from _lumascope.modules.path_utils import get_source_root
 from _lumascope.modules.scope_session import ScopeSession
@@ -268,14 +268,14 @@ def _apply_cell(scope, transport: str, cell: dict):
     try:
         scope.camera.set_image_mode(ImageMode(image_mode))
         log.append(('image_mode', scope.camera.read_pixel_format()))
-    except CameraSettingRejected as e:
+    except CameraSettingFailedError as e:
         log.append(('image_mode', f'REJECTED: {e}'))
 
     w, h = cell['resolution']
     try:
         delivered = scope.camera.set_frame_size(w, h)
         log.append(('frame', f'{delivered.width}x{delivered.height}'))
-    except CameraSettingRejected as e:
+    except CameraSettingFailedError as e:
         log.append(('frame', f'REJECTED: {e}'))
 
     # Transport-specific knobs.

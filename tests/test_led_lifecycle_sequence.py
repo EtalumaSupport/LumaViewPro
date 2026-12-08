@@ -729,7 +729,7 @@ def test_s14_an_autofocus_scan_holds_no_light_across_moves_whatever_the_keep_set
 
 def test_s8_live_write_refused_while_run_holds_lease(scope):
     """While a 'protocol' lease is held, an out-of-turn live write (no lease)
-    is refused (exclusive_activity_running): no driver command, the run's
+    is refused (scope_held): no driver command, the run's
     channel unchanged. The refused write emits nothing to the listener."""
     ill = scope.illumination
     sub = LedSubstream()
@@ -748,7 +748,7 @@ def test_s8_live_write_refused_while_run_holds_lease(scope):
         ill.led_on(channel=LED2, illumination_ma=350.0)
     with pytest.raises(HardwareCommandRefusedError) as refused_off:
         ill.led_off(channel=LED1)
-    assert refused_on.value.reason == refused_off.value.reason == 'exclusive_activity_running'
+    assert refused_on.value.reason == refused_off.value.reason == 'scope_held'
 
     assert channel_reading(ill, LED1).state is LedState.LIT, (
         'protocol channel was disturbed by a live write'

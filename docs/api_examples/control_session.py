@@ -27,9 +27,9 @@ def refused(attempt):
     raise AssertionError('the attempt was not refused')
 
 
-def move_in(session, session_id):
-    """A move made in the control session ``session_id``."""
-    with session.acting_in_control(session_id):
+def move_in(session, control_session_id):
+    """A move made in the control session ``control_session_id``."""
+    with session.acting_in_control(control_session_id):
         session.scope.motion.move_z(4000.0)
 
 
@@ -48,9 +48,9 @@ def main():
         scope = session.scope
 
         # The id goes to the taker alone: work in the session names it.
-        session_id = session.take_control('plate reader')
+        control_session_id = session.take_control('plate reader').control_session_id
         print(f'Held: {session.control}')
-        with session.acting_in_control(session_id):
+        with session.acting_in_control(control_session_id):
             scope.motion.move_to_well('B2')
             session.show_channel('BF')
             session.light_shown_channel(True)
@@ -64,8 +64,8 @@ def main():
 
         # Ending it stops a run or recording taken in it; its id then acts
         # no more.
-        session.end_control(session_id)
-        ended = refused(lambda: move_in(session, session_id))
+        session.end_control(control_session_id)
+        ended = refused(lambda: move_in(session, control_session_id))
         return still, held, ended
     finally:
         session.shutdown()

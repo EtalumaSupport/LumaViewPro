@@ -23,7 +23,7 @@ from _lumascope.drivers.exceptions import (
 )
 from _lumascope.modules.exceptions import (
     ArgumentRefusedError,
-    CameraSettingRejected,
+    CameraSettingFailedError,
     CameraSettingUnsupportedError,
     HardwareCommandRefusedError,
     MissingPart,
@@ -72,7 +72,7 @@ def test_a_camera_refusal_is_a_rejection_in_the_black_levels_words(sim_scope):
             'set_black_level',
             side_effect=CameraWriteFailedError('the camera refused BlackLevel'),
         ),
-        pytest.raises(CameraSettingRejected) as rejected,
+        pytest.raises(CameraSettingFailedError) as rejected,
     ):
         sim_scope.camera.set_black_level(4.0)
     assert str(rejected.value).startswith('The camera did not accept the black level 4.')

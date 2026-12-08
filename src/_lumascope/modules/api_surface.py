@@ -34,7 +34,7 @@ caller (``_lumascope.modules.api_arguments``), with ``ArgumentTypeRefusedError``
 (``'wrong_argument_type'``). That refusal is every member's, so no
 ``Raises:`` section lists it; nor do the hardware lanes' own refusals of a
 command on them, which are every hardware command's: ``HardwareCommandRefusedError``
-``'exclusive_activity_running'`` while a run, a diagnostic or a home holds
+``'scope_held'`` while a run, a diagnostic or a home holds
 the scope and the call is not made under it, and ``'scope_disconnected'``
 once the lanes are shut. Nor does the control session's refusal,
 ``ControlSessionRefusedError`` ``'control_session_held'``, of a call that

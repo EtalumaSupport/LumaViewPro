@@ -799,7 +799,7 @@ class VideoRecordingEngine:
                 # it is a run, which run.
                 holder = self._claim.holder
                 raise RecordingRefusedError(
-                    reason='exclusive_activity_running',
+                    reason='scope_held',
                     message=(
                         f'{the_holder_named(holder)} is using the microscope. '
                         'Let it finish, then start the recording.'

@@ -156,12 +156,9 @@ def focus_skew(image: np.ndarray) -> float:
 
 
 def focus_pixel_variation(image: np.ndarray) -> float:
-    w, h = image.shape
-
-    sum = np.sum(image)
-    ssq = np.sum(np.square(image))
-    var = ssq * w * h - sum**2
-    return var
+    # The pixels' variance, in float64: squared in the frame's own uint8 and
+    # summed in unsigned integers, the sums wrapped (1.8e19 for a true 3.6e8).
+    return float(np.var(image, dtype=np.float64))
 
 
 _focus_function = focus_vollath4_original

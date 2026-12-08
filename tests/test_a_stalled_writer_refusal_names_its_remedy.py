@@ -81,7 +81,7 @@ class TestTheRefusalCarriesItsRemedy:
 
         assert refusal.reason == 'files_writing_stalled'
         assert refusal.remedy is not None, 'the refusal names no way out of it'
-        assert refusal.remedy.member == 'recover_file_writer'
+        assert refusal.remedy.name == 'recover_file_writer'
         assert '3' in refusal.remedy.confirm_text, 'the offer must say what recovering loses'
         assert '3 unsaved image(s)' in refusal.message, 'the prompt must say what recovering loses'
 
@@ -101,16 +101,16 @@ class TestTheSessionAppliesARemedyByName:
         batch = _draining(session, stalled=True, writes=2)
         refusal = _refused_start(session, tmp_path)
 
-        assert session.apply_remedy(refusal.remedy.member).images_given_up == 2
+        assert session.apply_remedy(refusal.remedy.name).images_given_up == 2
         session.file_io_executor.replace_stuck_worker.assert_called_once()
         assert batch.outcome == 'incomplete'
 
     def test_a_name_the_session_does_not_offer_is_refused_where_the_remedy_is_built(self):
         """A remedy names a member; it holds only a ``RemedyName``, so no other is reachable."""
         with pytest.raises(ArgumentRefusedError) as refused:
-            Remedy(member='shutdown', confirm_text='Go', cancel_text='No')
+            Remedy(name='shutdown', confirm_text='Go', cancel_text='No')
 
-        assert (refused.value.reason, refused.value.argument) == ('not_offered', 'Remedy.member')
+        assert (refused.value.reason, refused.value.argument) == ('not_offered', 'Remedy.name')
         assert refused.value.offered == tuple(RemedyName)
 
     def test_every_name_a_remedy_can_hold_reaches_its_member(self):
@@ -151,7 +151,7 @@ class TestTheReporterCarriesTheRemedyToItsListeners:
         refusal = ProtocolRunRefusedError(
             reason='files_writing_stalled',
             message='Recover it.',
-            remedy=Remedy(member='recover_file_writer', confirm_text='Go', cancel_text='Wait'),
+            remedy=Remedy(name='recover_file_writer', confirm_text='Go', cancel_text='Wait'),
         )
         center = NotificationCenter()
         heard = []

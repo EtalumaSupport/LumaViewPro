@@ -125,7 +125,7 @@ def test_an_unknown_objective_on_a_scope_that_may_move_is_refused_with_its_reaso
 def test_a_jog_while_another_session_holds_control_is_refused_for_the_session(turret_session):
     """Before the objective: slot 2 has no objective, and the session's refusal answers."""
     _homed_at(turret_session, 2)
-    session_id = turret_session.take_control('plate reader')
+    session_id = turret_session.take_control('plate reader').control_session_id
     try:
         with pytest.raises(ControlSessionRefusedError) as refused:
             turret_session.scope.motion.start_jog('Z', 1, coarse=True)
@@ -141,7 +141,7 @@ def test_a_jog_while_an_activity_holds_the_scope_is_refused_for_the_activity(tur
     try:
         with pytest.raises(HardwareCommandRefusedError) as refused:
             turret_session.scope.motion.start_jog('Z', 1, coarse=True)
-        assert refused.value.reason == 'exclusive_activity_running'
+        assert refused.value.reason == 'scope_held'
     finally:
         diagnostic.release()
 

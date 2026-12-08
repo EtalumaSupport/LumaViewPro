@@ -27,7 +27,7 @@ from fastapi.testclient import TestClient
 
 from _lumascope.modules import common_utils
 from _lumascope.modules.exceptions import (
-    CameraSettingRejected,
+    CameraSettingFailedError,
     HardwareCommandRefusedError,
     ObjectiveUnknownError,
     PixelSizeUnknownError,
@@ -133,7 +133,7 @@ def test_with_the_cameras_binning_or_frame_unknown_each_is_refused_naming_it(tmp
         assert state.pixel_size_um is not None
         # Unanswered twice: the write and the API's one resend.
         session.scope.simulation.refuse_camera_write('frame_size', 'no_answer', count=2)
-        with pytest.raises(CameraSettingRejected):
+        with pytest.raises(CameraSettingFailedError):
             session.scope.camera.set_frame_size(800, 600)
         assert state.pixel_size_um > 0
         with pytest.raises(PixelSizeUnknownError) as frame_unread:
@@ -141,7 +141,7 @@ def test_with_the_cameras_binning_or_frame_unknown_each_is_refused_naming_it(tmp
         assert frame_unread.value.reason == 'frame_size_unread'
 
         session.scope.simulation.refuse_camera_write('binning', 'no_answer', count=2)
-        with pytest.raises(CameraSettingRejected):
+        with pytest.raises(CameraSettingFailedError):
             session.scope.camera.set_binning(2)
         assert _refusals(state) == dict.fromkeys(
             ('pixel_size', 'field_of_view', 'frame_point_distance'),
@@ -245,7 +245,7 @@ def test_a_frame_or_binning_the_camera_has_not_reported_is_answered_as_its_refus
         state = session.scope.runtime_state
         # Unanswered twice: the write and the API's one resend.
         session.scope.simulation.refuse_camera_write('frame_size', 'no_answer', count=2)
-        with pytest.raises(CameraSettingRejected):
+        with pytest.raises(CameraSettingFailedError):
             session.scope.camera.set_frame_size(800, 600)
         assert _refusal(state.optics_status.field_of_view) == (
             'PixelSizeUnknownError',
@@ -253,7 +253,7 @@ def test_a_frame_or_binning_the_camera_has_not_reported_is_answered_as_its_refus
         )
 
         session.scope.simulation.refuse_camera_write('binning', 'no_answer', count=2)
-        with pytest.raises(CameraSettingRejected):
+        with pytest.raises(CameraSettingFailedError):
             session.scope.camera.set_binning(2)
         assert _refusal(state.optics_status.field_of_view) == (
             'PixelSizeUnknownError',

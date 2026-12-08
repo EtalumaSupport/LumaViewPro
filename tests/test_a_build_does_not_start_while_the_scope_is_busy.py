@@ -6,7 +6,7 @@ shares the cores, the interpreter lock and the disk with whatever holds the
 scope -- a run, a recording, a diagnostic, a home -- and with a finished
 run's file writes (#812 measured a folder build halving the capture rate).
 So `PostProcessingAPI` refuses a build whose turn comes while something
-holds the scope (``'exclusive_activity_running'``, naming the holder) or a
+holds the scope (``'scope_held'``, naming the holder) or a
 run's files are still being written (``'files_writing'``, or
 ``'files_writing_stalled'`` with the writer's recovery), for every caller, in
 the words a run's start is refused in. It is asked as the build starts, on
@@ -65,7 +65,7 @@ def test_a_build_asked_while_the_scope_is_held_is_refused_for_its_state(session,
     with session.diagnostic_claim(), pytest.raises(PostProcessingRefusedError) as refused:
         session.post_processing.stitch(tmp_path)
 
-    assert refused.value.reason == 'exclusive_activity_running'
+    assert refused.value.reason == 'scope_held'
     assert refused.value.cause is RefusalCause.STATE
     assert refused.value.holder is Holder.DIAGNOSTIC
     assert refused.value.title == 'Microscope Busy'
@@ -82,7 +82,7 @@ def test_a_build_asked_while_a_run_holds_names_the_run_and_who_started_it(sessio
     finally:
         held.release()
 
-    assert refused.value.reason == 'exclusive_activity_running'
+    assert refused.value.reason == 'scope_held'
     assert (refused.value.holder, refused.value.holder_trigger) == (Holder.PROTOCOL, Caller.REST)
 
 
@@ -162,7 +162,7 @@ def test_a_build_queued_before_a_hold_is_refused_when_its_turn_comes(session, tm
 
     assert not caller.is_alive()
     assert isinstance(outcome.get('raised'), PostProcessingRefusedError), outcome
-    assert outcome['raised'].reason == 'exclusive_activity_running'
+    assert outcome['raised'].reason == 'scope_held'
 
 
 def _the_drive_has(monkeypatch, free_bytes: int) -> None:

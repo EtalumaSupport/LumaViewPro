@@ -118,9 +118,7 @@ class TestTaskFailureNotificationWording:
         from _lumascope.modules.lumascope_api._lumascope import scope_lane_closed
         from _lumascope.modules.sequential_io_executor import IOTask, SequentialIOExecutor
 
-        executor = SequentialIOExecutor(
-            closed_answer=scope_lane_closed, max_workers=1, name='TEST_WORDING'
-        )
+        executor = SequentialIOExecutor(closed_answer=scope_lane_closed, name='TEST_WORDING')
         try:
 
             def sample_operation():

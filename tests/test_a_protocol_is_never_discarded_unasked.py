@@ -225,7 +225,7 @@ class TestSave:
             panel.load_persisted_protocol()
         finally:
             recording.release()
-        assert [n.reason for n in centre_posts] == ['exclusive_activity_running']
+        assert [n.reason for n in centre_posts] == ['scope_held']
         assert ctx.settings['protocol']['filepath'] == str(kept), 'precondition: the path kept'
         assert panel._protocol.num_steps == 0, 'precondition: the panel holds the empty protocol'
 

@@ -130,7 +130,9 @@ def migrate_channel_key_names_dict(settings_dict: dict) -> bool:
     return moved
 
 
-def read_settings_json(path: str, logger: logging.Logger | None = None) -> dict:
+def read_settings_json(
+    path: str, logger: logging.Logger | None = None
+) -> tuple[dict, list[tuple[str, object, object]]]:
     """Open and parse one settings file. THE one place these files are read.
 
     Every reader of `current.json` / `settings.json` goes through here so
@@ -149,6 +151,17 @@ def read_settings_json(path: str, logger: logging.Logger | None = None) -> dict:
     `logger` is optional because `load_debug_setting` runs during logger
     bootstrap, before there is a logger to pass.
 
+    A key written twice in one object (a hand edit) keeps its last value,
+    as JSON readers do, and is returned with the value it dropped, so the
+    load can tell it: an installation file holding one is refused
+    (``path_utils.read_installation_file``), but these settings are the
+    person's, and the rest of them is good.
+
+    Returns:
+        The settings, and ``(path, dropped, kept)`` for each key written
+        twice: its dotted path, a value the file held for it before the
+        last, and the last.
+
     Raises:
         FileNotFoundError: passed through untouched. Callers distinguish
             "no file" from "bad file" -- a missing file is normal on a
@@ -159,9 +172,19 @@ def read_settings_json(path: str, logger: logging.Logger | None = None) -> dict:
             that isn't an object (a top-level list used to raise
             AttributeError deep in validation and kill startup).
     """
+    repeated = []
+
+    def _keep_the_last(pairs: list[tuple[str, object]]) -> dict:
+        held = {}
+        for key, value in pairs:
+            if key in held:
+                repeated.append((held, key, held[key]))
+            held[key] = value
+        return held
+
     try:
         with open(path, encoding='utf-8') as read_file:
-            parsed = json.load(read_file)
+            parsed = json.load(read_file, object_pairs_hook=_keep_the_last)
     except FileNotFoundError:
         raise
     except json.JSONDecodeError as e:
@@ -175,6 +198,15 @@ def read_settings_json(path: str, logger: logging.Logger | None = None) -> dict:
 
     if not isinstance(parsed, dict):
         raise SettingsFileError(f'{path}: expected a JSON object, got {type(parsed).__name__}')
+    # Named before the key migration below, as the file spells them. A key
+    # written twice inside a value that was itself dropped is not named: its
+    # whole object is, by the duplicate that dropped it.
+    where = _dotted_paths(parsed)
+    duplicates = [
+        (f'{where[id(held)]}.{key}' if where[id(held)] else key, dropped, held[key])
+        for held, key, dropped in repeated
+        if id(held) in where
+    ]
     # Every reader lands here, which is why the key migration lives here and
     # not in load_settings: the GUI bootstrap, ScopeSession.load_user_settings
     # (which reads the file itself and never calls load_settings), the
@@ -185,7 +217,22 @@ def read_settings_json(path: str, logger: logging.Logger | None = None) -> dict:
         logger.info(f'[Settings ] {path}: carried channel keys to their unit-suffixed names')
     if logger is not None:
         logger.debug(f'[Settings ] read {path}')
-    return parsed
+    return parsed, duplicates
+
+
+def _dotted_paths(node: object, path: str = '') -> dict[int, str]:
+    """The dotted path of every object in ``node``, by its ``id``; a list's items by index."""
+    paths = {}
+    if isinstance(node, dict):
+        paths[id(node)] = path
+        children = node.items()
+    elif isinstance(node, list):
+        children = enumerate(node)
+    else:
+        return paths
+    for key, child in children:
+        paths |= _dotted_paths(child, f'{path}.{key}' if path else str(key))
+    return paths
 
 
 def _missing_required_keys(settings: dict) -> list[str]:
@@ -251,15 +298,17 @@ def _validate_settings(settings: dict, filepath: str, logger) -> None:
     # Validate channel settings have expected structure
     from _lumascope.modules.common_utils import get_channels
 
-    _REQUIRED_CHANNEL_FIELDS = {
-        'illumination_ma': (int, float),
-        'gain_db': (int, float),
-        'exposure_ms': (int, float),
-        'acquire': (str, type(None)),
-        'autofocus': bool,
-        'false_color': (bool, list),
-        'focus': (int, float, type(None)),
-    }
+    # Presence only: each field's kind and range are the template's and
+    # _RANGES', judged where the load repairs the value.
+    _REQUIRED_CHANNEL_FIELDS = (
+        'illumination_ma',
+        'gain_db',
+        'exposure_ms',
+        'acquire',
+        'autofocus',
+        'false_color',
+        'focus',
+    )
     for channel in get_channels():
         if channel not in settings:
             logger.warning(f'[Settings ] {filepath}: missing channel "{channel}"')
@@ -268,7 +317,7 @@ def _validate_settings(settings: dict, filepath: str, logger) -> None:
         if not isinstance(channel_config, dict):
             logger.warning(f'[Settings ] {filepath}: "{channel}" should be dict')
             continue
-        for field, _expected_type in _REQUIRED_CHANNEL_FIELDS.items():
+        for field in _REQUIRED_CHANNEL_FIELDS:
             if field not in channel_config:
                 logger.warning(f'[Settings ] {filepath}: "{channel}" missing "{field}"')
 
@@ -713,7 +762,9 @@ def _load_and_validate(logger, filepath: str) -> dict:
     Its old channel blocks are renamed first, so the check, and every
     reader after it, sees them under the release's keys.
     """
-    loaded = read_settings_json(filepath, logger)
+    loaded, duplicates = read_settings_json(filepath, logger)
+    if duplicates:
+        _stored_replacements.append(StoredSettingReplacedNotice(duplicates))
     fold_old_channel_blocks(logger, loaded)
     _validate_settings(loaded, filepath, logger)
     return loaded
@@ -870,6 +921,7 @@ def prepare_settings(
         # is never reported as "current.json could not be used", which
         # would send the user to delete the one file that was still good.
         template = load_template(logger, template_path)
+        told_before = len(_stored_replacements)
         try:
             prepared = _load_and_validate(logger, current_path)
             _retire_shipped_values(logger, prepared)
@@ -877,6 +929,9 @@ def prepare_settings(
                 logger, prepared, template, directory, source=current_path, handed=False
             )
         except (json.JSONDecodeError, ValueError) as e:
+            # Nothing in a file the app does not run on was replaced: what
+            # its read recorded is not this load's to tell.
+            _stored_replacements[told_before:] = []
             if not fall_back_to_template:
                 raise
             # current.json is unusable. Come up on the shipped template so the
@@ -1204,8 +1259,9 @@ def read_before_preparation(directory: str, key: str) -> tuple[object, str]:
             the caller does not answer with a default: the launch stops and
             names the file.
     """
+    # A key written twice is told by the preparation, once.
     try:
-        live = read_settings_json(current_json_path(directory))
+        live, _duplicates = read_settings_json(current_json_path(directory))
     except (FileNotFoundError, SettingsFileError):
         live = {}
     if key in live:

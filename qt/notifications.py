@@ -130,7 +130,7 @@ class OutcomePresenter:
                 return
             session = done.result()
             gui_request.submit_reported(
-                lambda: session.apply_remedy(remedy.member),
+                lambda: session.apply_remedy(remedy.name),
                 None,
                 'APPLY_REMEDY',
                 lane=session.executor_bundle.worker_pool,

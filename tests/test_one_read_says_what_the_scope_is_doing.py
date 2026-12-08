@@ -97,7 +97,7 @@ def test_a_held_scope_locks_the_controls_and_names_the_refusal_a_start_raises(
 
     assert status.controls_lock.run_named == 'A diagnostic is in progress.'
     assert (status.controls_lock.run_lockout, status.controls_lock.controls_locked) == (True, True)
-    assert status.run_refused.reason == refused.value.reason == 'exclusive_activity_running'
+    assert status.run_refused.reason == refused.value.reason == 'scope_held'
 
 
 def test_a_live_recording_locks_the_controls_and_not_the_run_surface(sim_session):
@@ -131,4 +131,4 @@ def test_the_status_crosses_a_wire_with_its_lock_and_its_refusal(sim_session):
         'named': 'A diagnostic is in progress.',
     }
     assert sent['run_refused']['kind'] == 'refusal'
-    assert sent['run_refused']['reason'] == 'exclusive_activity_running'
+    assert sent['run_refused']['reason'] == 'scope_held'

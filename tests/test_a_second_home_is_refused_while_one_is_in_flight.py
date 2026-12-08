@@ -162,7 +162,7 @@ class TestAHomeTheLaneRefusesHoldsNothing:
         with sim_session.diagnostic_claim():
             refused = _from_another_thread(call)
         assert isinstance(refused, HardwareCommandRefusedError), refused
-        assert refused.reason == 'exclusive_activity_running'
+        assert refused.reason == 'scope_held'
 
         assert _from_another_thread(call) is None
 

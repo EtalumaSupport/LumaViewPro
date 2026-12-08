@@ -23,7 +23,7 @@ import pytest
 
 from _lumascope.drivers.exceptions import CameraReadFailedError
 from _lumascope.drivers.simulated_camera import SimulatedCamera
-from _lumascope.modules.exceptions import CameraSettingRejected
+from _lumascope.modules.exceptions import CameraSettingFailedError
 from _lumascope.modules.scope_session import ScopeSession
 from tests.settings_fixtures import complete_settings
 
@@ -82,7 +82,7 @@ def test_a_config_write_whose_grab_state_read_fails_is_refused_as_not_sent(sessi
     driver = session.scope._camera_driver
     _grabbing_fails(session, count=1)
 
-    with pytest.raises(CameraSettingRejected) as refused:
+    with pytest.raises(CameraSettingFailedError) as refused:
         session.scope.camera.set_binning(2)
 
     assert refused.value.reason == 'camera_read_failed', refused.value

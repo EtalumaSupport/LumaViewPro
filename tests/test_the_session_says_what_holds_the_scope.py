@@ -97,7 +97,7 @@ class TestHeldByOther:
         # every other control does: the answer is the scope's, the holder's
         # own read included, and it frees when the session ends.
         session = session_on_a_simulated_scope()
-        session_id = session.take_control('plate reader')
+        session_id = session.take_control('plate reader').control_session_id
         assert session.held_by_other(None) is True
         with session.acting_in_control(session_id):
             assert session.held_by_other(None) is True

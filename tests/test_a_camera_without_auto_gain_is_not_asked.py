@@ -113,14 +113,14 @@ class TestTheLayerApply:
 class TestTheAnswerTheGuiDisplays:
     def test_a_stored_preference_is_off_on_a_camera_without_auto_gain(self, ag_less_camera):
         held = ag_less_camera.applied_auto_gain_for(True)
-        assert (held.stored, held.applied, held.capped) == (True, False, True)
+        assert (held.stored, held.applied, held.clamped) == (True, False, True)
         off = ag_less_camera.applied_auto_gain_for(False)
-        assert (off.stored, off.applied, off.capped) == (False, False, False)
+        assert (off.stored, off.applied, off.clamped) == (False, False, False)
 
     def test_a_stored_preference_stands_on_a_camera_with_auto_gain(self, sim_scope):
         camera = sim_scope.camera
         on = camera.applied_auto_gain_for(True)
-        assert (on.stored, on.applied, on.capped) == (True, True, False)
+        assert (on.stored, on.applied, on.clamped) == (True, True, False)
         assert camera.applied_auto_gain_for(False).applied is False
 
 
@@ -227,7 +227,7 @@ def test_the_layer_apply_says_when_the_camera_held_auto_gain_down(ag_less_camera
 
     (line,) = [m for m in collector.messages if m.startswith('camera.apply ')]
     assert 'auto_gain=False' in line, line
-    assert 'capped(stored auto_gain=True: no hardware auto-gain)' in line, line
+    assert 'clamped(stored auto_gain=True: no hardware auto-gain)' in line, line
 
 
 def test_a_video_step_marked_auto_gain_records_manual_on_such_a_camera(

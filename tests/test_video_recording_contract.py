@@ -725,7 +725,7 @@ class TestExclusivity:
         engine, _writer, _clock, _ = make_engine(tmp_path, claim=claim)
         with pytest.raises(RecordingRefusedError) as excinfo:
             engine.start(lambda: (make_config(tmp_path, fps=5, duration_s=1), None))
-        assert excinfo.value.reason == 'exclusive_activity_running'
+        assert excinfo.value.reason == 'scope_held'
         # Busy-with-what rides the payload: the holder's kind, and the
         # caller that started the holding run -- a run claim cannot be taken
         # without its run -- with the run named by its kind in the sentence.
@@ -781,7 +781,7 @@ class TestExclusivity:
 
         with pytest.raises(RecordingRefusedError) as excinfo:
             engine.start(lambda: (make_config(tmp_path, fps=5, duration_s=1), None))
-        assert excinfo.value.reason == 'exclusive_activity_running'
+        assert excinfo.value.reason == 'scope_held'
 
     def test_claim_refusal_names_who_started_the_holding_run(self, tmp_path):
         claim = ActivityClaim()

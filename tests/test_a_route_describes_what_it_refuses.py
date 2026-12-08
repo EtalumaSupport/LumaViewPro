@@ -122,7 +122,7 @@ def test_a_read_that_enters_a_lane_names_the_lanes_refusals_and_no_other(describ
     assert refusals['500']['LaneCallStillRunningError'] == ['call_overran', 'lane_closed']
     assert 'ControlSessionRefusedError' not in refusals.get('409', {})
     said = {r for classes in refusals.values() for rs in classes.values() for r in rs}
-    assert not said & {'exclusive_activity_running', 'activity_ended'}, said
+    assert not said & {'scope_held', 'activity_ended'}, said
 
 
 def test_a_guarded_write_names_the_held_and_the_closed_session_beside_its_own_refusals(described):

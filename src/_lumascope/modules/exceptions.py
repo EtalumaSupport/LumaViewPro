@@ -142,25 +142,25 @@ class RemedyName(StrEnum):
     REPAIR_CAMERA_DRIVER = 'repair_camera_driver'
 
 
-@api_fields('member', 'confirm_text', 'cancel_text')
+@api_fields('name', 'confirm_text', 'cancel_text')
 @dataclass(frozen=True)
 class Remedy:
     """The one action that answers an outcome, a refusal's or a fault's, offered to whoever met it.
 
     Data, not a callable: what raises the outcome cannot reach the member
     that answers it (a run's engine refuses; the Session recovers), and a
-    REST caller receives the remedy as data and sends its ``member`` back
+    REST caller receives the remedy as data and sends its ``name`` back
     (``ScopeSession.apply_remedy``), the one place a name becomes an action.
     The offer's prompt is the outcome's own title and message, so its words
     live in one place.
 
     Attributes:
-        member: The remedy that answers the outcome, which the Session applies.
+        name: The remedy that answers the outcome, which the Session applies.
         confirm_text: The words that take the remedy, naming what it costs.
         cancel_text: The words that decline it and leave things as they are.
     """
 
-    member: RemedyName
+    name: RemedyName
     confirm_text: str
     cancel_text: str
 
@@ -935,17 +935,20 @@ class ChannelRowsSkippedNotice(Notice, Exception):  # noqa: N818 -- a notice, no
 
 
 class StoredSettingReplacedNotice(Notice, Exception):  # noqa: N818 -- a notice, not an error
-    """Saved settings no write could store, replaced by the shipped values at load.
+    """Saved settings that could not be used as saved, each replaced at load.
 
-    One notice names every value one load replaced: the notification center
-    shows one notice of a kind at a time, so a notice per value showed the
-    first and hid the rest. Each value is replaced for its key alone, in the
-    settings the app runs on and so in the file at its next save.
+    A value no write could store takes the shipped value; a key the file
+    holds twice keeps its last value; an old channel block beside its stock
+    key's is dropped, to None. One notice names every value one load
+    replaced: the notification center shows one notice of a kind at a time,
+    so a notice per value showed the first and hid the rest. Each value is
+    replaced for its key alone, in the settings the app runs on and so in
+    the file at its next save.
 
     Attributes:
         replacements: ``(path, saved, used)`` for each replaced setting: its
-            dotted path, the value the settings file held, and the shipped
-            value now in its place.
+            dotted path, the value the settings file held, and the value now
+            in its place.
     """
 
     title = 'Saved Settings Replaced'
@@ -954,40 +957,41 @@ class StoredSettingReplacedNotice(Notice, Exception):  # noqa: N818 -- a notice,
     def __init__(self, replacements: list[tuple[str, object, object]]):
         listed = '; '.join(f'{path} {saved!r} -> {used!r}' for path, saved, used in replacements)
         super().__init__(
-            f'These saved settings cannot be used, so they now hold the shipped values: {listed}.'
+            f'These saved settings could not be used as saved, so each now holds the value '
+            f'after its arrow: {listed}.'
         )
         self.replacements = replacements
 
 
-class ChannelSettingCappedNotice(Notice, Exception):  # noqa: N818 -- a notice, not an error
+class ChannelSettingClampedNotice(Notice, Exception):  # noqa: N818 -- a notice, not an error
     """Saved channel gains, exposures or currents outside this scope's range; each runs at the limit.
 
     The saved value is the person's intent and is kept: a camera or an LED
-    board that can reach it applies it again. One notice names every capped channel value
+    board that can reach it applies it again. One notice names every clamped channel value
     one bring-up found, as ``StoredSettingReplacedNotice`` names every
     replaced one, since the notification center shows one notice of a kind
     at a time.
 
     Attributes:
-        capped: ``(channel, setting, stored, applied)`` for each capped value:
+        clamped: ``(channel, setting, stored, applied)`` for each clamped value:
             the channel, ``'gain_db'``, ``'exposure_ms'`` or
             ``'illumination_ma'``, the saved value and the limit it runs at,
             the camera's or the LED board's.
     """
 
     title = "Saved Channel Settings Outside This Scope's Range"
-    causes: ClassVar[dict[str, RefusalCause | None]] = {'channel_setting_capped': None}
+    causes: ClassVar[dict[str, RefusalCause | None]] = {'channel_setting_clamped': None}
 
-    def __init__(self, capped: list[tuple[str, str, float, float]]):
+    def __init__(self, clamped: list[tuple[str, str, float, float]]):
         listed = '; '.join(
             f'{channel} {setting} {stored!r} runs at {applied!r}'
-            for channel, setting, stored, applied in capped
+            for channel, setting, stored, applied in clamped
         )
         super().__init__(
             'This scope cannot reach these saved channel settings, so each runs at its '
             f'limit; the saved value is kept for a scope that can: {listed}.'
         )
-        self.capped = capped
+        self.clamped = clamped
 
 
 class ValueClampedNotice(Notice, Exception):  # noqa: N818 -- a notice, not an error
@@ -998,7 +1002,7 @@ class ValueClampedNotice(Notice, Exception):  # noqa: N818 -- a notice, not an e
     the event stream, learn that what runs is not what was asked. The value
     set is what the writer answers and what it stores. Never reported for a
     value the writer was not handed: a stored value applied at bring-up is
-    ``ChannelSettingCappedNotice``'s.
+    ``ChannelSettingClampedNotice``'s.
 
     Attributes:
         clamped: ``(where, setting, asked, applied)`` for each value: what
@@ -1525,7 +1529,7 @@ class CameraNotAvailableError(Fault, BringUpError):
         the judge's refusal is defined in this module.
         """
         return Remedy(
-            member=RemedyName.REPAIR_CAMERA_DRIVER,
+            name=RemedyName.REPAIR_CAMERA_DRIVER,
             confirm_text='Install the driver (needs an administrator)',
             cancel_text='Not now',
         )
@@ -2515,7 +2519,7 @@ class ProtocolRunRefusedError(Refusal, ProtocolError):
             ``'already_running'`` -- a run already holds the scope; its
             ``Operation.stop()`` ends it (over REST, ``POST
             /api/v1/jobs/{id}/stop``), or wait for it.
-            ``'exclusive_activity_running'`` -- another exclusive activity,
+            ``'scope_held'`` -- another exclusive activity,
             such as a diagnostic, a home or a run, holds the scope, and the
             work asked for is not made under it.
             ``'recording_active'`` -- a video recording is in progress, or
@@ -2661,7 +2665,7 @@ class ProtocolRunRefusedError(Refusal, ProtocolError):
     # not have, which no wait changes, and a stop naming an ended run.
     causes: ClassVar[dict[str, RefusalCause]] = {
         'already_running': RefusalCause.STATE,
-        'exclusive_activity_running': RefusalCause.STATE,
+        'scope_held': RefusalCause.STATE,
         'recording_active': RefusalCause.STATE,
         'files_writing': RefusalCause.STATE,
         'files_writing_stalled': RefusalCause.STATE,
@@ -2717,7 +2721,7 @@ class ProtocolRunRefusedError(Refusal, ProtocolError):
     # step was not saved, whether it was being added or updated.
     titles: ClassVar[dict[str, str]] = {
         'already_running': 'Already Running',
-        'exclusive_activity_running': 'Microscope Busy',
+        'scope_held': 'Microscope Busy',
         'recording_active': 'Recording Active',
         'files_writing': 'Files Still Writing',
         'files_writing_stalled': ENDING_TITLES['file_writer_stalled'],
@@ -2912,7 +2916,7 @@ class RecordingRefusedError(Refusal, CaptureError):
 
     titles: ClassVar[dict[str, str]] = {
         'recording_active': ProtocolRunRefusedError.titles['recording_active'],
-        'exclusive_activity_running': ProtocolRunRefusedError.titles['exclusive_activity_running'],
+        'scope_held': ProtocolRunRefusedError.titles['scope_held'],
         'post_processing_running': POST_PROCESSING_RUNNING_TITLE,
         'capture_location_unusable': ProtocolRunRefusedError.titles['capture_location_unusable'],
         'names_exhausted': 'No File Name Free',
@@ -3062,7 +3066,7 @@ class PostProcessingRefusedError(Refusal, CaptureError):
     person, and what to do. Or the scope's state refused it: a build
     started while something holds the scope or a run's files are still
     being written would share the process's cores, interpreter lock and
-    disk with that work (``'exclusive_activity_running'``,
+    disk with that work (``'scope_held'``,
     ``'files_writing'``), and the same request may succeed once it ends, or
     once the stalled file writer is recovered (``'files_writing_stalled'``,
     with that recovery as its ``remedy``); or the drive it would write on
@@ -3103,7 +3107,7 @@ class PostProcessingRefusedError(Refusal, CaptureError):
             results file cannot be read as one LumaViewPro writes.
             ``'unsupported_source_format'`` -- the source images are not
             TIFF or OME-TIFF, which the build re-reads.
-            ``'exclusive_activity_running'``, ``'files_writing'``,
+            ``'scope_held'``, ``'files_writing'``,
             ``'files_writing_stalled'`` and ``'disk_space_insufficient'``
             (the drive the build writes on has less free than a run needs
             to start), as ``ProtocolRunRefusedError`` explains them,
@@ -3113,7 +3117,7 @@ class PostProcessingRefusedError(Refusal, CaptureError):
             count's results and every numbered name after them are taken),
             are the same facts.
         holder: The kind of activity holding the scope, for
-            ``'exclusive_activity_running'``; else None.
+            ``'scope_held'``; else None.
         holder_trigger: Who started the run behind the refusal --
             ``'gui'``, ``'rest'`` or ``'api'``: the run that holds the scope,
             or the finished run whose files are still being written; None
@@ -3147,7 +3151,7 @@ class PostProcessingRefusedError(Refusal, CaptureError):
         'results_unreadable': RefusalCause.REQUEST,
         'image_unreadable': RefusalCause.REQUEST,
         'unsupported_source_format': RefusalCause.REQUEST,
-        'exclusive_activity_running': RefusalCause.STATE,
+        'scope_held': RefusalCause.STATE,
         'files_writing': RefusalCause.STATE,
         'files_writing_stalled': RefusalCause.STATE,
         'disk_space_insufficient': RefusalCause.STATE,
@@ -3179,7 +3183,7 @@ class PostProcessingRefusedError(Refusal, CaptureError):
         'results_unreadable': 'Results File Unreadable',
         'image_unreadable': InputFramesUnusableError.titles['image_unreadable'],
         'unsupported_source_format': 'Source Format Not Supported',
-        'exclusive_activity_running': ProtocolRunRefusedError.titles['exclusive_activity_running'],
+        'scope_held': ProtocolRunRefusedError.titles['scope_held'],
         'files_writing': ProtocolRunRefusedError.titles['files_writing'],
         'files_writing_stalled': ProtocolRunRefusedError.titles['files_writing_stalled'],
         'disk_space_insufficient': ProtocolRunRefusedError.titles['disk_space_insufficient'],
@@ -3215,7 +3219,7 @@ class PostProcessingRefusedError(Refusal, CaptureError):
         # refusal states it; None when the message alone says it.
         self.detail = detail
         # What holds the scope and who started it, for
-        # 'exclusive_activity_running'; a finished run's starter for the
+        # 'scope_held'; a finished run's starter for the
         # file reasons; None otherwise.
         self.holder = _holder(holder)
         self.holder_trigger = holder_trigger
@@ -4282,7 +4286,7 @@ class FileWriterStalledError(Fault, CaptureError):
     def recovery(unsaved: int) -> Remedy:
         """The offer that answers the stall."""
         return Remedy(
-            member=RemedyName.RECOVER_FILE_WRITER,
+            name=RemedyName.RECOVER_FILE_WRITER,
             confirm_text=f'Discard {unsaved} unsaved and unlock',
             cancel_text='Keep waiting',
         )
@@ -4510,7 +4514,7 @@ class HardwareCommandRefusedError(Refusal, Exception):
 
     Attributes:
         reason: Machine-readable refusal code.
-            ``'exclusive_activity_running'``, ``'not_connected'``,
+            ``'scope_held'``, ``'not_connected'``,
             ``'camera_not_streaming'``, ``'lid_open_before_motion'`` and
             ``'stage_unpowered_before_motion'`` are explained by
             ``ProtocolRunRefusedError``, which carries them as the same fact.
@@ -4560,7 +4564,7 @@ class HardwareCommandRefusedError(Refusal, Exception):
     # no command again until the application restarts, and nor does a part
     # that is not connected: nothing reconnects one during a session.
     causes: ClassVar[dict[str, RefusalCause]] = {
-        'exclusive_activity_running': RefusalCause.STATE,
+        'scope_held': RefusalCause.STATE,
         'capture_in_flight': RefusalCause.STATE,
         'home_in_flight': RefusalCause.STATE,
         'home_not_stoppable': RefusalCause.STATE,
@@ -4586,7 +4590,7 @@ class HardwareCommandRefusedError(Refusal, Exception):
         'activity_ended': 'Microscope Busy',
         'not_the_activity': 'Microscope Busy',
         'capture_in_flight': 'Microscope Busy',
-        'exclusive_activity_running': ProtocolRunRefusedError.titles['exclusive_activity_running'],
+        'scope_held': ProtocolRunRefusedError.titles['scope_held'],
         'home_in_flight': 'Microscope Busy',
         'home_not_stoppable': 'Microscope Busy',
         'not_connected': ProtocolRunRefusedError.titles['not_connected'],
@@ -4783,7 +4787,7 @@ class DiagnosticRefusedError(Refusal, Exception):
     Attributes:
         reason: Machine-readable refusal code for callers that map refusals
             to responses (REST status codes, SDK branches):
-            ``'exclusive_activity_running'``, as ``ProtocolRunRefusedError``
+            ``'scope_held'``, as ``ProtocolRunRefusedError``
             explains it.
         message: One-sentence user-facing refusal body.
         holder: The activity kind holding the claim at refusal time.
@@ -4797,7 +4801,7 @@ class DiagnosticRefusedError(Refusal, Exception):
     holder_trigger: Caller | None
 
     titles: ClassVar[dict[str, str]] = {
-        'exclusive_activity_running': ProtocolRunRefusedError.titles['exclusive_activity_running'],
+        'scope_held': ProtocolRunRefusedError.titles['scope_held'],
     }
     causes: ClassVar[dict[str, RefusalCause | None]] = dict.fromkeys(titles, RefusalCause.STATE)
     same_fact_as = (HardwareCommandRefusedError,)
@@ -4864,7 +4868,7 @@ class SessionClosingError(Refusal, Exception):
         self.work = work
 
 
-@api_fields('holder', 'holder_trigger', 'control_session')
+@api_fields('holder', 'holder_trigger', 'control_session_name')
 class ControlSessionRefusedError(Refusal, Exception):
     """Control of the scope was not taken or used: someone else's work holds it.
 
@@ -4886,7 +4890,7 @@ class ControlSessionRefusedError(Refusal, Exception):
             setting or a file is still being written, so control is not
             taken over it half done. ``'control_session_ended'`` -- the
             request names a control session that is not the live one: it
-            has ended, or was never issued. ``'exclusive_activity_running'``
+            has ended, or was never issued. ``'scope_held'``
             (an activity holding the scope, or a run or a recording still
             ending after it let the scope go, which occupies it as it did
             while it held it), ``'files_writing'`` and
@@ -4894,27 +4898,27 @@ class ControlSessionRefusedError(Refusal, Exception):
             still being written), and ``'post_processing_running'`` (a
             build), are ``ProtocolRunRefusedError``'s to explain.
         holder: The kind of activity holding the scope, for
-            ``'exclusive_activity_running'``; None otherwise.
+            ``'scope_held'``; None otherwise.
         holder_trigger: Who holds the scope: the control session's taker,
             or the holding run's starter (``'gui'``, ``'rest'``, ``'api'``);
             None when neither is known.
-        control_session: The name of the control session that holds, for
-            ``'control_session_held'``; None otherwise.
+        control_session_name: The name of the control session that holds,
+            for ``'control_session_held'``; None otherwise.
         remedy: The file writer's recovery, for
             ``'files_writing_stalled'``; else None.
 
-    ``holder``, ``holder_trigger`` and ``control_session`` are published.
+    ``holder``, ``holder_trigger`` and ``control_session_name`` are published.
     """
 
     holder: Holder | None
     holder_trigger: Caller | None
-    control_session: str | None
+    control_session_name: str | None
 
     # An id that is not the live session's never becomes it again: the
     # caller takes control anew.
     causes: ClassVar[dict[str, RefusalCause]] = {
         'control_session_held': RefusalCause.STATE,
-        'exclusive_activity_running': RefusalCause.STATE,
+        'scope_held': RefusalCause.STATE,
         'write_in_flight': RefusalCause.STATE,
         'files_writing': RefusalCause.STATE,
         'files_writing_stalled': RefusalCause.STATE,
@@ -4925,7 +4929,7 @@ class ControlSessionRefusedError(Refusal, Exception):
 
     titles: ClassVar[dict[str, str]] = {
         'control_session_held': UNDER_CONTROL_TITLE,
-        'exclusive_activity_running': ProtocolRunRefusedError.titles['exclusive_activity_running'],
+        'scope_held': ProtocolRunRefusedError.titles['scope_held'],
         'write_in_flight': 'Microscope Busy',
         'files_writing': ProtocolRunRefusedError.titles['files_writing'],
         'files_writing_stalled': ProtocolRunRefusedError.titles['files_writing_stalled'],
@@ -4939,7 +4943,7 @@ class ControlSessionRefusedError(Refusal, Exception):
         *,
         holder: Holder | None = None,
         holder_trigger: Caller | None = None,
-        control_session: str | None = None,
+        control_session_name: str | None = None,
         message: str | None = None,
         remedy: Remedy | None = None,
     ):
@@ -4960,11 +4964,11 @@ class ControlSessionRefusedError(Refusal, Exception):
         super().__init__(
             message
             if message is not None
-            else _control_refused_sentence(reason, holder, holder_trigger, control_session)
+            else _control_refused_sentence(reason, holder, holder_trigger, control_session_name)
         )
         self.holder = _holder(holder)
         self.holder_trigger = holder_trigger
-        self.control_session = control_session
+        self.control_session_name = control_session_name
         self.remedy = remedy
 
 
@@ -4975,11 +4979,14 @@ _CONTROL_REFUSED_IN_THE_DRAINS_WORDS = frozenset({'files_writing', 'files_writin
 
 
 def _control_refused_sentence(
-    reason: str, holder: Holder | None, holder_trigger: Caller | None, control_session: str | None
+    reason: str,
+    holder: Holder | None,
+    holder_trigger: Caller | None,
+    control_session_name: str | None,
 ) -> str:
     if reason == 'control_session_held':
-        return under_control_sentence(holder_trigger, control_session)
-    if reason == 'exclusive_activity_running':
+        return under_control_sentence(holder_trigger, control_session_name)
+    if reason == 'scope_held':
         return f'{the_activity_named(holder)} is using the microscope. Take control when it ends.'
     if reason == 'write_in_flight':
         return 'A setting or a file is being written. Take control when it finishes.'
@@ -4991,13 +4998,13 @@ def _control_refused_sentence(
     )
 
 
-def under_control_sentence(holder_trigger: Caller | None, control_session: str | None) -> str:
+def under_control_sentence(holder_trigger: Caller | None, control_session_name: str | None) -> str:
     """The one sentence for every refusal a held control session makes: who holds, and the way out.
 
     The way out is the one every asker has, since the refusal does not know
     who asks and only the window can take control back.
     """
-    who = f'"{control_session}"' if control_session else 'A client'
+    who = f'"{control_session_name}"' if control_session_name else 'A client'
     through = f' ({holder_trigger.words})' if holder_trigger is not None else ''
     return f'{who}{through} has control of the microscope. Try again when it ends.'
 
@@ -6154,7 +6161,7 @@ _CameraSettingValue = float | int | str | bool | dict[str, int]
 
 
 @api_fields('setting', 'requested', 'in_effect')
-class CameraSettingRejected(Fault, Exception):  # noqa: N818 -- named for the event it signals; one type covers the defect class
+class CameraSettingFailedError(Fault, Exception):
     """The camera driver rejected a state-changing setting apply.
 
     Raised by CameraAPI setters (frame size, binning, image mode, gain,

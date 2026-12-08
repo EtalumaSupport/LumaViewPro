@@ -33,7 +33,7 @@ from _lumascope.modules.image_mode import ImageMode
 from _lumascope.drivers.exceptions import BoardPortFailedError
 from _lumascope.modules.exceptions import (
     ArgumentRefusedError,
-    CameraSettingRejected,
+    CameraSettingFailedError,
     HardwareCommandRefusedError,
     PositionOutOfRangeError,
     ValueClampedNotice,
@@ -299,7 +299,7 @@ def test_a_write_to_the_shown_channels_hardware_during_a_home_is_refused(session
         assert held.entered.wait(HOME_S)
         with pytest.raises(HardwareCommandRefusedError) as refused:
             session.set_channel_settings('BF', gain_db=7.5)
-        assert refused.value.reason == 'exclusive_activity_running'
+        assert refused.value.reason == 'scope_held'
         session.set_channel_settings('Ex488', gain_db=7.5)
     finally:
         held.release.set()
@@ -322,7 +322,7 @@ def test_an_auto_gain_bound_the_shown_camera_takes_during_a_home_is_refused(sess
         assert held.entered.wait(HOME_S)
         with pytest.raises(HardwareCommandRefusedError) as refused:
             session.set_setting('protocol.autogain.max_gain_db', before - 1.0)
-        assert refused.value.reason == 'exclusive_activity_running'
+        assert refused.value.reason == 'scope_held'
     finally:
         held.release.set()
         home.exception(timeout=HOME_S)
@@ -358,7 +358,7 @@ class TestAValueTheCameraRefusesIsNotStored:
         before = session.settings_snapshot
         session.scope.simulation.refuse_camera_write(node, 'raise')
 
-        with pytest.raises(CameraSettingRejected) as rejected:
+        with pytest.raises(CameraSettingFailedError) as rejected:
             session.set_channel_settings('BF', **{field: refused})
 
         assert rejected.value.reason == 'camera_rejected'
@@ -372,7 +372,7 @@ class TestAValueTheCameraRefusesIsNotStored:
         before = session.settings_snapshot
         session.scope.simulation.refuse_camera_write('gain', 'raise')
 
-        with pytest.raises(CameraSettingRejected):
+        with pytest.raises(CameraSettingFailedError):
             session.set_channel_settings('BF', gain_db=12.0, exposure_ms=45.0)
 
         assert session.settings_snapshot == before
@@ -382,7 +382,7 @@ class TestAValueTheCameraRefusesIsNotStored:
         before = session.settings_snapshot
         session.scope.simulation.refuse_camera_write('gain', 'raise')
 
-        with pytest.raises(CameraSettingRejected):
+        with pytest.raises(CameraSettingFailedError):
             session.apply_channel_settings(
                 _layers(BF=_row(gain_db=2.5, exposure_ms=12.0, auto_gain=False))
             )
@@ -395,7 +395,7 @@ class TestAValueTheCameraRefusesIsNotStored:
         before = session.settings_snapshot
         session.scope.simulation.refuse_camera_write('auto_gain', 'raise')
 
-        with pytest.raises(CameraSettingRejected):
+        with pytest.raises(CameraSettingFailedError):
             session.set_setting(
                 'protocol.autogain.max_gain_db',
                 session.setting('protocol.autogain.max_gain_db') - 1.0,
@@ -435,7 +435,7 @@ class TestAWriteWithTheCameraRangeUnreadIsRefusedInItsWords:
         _fail_the_range_read(session)
         before = session.settings_snapshot
 
-        with pytest.raises(CameraSettingRejected) as refused:
+        with pytest.raises(CameraSettingFailedError) as refused:
             session.set_channel_settings(channel, gain_db=12.0, exposure_ms=45.0)
 
         assert refused.value.reason == 'camera_read_failed'
@@ -447,7 +447,7 @@ class TestAWriteWithTheCameraRangeUnreadIsRefusedInItsWords:
         _fail_the_range_read(session)
         before = session.settings_snapshot
 
-        with pytest.raises(CameraSettingRejected) as refused:
+        with pytest.raises(CameraSettingFailedError) as refused:
             session.apply_channel_settings(
                 _layers(BF=_row(gain_db=2.5, exposure_ms=12.0, auto_gain=False))
             )

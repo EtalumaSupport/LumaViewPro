@@ -18,7 +18,7 @@ import pytest
 
 from _lumascope.modules import image_save, image_utils
 from _lumascope.modules.channel_record import release_color
-from _lumascope.modules.exceptions import CameraSettingRejected
+from _lumascope.modules.exceptions import CameraSettingFailedError
 from _lumascope.modules.frame_validity import FrameValiditySource
 from _lumascope.modules.labware_loader import WellPlateLoader
 from _lumascope.modules.lumascope_api.camera import AutoGainSettings, CameraAutoMode
@@ -97,7 +97,7 @@ def test_a_refused_arm_leaves_no_settle_owed(sim_scope):
     recorded ends with it."""
     sim_scope.simulation.refuse_camera_write('auto_gain', 'raise')
 
-    with pytest.raises(CameraSettingRejected):
+    with pytest.raises(CameraSettingFailedError):
         sim_scope.camera.set_auto_gain(CameraAutoMode.CONTINUOUS, AUTO_GAIN)
 
     assert sim_scope.camera.auto_gain == CameraAutoMode.OFF, 'precondition: the loop is off'
@@ -113,7 +113,7 @@ def test_an_off_the_camera_refused_keeps_the_settle_of_the_loop_still_running(si
     camera.set_auto_gain(CameraAutoMode.CONTINUOUS, AUTO_GAIN)
     sim_scope.simulation.refuse_camera_write('auto_gain', 'raise')
 
-    with pytest.raises(CameraSettingRejected):
+    with pytest.raises(CameraSettingFailedError):
         camera.set_auto_gain(CameraAutoMode.OFF)
 
     assert camera.auto_gain == CameraAutoMode.CONTINUOUS, 'precondition: the loop still runs'

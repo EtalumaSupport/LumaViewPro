@@ -39,3 +39,16 @@ def test_next_save_path_returns_a_path(tmp_path):
     nxt = get_next_save_path(tmp_path / f'live_A1_{LED0}_000001.ome.tiff')
 
     assert nxt == tmp_path / f'live_A1_{LED0}_000002.ome.tiff'
+
+
+def test_a_dotted_name_steps_its_own_number_and_keeps_its_extension(tmp_path):
+    # A dot inside the name is the name's: only the format's suffix is the
+    # extension, as image_utils.name_without_format reads it.
+    from _lumascope.modules.image_save import get_next_save_path
+
+    assert get_next_save_path(tmp_path / 'B2_2.5x_BF_000001.tiff') == (
+        tmp_path / 'B2_2.5x_BF_000002.tiff'
+    )
+    assert get_next_save_path(tmp_path / 'B2_2.5x_BF_000001.ome.tiff') == (
+        tmp_path / 'B2_2.5x_BF_000002.ome.tiff'
+    )

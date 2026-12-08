@@ -21,7 +21,7 @@ import time
 
 import pytest
 
-from _lumascope.modules.exceptions import ArgumentRefusedError, CameraSettingRejected
+from _lumascope.modules.exceptions import ArgumentRefusedError, CameraSettingFailedError
 from _lumascope.modules.lumascope_api.camera import AutoGainSettings, CameraAPI, CameraAutoMode
 from _lumascope.modules.scope_capabilities import FrameSize
 from _lumascope.modules.scope_session import ScopeSession
@@ -188,7 +188,7 @@ def test_a_write_the_camera_never_answered_leaves_its_value_unknown(session):
     for node, write, held in _HELD_WRITES:
         # Unanswered twice: the write and the API's one resend.
         session.scope.simulation.refuse_camera_write(node, 'no_answer', count=2)
-        with pytest.raises(CameraSettingRejected) as refused:
+        with pytest.raises(CameraSettingFailedError) as refused:
             write(camera)
         assert refused.value.reason == 'camera_no_answer', node
         known = {name: getattr(camera, name) for name in held if getattr(camera, name) is not None}

@@ -74,6 +74,7 @@ from _lumascope.modules.path_utils import (
     get_log_dir,
     require_capture_location,
     resolve_data_file,
+    written_whole,
 )
 from _lumascope.modules.protocol import Protocol
 from _lumascope.modules.scope_parts import Board
@@ -2979,7 +2980,10 @@ class TechSupportReport:
         ts = wall_time.now().strftime('%Y-%m-%d-%H%M%S')
         zip_path = output_dir / f'SN{clean_sn or no_serial}{token}{ts}.zip'
 
-        with zipfile.ZipFile(zip_path, 'w', zipfile.ZIP_DEFLATED) as zf:
+        with (
+            written_whole(zip_path) as partial,
+            zipfile.ZipFile(partial, 'w', zipfile.ZIP_DEFLATED) as zf,
+        ):
             # Include a privacy notice describing what data is collected
             zf.writestr(
                 'PRIVACY_NOTICE.txt',

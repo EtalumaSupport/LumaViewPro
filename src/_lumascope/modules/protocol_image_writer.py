@@ -30,7 +30,7 @@ from _lumascope.modules.acquire_mode import AcquireMode
 from _lumascope.modules.lumascope_api.frame_record import CapturedStill, SettingSource
 from _lumascope.modules.activity_claim import BorrowedClaim
 from _lumascope.modules.exceptions import (
-    CameraSettingRejected,
+    CameraSettingFailedError,
     CaptureFailedError,
     ObjectiveUnknownError,
     RunFailedError,
@@ -1372,7 +1372,7 @@ class ProtocolImageWriter:
         autogain_settings: AutoGainSettings | None = None,
         recording_format: RecordingFormat = RecordingFormat.MP4,
         separate_folder_per_channel: bool = False,
-        arm_refused: CameraSettingRejected | None = None,
+        arm_refused: CameraSettingFailedError | None = None,
     ) -> bool:
         """Orchestrate image/video acquisition for a single protocol step.
 
@@ -1458,7 +1458,7 @@ class ProtocolImageWriter:
                     f'camera_gain={_curr_gain} camera_exp={_curr_exp}'
                 )
 
-            not_applied: list[CameraSettingRejected] = []
+            not_applied: list[CameraSettingFailedError] = []
             if not step['Auto_Gain']:
                 logger.debug(
                     f'[CAPTURE DIAG] Applying step camera settings: gain={step["Gain"]}, exp={step["Exposure"]}'
@@ -1495,7 +1495,7 @@ class ProtocolImageWriter:
                         auto_gain=None,
                         channel=step['channel'],
                     )
-                except CameraSettingRejected as rejected:
+                except CameraSettingFailedError as rejected:
                     not_applied.append(rejected)
             else:
                 # Auto_Gain step: scan_iterate already lit the LED and armed AG
@@ -1632,7 +1632,7 @@ class ProtocolImageWriter:
                     self._hold_video_step(recorder)
                     try:
                         outcome = recorder.run_blocking()
-                    except CameraSettingRejected as rejected:
+                    except CameraSettingFailedError as rejected:
                         # The disarm or the one-shot before the recording
                         # starts was not applied: nothing was recorded.
                         self._note_capture_failure(

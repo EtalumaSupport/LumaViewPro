@@ -5,7 +5,7 @@ Every write the camera API makes reads what it needs first: the driver's
 frame grid, its format list, the binning a frame or binning write is planned
 at, a feature's probe, the black level's range, a restore's compare reads.
 A read that fails sends nothing, so the write is refused as
-``CameraSettingRejected`` reason ``'camera_read_failed'``, chained to the
+``CameraSettingFailedError`` reason ``'camera_read_failed'``, chained to the
 read: not the camera's refusal, not sent again as a write the camera did not
 answer, and nothing held changes. A camera gone by then is ``not_connected``.
 
@@ -28,7 +28,7 @@ import pytest
 from _lumascope.drivers.exceptions import CameraNoAnswerError, CameraReadFailedError
 from _lumascope.drivers.simulated_camera import SimulatedCamera
 from _lumascope.modules.exceptions import (
-    CameraSettingRejected,
+    CameraSettingFailedError,
     HardwareCommandRefusedError,
     MissingPart,
 )
@@ -59,7 +59,7 @@ def reported(monkeypatch):
 
 def _read_failed(raised) -> bool:
     return (
-        isinstance(raised, CameraSettingRejected)
+        isinstance(raised, CameraSettingFailedError)
         and raised.reason == 'camera_read_failed'
         and isinstance(raised.__cause__, CameraReadFailedError)
     )
@@ -75,7 +75,7 @@ def _driver(session) -> SimulatedCamera:
 def test_a_binning_write_whose_binning_read_fails_is_refused_and_not_sent(session):
     session.scope.simulation.refuse_camera_read('binning', 'failed')
 
-    with pytest.raises(CameraSettingRejected) as refused:
+    with pytest.raises(CameraSettingFailedError) as refused:
         session.scope.camera.set_binning(2)
 
     assert _read_failed(refused.value), refused.value
@@ -90,7 +90,7 @@ def test_a_frame_size_write_whose_grid_read_fails_keeps_the_window_it_held(sessi
     window = _driver(session)._frame_window
     session.scope.simulation.refuse_camera_read('frame_grid', 'failed')
 
-    with pytest.raises(CameraSettingRejected) as refused:
+    with pytest.raises(CameraSettingFailedError) as refused:
         camera.set_frame_size(400, 300)
 
     assert _read_failed(refused.value), refused.value
@@ -103,7 +103,7 @@ def test_a_pixel_format_write_whose_format_list_read_fails_is_refused_as_not_sen
     format_before = camera.pixel_format
     session.scope.simulation.refuse_camera_read('pixel_formats', 'failed')
 
-    with pytest.raises(CameraSettingRejected) as refused:
+    with pytest.raises(CameraSettingFailedError) as refused:
         camera.set_image_mode('8bit')
 
     assert _read_failed(refused.value), refused.value
@@ -146,7 +146,7 @@ def test_a_resend_whose_read_fails_is_the_unanswered_write(session):
 
     driver.set_binning_size = unanswered_then_unreadable
 
-    with pytest.raises(CameraSettingRejected) as refused:
+    with pytest.raises(CameraSettingFailedError) as refused:
         session.scope.camera.set_binning(2)
 
     assert refused.value.reason == 'camera_no_answer', refused.value
@@ -166,7 +166,7 @@ def test_a_black_level_write_whose_range_read_fails_is_refused_as_not_sent(sessi
     if not session.scope.capabilities.camera_supports_black_level:
         pytest.skip('the simulated camera offers no black level here')
 
-    with pytest.raises(CameraSettingRejected) as refused:
+    with pytest.raises(CameraSettingFailedError) as refused:
         session.scope.camera.set_black_level(3.0)
 
     assert _read_failed(refused.value), refused.value
@@ -179,7 +179,7 @@ def test_a_restore_whose_binning_compare_read_fails_stops_refused(session):
     camera.set_binning(2)
     session.scope.simulation.refuse_camera_read('binning', 'failed')
 
-    with pytest.raises(CameraSettingRejected) as refused:
+    with pytest.raises(CameraSettingFailedError) as refused:
         camera.restore_camera_state(snapshot)
 
     assert _read_failed(refused.value), refused.value
@@ -203,7 +203,7 @@ def test_a_restore_whose_black_level_compare_read_fails_reports_it_and_goes_on(s
 
     assert camera.gain_db == pytest.approx(snapshot['gain_db'])
     assert camera.exposure_ms == pytest.approx(snapshot['exposure_ms'])
-    refusals = [exc for exc, _kw in reported if isinstance(exc, CameraSettingRejected)]
+    refusals = [exc for exc, _kw in reported if isinstance(exc, CameraSettingFailedError)]
     assert [(r.reason, r.setting) for r in refusals] == [('camera_read_failed', 'black_level')]
 
 
@@ -233,7 +233,7 @@ def test_a_channel_apply_whose_gain_read_fails_still_writes_the_exposure(session
     camera = session.scope.camera
     _gain_read_fails_once(monkeypatch)
 
-    with pytest.raises(CameraSettingRejected) as refused:
+    with pytest.raises(CameraSettingFailedError) as refused:
         camera.apply(gain_db=5.0, exposure_ms=40.0, channel='BF')
 
     assert _read_failed(refused.value), refused.value
@@ -251,7 +251,7 @@ def test_a_restore_whose_gain_read_fails_still_writes_the_exposure(session, monk
     camera.restore_camera_state(snapshot)
 
     assert camera.exposure_ms == pytest.approx(snapshot['exposure_ms'])
-    refusals = [exc for exc, _kw in reported if isinstance(exc, CameraSettingRejected)]
+    refusals = [exc for exc, _kw in reported if isinstance(exc, CameraSettingFailedError)]
     assert [r.reason for r in refusals] == ['camera_read_failed']
 
 
@@ -266,7 +266,7 @@ def test_two_parts_of_an_apply_whose_reads_fail_are_refused_as_read_failed(sessi
 
     monkeypatch.setattr(SimulatedCamera, 'exposure_t', exposure_t)
 
-    with pytest.raises(CameraSettingRejected) as refused:
+    with pytest.raises(CameraSettingFailedError) as refused:
         camera.apply(gain_db=5.0, exposure_ms=40.0, channel='BF')
 
     assert refused.value.reason == 'camera_read_failed'
@@ -280,7 +280,7 @@ def test_an_unanswered_part_outranks_a_read_failed_one_in_a_combined_refusal(ses
     _gain_read_fails_once(monkeypatch)
     session.scope.simulation.refuse_camera_write('exposure', 'no_answer', count=2)
 
-    with pytest.raises(CameraSettingRejected) as refused:
+    with pytest.raises(CameraSettingFailedError) as refused:
         session.scope.camera.apply(gain_db=5.0, exposure_ms=40.0, channel='BF')
 
     assert refused.value.reason == 'camera_no_answer'
@@ -292,7 +292,7 @@ def test_two_refused_parts_stay_the_cameras_refusal(session):
     simulation.refuse_camera_write('gain', 'raise')
     simulation.refuse_camera_write('exposure', 'raise')
 
-    with pytest.raises(CameraSettingRejected) as refused:
+    with pytest.raises(CameraSettingFailedError) as refused:
         session.scope.camera.apply(gain_db=5.0, exposure_ms=40.0, channel='BF')
 
     assert refused.value.reason == 'camera_rejected'

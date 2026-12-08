@@ -26,7 +26,7 @@ import time
 
 import pytest
 
-from _lumascope.modules.exceptions import CameraSettingRejected
+from _lumascope.modules.exceptions import CameraSettingFailedError
 from _lumascope.modules.scope_session import ScopeSession
 from tests.settings_fixtures import complete_settings
 from _lumascope.modules.lumascope_api.camera import AutoGainSettings, CameraAutoMode
@@ -90,7 +90,7 @@ def test_it_is_the_sensor_maximum_with_the_exposure_unknown(session):
     camera.set_exposure_ms(40.0)
     # Unanswered twice: the write and the API's one resend.
     session.scope.simulation.refuse_camera_write('exposure', 'no_answer', count=2)
-    with pytest.raises(CameraSettingRejected):
+    with pytest.raises(CameraSettingFailedError):
         camera.set_exposure_ms(20.0)
     assert camera.exposure_ms is None
     assert camera.longest_exposure_ms == _sensor_maximum(session) == 1000.0

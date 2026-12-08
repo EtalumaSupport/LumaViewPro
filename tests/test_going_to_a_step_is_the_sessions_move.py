@@ -29,7 +29,7 @@ import pytest
 
 from _lumascope.modules.exceptions import (
     AxisStateUnknownError,
-    CameraSettingRejected,
+    CameraSettingFailedError,
     PositionOutOfRangeError,
     ProtocolRunRefusedError,
 )
@@ -293,7 +293,7 @@ class TestTheRefusals:
         protocol = _protocol(_PLATE, step)
         before = copy.deepcopy(session.settings['BF'])
 
-        with pytest.raises(CameraSettingRejected) as refused:
+        with pytest.raises(CameraSettingFailedError) as refused:
             getattr(session, member)(protocol, 0)
 
         assert refused.value.reason == 'camera_read_failed'

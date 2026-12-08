@@ -331,8 +331,9 @@ is held is [Limits](#limits).
 ## The control session
 
 The wire form of [the control session](concepts.md#the-control-session).
-`POST /api/v1/take_control` with `{"name": ...}` answers the id, to this
-client alone. `GET /api/v1/control` reads who holds it, and since when. While
+`POST /api/v1/take_control` with `{"name": ...}` answers, to this client
+alone, the id as `control_session_id`, beside the session taken as
+`control_session`. `GET /api/v1/control` reads who holds it, and since when. While
 it is held, every write carries its id in the `Control-Session` header. Any
 other write is refused `409` (`'control_session_held'`), and a write naming
 an ended session `422` (`'control_session_ended'`). Reads, stops and the
@@ -340,10 +341,10 @@ display preferences (the settings the reference's
 [Settings](../api-reference.md#settings) marks a preference) pass without it,
 and a read or a stop naming an ended session is answered as one with no header: a client stops what it started
 whatever became of its session. `POST /api/v1/end_control` with
-`{"session_id": ...}` ends it, stopping a run or recording taken in it.
+`{"control_session_id": ...}` ends it, stopping a run or recording taken in it.
 Every request carrying the header renews the session, a read or a job poll
 included. A client that waits longer between requests renews it with
-`POST /api/v1/renew_control` and `{"session_id": ...}`, refused
+`POST /api/v1/renew_control` and `{"control_session_id": ...}`, refused
 `control_session_ended` once the session has ended. When a silent one ends is
 [The control session](concepts.md#the-control-session).
 Taking back control without the id is the window's alone: it has no route.
@@ -576,11 +577,11 @@ call "$API/live_folder_listing?name=ProtocolData"        # 200: the run's folder
 Take the control session, and see another write refused while it is held.
 
 ```bash
-CONTROL=$(call --json '{"name": "walkthrough"}' $API/take_control | jq -r .)   # 200: the id, for this client alone
+CONTROL=$(call --json '{"name": "walkthrough"}' $API/take_control | jq -r .control_session_id)   # 200: the id, for this client alone
 call --json '{"z_um": 3000.0}' $API/scope/motion/start_move_z                    # 409 control_session_held
 MOVE=$(call -H "Control-Session: $CONTROL" --json '{"z_um": 3000.0}' $API/scope/motion/start_move_z | jq -r .id)   # 202
 call -H 'Prefer: wait=60' $API/jobs/$MOVE               # 200: "status": "completed"
-call --json "{\"session_id\": \"$CONTROL\"}" $API/end_control                    # 200
+call --json "{\"control_session_id\": \"$CONTROL\"}" $API/end_control                    # 200
 call $API/events/held                                    # 200: where a poll of the events begins
 ```
 

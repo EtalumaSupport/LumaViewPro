@@ -374,7 +374,7 @@ def main() -> None:
         # Grayed while another client holds the scope, as Kivy's run lockout.
         client = session.take_control('a test client')
         locked = _wait_for(app, lambda: not plotting._controls.isEnabled(), 10)
-        session.end_control(client)
+        session.end_control(client.control_session_id)
         unlocked = _wait_for(app, plotting._controls.isEnabled, 10)
         graph_file = ROOT / 'graph.png'
         files.next.append(str(graph_file))

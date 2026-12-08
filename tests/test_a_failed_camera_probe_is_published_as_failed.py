@@ -35,7 +35,7 @@ from fastapi.testclient import TestClient
 import _lumascope.modules.app_context as _app_ctx
 from _lumascope.drivers.exceptions import CameraReadFailedError
 from _lumascope.drivers.simulated_camera import SimulatedCamera
-from _lumascope.modules.exceptions import CameraSettingRejected
+from _lumascope.modules.exceptions import CameraSettingFailedError
 from _lumascope.modules import scope_capabilities
 from _lumascope.modules.scope_parts import Board
 from _lumascope.modules.notification_center import notifications
@@ -145,7 +145,7 @@ def test_a_failed_toggle_probe_is_told_once_in_the_log_and_never_reported(monkey
 def test_a_write_on_a_failed_probe_probes_the_camera_live(toggles):
     camera = toggles.session.scope.camera
     for enabled in (True, False):
-        with pytest.raises(CameraSettingRejected) as refused:
+        with pytest.raises(CameraSettingFailedError) as refused:
             camera.set_high_conversion_gain(enabled)
         assert refused.value.reason == 'camera_read_failed'
         assert 'usb gone' in str(refused.value.__cause__)

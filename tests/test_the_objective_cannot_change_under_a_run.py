@@ -70,7 +70,7 @@ def test_a_change_is_refused_and_writes_nothing(under_a_run, write):
     with pytest.raises(HardwareCommandRefusedError) as excinfo:
         write(session)
 
-    assert excinfo.value.reason == 'exclusive_activity_running'
+    assert excinfo.value.reason == 'scope_held'
     assert session.settings['turret_objectives'] == before
     assert session.scope.runtime_state.get_current_objective_id() == '10x Oly'
 

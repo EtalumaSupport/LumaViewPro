@@ -25,7 +25,7 @@ from _lumascope.drivers.exceptions import (
 )
 from _lumascope.modules.exceptions import (
     ArgumentRefusedError,
-    CameraSettingRejected,
+    CameraSettingFailedError,
     HardwareCommandRefusedError,
     HoldEndedError,
     HomingFailedError,
@@ -159,7 +159,7 @@ def test_a_removed_camera_refuses_the_next_write(scope):
 def test_a_refused_gain_write_is_rejected_and_records_no_target(scope):
     scope.camera.set_gain_db(3.0)
     scope.simulation.refuse_camera_write('gain', 'raise')
-    with pytest.raises(CameraSettingRejected) as rejected:
+    with pytest.raises(CameraSettingFailedError) as rejected:
         scope.camera.set_gain_db(9.0)
     assert rejected.value.setting == 'gain_db'
     assert scope.imaging._frame_validity.target('gain') is None
@@ -169,7 +169,7 @@ def test_a_raising_binning_write_is_a_chained_rejection(scope):
     # The binning reads the framed region it keeps from the settings.
     bind_settings_like_a_session(scope)
     scope.simulation.refuse_camera_write('binning', 'raise')
-    with pytest.raises(CameraSettingRejected) as rejected:
+    with pytest.raises(CameraSettingFailedError) as rejected:
         scope.camera.set_binning(2)
     assert rejected.value.setting == 'binning'
     assert isinstance(rejected.value.__cause__, CameraWriteFailedError)
@@ -177,7 +177,7 @@ def test_a_raising_binning_write_is_a_chained_rejection(scope):
 
 def test_a_refused_write_is_one_write(scope):
     scope.simulation.refuse_camera_write('gain', 'raise')
-    with pytest.raises(CameraSettingRejected):
+    with pytest.raises(CameraSettingFailedError):
         scope.camera.set_gain_db(9.0)
     scope.camera.set_gain_db(9.0)
     assert scope.imaging._frame_validity.target('gain') == 9.0
@@ -186,7 +186,7 @@ def test_a_refused_write_is_one_write(scope):
 def test_a_refused_write_counted_twice_is_two_writes(scope):
     scope.simulation.refuse_camera_write('gain', 'raise', count=2)
     for _ in range(2):
-        with pytest.raises(CameraSettingRejected):
+        with pytest.raises(CameraSettingFailedError):
             scope.camera.set_gain_db(9.0)
     scope.camera.set_gain_db(9.0)
     assert scope.imaging._frame_validity.target('gain') == 9.0
@@ -544,7 +544,9 @@ def test_a_hold_over_the_wire_is_a_job_that_ends_when_its_move_halts_or_the_hold
 
 
 def test_a_held_control_session_refuses_another_callers_fault_and_admits_its_holders(client):
-    session_id = client.post('/api/v1/take_control', json={'name': 'plate reader'}).json()
+    session_id = client.post('/api/v1/take_control', json={'name': 'plate reader'}).json()[
+        'control_session_id'
+    ]
 
     refused = client.post('/api/v1/scope/simulation/unplug', json={'board': 'motor'})
     assert (refused.status_code, refused.json()['reason']) == (409, 'control_session_held')

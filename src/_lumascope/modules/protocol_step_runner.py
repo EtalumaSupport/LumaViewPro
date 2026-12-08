@@ -25,7 +25,7 @@ from _lumascope.modules.exceptions import (
     AutofocusAborted,
     AutofocusOutOfTravelError,
     AxisStateUnknownError,
-    CameraSettingRejected,
+    CameraSettingFailedError,
     MoveStoppedError,
 )
 from _lumascope.modules.lumascope_api.camera import CameraAutoMode
@@ -357,7 +357,7 @@ class ProtocolStepRunner:
                     resume_after_capture=False,
                 )
                 p._auto_gain_arm_refused = None
-            except CameraSettingRejected as rejected:
+            except CameraSettingFailedError as rejected:
                 # The apply ran every write before raising. An arm that was
                 # not taken leaves the step at values nobody chose, so the
                 # capture tick does not capture it; a starting gain or
@@ -480,7 +480,7 @@ class ProtocolStepRunner:
         if step['Auto_Gain']:
             try:
                 p._scope.camera.set_auto_gain(CameraAutoMode.OFF)
-            except CameraSettingRejected as rejected:
+            except CameraSettingFailedError as rejected:
                 notifications.report_outcome(rejected, solicited=False, category='Camera')
 
         logger.debug(

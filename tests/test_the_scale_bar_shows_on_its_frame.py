@@ -193,7 +193,7 @@ def test_the_setting_is_refused_while_the_scope_is_held(sim_session, kind):
         sim_session.set_scale_bar_enabled(before)
     finally:
         held.release()
-    assert (refused.value.reason, refused.value.holder) == ('exclusive_activity_running', kind)
+    assert (refused.value.reason, refused.value.holder) == ('scope_held', kind)
     assert sim_session.scale_bar_enabled is before
     sim_session.set_scale_bar_enabled(not before)
     assert sim_session.scale_bar_enabled is (not before)

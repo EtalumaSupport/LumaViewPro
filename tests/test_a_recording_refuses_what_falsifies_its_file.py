@@ -273,7 +273,7 @@ class TestTheLights:
                 with pytest.raises(HardwareCommandRefusedError) as refused:
                     call()
                 assert (refused.value.reason, refused.value.holder) == (
-                    'exclusive_activity_running',
+                    'scope_held',
                     'recording',
                 )
                 assert illumination.led_states == before
@@ -320,7 +320,7 @@ class TestTheLights:
         finally:
             held.release()
         assert (refused.value.reason, refused.value.holder) == (
-            'exclusive_activity_running',
+            'scope_held',
             'recording',
         )
         assert illumination.led_states == before
@@ -386,7 +386,7 @@ class TestTheLights:
         finally:
             held.release()
         assert (refused.value.reason, refused.value.holder) == (
-            'exclusive_activity_running',
+            'scope_held',
             'recording',
         )
         assert session.settings['BF']['illumination_ma'] == 0.0
@@ -440,7 +440,7 @@ class TestTheLights:
             held.release()
         assert answers == {
             'darken': 'stored',
-            'raise': ('exclusive_activity_running', 'recording'),
+            'raise': ('scope_held', 'recording'),
         }
         assert session.settings['BF']['illumination_ma'] == 0.0
         assert channel_reading(session.scope.illumination, 'BF').illumination_ma == 0.0
@@ -580,9 +580,7 @@ class TestTheLabwarePanelReportsARefusal:
         protocol_plates = []
 
         def _refuse(name):
-            raise HardwareCommandRefusedError(
-                'exclusive_activity_running', 'select_labware', 'recording'
-            )
+            raise HardwareCommandRefusedError('scope_held', 'select_labware', 'recording')
 
         monkeypatch.setattr(
             _app_ctx,

@@ -175,7 +175,7 @@ print(started.files.result(timeout=60))     # the run's images: written, or how 
 
 A run that cannot start is refused before it takes the scope, mostly
 `ProtocolRunRefusedError`, its `reason` naming why (`'position_unknown'`,
-`'zstack_not_configured'`, `'exclusive_activity_running'`, ...). Each start's
+`'zstack_not_configured'`, `'scope_held'`, ...). Each start's
 `Raises:` lists the rest. Once started, a run
 always ends with a `RunOutcome` -- it does not raise -- whose `status` is one of
 `completed`, `incomplete`, `aborted`, `failed` or `failed_at_start`, with a
@@ -283,7 +283,7 @@ again rebuilds nothing already made, and resumes where it stopped. Its
 `artifact_paths` name only what that call made, so a call that made nothing
 answers none: what an earlier call built is in the folder's listing. A build does
 not start while a run, a recording, a home or a diagnostic holds the scope
-(`'exclusive_activity_running'`, naming the holder), or while a run's files are being
+(`'scope_held'`, naming the holder), or while a run's files are being
 written (`'files_writing'`; `'files_writing_stalled'` with the writer's recovery, as a run's
 start is told).
 Nor does it start on a folder whose drive has less than 2 GB free, the floor a

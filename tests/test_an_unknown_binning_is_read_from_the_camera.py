@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import pytest
 
-from _lumascope.modules.exceptions import CameraSettingRejected
+from _lumascope.modules.exceptions import CameraSettingFailedError
 from _lumascope.modules.scope_session import ScopeSession
 from tests.settings_fixtures import complete_settings
 
@@ -28,7 +28,7 @@ def session(tmp_path):
         # Unanswered twice: the write and the API's one resend. The camera
         # stays at 2x and the held binning becomes unknown.
         s.scope.simulation.refuse_camera_write('binning', 'no_answer', count=2)
-        with pytest.raises(CameraSettingRejected):
+        with pytest.raises(CameraSettingFailedError):
             s.scope.camera.set_binning(1)
         assert s.scope.camera.binning is None
         yield s
@@ -48,7 +48,7 @@ def test_a_frame_written_with_the_binning_unknown_and_unreadable_is_refused_and_
     saved = dict(session.settings['frame'])
     session.scope.simulation.refuse_camera_read('binning', 'failed')
 
-    with pytest.raises(CameraSettingRejected) as refused:
+    with pytest.raises(CameraSettingFailedError) as refused:
         session.scope.camera.set_frame_size(400, 300)
 
     assert refused.value.reason == 'camera_read_failed'

@@ -31,7 +31,7 @@ import pytest
 from _lumascope.modules.exceptions import (
     AutofocusAborted,
     CameraReadFailedError,
-    CameraSettingRejected,
+    CameraSettingFailedError,
     CaptureError,
     CatalogNameRefusedError,
 )
@@ -317,7 +317,7 @@ def _camera_restore_refused(scope):
 def _the_restore_raised(restores) -> bool:
     return (
         bool(restores)
-        and isinstance(restores[-1], CameraSettingRejected)
+        and isinstance(restores[-1], CameraSettingFailedError)
         and restores[-1].reason == 'camera_read_failed'
     )
 

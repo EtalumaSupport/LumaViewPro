@@ -570,7 +570,7 @@ def test_apply_transition_refused_while_leased(scope):
     # An unleased manual-nav preview arrives mid-run: refused, no LED touched.
     with pytest.raises(HardwareCommandRefusedError) as refused:
         ill.apply_transition(LedTransition.MANUAL_STEP, _ctx(scope, LED2, RED_MA, preview_on=True))
-    assert refused.value.reason == 'exclusive_activity_running'
+    assert refused.value.reason == 'scope_held'
     assert sub.events == [], sub.render()
     assert channel_reading(ill, LED1).state is LedState.LIT, (
         'run channel disturbed by a refused UI write'

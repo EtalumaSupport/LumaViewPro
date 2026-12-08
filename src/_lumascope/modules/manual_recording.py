@@ -354,7 +354,7 @@ class ManualRecordingController:
             RecordingRefusedError: The start cannot proceed, and nothing is
                 committed: ``'recording_active'``, a previous recording is
                 still recording, draining or finishing;
-                ``'exclusive_activity_running'``, another exclusive activity
+                ``'scope_held'``, another exclusive activity
                 is running; ``'post_processing_running'``, a build is on
                 the post-processing lane; ``'falsifying_change_in_flight'``, a
                 turret, frame or light change is under way;

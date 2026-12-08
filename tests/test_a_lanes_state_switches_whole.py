@@ -107,7 +107,7 @@ def test_an_override_read_asked_as_a_run_starts_is_not_refused(lane, claim):
     """W3: the run's start lands between submit's choice of door and the default door's gate.
 
     submit found no run and chose ``put``; the start then fenced the
-    default door, and the read was refused ``exclusive_activity_running``,
+    default door, and the read was refused ``scope_held``,
     an answer an override never gives.
     """
     lane, key = lane

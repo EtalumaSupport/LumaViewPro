@@ -42,7 +42,7 @@ from _lumascope.drivers.exceptions import (
     CameraReadFailedError,
     CameraWriteFailedError,
 )
-from _lumascope.modules.exceptions import CameraSettingRejected
+from _lumascope.modules.exceptions import CameraSettingFailedError
 from _lumascope.modules.lumascope_api import Lumascope
 from _lumascope.modules.notification_center import Severity
 from tests.camera_fakes import bare_pylon_camera
@@ -136,7 +136,7 @@ class TestACommunicationFailureIsTheWritesFailure:
         takes_the_write = cam.active.Gain.SetValue.side_effect
         cam.active.Gain.SetValue.side_effect = genicam.RuntimeException('comms lost')
 
-        with pytest.raises(CameraSettingRejected) as excinfo:
+        with pytest.raises(CameraSettingFailedError) as excinfo:
             camera.set_gain_db(30.0)
 
         assert excinfo.value.reason == 'camera_rejected'
@@ -175,7 +175,7 @@ class TestARefusalIsNotRecordedAsTruth:
         camera, cam = pylon_camera
         cam.active.Gain.SetValue.side_effect = genicam.OutOfRangeException('out of range')
 
-        with pytest.raises(CameraSettingRejected) as excinfo:
+        with pytest.raises(CameraSettingFailedError) as excinfo:
             camera.set_gain_db(30.0)
 
         assert excinfo.value.setting == 'gain_db'
@@ -188,7 +188,7 @@ class TestARefusalIsNotRecordedAsTruth:
         assert camera._frame_validity.target('gain') == 3.0
 
         cam.active.Gain.SetValue.side_effect = genicam.OutOfRangeException('out of range')
-        with pytest.raises(CameraSettingRejected):
+        with pytest.raises(CameraSettingFailedError):
             camera.set_gain_db(30.0)
 
         assert camera.gain_db == 3.0, 'a refused gain must not be cached as truth'
@@ -201,7 +201,7 @@ class TestARefusalIsNotRecordedAsTruth:
         camera, cam = pylon_camera
         cam.active.Gain.SetValue.side_effect = genicam.OutOfRangeException('out of range')
 
-        with pytest.raises(CameraSettingRejected) as excinfo:
+        with pytest.raises(CameraSettingFailedError) as excinfo:
             camera.set_gain_db(30.0)
 
         assert not [n for n in centre_posts if n.severity == Severity.ERROR], (

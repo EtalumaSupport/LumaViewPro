@@ -20,7 +20,7 @@ import pytest
 
 from _lumascope.modules.exceptions import (
     ArgumentRefusedError,
-    CameraSettingRejected,
+    CameraSettingFailedError,
     HardwareCommandRefusedError,
     Refusal,
     SettingRefusedError,
@@ -486,10 +486,10 @@ def test_a_camera_mode_is_stored_only_once_the_camera_took_it(
     assert session.settings['camera'][path] is True
 
     def refused(value):
-        raise CameraSettingRejected(path, value, message='refused')
+        raise CameraSettingFailedError(path, value, message='refused')
 
     monkeypatch.setattr(camera, camera_body, refused)
-    with pytest.raises(CameraSettingRejected):
+    with pytest.raises(CameraSettingFailedError):
         getattr(session.scope.camera, member)(False)
     assert session.settings['camera'][path] is True, 'a mode the camera refused is not stored'
 

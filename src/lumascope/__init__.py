@@ -49,6 +49,7 @@ from _lumascope.modules.acquire_mode import (
 )
 from _lumascope.modules.activity_claim import (
     ControlSession,
+    ControlTaken,
     HeldClaim,
 )
 from _lumascope.modules.axes import (
@@ -93,7 +94,7 @@ from _lumascope.modules.exceptions import (
     BlockingCallRefusedError,
     CameraDriverRepairFailedError,
     CameraDriverRepairRefusedError,
-    CameraSettingRejected,
+    CameraSettingFailedError,
     CameraSettingUnsupportedError,
     CaptureError,
     CaptureFailedError,
@@ -116,6 +117,7 @@ from _lumascope.modules.exceptions import (
     HomingFaultError,
     HomingStoppedError,
     ImageSaveError,
+    InputFramesUnusableError,
     InstallationFileError,
     LaneCallStillRunningError,
     LeftOutReason,
@@ -181,6 +183,7 @@ from _lumascope.modules.image_mode import (
 )
 from _lumascope.modules.image_utils import (
     ImageStatistics,
+    read_file_record,
 )
 from _lumascope.modules.labware import (
     Labware,
@@ -479,8 +482,8 @@ __all__ = [
     'CameraReadAnswer',
     'CameraReadFailedError',
     'CameraReadNode',
+    'CameraSettingFailedError',
     'CameraSettingLimits',
-    'CameraSettingRejected',
     'CameraSettingUnsupportedError',
     'CameraShutter',
     'CameraStreamStartFailedError',
@@ -512,6 +515,7 @@ __all__ = [
     'ConfigurationDefectError',
     'ControlSession',
     'ControlSessionRefusedError',
+    'ControlTaken',
     'ControlsLock',
     'Counter',
     'Credit',
@@ -567,6 +571,7 @@ __all__ = [
     'ImageStatistics',
     'ImagingAPI',
     'InjectedFault',
+    'InputFramesUnusableError',
     'InstallationFileError',
     'Interlock',
     'Judgment',
@@ -745,4 +750,5 @@ __all__ = [
     'build_server',
     'configure_logging',
     'outcome_of',
+    'read_file_record',
 ]

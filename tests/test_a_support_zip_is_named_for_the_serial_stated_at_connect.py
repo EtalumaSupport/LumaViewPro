@@ -82,7 +82,7 @@ def _a_run(session):
 
 
 def _a_control_session(session):
-    session_id = session.take_control('plate reader')
+    session_id = session.take_control('plate reader').control_session_id
     return lambda: session.end_control(session_id)
 
 

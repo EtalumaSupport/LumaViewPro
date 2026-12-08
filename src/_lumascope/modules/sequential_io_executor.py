@@ -550,10 +550,9 @@ class IOTask:
 SequentialIOExecutor
 - Manages a FIFO queue of IOTask instances.
 - Runs them on exactly ONE worker thread (sequential per hardware boundary):
-  one ordered command stream per executor, never overlapping. The max_workers
-  __init__ argument is retained only for call-signature back-compat and is
-  ignored -- widening it would reintroduce the task-retention surface the
-  single worker exists to avoid.
+  one ordered command stream per executor, never overlapping. A second
+  worker would reintroduce the task-retention surface the single worker
+  exists to avoid.
 - For each task the worker:
     1. Calls task.run() on the worker thread.
     2. Captures (result, exception).
@@ -634,7 +633,6 @@ class _PriorityFifoQueue:
 class SequentialIOExecutor:
     def __init__(
         self,
-        max_workers: int = 1,
         name: str | None = None,
         priority_aware: bool = False,
         lane: bool = True,
@@ -686,9 +684,6 @@ class SequentialIOExecutor:
             self.executor_name = name + '_' + 'WORKER'
         else:
             self.executor_name = 'WORKER'
-        # max_workers retained for signature back-compat; the worker is
-        # a single thread by design (sequential per hardware boundary).
-        self._max_workers = max_workers
         self._worker_thread = None
         self._running_task_lock = threading.Lock()
         self._running_task = None
@@ -948,7 +943,7 @@ class SequentialIOExecutor:
             HardwareCommandRefusedError: ``'scope_disconnected'``, the
                 scope's lane closed before the task started, or before the
                 call was made (another executor raises the closed answer its
-                closer states); ``'exclusive_activity_running'``, the scope
+                closer states); ``'scope_held'``, the scope
                 is held by an activity this call is not made under;
                 ``'activity_ended'``, the call is made under an activity
                 that has ended, or a run's own call was still queued when
@@ -1059,7 +1054,7 @@ class SequentialIOExecutor:
         Raises:
             HardwareCommandRefusedError: ``'scope_disconnected'``, the
                 scope's lane has closed (another executor raises the closed
-                answer its closer states); ``'exclusive_activity_running'``,
+                answer its closer states); ``'scope_held'``,
                 the scope is held by an activity this call is not made
                 under; ``'activity_ended'``, the call is made under an
                 activity that has ended.
@@ -1084,7 +1079,7 @@ class SequentialIOExecutor:
             # The run's fence refused work the claim admitted.
             holder = self._claim.holder if self._claim is not None else None
             raise HardwareCommandRefusedError(
-                'exclusive_activity_running', member, holder.kind if holder is not None else None
+                'scope_held', member, holder.kind if holder is not None else None
             )
         if isinstance(fut, (HardwareCommandRefusedError, ControlSessionRefusedError)):
             raise fut

@@ -7,7 +7,7 @@ and pixel-format bodies) observe success by VALUE and failure by RAISE:
   - success returns the applied value (frame size returns the DELIVERED
     geometry, which may differ from the request);
   - a LIVE driver rejecting the apply (raising its refusal) or failing it
-    raises CameraSettingRejected, carrying the title and sentence the one
+    raises CameraSettingFailedError, carrying the title and sentence the one
     reporter shows -- the setter itself neither logs nor notifies -- so a
     caller that drops the return cannot record a rejected apply as current;
   - an absent / inactive camera stays a quiet sentinel (None / False)
@@ -36,7 +36,7 @@ import pytest
 
 from _lumascope.drivers.exceptions import CameraWriteFailedError
 from _lumascope.modules.exceptions import (
-    CameraSettingRejected,
+    CameraSettingFailedError,
     HardwareCommandRefusedError,
     MissingPart,
 )
@@ -121,7 +121,7 @@ def test_set_frame_size_rejection_raises_and_preserves_cache(centre_posts):
     camera = _build_camera(driver)  # populate caches 1936x1216
     driver.apply_frame_size = _refused
 
-    with pytest.raises(CameraSettingRejected) as excinfo:
+    with pytest.raises(CameraSettingFailedError) as excinfo:
         _apply(camera, 'set_frame_size', 1900, 1900)
 
     assert excinfo.value.setting == 'frame_size'
@@ -139,7 +139,7 @@ def test_set_binning_rejection_raises_and_preserves_cache(centre_posts):
     camera = _build_camera(driver)  # populate caches binning 2
     driver.apply_binning = _refused
 
-    with pytest.raises(CameraSettingRejected) as excinfo:
+    with pytest.raises(CameraSettingFailedError) as excinfo:
         _apply(camera, 'set_binning', 4)
 
     assert excinfo.value.setting == 'binning'
@@ -156,7 +156,7 @@ def test_set_pixel_format_rejection_raises_and_preserves_cache(centre_posts):
     camera = _build_camera(driver)  # populate caches 'Mono12'
     driver.apply_pixel_format = _refused
 
-    with pytest.raises(CameraSettingRejected) as excinfo:
+    with pytest.raises(CameraSettingFailedError) as excinfo:
         _apply(camera, 'set_pixel_format', 'Mono8')
 
     assert excinfo.value.setting == 'pixel_format'
@@ -174,7 +174,7 @@ def test_a_reported_rejection_is_shown_once_in_its_own_words(centre_posts):
     driver = apply_driver()
     camera = _build_camera(driver)
     driver.apply_binning = _refused
-    with pytest.raises(CameraSettingRejected) as excinfo:
+    with pytest.raises(CameraSettingFailedError) as excinfo:
         _apply(camera, 'set_binning', 4)
 
     centre = NotificationCenter(dedup_window_s=10.0)
@@ -219,7 +219,7 @@ def test_set_binning_driver_raise_becomes_typed_rejection(centre_posts):
 
     driver.apply_binning = _boom
 
-    with pytest.raises(CameraSettingRejected) as excinfo:
+    with pytest.raises(CameraSettingFailedError) as excinfo:
         _apply(camera, 'set_binning', 4)
 
     assert isinstance(excinfo.value.__cause__, CameraWriteFailedError), (
@@ -243,7 +243,7 @@ def test_set_pixel_format_driver_raise_becomes_typed_rejection(centre_posts):
 
     driver.apply_pixel_format = _boom
 
-    with pytest.raises(CameraSettingRejected) as excinfo:
+    with pytest.raises(CameraSettingFailedError) as excinfo:
         _apply(camera, 'set_pixel_format', 'Mono8')
 
     assert str(excinfo.value.__cause__) == 'SDK sulked'
@@ -456,7 +456,7 @@ def test_initialize_contains_frame_size_rejection_and_completes(monkeypatch):
         _init_config(2, frame_width=900, frame_height=600), monkeypatch, prepare=_reject_frame
     )
     assert frames == [(900, 600)]  # the apply was attempted...
-    rejections = [exc for exc, _kw in reported if isinstance(exc, CameraSettingRejected)]
+    rejections = [exc for exc, _kw in reported if isinstance(exc, CameraSettingFailedError)]
     assert [exc.setting for exc in rejections] == ['frame_size'], reported
     assert reached_end, (
         'initialize must run to completion (stage offset / scale bar / '
@@ -509,7 +509,7 @@ def test_initialize_contains_a_toggle_rejection_and_completes(monkeypatch):
     rejections = [
         (exc.setting, kw['solicited'])
         for exc, kw in reported
-        if isinstance(exc, CameraSettingRejected)
+        if isinstance(exc, CameraSettingFailedError)
     ]
     assert rejections == [('high_conversion_gain', False), ('line_noise_reduction', False)]
     assert reached_end, 'bring-up runs to completion past a refused toggle'

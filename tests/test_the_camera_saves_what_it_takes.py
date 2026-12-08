@@ -19,7 +19,7 @@ import pytest
 
 from _lumascope.modules import image_mode, sequential_io_executor
 from _lumascope.modules.exceptions import (
-    CameraSettingRejected,
+    CameraSettingFailedError,
     ConfigurationDefectError,
     HardwareCommandRefusedError,
     SettingRefusedError,
@@ -172,7 +172,7 @@ def test_the_frame_already_held_is_refused_while_an_activity_holds_the_scope(ses
     finally:
         claim.release()
 
-    assert refused.value.reason == 'exclusive_activity_running'
+    assert refused.value.reason == 'scope_held'
     assert _saved_geometry(session) == before
 
 
@@ -345,7 +345,7 @@ def test_a_restore_the_camera_refuses_part_way_saves_what_the_camera_holds(sessi
     camera.set_frame_size(400, 300)
     session.scope.simulation.refuse_camera_write(node, 'raise')
 
-    with pytest.raises(CameraSettingRejected):
+    with pytest.raises(CameraSettingFailedError):
         camera.restore_camera_state(snapshot)
 
     _the_camera_holds_what_is_saved(session)
@@ -363,7 +363,7 @@ def test_a_restore_whose_compare_read_fails_saves_the_binning_the_camera_took(se
     camera.set_binning(2)
     session.scope.simulation.refuse_camera_read('frame_size', 'failed', count=5)
 
-    with pytest.raises(CameraSettingRejected) as refused:
+    with pytest.raises(CameraSettingFailedError) as refused:
         camera.restore_camera_state(snapshot)
 
     assert (refused.value.reason, refused.value.setting) == ('camera_read_failed', 'frame_size')

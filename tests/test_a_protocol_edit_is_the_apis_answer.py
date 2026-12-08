@@ -244,9 +244,7 @@ class TestLoad:
             recording.release()
 
         assert own_popups == [], 'the outcome is shown by the one reporter'
-        assert [(n.title, n.reason) for n in centre_posts] == [
-            ('Microscope Busy', 'exclusive_activity_running')
-        ]
+        assert [(n.title, n.reason) for n in centre_posts] == [('Microscope Busy', 'scope_held')]
 
     def test_a_file_that_cannot_be_read_says_so(self, homed, centre_posts, own_popups, tsv):
         tsv.chmod(0o000)
@@ -344,7 +342,7 @@ class TestTheStartupLoad:
             recording.release()
 
         assert [(n.category, n.reason) for n in centre_posts] == [
-            ('UI:LOAD_PROTOCOL', 'exclusive_activity_running')
+            ('UI:LOAD_PROTOCOL', 'scope_held')
         ]
         assert len([r for r in caplog.records if r.levelno >= logging.WARNING]) == 1
         assert panel.ids['protocol_filename'].text == tsv.name

@@ -50,15 +50,15 @@ def camera(sim_scope, monkeypatch):
 class TestTheApiDecidesWhatAStoredValueApplies:
     def test_a_value_over_the_cap_applies_as_the_cap_and_keeps_the_intent(self, camera):
         gain = camera.applied_gain_db_for(48.0)
-        assert (gain.stored_db, gain.applied_db, gain.capped) == (48.0, 20.0, True)
+        assert (gain.stored_db, gain.applied_db, gain.clamped) == (48.0, 20.0, True)
 
     def test_a_value_under_the_cap_is_untouched(self, camera):
         gain = camera.applied_gain_db_for(10.0)
-        assert (gain.stored_db, gain.applied_db, gain.capped) == (10.0, 10.0, False)
+        assert (gain.stored_db, gain.applied_db, gain.clamped) == (10.0, 10.0, False)
 
     def test_exposure_carries_the_same_contract(self, camera):
         exposure = camera.applied_exposure_ms_for(500.0)
-        assert (exposure.stored_ms, exposure.applied_ms, exposure.capped) == (500.0, 200.0, True)
+        assert (exposure.stored_ms, exposure.applied_ms, exposure.clamped) == (500.0, 200.0, True)
 
     def test_a_value_under_the_floor_applies_as_the_floor_and_keeps_the_intent(
         self, sim_scope, monkeypatch
@@ -70,21 +70,25 @@ class TestTheApiDecidesWhatAStoredValueApplies:
         floor_ms = sim_scope.camera.setting_limits.min_exposure_ms
         assert floor_ms is not None and floor_ms > 0.005, 'the test needs a camera with a floor'
         exposure = camera.applied_exposure_ms_for(0.005)
-        assert (exposure.stored_ms, exposure.applied_ms, exposure.capped) == (0.005, floor_ms, True)
+        assert (exposure.stored_ms, exposure.applied_ms, exposure.clamped) == (
+            0.005,
+            floor_ms,
+            True,
+        )
         gain = camera.applied_gain_db_for(0.5)
-        assert (gain.stored_db, gain.applied_db, gain.capped) == (0.5, 2.0, True)
+        assert (gain.stored_db, gain.applied_db, gain.clamped) == (0.5, 2.0, True)
 
     def test_a_triple_that_contradicts_itself_cannot_be_built(self):
-        # capped is whether the write differs from the intent, not a caller's
+        # clamped is whether the write differs from the intent, not a caller's
         # opinion: a consumer rendering one while testing the other would
         # report a limit that is not being applied.
         with pytest.raises(ValueError):
-            AppliedGain(stored_db=48.0, applied_db=48.0, capped=True)
+            AppliedGain(stored_db=48.0, applied_db=48.0, clamped=True)
         with pytest.raises(ValueError):
-            AppliedGain(stored_db=48.0, applied_db=20.0, capped=False)
+            AppliedGain(stored_db=48.0, applied_db=20.0, clamped=False)
 
 
-class TestTheCappedValueIsWhatReachesTheDriver:
+class TestTheClampedValueIsWhatReachesTheDriver:
     def test_the_layer_apply_sends_the_cap_not_the_stored_value(self, camera):
         # Driven against the real driver: a stub obeying the contract would
         # pass while the production path sent 48 dB and the camera refused

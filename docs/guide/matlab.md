@@ -81,7 +81,8 @@ every write it sends carries its id in the `Control-Session` header, a header
 name and value after the body:
 
 ```matlab
-control = call('POST', '/take_control', struct('name', 'my experiment'));   % the id, a string
+taken = call('POST', '/take_control', struct('name', 'my experiment'));
+control = taken.control_session_id;   % the id, a string
 call('POST', '/show_channel', struct('channel', 'BF'), 'Control-Session', control);
 ```
 

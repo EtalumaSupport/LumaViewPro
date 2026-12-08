@@ -63,7 +63,7 @@ def test_a_fresh_read_waits_for_the_lanes_task_and_is_not_refused_by_a_control_s
     sim_session,
 ):
     gate = _lane_held(sim_session)
-    session_id = sim_session.take_control('bench')
+    session_id = sim_session.take_control('bench').control_session_id
     try:
         reader, out = _reading(sim_session.scope.camera.read_gain_db)
         _until(lambda: sim_session.camera_executor.queue_size() == 1, 'the read queues')

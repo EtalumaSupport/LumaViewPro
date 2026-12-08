@@ -6,7 +6,7 @@ nothing, so the failure existed only as a popup; later the setting bodies
 answered ``False`` while a raising driver raised, two channels for one
 failure, so a caller that handled one met the other unhandled.
 
-Now every setting write applied or raises ``CameraSettingRejected``, from
+Now every setting write applied or raises ``CameraSettingFailedError``, from
 ``_camera_write``, the one path every write takes: ``'camera_rejected'``
 when the camera refused it (an explicit ``False``) or its driver raised a
 hardware fault, ``'camera_no_answer'`` when the camera answered neither the write nor the
@@ -26,7 +26,7 @@ import pytest
 
 from _lumascope.drivers.exceptions import CameraWriteFailedError
 from _lumascope.modules.exceptions import (
-    CameraSettingRejected,
+    CameraSettingFailedError,
     HardwareCommandRefusedError,
     MissingPart,
 )
@@ -51,7 +51,7 @@ class TestAConfirmedRejectionReachesTheCaller:
         camera = sim_scope.camera
         sim_scope.simulation.refuse_camera_write('gain', 'raise')
 
-        with pytest.raises(CameraSettingRejected) as excinfo:
+        with pytest.raises(CameraSettingFailedError) as excinfo:
             camera.set_gain_db(7.0)
 
         assert excinfo.value.setting == 'gain_db'
@@ -69,7 +69,7 @@ class TestAConfirmedRejectionReachesTheCaller:
         camera = sim_scope.camera
         sim_scope.simulation.refuse_camera_write('exposure', 'raise')
 
-        with pytest.raises(CameraSettingRejected) as excinfo:
+        with pytest.raises(CameraSettingFailedError) as excinfo:
             camera.set_exposure_ms(25.0)
 
         assert excinfo.value.setting == 'exposure_ms'
@@ -86,7 +86,7 @@ class TestAConfirmedRejectionReachesTheCaller:
         camera = sim_scope.camera
         sim_scope.simulation.refuse_camera_write('gain', 'raise')
 
-        with pytest.raises(CameraSettingRejected):
+        with pytest.raises(CameraSettingFailedError):
             camera.set_gain_db(7.0)
 
         assert not _errors(centre_posts), 'the refusal is shown by its reporter, not by the API'
@@ -94,7 +94,7 @@ class TestAConfirmedRejectionReachesTheCaller:
     def test_a_refused_one_shot_auto_gain_raises_by_name(self, sim_scope):
         sim_scope.simulation.refuse_camera_write('auto_gain_once', 'raise')
 
-        with pytest.raises(CameraSettingRejected) as excinfo:
+        with pytest.raises(CameraSettingFailedError) as excinfo:
             sim_scope.camera.auto_gain_once(
                 AutoGainSettings(target_brightness=0.5, min_gain_db=0.0, max_gain_db=20.0)
             )
@@ -146,7 +146,7 @@ class TestARefusalIsNotRecordedAsTruth:
         camera.set_gain_db(3.0)
         sim_scope.simulation.refuse_camera_write('gain', 'raise')
 
-        with pytest.raises(CameraSettingRejected):
+        with pytest.raises(CameraSettingFailedError):
             camera.set_gain_db(9.0)
 
         assert camera.gain_db == 3.0
@@ -185,7 +185,7 @@ class TestOneChannel:
             (lambda: camera._set_gain_db_impl(7.0), 'gain_db'),
             (lambda: camera._set_exposure_ms_impl(25.0), 'exposure_ms'),
         ):
-            with pytest.raises(CameraSettingRejected) as rejected:
+            with pytest.raises(CameraSettingFailedError) as rejected:
                 body()
             assert (rejected.value.setting, rejected.value.reason) == (setting, 'camera_rejected')
         assert not _errors(centre_posts), 'the body raises; its caller reports it'
@@ -203,7 +203,7 @@ class TestOneChannel:
 
 class TestARaisingWriteIsARejection:
     """A driver whose node write raises a hardware fault is refused like one
-    that answers ``False``: every public setter raises ``CameraSettingRejected``
+    that answers ``False``: every public setter raises ``CameraSettingFailedError``
     with the driver's fault as its cause, never the driver's own, and the
     write still marks readiness stale. ``_camera_write`` is the one place it
     is done, so no setter can let a driver's fault out of the API; anything
@@ -229,7 +229,7 @@ class TestARaisingWriteIsARejection:
             sim_scope.simulation.refuse_camera_write(node, 'raise')
             try:
                 setter()
-            except CameraSettingRejected as rejected:
+            except CameraSettingFailedError as rejected:
                 if not isinstance(rejected.__cause__, CameraWriteFailedError):
                     escaped[node] = f'unchained: cause {rejected.__cause__!r}'
             except Exception as other:  # the defect under test: anything else escaped
@@ -244,7 +244,7 @@ class TestARaisingWriteIsARejection:
         before = validity.invalidation_counts.get('gain', 0)
         sim_scope.simulation.refuse_camera_write('gain', 'raise')
 
-        with pytest.raises(CameraSettingRejected):
+        with pytest.raises(CameraSettingFailedError):
             sim_scope.camera.set_gain_db(9.0)
 
         assert validity.invalidation_counts.get('gain', 0) == before + 1
@@ -281,7 +281,7 @@ class TestAWriteTheCameraDidNotAnswer:
         camera.set_gain_db(3.0)
         sim_scope.simulation.refuse_camera_write('gain', 'no_answer', count=2)
 
-        with pytest.raises(CameraSettingRejected) as rejected:
+        with pytest.raises(CameraSettingFailedError) as rejected:
             camera.set_gain_db(9.0)
 
         assert (rejected.value.reason, rejected.value.title, rejected.value.setting) == (
@@ -301,7 +301,7 @@ class TestAWriteTheCameraDidNotAnswer:
         # apply, and nothing would be raised.
         sim_scope.simulation.refuse_camera_write('gain', 'raise')
 
-        with pytest.raises(CameraSettingRejected) as rejected:
+        with pytest.raises(CameraSettingFailedError) as rejected:
             sim_scope.camera.set_gain_db(9.0)
 
         assert rejected.value.reason == 'camera_rejected'
@@ -328,7 +328,7 @@ class TestTheCallersThatGoOn:
         camera = sim_scope.camera
         sim_scope.simulation.refuse_camera_write('gain', 'raise')
 
-        with pytest.raises(CameraSettingRejected) as rejected:
+        with pytest.raises(CameraSettingFailedError) as rejected:
             camera.apply(4.0, 30.0, channel='BF')
 
         assert (rejected.value.setting, rejected.value.reason) == ('gain_db', 'camera_rejected')
@@ -339,7 +339,7 @@ class TestTheCallersThatGoOn:
         sim_scope.simulation.refuse_camera_write('gain', 'no_answer', count=2)
         sim_scope.simulation.refuse_camera_write('exposure', 'raise')
 
-        with pytest.raises(CameraSettingRejected) as rejected:
+        with pytest.raises(CameraSettingFailedError) as rejected:
             camera.apply(4.0, 30.0, channel='BF')
 
         assert (rejected.value.setting, rejected.value.reason, rejected.value.title) == (
@@ -366,7 +366,7 @@ def test_every_setter_raises_a_refusal_as_rejected(sim_scope):
         sim_scope.simulation.refuse_camera_write(node, 'raise')
         try:
             setter()
-        except CameraSettingRejected as rejected:
+        except CameraSettingFailedError as rejected:
             if rejected.reason != 'camera_rejected':
                 answered[node] = rejected.reason
         else:

@@ -83,7 +83,7 @@ class TestRecoveringAStuckWriter:
             (images,) = session.live_work.work
             assert images.kind == live_work.WorkKind.RUN_FILES and images.stuck_write is not None
 
-            answer = session.apply_remedy(FileWriterStalledError.recovery(1).member)
+            answer = session.apply_remedy(FileWriterStalledError.recovery(1).name)
 
             assert answer.images_given_up == 1
             assert not session.live_work.has(live_work.WorkKind.RUN_FILES)
@@ -111,7 +111,7 @@ class TestRecoveringAStuckWriter:
             assert started.acquire(timeout=WAIT_S)
 
             with pytest.raises(FileWriterNotStuckError) as refused:
-                session.apply_remedy(FileWriterStalledError.recovery(1).member)
+                session.apply_remedy(FileWriterStalledError.recovery(1).name)
 
             assert refused.value.reason == 'file_writer_not_stuck'
             assert refused.value.pending == 1

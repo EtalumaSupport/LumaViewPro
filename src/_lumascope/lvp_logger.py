@@ -154,10 +154,10 @@ class ThreadPauseFilter(logging.Filter):
 
 
 # Log traceback if we have a crash to tell us more info on what happened.
-# The tuple form `exc_info=(type, value, tb)` did not render through the
-# log formatter, which silently dropped tracebacks in the field. Embed
-# the formatted traceback directly in the message string so it renders
-# regardless of stdlib exc_info handling.
+# The traceback is formatted into the message itself, so every handler the
+# record reaches writes it, whatever that handler's formatter does with
+# `exc_info`. LVP's own formatter renders `exc_info` too (a plain
+# `logging.Formatter`).
 import traceback as _traceback
 
 

@@ -18,7 +18,7 @@ import cv2
 import numpy as np
 import tifffile as tf
 
-from _lumascope.modules.api_surface import api_fields, fields_of
+from _lumascope.modules.api_surface import FilePath, api, api_fields, fields_of
 from _lumascope.modules.exceptions import (
     ArgumentRefusedError,
     FrameDepthError,
@@ -1442,21 +1442,27 @@ def _structured_metadata(tif: 'tf.TiffFile') -> dict | None:
     return None
 
 
-def read_file_record(path: pathlib.Path) -> dict | None:
+@api(in_process=True)
+def read_file_record(path: FilePath) -> dict | None:
     """A saved frame's record, read from its file whatever container holds it.
 
     The one reader of a saved file's record, for every consumer: a shaped
     (8-bit, color) or ImageJ (16-bit mono) TIFF's structured block, an OME
     TIFF's schema attributes with its LVP MapAnnotation, and every recorded
     frame LVP has shipped (v2.3 to v4.0.0-beta30 wrote a flat dict), each
-    read into the record's keys (``FILE_FACTS``), so a fact a file states is
-    found whichever container it landed in. A PNG or JPEG carries no record.
+    read into the record's keys, so a fact a file states is found whichever
+    container it landed in. A PNG or JPEG carries no record.
+
+    Args:
+        path: The saved file: a TIFF any build of LumaViewPro wrote, or any
+            other image, which carries no record.
 
     Returns:
-        The record, as ``write_tiff``'s ``metadata`` names its facts, or
-        None when the file opens and carries no LVP record (a bare
-        ``tifffile.imwrite``, another producer's file, a PNG). A scale the
-        file does not state reads back as ``pixel_size_um`` None.
+        The record, a dict keyed by the facts the reference's Saved-file
+        facts table names, each with its value typed, or None when the file
+        opens and carries no LVP record (a bare ``tifffile.imwrite``,
+        another producer's file, a PNG). A scale the file does not state
+        reads back as ``pixel_size_um`` None.
 
     Raises:
         InputFramesUnusableError: ``'image_unreadable'``, the path does not exist,
@@ -1483,6 +1489,18 @@ def is_ome_tiff(path: pathlib.Path | str) -> bool:
         ['.ome', '.tif'],
         ['.ome', '.tiff'],
     )
+
+
+def name_without_format(path: pathlib.Path | str) -> str:
+    """*path*'s name without its format's suffix: ``.ome.tiff`` taken off whole, else the last suffix.
+
+    Never every suffix: a dot inside the name (an objective's ``2.5x``) is
+    the name's, so ``B2_2.5x_BF_000001.tiff`` is ``B2_2.5x_BF_000001``.
+    """
+    path = pathlib.Path(path)
+    if is_ome_tiff(path):
+        return path.name[: -len(''.join(path.suffixes[-2:]))]
+    return path.stem
 
 
 def derived_file_suffix(output_format: image_mode.OutputFormat) -> str:
@@ -3288,19 +3306,6 @@ def _depth_extratags(significant_bits: int, white_bits: int | None) -> list[tupl
     if white_bits is not None:
         tags.append((_TIFF_TAG_WHITE_BITS, 3, 1, int(white_bits), True))
     return tags
-
-
-def ms_exposure_to_rational(ms_exposure):
-    exposure_seconds = ms_exposure / 1000
-    fraction = Fraction(exposure_seconds).limit_denominator(1_000_000)
-    # Metadata uses rational number of seconds
-    return fraction.numerator, fraction.denominator
-
-
-def subject_dist_to_rational(distance):
-    distance_meters = distance / 1_000_000  # Convert um to m
-    fraction = Fraction(distance_meters).limit_denominator(1_000_000)
-    return fraction.numerator, fraction.denominator
 
 
 # A TIFF resolution tag is an unsigned RATIONAL (two uint32), but Bioformats

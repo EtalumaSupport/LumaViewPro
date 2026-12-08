@@ -1966,7 +1966,7 @@ class PostProcessingAPI:
         above (``common_utils.room_to_start``).
 
         Raises:
-            PostProcessingRefusedError: ``'exclusive_activity_running'``,
+            PostProcessingRefusedError: ``'scope_held'``,
                 naming what holds the scope; ``'files_writing'``, a finished
                 run's files are still being written, or
                 ``'files_writing_stalled'``, its writer has stopped, with the
@@ -1981,7 +1981,7 @@ class PostProcessingAPI:
         if holder is not None:
             raise PostProcessingRefusedError(
                 operation=operation,
-                reason='exclusive_activity_running',
+                reason='scope_held',
                 message=(
                     f'{the_holder_named(holder)} is using the microscope, and a build now '
                     'would slow it down. Try again when it ends.'

@@ -172,7 +172,7 @@ def test_a_quiet_outcome_is_logged_at_info_and_never_shown(centre, caplog, quiet
 
 
 def test_the_same_object_reported_again_adds_nothing(centre, caplog):
-    refusal = HardwareCommandRefusedError('exclusive_activity_running', 'move', 'protocol')
+    refusal = HardwareCommandRefusedError('scope_held', 'move', 'protocol')
     with caplog.at_level(logging.DEBUG):
         centre.report_outcome(refusal, solicited=True, category='Task:move')
         centre.report_outcome(refusal, solicited=True, category='UI:JOG')
@@ -182,7 +182,7 @@ def test_the_same_object_reported_again_adds_nothing(centre, caplog):
 
 
 def test_a_later_report_may_show_what_an_earlier_one_only_logged(centre):
-    refusal = HardwareCommandRefusedError('exclusive_activity_running', 'move', 'protocol')
+    refusal = HardwareCommandRefusedError('scope_held', 'move', 'protocol')
     centre.report_outcome(refusal, solicited=False, category='Task:move', log_only=True)
     centre.report_outcome(refusal, solicited=True, category='UI:JOG')
 

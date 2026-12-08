@@ -17,7 +17,7 @@ import pytest
 
 from _lumascope.drivers.exceptions import BoardPortFailedError
 from _lumascope.modules.exceptions import (
-    CameraSettingRejected,
+    CameraSettingFailedError,
     HardwareCommandRefusedError,
     MotorStopFailedError,
     MoveFaultError,
@@ -96,7 +96,7 @@ def test_a_camera_refusal_after_the_moves_stops_them(open_session, member):
     session.scope.simulation.start_hold_axis('X', 0.5)
     session.scope.simulation.refuse_camera_write('gain', 'raise', count=5)
 
-    with pytest.raises(CameraSettingRejected):
+    with pytest.raises(CameraSettingFailedError):
         getattr(session, member)(protocol, 0)
 
     assert not motion.is_any_axis_moving()
@@ -145,7 +145,7 @@ def test_a_failure_while_another_activity_holds_the_scope_sends_no_stop(open_ses
     with pytest.raises(HardwareCommandRefusedError) as raised:
         session.start_go_to_step(protocol, 0)
 
-    assert raised.value.reason == 'exclusive_activity_running'
+    assert raised.value.reason == 'scope_held'
     homing[0].result(timeout=_WAIT_S)
 
 

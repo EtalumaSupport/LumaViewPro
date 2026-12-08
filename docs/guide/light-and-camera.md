@@ -53,7 +53,7 @@ and `POST /api/v1/scope/illumination/leds_off` with `{}` turns every LED off.
 
 **Who holds the LEDs.** The illumination API keeps which LED is lit, at
 what current, and who holds it. A run, an autofocus, a diagnostic or a home holds the LEDs for its length, and a write
-from anyone else is refused `'exclusive_activity_running'`. While a recording
+from anyone else is refused `'scope_held'`. While a recording
 runs, lighting an LED that is dark or at 0 mA is refused the same way.
 Changing the current of an LED lit above 0 mA, and turning one off, are open. Work that borrows the
 light and gives it back reads it first and restores it after
@@ -99,7 +99,7 @@ of 0 or below, a gain or black level below 0 -- is refused
 (`ArgumentRefusedError`).
 
 A value the camera refused or did not answer, or a write whose read failed, is
-the fault [`CameraSettingRejected`](../api-reference.md#CameraSettingRejected),
+the fault [`CameraSettingFailedError`](../api-reference.md#CameraSettingFailedError),
 and its `reason` says which. One setting can take several node writes, and the
 camera may take some of them before it refuses one. So a refusal's `in_effect`
 is the value in effect on the camera for the setting, read after the refusal
@@ -172,7 +172,7 @@ shortest time, exposure growing past the channel's 1 ms floor only once gain
 is at `max_gain_db`. Settings built by hand keep `MINIMIZE_GAIN` unless they
 name a profile. While the shown channel is on
 auto-gain, the camera takes a write to them at once when no activity holds the
-scope; during a home the write is refused (`'exclusive_activity_running'`).
+scope; during a home the write is refused (`'scope_held'`).
 
 ```python
 from lumascope import AutoGainSettings, CameraAutoMode
@@ -212,7 +212,7 @@ scope.camera.set_image_mode(ImageMode.EIGHT_BIT)
 ```
 
 A camera setting changed while a run, a diagnostic or a home holds the scope is
-refused (`'exclusive_activity_running'`). During a recording only what would
+refused (`'scope_held'`). During a recording only what would
 falsify its frames -- binning, frame size, image mode -- is refused
 ([The holders](concepts.md#the-holders) has the whole list).
 

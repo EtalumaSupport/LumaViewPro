@@ -4135,7 +4135,7 @@ class MotionAPI:
                 ``'Z'``, ``'T'`` or ``'ALL'``; nothing was asked of the scope.
             HardwareCommandRefusedError: ``'not_connected'`` or
                 ``'axis_absent'``, no motor controller, or no Z or turret to
-                home; ``'exclusive_activity_running'``,
+                home; ``'scope_held'``,
                 a run, a diagnostic or a recording holds the scope;
                 ``'home_in_flight'``, a home asked earlier, by any caller,
                 has not ended; ``'lid_open_before_motion'``, the stage's
@@ -4297,7 +4297,7 @@ class MotionAPI:
 
         Raises:
             HardwareCommandRefusedError: ``'home_in_flight'`` while another
-                home holds the scope; ``'exclusive_activity_running'``,
+                home holds the scope; ``'scope_held'``,
                 naming the holder, while anything else does.
             ControlSessionRefusedError: ``'control_session_held'``, naming
                 the session, while one is held by someone else.
@@ -4313,7 +4313,7 @@ class MotionAPI:
                 if holder is not None and holder.kind == WorkKind.HOME:
                     raise HardwareCommandRefusedError('home_in_flight', 'home')
                 raise HardwareCommandRefusedError(
-                    'exclusive_activity_running', 'home', holder.kind if holder else None
+                    'scope_held', 'home', holder.kind if holder else None
                 )
         started = threading.Event()
         ended = threading.Event()
@@ -4363,7 +4363,7 @@ class MotionAPI:
             HardwareCommandRefusedError: ``'not_connected'`` or
                 ``'axis_absent'``, no motor controller or no turret, refused
                 before Z is parked, with nothing driven or recorded; or
-                ``'exclusive_activity_running'``, a run, a diagnostic, a home
+                ``'scope_held'``, a run, a diagnostic, a home
                 or a recording holds the scope (a recording's frames carry the
                 pixel size of the objective it started with).
             AxisStateUnknownError: The turret position is unknown.
@@ -4412,7 +4412,7 @@ class MotionAPI:
         Raises:
             HardwareCommandRefusedError: ``'not_connected'`` or
                 ``'axis_absent'``, no motor controller or no turret; or
-                ``'exclusive_activity_running'``, a run, a diagnostic, a home
+                ``'scope_held'``, a run, a diagnostic, a home
                 or a recording holds the scope. Nothing was driven.
             PositionOutOfRangeError: The slot is not a whole number 1 to 4.
                 Nothing was driven.

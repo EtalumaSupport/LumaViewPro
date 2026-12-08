@@ -22,7 +22,7 @@ import pytest
 
 from _lumascope.modules.lumascope_api.camera import AutoGainSettings
 from _lumascope.drivers.exceptions import CameraWriteFailedError
-from _lumascope.modules.exceptions import CameraSettingRejected
+from _lumascope.modules.exceptions import CameraSettingFailedError
 from _lumascope.modules.lumascope_api.imaging import ImagingAPI
 from _lumascope.modules.notification_center import Severity
 from tests.scope_fakes import bind_settings_like_a_session, build_scope
@@ -320,7 +320,7 @@ class TestRejectedSettingRaisesAndKeepsCache:
         # The public setter raises the rejection to its caller; what this test
         # pins is what happens on the way out -- the API posts nothing, and the
         # cache keeps the value the camera actually holds.
-        with pytest.raises(CameraSettingRejected):
+        with pytest.raises(CameraSettingFailedError):
             camera.set_gain_db(7.0)
 
         captured = [n for n in centre_posts if n.severity == Severity.ERROR]
@@ -334,7 +334,7 @@ class TestRejectedSettingRaisesAndKeepsCache:
 
         # See the gain case above: the raise is the public setter's contract,
         # the silent API and the held cache are what this test pins.
-        with pytest.raises(CameraSettingRejected):
+        with pytest.raises(CameraSettingFailedError):
             camera.set_exposure_ms(50.0)
 
         captured = [n for n in centre_posts if n.severity == Severity.ERROR]

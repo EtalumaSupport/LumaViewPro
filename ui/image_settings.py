@@ -301,7 +301,7 @@ class ImageSettings(BoxLayout):
         ChannelControl takes the same flag for the same reason.
 
         reconcile_channels_to_camera_caps runs after the setters, once every
-        slider carries its maximum: it renders each capped channel, and its
+        slider carries its maximum: it renders each clamped channel, and its
         render keeps the flag as it found it.
         """
         channel_controls = [
@@ -336,16 +336,16 @@ class ImageSettings(BoxLayout):
 
         A camera swap can leave a channel's persisted gain_db/exposure_ms above
         the new body's maximum. The stored value is the user's committed
-        intent, so it is NOT rewritten: the API caps what it writes to
+        intent, so it is NOT rewritten: the API clamps what it writes to
         hardware, the channel runs at the most that body can do, and putting a
         capable camera back applies the intent again. Overwriting the store
         instead destroyed the setting silently -- the periodic current.json
         flush persisted the shrunken value and nothing recorded the original.
 
         The divergence itself is the trigger. Nothing is applied here: the
-        Session caps each value as it puts a channel on the camera, and bring-up
+        Session clamps each value as it puts a channel on the camera, and bring-up
         has already put the shown channel there; another channel reaches the
-        camera, capped, when it is next shown.
+        camera, clamped, when it is next shown.
 
         Runs BEFORE anything renders the store, on every path that reaches it,
         so the slider's pinned position and the box's stored value are in
@@ -355,9 +355,9 @@ class ImageSettings(BoxLayout):
         writing the slider -- the channel's handler re-committed the value
         (crediting the user with a drag it never made).
         """
-        capped = _app_ctx.ctx.session.capped_channels
+        clamped = _app_ctx.ctx.session.clamped_channels
         for channel in common_utils.get_channels():
-            if channel in capped:
+            if channel in clamped:
                 self.channel_control_lookup(channel=channel).render_channel_values_from_settings()
 
     # Hide (and unhide) main settings

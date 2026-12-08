@@ -29,7 +29,7 @@ from _lumascope.drivers.simulated_camera import SimulatedCamera
 from _lumascope.drivers.exceptions import CameraReadFailedError, CameraWriteFailedError
 from _lumascope.modules.exceptions import (
     ArgumentRefusedError,
-    CameraSettingRejected,
+    CameraSettingFailedError,
     CameraSettingUnsupportedError,
     HardwareCommandRefusedError,
 )
@@ -209,7 +209,7 @@ class TestGeometrySetterSequences:
         fv = camera._frame_validity
         before = fv.invalidation_counts
         plain_scope.simulation.refuse_camera_write('frame_size', 'raise')
-        with pytest.raises(CameraSettingRejected) as caught:
+        with pytest.raises(CameraSettingFailedError) as caught:
             camera.set_frame_size(1200, 800)
         assert caught.value.setting == 'frame_size'
         assert fv.invalidation_counts == _grown_by_one(before, 'frame_size')
@@ -258,7 +258,7 @@ class TestGeometrySetterSequences:
         cam.set_binning_size = refused
         try:
             # Rejection surfaces as the typed raise (the apply contract).
-            with pytest.raises(CameraSettingRejected):
+            with pytest.raises(CameraSettingFailedError):
                 camera_plain.set_binning(4)
         finally:
             cam.set_binning_size = orig
@@ -343,7 +343,7 @@ class TestSdkPerfSetterSequences:
 
         # a stand-in by design: SimulatedCamera has no conversion-gain or line-noise node, so refuse_camera_write cannot fail one; the gap is the simulator's missing node
         monkeypatch.setattr(camera_capable._driver, driver_member, raising)
-        with pytest.raises(CameraSettingRejected) as caught:
+        with pytest.raises(CameraSettingFailedError) as caught:
             getattr(camera_capable, member)(value)
         assert caught.value.__cause__ is fault
         source = {
@@ -456,7 +456,7 @@ class TestCameraWriteAuthority:
         camera.set_gain_db(3.0)
         before = fv.invalidation_counts
         plain_scope.simulation.refuse_camera_write('gain', 'raise')
-        with pytest.raises(CameraSettingRejected) as caught:
+        with pytest.raises(CameraSettingFailedError) as caught:
             camera.set_gain_db(9.0)
         assert caught.value.setting == 'gain_db'
         assert fv.invalidation_counts == _grown_by_one(before, 'gain')
@@ -478,7 +478,7 @@ class TestCameraWriteAuthority:
         camera.set_exposure_ms(2.5)
         before = fv.invalidation_counts
         plain_scope.simulation.refuse_camera_write('auto_exposure', 'raise')
-        with pytest.raises(CameraSettingRejected) as caught:
+        with pytest.raises(CameraSettingFailedError) as caught:
             camera.set_auto_exposure(CameraAutoMode.CONTINUOUS)
         assert caught.value.setting == 'auto_exposure'
         assert fv.invalidation_counts == _grown_by_one(before, 'exposure')

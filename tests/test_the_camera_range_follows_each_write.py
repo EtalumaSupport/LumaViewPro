@@ -14,7 +14,7 @@ bench bodies read it.
 import pytest
 
 from _lumascope.drivers.exceptions import CameraReadFailedError
-from _lumascope.modules.exceptions import CameraSettingRejected, ProtocolRunRefusedError
+from _lumascope.modules.exceptions import CameraSettingFailedError, ProtocolRunRefusedError
 from _lumascope.modules.image_mode import ImageMode
 from tests.test_a_protocol_needs_its_objectives_on_the_turret import _prepare
 from tests.test_a_run_holds_its_steps_to_the_hardware import _steps
@@ -87,7 +87,7 @@ def test_a_failed_range_read_is_raised_until_a_read_succeeds(sim_camera):
     assert unread.value.reason == 'camera_read_failed'
     assert _RANGE_WORDS in str(unread.value) and _READ_AGAIN in str(unread.value)
     exposure = camera.exposure_ms
-    with pytest.raises(CameraSettingRejected) as refused:
+    with pytest.raises(CameraSettingFailedError) as refused:
         camera.set_exposure_ms(1.0)
     assert refused.value.reason == 'camera_read_failed'
     assert isinstance(refused.value.__cause__, CameraReadFailedError)
@@ -122,7 +122,7 @@ def test_every_write_checked_against_an_unread_range_is_refused_unsent_naming_wh
     sim_session,
 ):
     """R22: a failed read before a write is a write not sent,
-    ``CameraSettingRejected('camera_read_failed')`` chained to the read. A
+    ``CameraSettingFailedError('camera_read_failed')`` chained to the read. A
     write that asks for several settings names every one, the auto-gain arm
     among them, so a run's auto-gain step reads the arm as not taken and
     does not capture."""
@@ -154,7 +154,7 @@ def test_every_write_checked_against_an_unread_range_is_refused_unsent_naming_wh
     for name, (write, named) in writes.items():
         try:
             write()
-        except CameraSettingRejected as refused:
+        except CameraSettingFailedError as refused:
             said = (
                 refused.reason,
                 refused.setting,

@@ -60,11 +60,11 @@ def _submit_from_another_thread(lane, task):
 
 class TestTheRefusal:
     def test_it_is_a_refusal_written_for_the_person_and_names_the_holder(self):
-        refused = HardwareCommandRefusedError('exclusive_activity_running', 'move_z', 'diagnostic')
+        refused = HardwareCommandRefusedError('scope_held', 'move_z', 'diagnostic')
         assert isinstance(refused, Refusal)
         assert refused.title
         assert 'diagnostic' in str(refused)
-        assert 'exclusive_activity_running' not in str(refused), (
+        assert 'scope_held' not in str(refused), (
             'the popup body is the message; a reason code is for REST, not the person'
         )
 
@@ -354,9 +354,9 @@ class TestTheSession:
 
     def test_the_file_writer_is_not_recovered_under_a_hold(self, sim_session):
         with sim_session.diagnostic_claim(), pytest.raises(HardwareCommandRefusedError) as refused:
-            sim_session.apply_remedy(FileWriterStalledError.recovery(1).member)
+            sim_session.apply_remedy(FileWriterStalledError.recovery(1).name)
         assert (refused.value.reason, refused.value.holder) == (
-            'exclusive_activity_running',
+            'scope_held',
             'diagnostic',
         )
 
@@ -385,7 +385,7 @@ class TestTheSession:
         for name in calls:
             refused = box[name]
             assert isinstance(refused, HardwareCommandRefusedError), (name, refused)
-            assert (refused.reason, refused.holder) == ('exclusive_activity_running', 'diagnostic')
+            assert (refused.reason, refused.holder) == ('scope_held', 'diagnostic')
 
     def test_a_wire_clients_move_is_refused_under_a_hold(self, sim_session):
         from fastapi.testclient import TestClient
@@ -395,7 +395,7 @@ class TestTheSession:
         with TestClient(build_app(sim_session)) as client, sim_session.diagnostic_claim():
             answer = client.post('/api/v1/scope/motion/start_move_z', json={'z_um': 2000.0})
         assert answer.status_code == 409, answer.text
-        assert answer.json()['reason'] == 'exclusive_activity_running'
+        assert answer.json()['reason'] == 'scope_held'
 
 
 class TestEveryHolderThreadActsUnderItsTaking:
