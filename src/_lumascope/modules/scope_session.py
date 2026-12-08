@@ -69,7 +69,6 @@ from _lumascope.modules.activity_claim import (
 )
 from _lumascope.modules.caller import Caller
 from _lumascope.modules.exceptions import (
-    AlreadyStartedError,
     ArgumentRefusedError,
     ClaimStillLentError,
     CameraDriverRepairedNotice,
@@ -798,8 +797,7 @@ def _read_only(value):
     'open_remembered_protocol',
     'as_a_guarded_write',
     'status_at_edge',
-    'enable_metrics',
-    'disable_metrics',
+    'attach_metrics_display',
 )
 class ScopeSession:
     """One microscope session: ``create`` brings the scope up, ``shutdown`` ends it.
@@ -858,18 +856,18 @@ class ScopeSession:
         # never a UI clock: a safety bound armed on a UI loop stops
         # when the UI freezes, and one timebase means the GUI, tests,
         # and headless all exercise the same path. Injectable so tests
-        # fire callbacks by hand. Metrics stay opt-in through
-        # enable_metrics; the scheduler existing does not start them.
+        # fire callbacks by hand. Metrics start at the startup motion's
+        # end; the scheduler existing does not start them.
         if scheduler is None:
             scheduler = ThreadingTimerScheduler(
                 name_prefix='LVP-SessionTimer',
                 on_callback_error=_scheduler_callback_error,
             )
         self._scheduler = scheduler
-        # The one store for "metrics are running"; enable_metrics /
-        # disable_metrics are its only writers. Host-serialized (main
-        # thread in the GUI): a threaded host must serialize
-        # enable_metrics / disable_metrics itself.
+        # The one store for "metrics are running"; _start_metrics and
+        # _stop_metrics are its only writers. Ordered without a lock: the
+        # start runs at the startup motion's end, and the close stops them
+        # only once it has waited for that motion.
         self._metrics_started = False
         # The host's read at create's entry, until the startup motion's end
         # takes it for the session's one reading; the reading once taken.
@@ -7458,7 +7456,7 @@ class ScopeSession:
     # session.scope.runtime_state.* -- so every command has exactly one
     # public spelling and the Session owns only what is session-scoped:
     # lifecycle (create / shutdown /
-    # start_startup_motion / startup_motion / enable_metrics / disable_metrics), the
+    # start_startup_motion / startup_motion), the
     # protocol runner, run-state queries, the settings-composition
     # getters above, and the members that apply a setting and store it
     # (a setting has one store, and it is the Session's).
@@ -7467,43 +7465,38 @@ class ScopeSession:
     # Lifecycle
     # ------------------------------------------------------------------
 
-    def enable_metrics(self, display: DisplayRates | None = None) -> None:
-        """Start the session's periodic metrics logging.
+    def attach_metrics_display(self, display: DisplayRates) -> None:
+        """Hand the session's metrics the host's live display, whose rates each system tick logs.
 
-        Logs the host's environment fingerprint (``[ENV METRICS]``) first,
-        then schedules the periodic ticks. Uses the session's scheduler and the
-        ``settings.profiling.metrics_interval_s`` cadence override when
-        present. Metrics stay opt-in by the call itself: a host that runs
-        the scope for others calls it -- the GUI does, and so does a
-        server host -- and a script that only drives the scope need not.
-
-        Args:
-            display: The host's live display (the GUI's), whose drawn
-                rate and frame intervals the system tick logs beside the
-                camera's. A host with no display passes none.
+        The display's drawn rate and frame intervals are logged beside the
+        camera's from the next tick on, whenever the metrics start: they
+        start at the startup motion's end. A host with no display hands
+        none.
 
         Raises:
-            AlreadyStartedError: ``'metrics_running'``, metrics are already
-                running; ``disable_metrics`` lets them start again. A second
-                start would silently overwrite the first's schedule and
-                orphan its events, ticking untracked forever. Still a
-                ``RuntimeError``.
+            Nothing.
         """
-        if self._metrics_started:
-            raise AlreadyStartedError(
-                'metrics_running',
-                'Metrics are already running; stop them before starting them again.',
-            )
+        self.metrics_logger.attach_display(display)
+
+    def _start_metrics(self) -> None:
+        """Start the session's periodic metrics logging, at its startup motion's end, once a session.
+
+        Logs the host's environment fingerprint (``[ENV METRICS]``) first,
+        once a process, then schedules the periodic ticks on the session's
+        scheduler, at the ``settings.profiling.metrics_interval_s`` cadence
+        when it is set.
+        """
         # Cadence resolution, in precedence order: an explicit setting wins
         # everywhere (a bench operator asking for a specific interval must be
         # honoured even on an engineering machine); otherwise engineering mode
-        # takes the sub-minute bench cadence; otherwise nothing is passed and
-        # the logger's own hourly default applies.
+        # takes the sub-minute bench cadence, for the gen2 depth and the
+        # handle and thread counts a short leak hunt reads; otherwise nothing
+        # is passed and the logger's own hourly default applies.
         #
         # The engineering flag is the session's, not settings['mode']: the
         # engineering plugin can turn it on when plugins load, so the settings
         # file and the flag disagree on exactly the machines that care. A host
-        # loads its plugins before it starts metrics.
+        # loads its plugins before it runs the startup motion.
         start_kwargs = {}
         interval_s = self._settings['profiling']['metrics_interval_s']
         if interval_s is not None:
@@ -7514,10 +7507,11 @@ class ScopeSession:
         # head the series they explain, so a post-mortem can read any tick
         # against the exact host state without the ticks repeating them.
         log_environment_once()
-        self.metrics_logger.start(self._scheduler, display=display, **start_kwargs)
+        self.metrics_logger.start(self._scheduler, **start_kwargs)
         self._metrics_started = True
-        # The settled startup footprint, on the session's timer so every host
-        # that starts metrics takes it; a shutdown before it fires cancels it.
+        # The settled startup footprint, on the session's timer so every
+        # session that starts metrics takes it; a shutdown before it fires
+        # cancels it.
         from _lumascope.lib import memory_profile
 
         if memory_profile.is_enabled():
@@ -7525,15 +7519,10 @@ class ScopeSession:
                 lambda: memory_profile.snapshot('cold_start_done'), COLD_START_SNAPSHOT_DELAY_S
             )
 
-    def disable_metrics(self) -> None:
-        """Stop the session's periodic metrics logging. Idempotent.
+    def _stop_metrics(self) -> None:
+        """Stop the session's periodic metrics logging, at the close. Idempotent.
 
-        Never shuts the scheduler itself down -- a shut scheduler
-        refuses all future schedules, and the host may start metrics
-        again with the same instance.
-
-        Raises:
-            Nothing.
+        Never shuts the scheduler itself down; the teardown does.
         """
         if not self._metrics_started:
             return
@@ -7548,8 +7537,8 @@ class ScopeSession:
         run, a recording, a home or a diagnostic asked for meanwhile, or
         still taking the scope once it has finished, raises
         ``SessionClosingError``); plugins unload, so a plugin's own work
-        stops through the ``unregister(ctx)`` its module may define, and
-        metrics stop; the live run is
+        stops through the ``unregister(ctx)`` its module may define; the
+        live run is
         stopped (its ending ``aborted`` / ``shutdown``) and a live recording
         is stopped. Then it waits, without a time limit, until
         ``live_work`` lists nothing: the run's writes and post-run builds,
@@ -7561,7 +7550,7 @@ class ScopeSession:
         images given up on, counted and reported. While it waits the close
         logs what it waits for.
 
-        Then the settings are saved once, the LEDs turned off, motion
+        Then metrics stop, the settings are saved once, the LEDs turned off, motion
         stopped, and the scope disconnected; the outcome listeners are
         removed last.
 
@@ -7602,9 +7591,6 @@ class ScopeSession:
         # Plugins first, while everything they hold still runs: an
         # unregister stops its own work and may wait for it.
         self.unload_plugins()
-        # Before the teardown, or the metrics' ticks would outlive the
-        # executors they snapshot.
-        self.disable_metrics()
         runner = self._sequenced_capture_runner
         if runner is not None:
             runner.force_reset(reason='session close')
@@ -7646,6 +7632,11 @@ class ScopeSession:
                 f'[Session  ] shutdown: the session finished its work after '
                 f'{time.monotonic() - started:.1f} s'
             )
+        # After the wait, which waits for the startup motion that starts the
+        # metrics, so a close begun as they start still stops them; before
+        # the teardown, or their ticks would outlive the executors they
+        # snapshot.
+        self._stop_metrics()
 
     def _save_at_close(self) -> None:
         """Stop the saver, then save the settings the session ended with, once.
@@ -7794,9 +7785,13 @@ class ScopeSession:
         bring-up's own report has already named. A skip takes nothing; it
         is live work (``'startup'``) until it ends, so the close waits for it.
 
-        The operation, a skip's as well, is done only once the session's
+        Every session that runs its startup motion starts its metrics at the
+        motion's end, once: the host's ``[ENV METRICS]`` line and the
+        periodic ticks in the metrics log, at the cadence read then, so a
+        host loads its plugins before it starts the motion. The operation, a
+        skip's as well, is done only once the metrics run and the session's
         host reading (``host_reading``) is kept, so a caller told the motion
-        has ended reads it.
+        has ended finds both.
 
         Args:
             skip_motion: If True, issue no startup motion at all.
@@ -7872,13 +7867,14 @@ class ScopeSession:
         return Operation.following(waiter, stop=stop, first=release_if_unrun)
 
     def _take_the_host_reading(self) -> None:
-        """At the startup motion's end, read the host once, keep it, log it and tell what is past its line.
+        """At the startup motion's end, start the metrics, read the host once, keep it, log it and tell what is past its line.
 
         The motion's last step on its lane, so its operation is done only once
-        the reading is kept. Taken only at a motion that ended as the motion's
-        (homed, a reported failed home, a skip, STOP), never a defect's, which
-        raises before it, and only once a session: a later startup motion's
-        end reads nothing.
+        the metrics run and the reading is kept. Taken only at a motion that
+        ended as the motion's (homed, a reported failed home, a skip, STOP),
+        never a defect's, which raises before it, and only once a session, for
+        a session ``create`` brought up: a later startup motion's end starts
+        and reads nothing.
 
         A read Windows refuses (``OSError``, its GPUs not listed) is reported
         and leaves no reading: the reading observes the PC, so the motion's
@@ -7895,6 +7891,8 @@ class ScopeSession:
         opened, self._host_opened = self._host_opened, None
         if opened is None:
             return
+        # Before the read, so a host whose read Windows refuses runs them too.
+        self._start_metrics()
         self._read_windows_update_later(solicited=False, category='Host')
         live_folder = self.setting('live_folder')
         try:

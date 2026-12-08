@@ -117,11 +117,13 @@ def main(argv: list[str] | None = None) -> int:
             print(e, file=sys.stderr)
             session.shutdown()
             return 1
+        # Before the motion, whose end starts the metrics at the cadence the
+        # session reads then: a plugin that turns engineering mode on has
+        # done it first.
+        session.load_plugins()
         # A failed home is reported and the motion ends; the server still
         # serves, so a client can home again.
         session.startup_motion()
-        session.load_plugins()
-        session.enable_metrics()
         reach = server.reach
         logger.info(f'[REST     ] Serving {reach}')
         print(f'LumaViewPro REST server: {reach.url} ({reach}; reference: /docs)', flush=True)

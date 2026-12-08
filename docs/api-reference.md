@@ -3457,8 +3457,8 @@ First the close: from its first step nothing new takes the scope (a
 run, a recording, a home or a diagnostic asked for meanwhile, or
 still taking the scope once it has finished, raises
 `SessionClosingError`); plugins unload, so a plugin's own work
-stops through the `unregister(ctx)` its module may define, and
-metrics stop; the live run is
+stops through the `unregister(ctx)` its module may define; the
+live run is
 stopped (its ending `aborted` / `shutdown`) and a live recording
 is stopped. Then it waits, without a time limit, until
 `live_work` lists nothing: the run's writes and post-run builds,
@@ -3470,7 +3470,7 @@ finished run's file writer judged stuck (its `live_work` item's
 images given up on, counted and reported. While it waits the close
 logs what it waits for.
 
-Then the settings are saved once, the LEDs turned off, motion
+Then metrics stop, the settings are saved once, the LEDs turned off, motion
 stopped, and the scope disconnected; the outcome listeners are
 removed last.
 
@@ -3687,9 +3687,13 @@ nor does one whose motor board bring-up recorded as missing, which
 bring-up's own report has already named. A skip takes nothing; it
 is live work (`'startup'`) until it ends, so the close waits for it.
 
-The operation, a skip's as well, is done only once the session's
+Every session that runs its startup motion starts its metrics at the
+motion's end, once: the host's `[ENV METRICS]` line and the
+periodic ticks in the metrics log, at the cadence read then, so a
+host loads its plugins before it starts the motion. The operation, a
+skip's as well, is done only once the metrics run and the session's
 host reading (`host_reading`) is kept, so a caller told the motion
-has ended reads it.
+has ended finds both.
 
 **Args**
 
@@ -14954,22 +14958,16 @@ A refusal; bases `Refusal`, `RuntimeError`.
 A start a session makes once was asked of a session that has made it.
 
 A host's lifecycle call, refused before anything is started twice: a
-second plugin load would register every plugin again, a second
-metrics start would orphan the first schedule as untracked,
-forever-ticking events, and a scope's composition wiring, given again,
+second plugin load would register every plugin again, and a scope's
+composition wiring, given again,
 would point it at a claim or settings its session does not hold. Still
 a `RuntimeError`, as it was documented.
 
 **Attributes**
 
-- `reason`: `'plugins_loaded'` -- this session already loaded its plugins; it never loads them again. `'metrics_running'` -- metrics are already running; the host that started them stops them before they start again. `'scope_composed'` -- this scope already belongs to a session, with its settings; it is given them once. `'bring_up_ended'` -- this scope's session has ended its bring-up; it is not configured again, and no write is made as bring-up's.
+- `reason`: `'plugins_loaded'` -- this session already loaded its plugins; it never loads them again. `'scope_composed'` -- this scope already belongs to a session, with its settings; it is given them once. `'bring_up_ended'` -- this scope's session has ended its bring-up; it is not configured again, and no write is made as bring-up's.
 
-| Reason | Cause | REST status |
-|---|---|---|
-| `bring_up_ended` | request | 422 |
-| `metrics_running` | state | 409 |
-| `plugins_loaded` | request | 422 |
-| `scope_composed` | request | 422 |
+Reasons `bring_up_ended`, `plugins_loaded`, `scope_composed`: cause request, REST 422.
 
 <a id="ArgumentRefusedError"></a>
 ### `lumascope.ArgumentRefusedError`
@@ -17045,7 +17043,6 @@ Every reason an outcome carries, whether a caller can catch its class or not: a 
 | <a id="reason-method_invalid"></a>`method_invalid` | refusal | request | REST 422 | Method Not Usable | [`PostProcessingRefusedError`](#PostProcessingRefusedError) |
 | <a id="reason-method_not_allowed"></a>`method_not_allowed` | refusal | request | REST 405, the server | Method Not Allowed | -- |
 | <a id="reason-method_unreadable"></a>`method_unreadable` | refusal | request | REST 422 | Method File Unreadable | [`PostProcessingRefusedError`](#PostProcessingRefusedError) |
-| <a id="reason-metrics_running"></a>`metrics_running` | refusal | state | REST 409 | Already Started | [`AlreadyStartedError`](#AlreadyStartedError) |
 | <a id="reason-missing_key"></a>`missing_key` | refusal | request | REST 422 | Value Missing | [`ArgumentRefusedError`](#ArgumentRefusedError) |
 | <a id="reason-mixed_input_pixel_types"></a>`mixed_input_pixel_types` | fault | -- | reported, never an answer | Hyperstack Not Built | -- |
 | <a id="reason-mixed_pixel_types"></a>`mixed_pixel_types` | refusal | request | REST 422 | Images Not One Pixel Type | [`InputFramesUnusableError`](#InputFramesUnusableError) |

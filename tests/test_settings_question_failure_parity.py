@@ -570,8 +570,7 @@ class TestTheProvisionalStateIsTheSessions:
             stray = [
                 (node.lineno, ast.unparse(node.func))
                 for node in _calls(methods[name])
-                if node.func.attr
-                in ('disconnect', 'shutdown_threads', 'stop_motion', 'disable_metrics')
+                if node.func.attr in ('disconnect', 'shutdown_threads', 'stop_motion')
                 or (node.func.attr == 'shutdown' and _chain(node.func.value) != ['session'])
                 or node.func.attr == 'stop'
             ]

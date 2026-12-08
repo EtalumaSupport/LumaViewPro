@@ -6422,17 +6422,14 @@ class AlreadyStartedError(Refusal, RuntimeError):
     """A start a session makes once was asked of a session that has made it.
 
     A host's lifecycle call, refused before anything is started twice: a
-    second plugin load would register every plugin again, a second
-    metrics start would orphan the first schedule as untracked,
-    forever-ticking events, and a scope's composition wiring, given again,
+    second plugin load would register every plugin again, and a scope's
+    composition wiring, given again,
     would point it at a claim or settings its session does not hold. Still
     a ``RuntimeError``, as it was documented.
 
     Attributes:
         reason: ``'plugins_loaded'`` -- this session already loaded its
-            plugins; it never loads them again. ``'metrics_running'`` --
-            metrics are already running; the host that started them stops
-            them before they start again. ``'scope_composed'`` -- this scope already belongs to a
+            plugins; it never loads them again. ``'scope_composed'`` -- this scope already belongs to a
             session, with its settings; it is given them once.
             ``'bring_up_ended'`` -- this scope's session has ended its
             bring-up; it is not configured again, and no write is made as
@@ -6442,7 +6439,6 @@ class AlreadyStartedError(Refusal, RuntimeError):
     title = 'Already Started'
     causes: ClassVar[dict[str, RefusalCause]] = {
         'plugins_loaded': RefusalCause.REQUEST,
-        'metrics_running': RefusalCause.STATE,
         'scope_composed': RefusalCause.REQUEST,
         'bring_up_ended': RefusalCause.REQUEST,
     }

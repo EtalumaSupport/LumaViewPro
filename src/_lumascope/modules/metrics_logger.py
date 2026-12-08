@@ -102,8 +102,8 @@ class MetricsLogger:
         self._scope = scope
         self._bundle = executor_bundle
         self._settings_snapshot = settings_snapshot
-        # The host's live display, handed in at start(); None on a host
-        # with none.
+        # The host's live display, handed in by attach_display, its one
+        # writer, and read at each system tick; None on a host with none.
         self._display: config_helpers.DisplayRates | None = None
 
         # Scheduler bound at start() -- None means not started.
@@ -306,6 +306,10 @@ class MetricsLogger:
 
     # ---- Lifecycle ----
 
+    def attach_display(self, display: config_helpers.DisplayRates) -> None:
+        """Log the host's live display's rates beside the camera's, from the next system tick on."""
+        self._display = display
+
     def start(
         self,
         scheduler: Scheduler,
@@ -314,7 +318,6 @@ class MetricsLogger:
         executor_watchdog_interval_s: float = DEFAULT_EXECUTOR_WATCHDOG_INTERVAL_S,
         camera_temp_interval_s: float = DEFAULT_CAMERA_TEMP_INTERVAL_S,
         start_camera_temp: bool | None = None,
-        display: config_helpers.DisplayRates | None = None,
     ) -> None:
         """Schedule all periodic ticks.
 
@@ -330,10 +333,7 @@ class MetricsLogger:
             start_camera_temp: If None (default), starts the camera-temp
                 logger only when ``scope.camera_connected``. Pass False to
                 skip even when connected (rare; mostly tests).
-            display: The host's live display, whose rates the system tick
-                logs beside the camera's; None on a host with none.
         """
-        self._display = display
         self._scheduler = scheduler
 
         # First, so every report of a held UI thread has it to ask.

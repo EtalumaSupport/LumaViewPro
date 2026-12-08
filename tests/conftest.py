@@ -601,6 +601,20 @@ def _fresh_notification_dedup():
     yield
 
 
+@pytest.fixture(autouse=True)
+def _environment_not_yet_logged():
+    """Each test starts in a process that has not logged its environment line.
+
+    ``log_environment_once`` logs once a process, so the first test to run a
+    startup motion would take the one line and a later test that asks for
+    it would see none, passing alone and failing in the suite.
+    """
+    helpers = sys.modules.get('_lumascope.modules.config_helpers')
+    if helpers is not None:
+        helpers._environment_logged = False
+    yield
+
+
 class CentrePosts(list):
     """The notifications the centre posted during one test, in order.
 
