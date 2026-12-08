@@ -1397,15 +1397,19 @@ def _add(
     path, name, tag = served(route)
     if member.returns_job:
         # A member that hands back an operation is answered its job, as its
-        # answer describes it: 202 while it runs, 200 once it has ended.
+        # answer describes it: 202 while it runs, 200 once it has ended; a
+        # member that may hand back None instead answers 200 null.
+        job = job_answer(member.returns)
+        or_none = any(a.form == wire_encoding.SCALAR and a.name == 'None' for a in member.returns)
         answered = {
             200: {
-                'model': job_answer(member.returns),
-                'description': 'The job of the operation the call started, which has ended.',
+                'model': job | None if or_none else job,
+                'description': 'The job of the operation the call handed back, which has ended'
+                + ('; null when it handed back none.' if or_none else '.'),
             },
             202: {
-                'model': job_answer(member.returns),
-                'description': 'The job of the operation the call started, running.',
+                'model': job,
+                'description': 'The job of the operation the call handed back, running.',
                 'headers': _JOB_HEADERS,
             },
         }
@@ -1573,19 +1577,30 @@ def _add(
         app.add_api_route(endpoint=read, methods=['GET'], **common)
         return
 
+    # Where a route's arguments are sent: a read method's in its query, any
+    # other member's in its body.
+    sent_in = 'query' if member.reads else 'body'
+
     def decoded(sent: dict[str, object]) -> dict[str, object]:
-        """The arguments *sent*, checked against the body model, as the member takes them."""
-        return {
-            p.name: wire_encoding.decode(
+        """The arguments *sent*, checked against the body model, as the member takes them.
+
+        A handle or a job an argument names that is not held refuses the
+        request (``invalid_request``, 422) naming the argument: the route is
+        there, unlike a handle its URL names that is not held (404).
+        """
+        arguments = {}
+        for p in member.parameters:
+            if p.name not in sent:
+                continue
+            loc = (sent_in, p.name)
+            arguments[p.name] = wire_encoding.decode(
                 sent[p.name],
                 p.alternatives,
                 resolve_path=session.live_folder_path,
-                handle=registry.get,
-                job=jobs.operation,
+                handle=lambda handle_id, cls, loc=loc: registry.passed(handle_id, cls, loc),
+                job=lambda job_id, loc=loc: jobs.operation(job_id, loc),
             )
-            for p in member.parameters
-            if p.name in sent
-        }
+        return arguments
 
     def invoker(
         sent: dict[str, object],

@@ -496,19 +496,24 @@ class JobRegistry:
             raise problems.not_found(f'No job {job_id} is held.')
         return job
 
-    def operation(self, job_id: str) -> Operation:
-        """The operation the job with id *job_id* is, for a client that passes it by its id.
+    def operation(self, job_id: str, loc: tuple[str, ...]) -> Operation:
+        """The operation the job with id *job_id* is, sent by a client as the argument at *loc*.
 
         Raises:
-            ServerRefusedError: ``not_found``; ``invalid_request``, the job
-                is a call held as a job when it outlived its wait, which is
-                no operation.
+            ServerRefusedError: ``invalid_request``, its ``errors`` naming
+                the argument: no job *job_id* is held, or the job is a call
+                held as a job when it outlived its wait, which is no
+                operation.
         """
-        job = self.get(job_id)
+        with self._lock:
+            job = self._jobs.get(job_id)
+        if job is None:
+            raise problems.not_held(loc, f'No job {job_id} is held.')
         if job.operation is None:
-            raise problems.invalid_request(
+            raise problems.not_held(
+                loc,
                 f'Job {job_id} is a call held as a job when it outlived its wait: it is no '
-                'operation.'
+                'operation.',
             )
         return job.operation
 

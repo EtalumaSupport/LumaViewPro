@@ -333,7 +333,11 @@ the control session. Its routes are [The control session](rest.md#the-control-se
   (the GUI's own: `show_tooltips`, `show_step_locations`, `live_view_fps`,
   `capture_shown_s`, `stimulation_enabled`, `focus_score_enabled`,
   `preview_host_downscale`; written by path, they change nothing but
-  LumaViewPro's window).
+  LumaViewPro's window). Making a protocol (`create_empty_protocol`,
+  `new_protocol`) writes nothing to the scope, so it passes; editing one,
+  running one and, over REST, forgetting its handle are writes, refused. A
+  client outside the session holds the handles it made until the session
+  ends.
 - **Renewal.** Any call in it renews it. A holder that waits longer between
   calls renews it with no other call, `session.renew_control(control_session_id)`,
   refused `control_session_ended` once the session has ended.

@@ -644,16 +644,19 @@ def test_a_job_is_passed_as_an_argument_by_its_id(client, session, monkeypatch):
         # The scope is held by the run itself, and by something else for anything else.
         assert client.get('/api/v1/held_by_other', params={'run': run['id']}).json() is False
         assert client.get('/api/v1/held_by_other').json() is True
+        # A job the argument names that is not held, or that is no
+        # operation, refuses the request naming the argument: the route is there.
         unknown = client.get('/api/v1/held_by_other', params={'run': '999'})
-        assert (unknown.status_code, unknown.json()['reason']) == (404, 'not_found')
         adopted = client.post(
             '/api/v1/scope/illumination/leds_off', headers={'Prefer': 'wait=0'}
         ).json()
         no_operation = client.get('/api/v1/held_by_other', params={'run': adopted['id']})
-        assert (no_operation.status_code, no_operation.json()['reason']) == (
-            422,
-            'invalid_request',
-        )
+        for refused in (unknown, no_operation):
+            assert (
+                refused.status_code,
+                refused.json()['reason'],
+                [(tuple(e['loc']), e['type']) for e in refused.json()['errors'] or ()],
+            ) == (422, 'invalid_request', [(('query', 'run'), 'not_held')])
     finally:
         release.set()
         held.set()

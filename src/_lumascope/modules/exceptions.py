@@ -1711,10 +1711,11 @@ class ServerRefusedError(Refusal, Exception):
     read from this record.
 
     Attributes:
-        reason: The machine-readable code. ``'not_found'`` -- the route, the
-            handle or the job asked for is not there.
+        reason: The machine-readable code. ``'not_found'`` -- the route, or
+            the handle or the job its URL names, is not there.
             ``'invalid_request'`` -- the request's arguments do not fit its
-            member. ``'method_not_allowed'`` -- the route does not answer the
+            member, a handle or a job an argument names that is not held
+            among them. ``'method_not_allowed'`` -- the route does not answer the
             method it was asked with. ``'unsupported_media_type'`` -- the
             request's body is not JSON. ``'body_too_large'`` -- the
             request's body is larger than its route takes; nothing past the
@@ -1740,8 +1741,9 @@ class ServerRefusedError(Refusal, Exception):
             names another server than the address and port it serves on.
             ``'foreign_origin'`` -- a page from another site sent the
             request.
-        errors: For ``'invalid_request'`` from the request reader, each
-            argument that does not fit; None otherwise.
+        errors: For ``'invalid_request'``, each argument that does not fit:
+            from the request reader, or the one argument naming a handle or
+            a job that is not held (``type`` ``'not_held'``); None otherwise.
     """
 
     errors: tuple[UnfitArgument, ...] | None

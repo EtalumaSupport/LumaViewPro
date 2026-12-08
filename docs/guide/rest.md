@@ -146,7 +146,10 @@ The session is the root: its member `<member>` is `/api/v1/<member>`, and each s
 a path segment, so `session.scope.motion.start_move_xy` is
 `POST /api/v1/scope/motion/start_move_xy`. As in Python, what is the session's
 is a session route (`POST /api/v1/show_channel`) and the hardware is under
-`/api/v1/scope/`. Each capability has one route.
+`/api/v1/scope/`. Each capability has one route. A camera setting's held read
+and its fresh read (`gain_db`, `read_gain_db`) are two capabilities, each its
+own member and route, refused and answered its own way
+([Camera](light-and-camera.md#camera)).
 
 - **A read is `GET`**: a property, a published field, or a method that changes
   nothing. A read method's arguments are its query string
@@ -169,9 +172,12 @@ is a session route (`POST /api/v1/show_channel`) and the hardware is under
   its route.
 - **Every other call is `POST`**, its arguments a JSON object by parameter
   name; `null` is None, and a parameter left out takes its default. A member
-  that returns an operation is a `POST` even when it changes nothing
-  (`last_run`), and so is a setter that takes a protocol's handle, which has
-  no read to share a URL with (`set_protocol_labware`,
+  that returns an operation is a `POST` even when it changes nothing on the
+  scope: `last_run` hands out the last run's job, and holds again a job a
+  client forgot, so it changes what the server holds, which a `GET` never
+  does. Before any run it answers `200` with `null`. So is a setter that
+  takes a protocol's handle, which has no read to share a URL with
+  (`set_protocol_labware`,
   `set_protocol_schedule`, `set_protocol_file_name_prefix`,
   `set_step_autofocus`), and `scope.motion.set_precision_mode`, which has no
   read. The parameter names are the member's, in its
@@ -387,11 +393,11 @@ refusal's. Every reason and its status is in the reference's
 | Status | Means |
 |---|---|
 | `409` | A refusal the scope's state gave: the same request may succeed later. Also a move or home a stop ended (`kind` `notice`), `'not_stoppable'` and `'job_running'`. |
-| `422` | A refusal of the request as sent: change it. Also `'invalid_request'` and `'idempotency_key_reused'`. |
+| `422` | A refusal of the request as sent: change it. Also `'invalid_request'` (among them a handle or a job named in a body or a query that is not held, its `errors` naming the argument) and `'idempotency_key_reused'`. |
 | `403` | `'client_not_allowed'`: a client [`allowed_clients`](#serving-another-computer) does not list; its connection is closed. `'foreign_origin'`: a page from another site sent it ([Serving it](#serving-it)). |
 | `421` | `'wrong_host'`: a request addressed to another server than this one's address and port ([Serving it](#serving-it)). |
 | `500` | A fault: the call failed. |
-| `404` | No such route, handle, job or file. |
+| `404` | No such route or file, or no handle or job its URL names. |
 | `405` / `408` / `413` / `415` | The wrong method; a body that did not arrive in time (`'body_too_slow'`; the connection is closed); a body larger than its route takes (`'body_too_large'`), both in [Limits](#limits); a body that is not JSON. |
 | `503` | With `Retry-After`, try again later (`'overloaded'`, `'no_frame_yet'`). Without it, nothing succeeds until the application restarts (`'not_connected'`, `'session_closing'`, and every other restart cause). |
 

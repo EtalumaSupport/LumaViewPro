@@ -287,6 +287,15 @@ def invalid_request(
     return ServerRefusedError('invalid_request', detail, errors=errors)
 
 
+def not_held(loc: tuple[str, ...], detail: str) -> ServerRefusedError:
+    """An argument naming a handle or a job the server does not hold as one: the route is there, so the request must change.
+
+    *loc* is where the argument was sent, ``('body', <parameter>)`` or
+    ``('query', <parameter>)``, as a body that does not fit names it.
+    """
+    return invalid_request(detail, errors=(UnfitArgument(loc, detail, 'not_held'),))
+
+
 def method_not_allowed(detail: str) -> ServerRefusedError:
     """A route asked with a method it does not answer."""
     return ServerRefusedError('method_not_allowed', detail)

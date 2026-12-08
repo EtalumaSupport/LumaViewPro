@@ -5,7 +5,8 @@ A protocol crosses the wire as ``{"handle": <id>, "type": <class name>}``;
 an operation in flight, a run or a move, is a job instead, and the
 session's protocol runner is a field at fixed routes. A protocol's members
 are at ``/api/v1/handles/Protocol/<id>/<member>``, and a client passes one
-as an argument by its id. One object has one id. ``GET /api/v1/handles``
+as an argument by its id. An id not held is 404 in the URL and 422 as an
+argument, where the route is there. One object has one id. ``GET /api/v1/handles``
 lists the held ids, so a client whose answer was lost finds its handle;
 ``DELETE`` forgets an id and never the object. A call whose answer can
 carry a new handle is refused while the limit is held, before the member
@@ -114,12 +115,37 @@ def test_a_handle_is_passed_as_an_argument_by_its_id(client, live):
     assert (live / 'plate.tsv').is_file()
 
 
-def test_an_id_not_held_is_404(client):
+def test_a_handle_its_url_names_that_is_not_held_is_404(client):
     client.post('/api/v1/create_empty_protocol')
 
-    assert client.get('/api/v1/handles/Protocol/999/num_steps').status_code == 404
-    as_argument = client.post('/api/v1/save_protocol', json={'protocol': '999', 'file_path': 'x'})
-    assert as_argument.status_code == 404
+    answer = client.get('/api/v1/handles/Protocol/999/num_steps')
+
+    assert (answer.status_code, answer.json()['reason']) == (404, 'not_found')
+
+
+def test_an_argument_naming_a_handle_not_held_is_refused_naming_it(client):
+    """The route is there, so the request must change: 422, its ``errors`` naming the argument.
+
+    A job named as an argument: ``test_anything_slow_is_a_job.py``.
+    """
+    client.post('/api/v1/create_empty_protocol')
+    sent = {
+        ('body', 'protocol'): client.post(
+            '/api/v1/save_protocol', json={'protocol': '999', 'file_path': 'x'}
+        ),
+        ('query', 'protocol'): client.get('/api/v1/protocol_size_advisory?protocol=999'),
+    }
+
+    answered = {
+        loc: (
+            a.status_code,
+            a.json()['reason'],
+            [(tuple(e['loc']), e['type']) for e in a.json()['errors'] or ()],
+        )
+        for loc, a in sent.items()
+    }
+
+    assert answered == {loc: (422, 'invalid_request', [(loc, 'not_held')]) for loc in sent}
 
 
 def test_an_id_held_for_another_type_is_not_found():

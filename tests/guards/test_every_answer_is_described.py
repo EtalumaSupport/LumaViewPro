@@ -197,14 +197,27 @@ def test_every_member_route_declares_its_answer_and_its_job(built):
     for route in member_routes:
         responses = _operation(described, route)['responses']
         if route.member.returns_job:
-            # Answered its operation's job, running or ended.
+            # Answered its operation's job, running or ended; a member that
+            # may answer None instead answers 200 null (last_run before any
+            # run), so its 200 declares the null too.
             name = rest_routes.job_answer(route.member.returns).__name__
             job = {'$ref': f'#/components/schemas/{name}'}
+            or_none = any(
+                a.form == wire_encoding.SCALAR and a.name == 'None' for a in route.member.returns
+            )
+            ended = {'anyOf': [job, {'type': 'null'}]} if or_none else job
+            # The framework titles a union it generates; the title says nothing.
             said = [
-                _json(responses[code]) if code in responses else None for code in ('200', '202')
+                {k: v for k, v in _json(responses[code]).items() if k != 'title'}
+                if code in responses
+                else None
+                for code in ('200', '202')
             ]
-            if said != [job, job]:
-                wrong.append(f'{_url(route)}: not answered 200 and 202, each with {job["$ref"]}')
+            if said != [ended, job]:
+                wrong.append(
+                    f'{_url(route)}: not answered 200 with {json.dumps(ended)} and 202 with '
+                    f'{job["$ref"]}'
+                )
             continue
         answer = _json(responses['200'])
         if answer == {}:
