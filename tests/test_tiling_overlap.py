@@ -58,7 +58,7 @@ def _make_tiled_protocol(overlap_percent, capabilities):
         'period': datetime.timedelta(minutes=1),
         'duration': datetime.timedelta(hours=1),
         'frame_dimensions': {'width': 1920, 'height': 1080},
-        'binning_size': 1,
+        'binning': 1,
     }
     protocol = Protocol.from_config(
         input_config=input_config,
@@ -70,7 +70,7 @@ def _make_tiled_protocol(overlap_percent, capabilities):
     protocol.apply_tiling(
         tiling=input_config['tiling'],
         frame_dimensions=input_config['frame_dimensions'],
-        binning_size=input_config['binning_size'],
+        binning_size=input_config['binning'],
         axis_limits=_WIDE_XY,
         labware=WellPlateLoader().get_plate(input_config['labware_id']),
         stage_offset=StageOffset(x_um=0.0, y_um=0.0),

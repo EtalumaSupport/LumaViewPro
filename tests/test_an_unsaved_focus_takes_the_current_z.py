@@ -55,7 +55,7 @@ def _input_config(**extra):
         'period': None,
         'duration': None,
         'frame_dimensions': {'width': 2048, 'height': 2048},
-        'binning_size': 1,
+        'binning': 1,
     }
     cfg.update(extra)
     return cfg

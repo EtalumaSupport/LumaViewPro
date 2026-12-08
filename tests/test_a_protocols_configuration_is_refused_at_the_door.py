@@ -58,7 +58,7 @@ def test_a_configuration_as_the_session_builds_it_builds(session, config):
         (('labware_id',), "input_config['labware_id']"),
         (('frame_dimensions',), "input_config['frame_dimensions']"),
         (('frame_dimensions', 'width'), "input_config['frame_dimensions']['width']"),
-        (('binning_size',), "input_config['binning_size']"),
+        (('binning',), "input_config['binning']"),
         (('use_zstacking',), "input_config['use_zstacking']"),
         (('channel_configs', 'BF', 'gain_db'), "input_config['channel_configs']['BF']['gain_db']"),
         (('channel_configs', 'BF', 'acquire'), "input_config['channel_configs']['BF']['acquire']"),
@@ -82,7 +82,7 @@ def test_a_key_left_out_is_refused_naming_its_path(session, config, path, argume
         (('channel_configs', 'BF', 'autofocus'), 'yes', 'wrong_kind'),
         (('use_zstacking',), 'text', 'wrong_kind'),
         (('frame_dimensions',), 'big', 'wrong_kind'),
-        (('binning_size',), True, 'wrong_kind'),
+        (('binning',), True, 'wrong_kind'),
         # Whole, but past every float: refused, not an OverflowError.
         (('channel_configs', 'BF', 'frames_summed'), 10**400, 'wrong_kind'),
         (('tiling_overlap_pct',), float('nan'), 'not_a_number'),
@@ -113,7 +113,7 @@ def test_an_empty_protocol_judges_its_five_keys(session):
         'period': None,
         'duration': None,
         'frame_dimensions': 'big',
-        'binning_size': 1,
+        'binning': 1,
     }
     assert _refused(session, 'wrong_kind', empty_config=empty).argument == (
         "empty_config['frame_dimensions']"
@@ -216,10 +216,12 @@ def test_an_overlap_no_grid_can_take_is_refused_at_one_tile_too(session, overlap
     assert refused.value.reason == reason
 
 
-# One unread key at each level the door reads: the old names C10 retired,
-# a key only the other source reads, and a key no build reads.
+# One unread key at each level the door reads: the old names a rename
+# retired, a key only the other source reads, and a key no build reads.
 _UNREAD = (
     ('input_config', (), 'tiling_overlap_percent', 'tiling_overlap_pct'),
+    ('input_config', (), 'binning_size', 'binning'),
+    ('empty_config', (), 'binning_size', 'binning'),
     ('input_config', ('channel_configs', 'BF'), 'sum', 'frames_summed'),
     ('input_config', ('zstack_params',), 'range', 'range_um'),
     ('input_config', ('frame_dimensions',), 'depth', 'width'),
@@ -235,7 +237,7 @@ def test_a_key_the_build_does_not_read_is_refused_at_every_level(session, config
         'period': None,
         'duration': None,
         'frame_dimensions': {'width': 1900, 'height': 1900},
-        'binning_size': 1,
+        'binning': 1,
     }
     config['positions'] = [{'x': 10.0, 'y': 10.0, 'z': None, 'name': 'A1'}]
     sources = {'input_config': config, 'empty_config': empty}

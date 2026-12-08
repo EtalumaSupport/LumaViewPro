@@ -48,7 +48,7 @@ def _from_config_input(acquire_by_layer: dict[str, str]) -> dict:
         'period': None,
         'duration': None,
         'frame_dimensions': {'width': 2048, 'height': 2048},
-        'binning_size': 1,
+        'binning': 1,
     }
 
 

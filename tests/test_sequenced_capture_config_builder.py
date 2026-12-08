@@ -25,7 +25,7 @@ _CANONICAL_KEYS = {
     'period',
     'duration',
     'frame_dimensions',
-    'binning_size',
+    'binning',
     'current_z',
 }
 
@@ -41,7 +41,7 @@ def _values(**overrides):
         'period': None,
         'duration': None,
         'frame_dimensions': {'width': 800, 'height': 600},
-        'binning_size': 1,
+        'binning': 1,
         'current_z': 0.0,
     }
     base.update(overrides)

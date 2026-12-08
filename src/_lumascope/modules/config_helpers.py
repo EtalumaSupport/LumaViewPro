@@ -1295,7 +1295,7 @@ def build_sequenced_capture_config(values: dict) -> dict:
         'period': values['period'],
         'duration': values['duration'],
         'frame_dimensions': values['frame_dimensions'],
-        'binning_size': values['binning_size'],
+        'binning': values['binning'],
         'current_z': values['current_z'],
     }
     if 'positions' in values:
@@ -1430,7 +1430,7 @@ def get_composite_capture_config_from_settings(
             'period': None,
             'duration': None,
             'frame_dimensions': get_frame_dimensions_from_settings(settings),
-            'binning_size': get_binning_from_settings(settings),
+            'binning': get_binning_from_settings(settings),
             'current_z': position.z_um,
             'positions': [composite_position],
         }
@@ -1520,7 +1520,7 @@ def get_standalone_capture_config_from_settings(
             'period': None,
             'duration': None,
             'frame_dimensions': get_frame_dimensions_from_settings(settings),
-            'binning_size': get_binning_from_settings(settings),
+            'binning': get_binning_from_settings(settings),
             'current_z': position.z_um,
             'positions': [step_position],
         }
@@ -1544,7 +1544,7 @@ def get_empty_protocol_config_from_settings(
         'period': time_params['period'],
         'duration': time_params['duration'],
         'frame_dimensions': get_frame_dimensions_from_settings(settings),
-        'binning_size': get_binning_from_settings(settings),
+        'binning': get_binning_from_settings(settings),
     }
 
 
@@ -1596,7 +1596,7 @@ def get_sequenced_capture_config_from_settings(
             'period': time_params['period'],
             'duration': time_params['duration'],
             'frame_dimensions': get_frame_dimensions_from_settings(settings),
-            'binning_size': get_binning_from_settings(settings),
+            'binning': get_binning_from_settings(settings),
             'current_z': current_z,
         }
     )

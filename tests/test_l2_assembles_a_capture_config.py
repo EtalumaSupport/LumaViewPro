@@ -33,7 +33,7 @@ def test_the_session_assembles_the_config(session):
     assert config['labware_id']
     assert config['objective_id']
     assert config['frame_dimensions']['width'] > 0
-    assert config['binning_size'] >= 1
+    assert config['binning'] >= 1
 
 
 def test_the_caller_states_tiling_and_zstacking(session):

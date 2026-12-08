@@ -64,7 +64,7 @@ def _build_input_config(previous_well_z=None):
         'period': None,
         'duration': None,
         'frame_dimensions': {'width': 2048, 'height': 2048},
-        'binning_size': 1,
+        'binning': 1,
     }
     if previous_well_z is not None:
         cfg['previous_well_z'] = previous_well_z
