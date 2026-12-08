@@ -2,15 +2,16 @@
 """Atomic compare-and-claim for the session's one exclusive activity."""
 
 import contextlib
+import datetime
 import functools
 import threading
-import time
 import uuid
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar
 from _lumascope.drivers import host_clock
 from _lumascope.lvp_logger import logger
+from _lumascope.modules import wall_time
 from _lumascope.modules.api_surface import api, api_fields
 from _lumascope.modules.caller import Caller, current_caller
 from _lumascope.modules.live_work import SCOPE_HOLDERS, SessionLifecycle, WorkKind
@@ -74,7 +75,7 @@ class FalsifyingChangeInFlightError(Refusal, Exception):
         )
 
 
-@api_fields('name', 'taken_by', 'taken_at_epoch_s')
+@api_fields('name', 'taken_by', 'taken_at')
 @dataclass(frozen=True)
 class ControlSession:
     """The one client controlling the scope: what it was taken as, and by whom.
@@ -86,12 +87,12 @@ class ControlSession:
     Attributes:
         name: The name the client took it with, for the person at the scope.
         taken_by: The host the take came through.
-        taken_at_epoch_s: When it was taken, as ``time.time()``.
+        taken_at: When it was taken, the host's local time with its offset.
     """
 
     name: str
     taken_by: Caller
-    taken_at_epoch_s: float
+    taken_at: datetime.datetime
 
 
 @api_fields('control_session_id', 'control_session')
@@ -781,7 +782,7 @@ class ActivityClaim:
             finishing_refused = finishing()
             if finishing_refused is not None:
                 raise finishing_refused
-            session = ControlSession(name=name, taken_by=caller, taken_at_epoch_s=time.time())
+            session = ControlSession(name=name, taken_by=caller, taken_at=wall_time.now())
             controller = ControllerTaking(self, session, uuid.uuid4().hex)
             self._control = (session, controller)
         self.announce()

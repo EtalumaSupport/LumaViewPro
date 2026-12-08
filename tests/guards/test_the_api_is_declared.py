@@ -907,7 +907,6 @@ UNIT_SUFFIXES = Words(
         '_mbps',
         '_degc',
         '_rpm',
-        '_epoch_s',
     }
 )
 # A published float that carries no unit, with the reason. Each entry is
