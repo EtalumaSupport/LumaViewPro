@@ -18,13 +18,13 @@ one reporter and carry on at the value the camera holds.
 import dataclasses
 import pytest
 
-from _lumascope.modules.exceptions import CameraSettingRejected
+from _lumascope.modules.exceptions import CameraSettingFailedError
 from _lumascope.modules.notification_center import Severity
 from _lumascope.modules.lumascope_api.camera import AutoGainSettings, CameraAutoMode
 
 
 def _rejected(setting='gain_db', requested=7.0):
-    return CameraSettingRejected(setting, requested, message='x')
+    return CameraSettingFailedError(setting, requested, message='x')
 
 
 def _posted(centre_posts):
@@ -78,7 +78,7 @@ class TestTheApiPostsNothing:
         camera = sim_scope.camera
         sim_scope.simulation.refuse_camera_write('gain', 'raise')
 
-        with pytest.raises(CameraSettingRejected):
+        with pytest.raises(CameraSettingFailedError):
             camera.set_gain_db(7.0)
 
         assert _posted(centre_posts) == []
@@ -87,7 +87,7 @@ class TestTheApiPostsNothing:
         camera = sim_scope.camera
         sim_scope.simulation.refuse_camera_write('exposure', 'raise')
 
-        with pytest.raises(CameraSettingRejected):
+        with pytest.raises(CameraSettingFailedError):
             camera.set_exposure_ms(25.0)
 
         assert _posted(centre_posts) == []
@@ -98,7 +98,7 @@ class TestTheLayerApply:
         camera = sim_scope.camera
         sim_scope.simulation.refuse_camera_write('gain', 'raise')
 
-        with pytest.raises(CameraSettingRejected) as excinfo:
+        with pytest.raises(CameraSettingFailedError) as excinfo:
             camera.apply(gain_db=5.0, exposure_ms=40.0, channel='BF')
 
         assert excinfo.value.setting == 'gain_db'

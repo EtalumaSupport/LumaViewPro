@@ -29,7 +29,7 @@ import pytest
 from _lumascope.drivers.simulated_camera import SimulatedCamera
 from _lumascope.modules.exceptions import (
     ArgumentRefusedError,
-    CameraSettingRejected,
+    CameraSettingFailedError,
     HardwareCommandRefusedError,
     MissingPart,
 )
@@ -246,11 +246,11 @@ def test_a_camera_range_unread_at_bring_up_is_told_once_and_the_scope_comes_up()
         sliders = session.channel_sliders('BF')
         assert (sliders.exposure_ms.max, sliders.gain_db.max) == (None, None)
         assert sliders.illumination_ma.max == 50
-        assert session.capped_channels == ()
-        with pytest.raises(CameraSettingRejected) as refused:
+        assert session.clamped_channels == ()
+        with pytest.raises(CameraSettingFailedError) as refused:
             session.show_channel('BF')
         assert refused.value.reason == 'camera_read_failed'
-        with pytest.raises(CameraSettingRejected) as refused:
+        with pytest.raises(CameraSettingFailedError) as refused:
             session.capture_still('BF')
         assert refused.value.reason == 'camera_read_failed'
 
@@ -258,7 +258,7 @@ def test_a_camera_range_unread_at_bring_up_is_told_once_and_the_scope_comes_up()
 
         assert camera.known_setting_limits is not None
         assert session.channel_sliders('BF').gain_db.max == 48.0
-        assert 'BF' in session.capped_channels
+        assert 'BF' in session.clamped_channels
         session.show_channel('BF')
     finally:
         session.shutdown()

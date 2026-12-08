@@ -357,7 +357,7 @@ def test_with_no_camera_go_to_step_under_a_held_scope_names_the_holder_first(mak
         clicking.start()
         clicking.join(30.0)
 
-    assert [refusal.reason for refusal in refused] == ['exclusive_activity_running']
+    assert [refusal.reason for refusal in refused] == ['scope_held']
 
 
 def test_with_no_camera_the_session_binning_is_refused_naming_it(make_session, monkeypatch):

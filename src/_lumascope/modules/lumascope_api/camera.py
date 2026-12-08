@@ -43,7 +43,7 @@ from _lumascope.lib.log_helpers import VERBOSE
 from _lumascope.modules.exceptions import (
     ArgumentRefusedError,
     AutoGainNotSettledError,
-    CameraSettingRejected,
+    CameraSettingFailedError,
     CameraSettingUnsupportedError,
     ControlSessionRefusedError,
     ExposureAtMaximumNotice,
@@ -319,7 +319,7 @@ class _HeldChannel:
     decides whether a channel must be put on the camera again. It is None
     when the camera refused part of it, so the next ask writes again.
     ``taken`` is what the camera took, which differs from the request when
-    a value outside the camera's range was capped.
+    a value outside the camera's range was clamped.
     """
 
     channel: str
@@ -396,18 +396,18 @@ def stored_exposure_after_lock(exposure_ms: float, floor_ms: float | None) -> fl
     return max(exposure_ms, floor_ms) if floor_ms is not None else exposure_ms
 
 
-def _refuse_a_contradicted_cap(
-    record: object, stored: object, applied: object, capped: bool
+def _refuse_a_contradicted_clamp(
+    record: object, stored: object, applied: object, clamped: bool
 ) -> None:
-    """Raise unless ``capped`` says whether ``applied`` differs from ``stored``.
+    """Raise unless ``clamped`` says whether ``applied`` differs from ``stored``.
 
-    capped is not a caller's opinion: it is whether the write differs from
+    clamped is not a caller's opinion: it is whether the write differs from
     the intent. A consumer that renders one while testing the other would
     report a limit that is not being applied.
     """
-    if capped != (applied != stored):
+    if clamped != (applied != stored):
         raise ValueError(
-            f'{type(record).__name__}: capped={capped!r} contradicts '
+            f'{type(record).__name__}: clamped={clamped!r} contradicts '
             f'stored={stored!r} applied={applied!r}'
         )
 
@@ -416,17 +416,17 @@ def _refuse_a_contradicted_cap(
 # record per setting, each in its setting's unit. A stored gain or exposure
 # is the user's committed intent and outlives whichever camera happens to be
 # attached. A smaller body cannot reach it, so the value written to hardware
-# is the cap while the stored value is left alone -- put a capable camera
+# is the camera's limit while the stored value is left alone -- put a capable camera
 # back and the intent applies again.
 #
 # The three facts travel together because both consumers need all three: the
 # apply path writes the applied value, and a display has to show the stored
 # one while saying the camera is holding it down. Handing out a bare number
-# would make each consumer recompute ``capped`` for itself, which is the
+# would make each consumer recompute ``clamped`` for itself, which is the
 # second answerer these records exist to prevent.
 
 
-@api_fields('applied_db', 'capped', 'stored_db')
+@api_fields('applied_db', 'clamped', 'stored_db')
 @dataclasses.dataclass(frozen=True)
 class AppliedGain:
     """What a stored gain becomes on the attached camera, in dB (``applied_gain_db_for``).
@@ -436,18 +436,18 @@ class AppliedGain:
         applied_db: The gain the camera is given, in dB: ``stored_db`` held
             to the camera's gain range, or ``stored_db`` itself when no
             camera publishes one.
-        capped: Whether ``applied_db`` differs from ``stored_db``.
+        clamped: Whether ``applied_db`` differs from ``stored_db``.
     """
 
     stored_db: float
     applied_db: float
-    capped: bool
+    clamped: bool
 
     def __post_init__(self) -> None:
-        _refuse_a_contradicted_cap(self, self.stored_db, self.applied_db, self.capped)
+        _refuse_a_contradicted_clamp(self, self.stored_db, self.applied_db, self.clamped)
 
 
-@api_fields('applied_ms', 'capped', 'stored_ms')
+@api_fields('applied_ms', 'clamped', 'stored_ms')
 @dataclasses.dataclass(frozen=True)
 class AppliedExposure:
     """What a stored exposure becomes on the attached camera, in ms (``applied_exposure_ms_for``).
@@ -457,15 +457,15 @@ class AppliedExposure:
         applied_ms: The exposure the camera is given, in ms: ``stored_ms``
             held to the camera's exposure range, or ``stored_ms`` itself when
             no camera publishes one.
-        capped: Whether ``applied_ms`` differs from ``stored_ms``.
+        clamped: Whether ``applied_ms`` differs from ``stored_ms``.
     """
 
     stored_ms: float
     applied_ms: float
-    capped: bool
+    clamped: bool
 
     def __post_init__(self) -> None:
-        _refuse_a_contradicted_cap(self, self.stored_ms, self.applied_ms, self.capped)
+        _refuse_a_contradicted_clamp(self, self.stored_ms, self.applied_ms, self.clamped)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -509,7 +509,7 @@ def _applied_gain(stored_gain_db: float, limits: CameraSettingLimits | None) -> 
         limits.min_gain_db if limits else None,
         limits.max_gain_db if limits else None,
     )
-    return AppliedGain(stored_db=stored, applied_db=applied, capped=applied != stored)
+    return AppliedGain(stored_db=stored, applied_db=applied, clamped=applied != stored)
 
 
 def _applied_exposure(
@@ -521,7 +521,7 @@ def _applied_exposure(
         limits.min_exposure_ms if limits else None,
         limits.max_exposure_ms if limits else None,
     )
-    return AppliedExposure(stored_ms=stored, applied_ms=applied, capped=applied != stored)
+    return AppliedExposure(stored_ms=stored, applied_ms=applied, clamped=applied != stored)
 
 
 @api_fields(
@@ -627,7 +627,7 @@ _READOUT_SOURCES = frozenset(
 )
 
 
-@api_fields('applied', 'capped', 'stored')
+@api_fields('applied', 'clamped', 'stored')
 @dataclasses.dataclass(frozen=True)
 class AppliedAutoGain:
     """What a stored auto-gain preference becomes on the attached camera (``applied_auto_gain_for``).
@@ -636,15 +636,15 @@ class AppliedAutoGain:
         stored: Whether the channel stores auto-gain on, unchanged.
         applied: Whether the camera runs auto-gain: ``stored``, and off on a
             camera without hardware auto-gain.
-        capped: Whether ``applied`` differs from ``stored``.
+        clamped: Whether ``applied`` differs from ``stored``.
     """
 
     stored: bool
     applied: bool
-    capped: bool
+    clamped: bool
 
     def __post_init__(self) -> None:
-        _refuse_a_contradicted_cap(self, self.stored, self.applied, self.capped)
+        _refuse_a_contradicted_clamp(self, self.stored, self.applied, self.clamped)
 
 
 # The sign each camera setting a caller hands in must have: (bound, whether
@@ -759,7 +759,7 @@ _TRY_AGAIN = 'Try again, or check the USB connection if this repeats.'
 
 def _rejection(
     setting: str, requested: object, said: str, held: Mapping[str, object], then: str = ''
-) -> CameraSettingRejected:
+) -> CameraSettingFailedError:
     """The typed refusal of a write the camera refused, in its one shape.
 
     ``said`` names what was asked; then what the camera holds now, read from
@@ -774,12 +774,12 @@ def _rejection(
         'What it holds now is not known.' if in_effect is None else _HELD_WORDS[setting](in_effect)
     )
     words = ' '.join(part for part in (said, now, then) if part)
-    return CameraSettingRejected(setting, requested, message=words, in_effect=in_effect)
+    return CameraSettingFailedError(setting, requested, message=words, in_effect=in_effect)
 
 
 def _value_rejection(
     setting: str, requested: float, held: Mapping[str, object]
-) -> CameraSettingRejected:
+) -> CameraSettingFailedError:
     """The typed refusal of a camera value setting, in its one set of words."""
     said, then = _REJECTED_VALUE_WORDS[setting]
     return _rejection(setting, requested, said(requested), held, then)
@@ -867,14 +867,14 @@ def _setting_noun(setting: str) -> str:
     return setting.removesuffix('_db').removesuffix('_ms').replace('_', ' ')
 
 
-def _no_answer_rejection(rejected: CameraSettingRejected) -> CameraSettingRejected:
+def _no_answer_rejection(rejected: CameraSettingFailedError) -> CameraSettingFailedError:
     """The same setting's rejection when the camera answered neither try.
 
     Its own words, not the refusal's: a refusal leaves the camera at its
     previous value, but a write nobody answered may have been taken.
     """
     noun = _setting_noun(rejected.setting)
-    return CameraSettingRejected(
+    return CameraSettingFailedError(
         rejected.setting,
         rejected.requested,
         message=(
@@ -885,7 +885,7 @@ def _no_answer_rejection(rejected: CameraSettingRejected) -> CameraSettingReject
     )
 
 
-def _read_failed_rejection(setting: str, requested: object) -> CameraSettingRejected:
+def _read_failed_rejection(setting: str, requested: object) -> CameraSettingFailedError:
     """The refusal of a write not made because a read it needs failed.
 
     Its own words, not the camera's refusal: the setting itself was not
@@ -894,7 +894,7 @@ def _read_failed_rejection(setting: str, requested: object) -> CameraSettingReje
     and the change may simply be asked again.
     """
     noun = _setting_noun(setting)
-    return CameraSettingRejected(
+    return CameraSettingFailedError(
         setting,
         requested,
         message=(
@@ -914,7 +914,7 @@ _RANGE_READ_AGAIN = (
 _RANGE_UNREAD = f"The camera's gain and exposure range could not be read. {_RANGE_READ_AGAIN}"
 
 
-def _range_unread_rejection(asked: Mapping[str, object]) -> CameraSettingRejected:
+def _range_unread_rejection(asked: Mapping[str, object]) -> CameraSettingFailedError:
     """The refusal of a write of ``asked`` not sent because the camera's range is unread.
 
     ``asked`` maps each setting the write asked for to its requested value;
@@ -925,7 +925,7 @@ def _range_unread_rejection(asked: Mapping[str, object]) -> CameraSettingRejecte
     nouns = [_setting_noun(setting) for setting in settings]
     named = nouns[0] if len(nouns) == 1 else f'{", ".join(nouns[:-1])} and {nouns[-1]}'
     sent = 'change was' if len(nouns) == 1 else 'changes were'
-    return CameraSettingRejected(
+    return CameraSettingFailedError(
         ','.join(settings),
         asked[settings[0]] if len(settings) == 1 else tuple(asked.values()),
         message=(
@@ -950,7 +950,7 @@ def _asked_of_apply(
 
 def _mode_rejection(
     setting: str, requested: object, what: str, held: Mapping[str, object]
-) -> CameraSettingRejected:
+) -> CameraSettingFailedError:
     """The typed refusal of a mode change, in its one set of words."""
     return _rejection(setting, requested, f'The camera did not take the {what} change.', held)
 
@@ -1149,7 +1149,7 @@ class CameraAPI:
     unknown. A ``read_*`` asks the camera now, on the camera's lane,
     admitted whatever holds the scope. A setter is one command on that lane,
     waited for; a write the camera does not take raises
-    ``CameraSettingRejected``. The gain, exposure and auto-mode setters
+    ``CameraSettingFailedError``. The gain, exposure and auto-mode setters
     write the camera alone: a capture of a channel uses that channel's
     stored settings (``ScopeSession.set_channel_settings``).
     """
@@ -1372,7 +1372,7 @@ class CameraAPI:
         write_fn: Callable[[], object],
         *,
         member: str,
-        refusal: Callable[[Mapping[str, object]], CameraSettingRejected] | None,
+        refusal: Callable[[Mapping[str, object]], CameraSettingFailedError] | None,
         invalidates: tuple[FrameValiditySource, ...] = (),
         force_invalidate: tuple[FrameValiditySource, ...] = (),
         targets: tuple[tuple[FrameValiditySource, float | None], ...] = (),
@@ -1437,7 +1437,7 @@ class CameraAPI:
                 any lock it needs) and returning the driver's result.
             member: The public command the write belongs to, named by the
                 refusal when the camera is found gone.
-            refusal: Builds the ``CameraSettingRejected`` this write raises
+            refusal: Builds the ``CameraSettingFailedError`` this write raises
                 when the driver refuses it, in the words of the setting's
                 refusal, from what the camera holds after it (by held key;
                 empty when nothing was read). Required, so a new setter
@@ -1483,7 +1483,7 @@ class CameraAPI:
                 camera: it was declared removed by the time the write
                 returned, or found not connected by the read after a
                 refusal. Chained to the driver's exception when it raised.
-            CameraSettingRejected: The camera still present, the driver
+            CameraSettingFailedError: The camera still present, the driver
                 refused the write (``'camera_rejected'``), raised a hardware
                 fault from it (``'camera_rejected'``, chained), answered
                 neither try (``'camera_no_answer'``, chained), or could not
@@ -1623,7 +1623,7 @@ class CameraAPI:
         Raises:
             HardwareCommandRefusedError: ``'not_connected'``, the camera was
                 declared removed by the time the read failed.
-            CameraSettingRejected: ``'camera_read_failed'``, chained to the
+            CameraSettingFailedError: ``'camera_read_failed'``, chained to the
                 read.
         """
         try:
@@ -1647,7 +1647,7 @@ class CameraAPI:
         Raises:
             HardwareCommandRefusedError: ``'not_connected'``, the camera was
                 declared removed by the time the read failed.
-            CameraSettingRejected: ``'camera_read_failed'``, chained to the
+            CameraSettingFailedError: ``'camera_read_failed'``, chained to the
                 range's failed read.
         """
         try:
@@ -1659,7 +1659,7 @@ class CameraAPI:
 
     def _read_failed(
         self, member: str, setting: str, requested: object
-    ) -> HardwareCommandRefusedError | CameraSettingRejected:
+    ) -> HardwareCommandRefusedError | CameraSettingFailedError:
         """What a write of ``setting`` not sent for a failed read raises."""
         if self.camera_removed:
             return _camera_not_connected(member)
@@ -1730,7 +1730,7 @@ class CameraAPI:
                 gain is not known.
 
         Raises:
-            CameraSettingRejected: The write did not apply
+            CameraSettingFailedError: The write did not apply
                 (``_camera_write``); the gain is not recorded, since frames
                 keep streaming at the old one and IDS has no chunk backstop
                 to catch the mismatch downstream.
@@ -1798,7 +1798,7 @@ class CameraAPI:
                 exposure is not known.
 
         Raises:
-            CameraSettingRejected: The write did not apply
+            CameraSettingFailedError: The write did not apply
                 (``_camera_write``); the exposure is not recorded.
                 Its ``reason`` says how.
             HardwareCommandRefusedError: ``'not_connected'``, naming the
@@ -2086,7 +2086,7 @@ class CameraAPI:
             ArgumentRefusedError: ``'not_a_number'``, the gain is not a
                 finite number; ``'out_of_range'``, it is below 0. Nothing was
                 sent to the camera.
-            CameraSettingRejected: ``'camera_rejected'``, the camera refused
+            CameraSettingFailedError: ``'camera_rejected'``, the camera refused
                 the gain or its driver raised from the write (chained);
                 ``'camera_no_answer'``, it answered neither of two tries, so
                 whether it took the gain is not known; ``'camera_read_failed'``,
@@ -2142,7 +2142,7 @@ class CameraAPI:
             ArgumentRefusedError: ``'not_a_number'``, the exposure is not a
                 finite number; ``'out_of_range'``, it is 0 or below. Nothing
                 was sent to the camera.
-            CameraSettingRejected: ``'camera_rejected'``, the camera refused
+            CameraSettingFailedError: ``'camera_rejected'``, the camera refused
                 the exposure or its driver raised from the write (chained);
                 ``'camera_no_answer'``, it answered neither of two tries, so
                 whether it took the exposure is not known;
@@ -2196,7 +2196,7 @@ class CameraAPI:
                 arm re-arms it afterwards, as live view does.
 
         Raises:
-            CameraSettingRejected: ``'camera_rejected'``, the camera refused
+            CameraSettingFailedError: ``'camera_rejected'``, the camera refused
                 the change or its driver raised from it (chained);
                 ``'camera_no_answer'``, it answered neither of two tries, so
                 whether it took the change is not known;
@@ -2252,7 +2252,7 @@ class CameraAPI:
             CameraSettingUnsupportedError: ``'auto_gain_unsupported'``,
                 turning auto-gain on for a camera without it. Nothing
                 reaches the camera.
-            CameraSettingRejected: The write did not apply (``_camera_write``).
+            CameraSettingFailedError: The write did not apply (``_camera_write``).
                 Its ``reason`` says how.
             HardwareCommandRefusedError: ``'not_connected'``, naming the
                 camera, with none active, on or off: a dispatch satisfied
@@ -2308,7 +2308,7 @@ class CameraAPI:
         if arm_settle:
             self._clamp_exposure_into_bounds_before_arm(floor_ms, ceiling_ms)
 
-        def refused(held: Mapping[str, object]) -> CameraSettingRejected:
+        def refused(held: Mapping[str, object]) -> CameraSettingFailedError:
             return _mode_rejection('auto_gain', mode, 'auto-gain', held)
 
         try:
@@ -2323,7 +2323,7 @@ class CameraAPI:
                 # Continuous auto-gain runs the camera's exposure loop with it.
                 cache_update={'auto_gain': mode, 'auto_exposure': mode},
             )
-        except CameraSettingRejected as rejected:
+        except CameraSettingFailedError as rejected:
             if state and rejected.reason == 'camera_rejected':
                 raise self._auto_off_after_refused_arm('set_auto_gain', refused) from (
                     rejected.__cause__
@@ -2342,8 +2342,8 @@ class CameraAPI:
             self._refresh_cache_from_hardware_after_auto()
 
     def _auto_off_after_refused_arm(
-        self, member: str, refused: Callable[[Mapping[str, object]], CameraSettingRejected]
-    ) -> CameraSettingRejected:
+        self, member: str, refused: Callable[[Mapping[str, object]], CameraSettingFailedError]
+    ) -> CameraSettingFailedError:
         """Turn both auto modes Off after the camera refused to turn auto-gain on.
 
         The arm writes two nodes, so the camera may run a loop it took while
@@ -2373,7 +2373,7 @@ class CameraAPI:
             # The refused arm still recorded its settle; with the loop off
             # there is none to wait for.
             self._frame_validity.end(FrameValiditySource.AUTO_GAIN)
-        except CameraSettingRejected as not_off:
+        except CameraSettingFailedError as not_off:
             self._report_refused_write(not_off)
             mode = not_off.in_effect
         with self._state_lock:
@@ -2436,7 +2436,7 @@ class CameraAPI:
         frame = self._frame_under_the_arm()
         try:
             self._set_auto_gain_impl(None)
-        except CameraSettingRejected as rejected:
+        except CameraSettingFailedError as rejected:
             self._report_refused_write(rejected)
         chunks = (frame.chunks if frame is not None else None) or {}
         exp_us = chunks.get('ExposureTime')
@@ -2484,7 +2484,7 @@ class CameraAPI:
         ):
             try:
                 write_back(value)
-            except CameraSettingRejected as rejected:
+            except CameraSettingFailedError as rejected:
                 self._report_refused_write(rejected)
         state = _lock_state(exp_ms, gain, settings, ceiling)
         line = (
@@ -2563,13 +2563,15 @@ class CameraAPI:
         )
         try:
             self._set_exposure_ms_impl(float(bound_ms))
-        except CameraSettingRejected as rejected:
+        except CameraSettingFailedError as rejected:
             # The arm goes ahead at the exposure the camera holds.
             self._report_refused_write(rejected)
 
     def _report_refused_write(
         self,
-        rejection: CameraSettingRejected | HardwareCommandRefusedError | ControlSessionRefusedError,
+        rejection: CameraSettingFailedError
+        | HardwareCommandRefusedError
+        | ControlSessionRefusedError,
     ) -> None:
         """Report a camera refusal whose flight ends in this class.
 
@@ -2593,7 +2595,7 @@ class CameraAPI:
         try:
             rearm(lock.settings, resume_after_capture=True)
         except (
-            CameraSettingRejected,
+            CameraSettingFailedError,
             HardwareCommandRefusedError,
             ControlSessionRefusedError,
         ) as not_rearmed:
@@ -2616,7 +2618,7 @@ class CameraAPI:
         Raises:
             ArgumentRefusedError: ``'not_offered'``, for any other
                 ``mode``: a one-shot is not set here. Nothing is sent.
-            CameraSettingRejected: ``'camera_rejected'``, the camera refused
+            CameraSettingFailedError: ``'camera_rejected'``, the camera refused
                 the change or its driver raised from it (chained);
                 ``'camera_no_answer'``, it answered neither of two tries, so
                 whether it took the change is not known. Nothing is shown
@@ -2650,7 +2652,7 @@ class CameraAPI:
             CameraSettingUnsupportedError: ``'auto_exposure_unsupported'``,
                 turning auto-exposure on for a camera without it. Nothing
                 reaches the camera.
-            CameraSettingRejected: The write did not apply
+            CameraSettingFailedError: The write did not apply
                 (``_camera_write``); the cache is not resynced.
                 Its ``reason`` says how.
             HardwareCommandRefusedError: ``'not_connected'``, naming the
@@ -2729,7 +2731,7 @@ class CameraAPI:
             CameraSettingUnsupportedError: ``'high_conversion_gain_unsupported'``,
                 on, for a camera without the mode. Nothing reaches the camera or
                 is saved.
-            CameraSettingRejected: ``'camera_rejected'``, the camera refused
+            CameraSettingFailedError: ``'camera_rejected'``, the camera refused
                 it or its driver raised from it (chained);
                 ``'camera_no_answer'``, it answered neither of two tries, so
                 whether it took it is not known; ``'camera_read_failed'``,
@@ -2764,7 +2766,7 @@ class CameraAPI:
             CameraSettingUnsupportedError: ``'line_noise_reduction_unsupported'``,
                 on, for a camera without the filter. Nothing reaches the camera
                 or is saved.
-            CameraSettingRejected: ``'camera_rejected'``, the camera refused
+            CameraSettingFailedError: ``'camera_rejected'``, the camera refused
                 it or its driver raised from it (chained);
                 ``'camera_no_answer'``, it answered neither of two tries, so
                 whether it took it is not known; ``'camera_read_failed'``,
@@ -2799,12 +2801,12 @@ class CameraAPI:
         Raises:
             ArgumentRefusedError: ``'not_offered'``, ``mode`` is not an image
                 mode. Nothing is applied or saved.
-            HardwareCommandRefusedError: ``'exclusive_activity_running'``, a
+            HardwareCommandRefusedError: ``'scope_held'``, a
                 run, a diagnostic, a home or a recording holds the scope (a
                 recording's frames are written at the depth it started with).
                 ``'not_connected'``, naming the camera, when it went away
                 between the format query and the apply. Nothing is saved.
-            CameraSettingRejected: ``'camera_rejected'``, the camera refused
+            CameraSettingFailedError: ``'camera_rejected'``, the camera refused
                 the format or its driver raised from it (chained);
                 ``'camera_no_answer'``, it answered neither of two tries, so
                 whether it took the format is not known;
@@ -2850,14 +2852,14 @@ class CameraAPI:
             The frame the camera delivers.
 
         Raises:
-            HardwareCommandRefusedError: ``'exclusive_activity_running'``, a
+            HardwareCommandRefusedError: ``'scope_held'``, a
                 run, a diagnostic, a home or a recording holds the scope (a
                 recording's frames and their pixel size follow the binning it
                 started with). ``'not_connected'``, naming the camera, with none
                 connected or one removed during the write. Nothing is saved.
             CameraSettingUnsupportedError: ``'binning_unsupported'``, this
                 camera does not offer ``binning``. Nothing reaches the camera.
-            CameraSettingRejected: The camera did not take the binning
+            CameraSettingFailedError: The camera did not take the binning
                 (nothing is saved) or the frame after it (the binning is
                 saved, with the frame the camera reports holding at it, and no
                 frame when it has never reported one): ``'camera_rejected'``,
@@ -2919,12 +2921,12 @@ class CameraAPI:
         Raises:
             ArgumentRefusedError: ``'out_of_range'``, a side is 0 or below.
                 Nothing reaches the camera or is saved.
-            HardwareCommandRefusedError: ``'exclusive_activity_running'``, a
+            HardwareCommandRefusedError: ``'scope_held'``, a
                 run, a diagnostic, a home or a recording holds the scope (a
                 recording's frames are fitted to the geometry it started with).
                 ``'not_connected'``, naming the camera, with none connected
                 or one removed during the write. Nothing is saved.
-            CameraSettingRejected: ``'camera_rejected'``, the camera refused
+            CameraSettingFailedError: ``'camera_rejected'``, the camera refused
                 the frame or its driver raised from the write (chained);
                 ``'camera_no_answer'``, it answered neither of two tries, so
                 whether it took the frame is not known;
@@ -2972,7 +2974,7 @@ class CameraAPI:
         Raises:
             ArgumentRefusedError: ``'not_a_number'`` or ``'out_of_range'``, a
                 side that is no size (``_held_to_range``).
-            CameraSettingRejected: ``'camera_read_failed'``, the binning
+            CameraSettingFailedError: ``'camera_read_failed'``, the binning
                 could not be read.
         """
         factor = self._read_a_write_needs(
@@ -3206,7 +3208,7 @@ class CameraAPI:
                 differ from the request.
 
         Raises:
-            CameraSettingRejected: A live driver rejected the apply. It
+            CameraSettingFailedError: A live driver rejected the apply. It
                 carries the words its reporter shows; nothing is shown here.
                 Its ``reason`` says how.
             HardwareCommandRefusedError: ``'not_connected'``, naming the
@@ -3216,7 +3218,7 @@ class CameraAPI:
         if not self._scope.camera_connected:
             raise _camera_not_connected('set_frame_size')
 
-        def _refused(held: Mapping[str, object]) -> CameraSettingRejected:
+        def _refused(held: Mapping[str, object]) -> CameraSettingFailedError:
             return _rejection(
                 'frame_size',
                 {'width': w, 'height': h},
@@ -3254,7 +3256,7 @@ class CameraAPI:
         Raises:
             HardwareCommandRefusedError: ``'not_connected'``, naming the
                 camera, with none active or one removed during the write.
-            CameraSettingRejected: A live driver rejected the apply or
+            CameraSettingFailedError: A live driver rejected the apply or
                 raised from it (chained). A raise rather than a status,
                 so a rejected binning cannot be
                 recorded as current by a caller that drops the return --
@@ -3265,7 +3267,7 @@ class CameraAPI:
         if not self._scope.camera_connected:
             raise _camera_not_connected('set_binning')
 
-        def _refused(held: Mapping[str, object]) -> CameraSettingRejected:
+        def _refused(held: Mapping[str, object]) -> CameraSettingFailedError:
             return _rejection(
                 'binning',
                 size,
@@ -3309,7 +3311,7 @@ class CameraAPI:
         Raises:
             HardwareCommandRefusedError: ``'not_connected'``, naming the
                 camera, with none active or one removed during the write.
-            CameraSettingRejected: A live driver rejected the format
+            CameraSettingFailedError: A live driver rejected the format
                 (unsupported) or raised from the apply (chained). A raise
                 rather than a status, so a caller that drops the
                 return cannot record a rejected format as current --
@@ -3320,7 +3322,7 @@ class CameraAPI:
         if not self._scope.camera_connected:
             raise _camera_not_connected('set_image_mode')
 
-        def _refused(held: Mapping[str, object]) -> CameraSettingRejected:
+        def _refused(held: Mapping[str, object]) -> CameraSettingFailedError:
             return _rejection(
                 'pixel_format',
                 pixel_format,
@@ -3357,7 +3359,7 @@ class CameraAPI:
                 camera, with none active or one removed during the write.
             CameraSettingUnsupportedError: on, for a camera without the
                 mode. Nothing reaches the camera.
-            CameraSettingRejected: The driver refused the change or raised
+            CameraSettingFailedError: The driver refused the change or raised
                 from it (chained).
                 Its ``reason`` says how.
         """
@@ -3409,7 +3411,7 @@ class CameraAPI:
                 camera, with none active or one removed during the write.
             CameraSettingUnsupportedError: Turning the filter on for a camera
                 without it. Nothing reaches the camera.
-            CameraSettingRejected: The driver refused the change or raised
+            CameraSettingFailedError: The driver refused the change or raised
                 from it (chained).
                 Its ``reason`` says how.
         """
@@ -3572,7 +3574,7 @@ class CameraAPI:
             ArgumentRefusedError: ``'not_a_number'``, ``level`` is not a
                 finite number; ``'out_of_range'``, it is below 0. Nothing was
                 sent to the camera.
-            CameraSettingRejected: ``'camera_rejected'``, the camera refused
+            CameraSettingFailedError: ``'camera_rejected'``, the camera refused
                 it, as a camera holding its black level automatically does, or
                 its driver raised from the write (chained);
                 ``'camera_no_answer'``, it answered neither of two tries, so
@@ -3593,7 +3595,7 @@ class CameraAPI:
         here, and a level past the range is held to it and told here, on the
         camera lane, because the range is a live camera read, as the support
         probe is when bring-up's failed. A write that did not apply raises
-        ``CameraSettingRejected`` (``_camera_write``); with no camera
+        ``CameraSettingFailedError`` (``_camera_write``); with no camera
         active, it is refused ``'not_connected'``. ``solicited`` is
         whether a person asked for it, as ``_tell_clamped`` says.
         """
@@ -3947,7 +3949,7 @@ class CameraAPI:
         """The camera's gain and exposure range when it is known; no camera read.
 
         ``setting_limits`` for a display or a wait's bound: a slider's stop,
-        whether a stored value is capped, how long a frame may take. A range
+        whether a stored value is clamped, how long a frame may take. A range
         whose last read failed is not known, and this answers None for it
         where ``setting_limits`` raises. Never a write's bound: a write
         checked against the range reads ``setting_limits``, and is refused
@@ -4216,7 +4218,7 @@ class CameraAPI:
         Raises:
             ArgumentRefusedError: ``'not_a_number'``, a value given is not a
                 finite number.
-            CameraSettingRejected: ``'camera_read_failed'``, the camera's
+            CameraSettingFailedError: ``'camera_read_failed'``, the camera's
                 range could not be read after its last readout change, naming
                 every setting asked for.
             HardwareCommandRefusedError: ``'not_connected'``, the camera was
@@ -4278,7 +4280,7 @@ class CameraAPI:
         Raises:
             HardwareCommandRefusedError: ``'not_connected'``, the camera was
                 declared removed by the time the range's read failed.
-            CameraSettingRejected: ``'camera_read_failed'``, naming
+            CameraSettingFailedError: ``'camera_read_failed'``, naming
                 ``auto_gain``: the camera's range is unread, so the
                 auto-gain write is not sent.
         """
@@ -4294,7 +4296,7 @@ class CameraAPI:
                 continue
             self._range_a_write_needs(member, {'auto_gain': mode})
             applied = self.applied_exposure_ms_for(stored_ms)
-            if applied.capped:
+            if applied.clamped:
                 logger.info(
                     f'[AG ARM] exposure {name} {applied.stored_ms:g} ms is outside the '
                     f"camera's range; the loop runs under {applied.applied_ms:g} ms"
@@ -4319,7 +4321,7 @@ class CameraAPI:
         """
         stored = bool(stored_auto_gain)
         applied = stored and self._camera_has_auto_gain()
-        return AppliedAutoGain(stored=stored, applied=applied, capped=applied != stored)
+        return AppliedAutoGain(stored=stored, applied=applied, clamped=applied != stored)
 
     def _camera_has_auto_gain(self) -> bool:
         """Whether the attached camera has hardware auto-gain
@@ -4509,7 +4511,7 @@ class CameraAPI:
                 gain, exposure, black level or frame side in the snapshot
                 that its setter refuses, naming it (a frame side by its
                 axis). Nothing was written.
-            CameraSettingRejected: the camera did not take the binning, the
+            CameraSettingFailedError: the camera did not take the binning, the
                 frame size or the format: ``'camera_rejected'``, it refused
                 the write or its driver raised from it (chained);
                 ``'camera_no_answer'``, it answered neither of two tries, so
@@ -4643,7 +4645,7 @@ class CameraAPI:
         for write in writes:
             try:
                 write()
-            except CameraSettingRejected as rejected:
+            except CameraSettingFailedError as rejected:
                 refused = True
                 self._report_refused_write(rejected)
         if gain_known and exposure_known and arm_recorded and not refused:
@@ -4663,7 +4665,7 @@ class CameraAPI:
         changed nothing saves nothing.
 
         Raises:
-            CameraSettingRejected: The camera refused binning, frame size or
+            CameraSettingFailedError: The camera refused binning, frame size or
                 format, or its compare read failed (``'camera_read_failed'``);
                 the restore stops there, as a setter's raise does, with what
                 the camera holds saved.
@@ -4697,7 +4699,7 @@ class CameraAPI:
         level is reported and the rest go on, as its refused write is.
 
         Raises:
-            CameraSettingRejected: The camera refused binning, frame size or
+            CameraSettingFailedError: The camera refused binning, frame size or
                 format, or its compare read failed (``'camera_read_failed'``);
                 the restore stops there, as a setter's raise does.
         """
@@ -4748,7 +4750,7 @@ class CameraAPI:
                     self._set_line_noise_reduction_impl(wanted)
                 else:
                     self._set_black_level_impl(wanted, solicited=False)
-            except CameraSettingRejected as rejected:
+            except CameraSettingFailedError as rejected:
                 self._report_refused_write(rejected)
 
     # --- Camera config orchestration ---
@@ -4879,10 +4881,10 @@ class CameraAPI:
         is written: the raw values stand, and the frame's record says so.
 
         Raises:
-            HardwareCommandRefusedError: ``'exclusive_activity_running'``,
+            HardwareCommandRefusedError: ``'scope_held'``,
                 naming the recording, when a write is needed while one runs;
                 nothing was written.
-            CameraSettingRejected: as ``_hold_channel_impl`` says.
+            CameraSettingFailedError: as ``_hold_channel_impl`` says.
         """
         with self._state_lock:
             held = self._held_channel
@@ -4891,7 +4893,7 @@ class CameraAPI:
         claim = self._scope._activity_claim
         refusing = claim.enter_falsifying_change(current_taking()) if claim is not None else None
         if isinstance(refusing, ActivityHolder) and refusing.kind == WorkKind.RECORDING:
-            raise HardwareCommandRefusedError('exclusive_activity_running', member, refusing.kind)
+            raise HardwareCommandRefusedError('scope_held', member, refusing.kind)
         # Any other holder took the scope after this capture was admitted.
         # An activity holding it lets no recording start, so the write is not
         # counted; a control session taken since lets its holder start one,
@@ -4921,7 +4923,7 @@ class CameraAPI:
             ``_apply_settings_impl`` returns them.
 
         Raises:
-            CameraSettingRejected: as ``_apply_settings_impl``
+            CameraSettingFailedError: as ``_apply_settings_impl``
                 says. The camera is recorded as holding ``channel`` at what it
                 took, with no request, so the next ask writes again.
         """
@@ -4967,7 +4969,7 @@ class CameraAPI:
                     auto_gain=request.auto_gain,
                     auto_gain_settings=request.auto_gain_settings,
                 )
-        except CameraSettingRejected:
+        except CameraSettingFailedError:
             now = CameraSettingsInEffect(gain_db=self.gain_db, exposure_ms=self.exposure_ms)
             with self._state_lock:
                 self._held_channel = _HeldChannel(channel, None, now)
@@ -5030,7 +5032,7 @@ class CameraAPI:
                 was written.
             HardwareCommandRefusedError: ``'not_connected'``, naming the
                 camera, with none connected; nothing was written.
-            CameraSettingRejected: The camera did not take the gain, the
+            CameraSettingFailedError: The camera did not take the gain, the
                 exposure or the auto-gain change. When more than one,
                 ``setting`` names each, comma-separated, ``requested`` holds
                 their values in that order, the message carries each
@@ -5140,7 +5142,7 @@ class CameraAPI:
                 ``_set_gain_db_impl``), or None for one not written.
 
         Raises:
-            CameraSettingRejected: The camera did not take the gain, the
+            CameraSettingFailedError: The camera did not take the gain, the
                 exposure or the auto-gain change. When more than one, ``setting``
                 names each, comma-separated, ``requested`` and ``in_effect``
                 hold their values in that order, the message carries each
@@ -5183,12 +5185,12 @@ class CameraAPI:
         # loop's value. So a manual channel's values are written once the loop
         # is off, and an auto channel's seed values before it is armed (the
         # arm's ceiling clamp reads the exposure just written).
-        refused: list[CameraSettingRejected] = []
+        refused: list[CameraSettingFailedError] = []
 
         def _attempt(write):
             try:
                 return write()
-            except CameraSettingRejected as rejected:
+            except CameraSettingFailedError as rejected:
                 refused.append(rejected)
                 return None
 
@@ -5206,23 +5208,23 @@ class CameraAPI:
             _attempt(_write_mode)
         # Every number written when the camera held one down, so a bundle
         # shows the intent that was stored next to the value the sensor took;
-        # the capped one alone would read as the user having chosen it.
+        # the clamped one alone would read as the user having chosen it.
         stored = []
-        if (gain is not None and gain.capped) or (exposure is not None and exposure.capped):
+        if (gain is not None and gain.clamped) or (exposure is not None and exposure.clamped):
             if gain is not None:
                 stored.append(f'gain={gain.stored_db}dB')
             if exposure is not None:
                 stored.append(f'exp={exposure.stored_ms}ms')
-        capped_note = f' capped(stored {" ".join(stored)})' if stored else ''
-        if auto is not None and auto.capped:
-            capped_note += ' capped(stored auto_gain=True: no hardware auto-gain)'
+        clamped_note = f' clamped(stored {" ".join(stored)})' if stored else ''
+        if auto is not None and auto.clamped:
+            clamped_note += ' clamped(stored auto_gain=True: no hardware auto-gain)'
         mode = 'unchanged' if auto is None else auto.applied
         gain_said = 'unchanged' if gain is None else f'{gain.applied_db}dB'
         exposure_said = 'unchanged' if exposure is None else f'{exposure.applied_ms}ms'
         _api_log.log(
             VERBOSE,
             f'camera.apply channel={channel} gain={gain_said} '
-            f'exp={exposure_said} auto_gain={mode}{capped_note}',
+            f'exp={exposure_said} auto_gain={mode}{clamped_note}',
         )
         if len(refused) == 1:
             raise refused[0]
@@ -5231,7 +5233,7 @@ class CameraAPI:
             # a value now not known outranks a write not sent, which outranks
             # a write the camera refused.
             reasons = {r.reason for r in refused}
-            raise CameraSettingRejected(
+            raise CameraSettingFailedError(
                 ','.join(r.setting for r in refused),
                 tuple(r.requested for r in refused),
                 message=' '.join(str(r) for r in refused),
@@ -5249,7 +5251,7 @@ class CameraAPI:
         exposure bounds, under its profile; it records no arm.
 
         Raises:
-            CameraSettingRejected: The camera refused the one-shot; nothing
+            CameraSettingFailedError: The camera refused the one-shot; nothing
                 is shown here.
                 Its ``reason`` says how.
             CameraSettingUnsupportedError: The camera has no hardware
@@ -5275,7 +5277,7 @@ class CameraAPI:
                 (``max_exposure_ms``) the one-shot settles within.
 
         Raises:
-            CameraSettingRejected: The write did not apply
+            CameraSettingFailedError: The write did not apply
                 (``_camera_write``). A one-shot the camera refused also turns
                 both auto modes Off and clears any arm standing
                 (``_auto_off_after_refused_arm``).
@@ -5304,7 +5306,7 @@ class CameraAPI:
             settings, member='auto_gain_once', mode=CameraAutoMode.ONCE
         )
 
-        def refused(held: Mapping[str, object]) -> CameraSettingRejected:
+        def refused(held: Mapping[str, object]) -> CameraSettingFailedError:
             return _mode_rejection('auto_gain', CameraAutoMode.ONCE, 'one-shot auto-gain', held)
 
         try:
@@ -5330,7 +5332,7 @@ class CameraAPI:
                     'auto_exposure': CameraAutoMode.ONCE,
                 },
             )
-        except CameraSettingRejected as rejected:
+        except CameraSettingFailedError as rejected:
             if rejected.reason == 'camera_rejected':
                 raise self._auto_off_after_refused_arm('auto_gain_once', refused) from (
                     rejected.__cause__

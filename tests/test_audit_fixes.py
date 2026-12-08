@@ -1106,14 +1106,14 @@ class TestSetBinningSizeAnswersByRaising:
         rejected factor as current."""
         import pytest
 
-        from _lumascope.modules.exceptions import CameraSettingRejected
+        from _lumascope.modules.exceptions import CameraSettingFailedError
 
         _imaging, camera, _cam = _sim_backed_imaging()
         camera.set_binning(2)
         assert camera.read_binning() == 2, 'a driver-accepted binning change is recorded'
         # The driver's own rejection, so the body on the lane: the storing
         # setter refuses a size the camera does not offer before the write.
-        with pytest.raises(CameraSettingRejected):
+        with pytest.raises(CameraSettingFailedError):
             camera._dispatch_camera(
                 camera._set_binning_impl,
                 'set_binning',

@@ -466,7 +466,7 @@ class TestARunUnderALentClaim:
             )
             with pytest.raises(ProtocolRunRefusedError) as excinfo:
                 rig.prepare_autofocus(tmp_path, save_data=False)
-            assert excinfo.value.reason == 'exclusive_activity_running', excinfo.value.reason
+            assert excinfo.value.reason == 'scope_held', excinfo.value.reason
             assert excinfo.value.holder == 'diagnostic'
             pending.result(timeout=COMPLETION_TIMEOUT)
             assert rig.runner.wait_for_run_idle(COMPLETION_TIMEOUT)

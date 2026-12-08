@@ -93,7 +93,7 @@ from _lumascope.modules.exceptions import (
     CameraConfigNotAppliedNotice,
     CameraFeatureAbsentNotice,
     CameraNotAvailableError,
-    CameraSettingRejected,
+    CameraSettingFailedError,
     CatalogNameRefusedError,
     ConfigurationDefectError,
     DisconnectStep,
@@ -1976,7 +1976,7 @@ class Lumascope:
             # applied as its state (nothing is written, and the camera holds
             # it): the impl refuses the other setting on such a camera with
             # CameraSettingUnsupportedError, which is not a
-            # CameraSettingRejected and would abort bring-up.
+            # CameraSettingFailedError and would abort bring-up.
             # A toggle whose probe failed as the camera came up is not
             # applied: whether the camera has it is not known, so its saved
             # setting is kept, the held setting stays unknown, and the
@@ -2066,7 +2066,7 @@ class Lumascope:
         self._refuse_after_bring_up('write_camera_at_bring_up')
         try:
             write()
-        except (CameraSettingRejected, LaneCallStillRunningError) as fault:
+        except (CameraSettingFailedError, LaneCallStillRunningError) as fault:
             self._record_camera_problem('settings_not_applied', fault)
             notifications.report_outcome(fault, solicited=False, category='Camera')
         except HardwareCommandRefusedError as refusal:

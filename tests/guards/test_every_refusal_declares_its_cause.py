@@ -116,9 +116,7 @@ def test_a_refusal_is_not_built_with_a_reason_it_declares_no_cause_for():
 
 
 def test_a_mixed_types_cause_follows_its_reason():
-    assert HardwareCommandRefusedError('exclusive_activity_running', 'm').cause == (
-        RefusalCause.STATE
-    )
+    assert HardwareCommandRefusedError('scope_held', 'm').cause == (RefusalCause.STATE)
     absent = HardwareCommandRefusedError(
         'axis_absent', 'm', missing=MissingPart(Part.AXIS, axis=StageAxis.X)
     )

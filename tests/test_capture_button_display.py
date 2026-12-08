@@ -4,7 +4,7 @@
 The session's capture raises, at the call or when its Future settles; the
 button hands either to the one reporter and only displays. A refusal carries a
 reason code for callers that branch on it, and its sentence for the person --
-a user never reads 'exclusive_activity_running'.
+a user never reads 'scope_held'.
 """
 
 import concurrent.futures
@@ -58,7 +58,7 @@ def _one_notice(centre_posts):
     return centre_posts[0]
 
 
-@pytest.mark.parametrize('reason', ['exclusive_activity_running', 'capture_in_flight'])
+@pytest.mark.parametrize('reason', ['scope_held', 'capture_in_flight'])
 def test_a_refusal_reads_as_a_sentence(button_ctx, centre_posts, reason):
     _press(
         button_ctx, raises=HardwareCommandRefusedError(reason, 'manual_capture.start_save_still')
@@ -71,7 +71,7 @@ def test_a_refusal_reads_as_a_sentence(button_ctx, centre_posts, reason):
 
 def test_a_diagnostics_refusal_shows_its_own_title_and_words(button_ctx, centre_posts):
     refused = HardwareCommandRefusedError(
-        'exclusive_activity_running', 'manual_capture.start_save_still', 'diagnostic'
+        'scope_held', 'manual_capture.start_save_still', 'diagnostic'
     )
     _press(button_ctx, raises=refused)
 

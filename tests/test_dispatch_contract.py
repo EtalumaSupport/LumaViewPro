@@ -231,7 +231,7 @@ def test_protocol_fenced_executor_refuses(sim_scope, executors, family, member, 
     with pytest.raises(HardwareCommandRefusedError) as excinfo:
         getattr(sub, member)(**kwargs)
 
-    assert excinfo.value.reason == 'exclusive_activity_running'
+    assert excinfo.value.reason == 'scope_held'
     assert excinfo.value.member == member
     assert threads == [], f'{family}.{member} ran its body against a protocol-fenced executor'
 

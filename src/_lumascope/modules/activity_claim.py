@@ -514,7 +514,7 @@ def command_refused(
     if isinstance(refusing, ControlSession):
         return control_refused(refusing)
     return HardwareCommandRefusedError(
-        'exclusive_activity_running',
+        'scope_held',
         member,
         refusing.kind if refusing is not None else None,
         holder_trigger=refusing.run_started_by if refusing is not None else None,
@@ -760,7 +760,7 @@ class ActivityClaim:
             SessionClosingError: the session's close is running or has
                 finished.
             ControlSessionRefusedError: ``'control_session_held'``,
-                ``'exclusive_activity_running'`` or ``'write_in_flight'``, or
+                ``'scope_held'`` or ``'write_in_flight'``, or
                 what *finishing* answers. Nothing was taken.
         """
         caller = current_caller()
@@ -772,7 +772,7 @@ class ActivityClaim:
                 raise control_refused(self._control[0])
             if self._holder is not None:
                 raise ControlSessionRefusedError(
-                    'exclusive_activity_running',
+                    'scope_held',
                     holder=self._holder.kind,
                     holder_trigger=self._holder.run_started_by,
                 )

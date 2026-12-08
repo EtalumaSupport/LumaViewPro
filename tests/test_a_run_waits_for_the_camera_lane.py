@@ -166,7 +166,7 @@ class TestAStillQueuedBehindCameraWork:
 
         with pytest.raises(HardwareCommandRefusedError) as refused:
             still.result(timeout=RESULT_TIMEOUT_S)
-        assert refused.value.reason == 'exclusive_activity_running'
+        assert refused.value.reason == 'scope_held'
         assert not session.manual_capture.in_flight, 'a refused still kept the guard'
         assert session._sequenced_capture_runner.wait_for_run_idle(timeout_s=RESULT_TIMEOUT_S)
         result = outcome.result(timeout=RESULT_TIMEOUT_S)

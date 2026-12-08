@@ -425,7 +425,7 @@ class TestRefusalsAndFailures:
                 session.manual_capture.start_save_still()
         finally:
             held.release()
-        assert refused.value.reason == 'exclusive_activity_running'
+        assert refused.value.reason == 'scope_held'
         assert not session.manual_capture.in_flight, 'a refused still kept the guard'
 
     def test_a_still_queued_when_the_scope_disconnects_is_refused_and_frees_the_guard(

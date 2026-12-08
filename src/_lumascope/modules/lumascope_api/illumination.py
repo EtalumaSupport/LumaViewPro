@@ -669,7 +669,7 @@ class IlluminationAPI:
 
         Raises:
             HardwareCommandRefusedError: ``'not_connected'``, no LED
-                controller to light it; ``'exclusive_activity_running'``,
+                controller to light it; ``'scope_held'``,
                 naming the recording. Nothing was sent.
         """
         if not self.lights_a_dark_led(target):
@@ -679,7 +679,7 @@ class IlluminationAPI:
         claim = self._scope._activity_claim
         refusing = claim.enter_falsifying_change(current_taking()) if claim is not None else None
         if isinstance(refusing, ActivityHolder) and refusing.kind == WorkKind.RECORDING:
-            raise HardwareCommandRefusedError('exclusive_activity_running', member, refusing.kind)
+            raise HardwareCommandRefusedError('scope_held', member, refusing.kind)
         try:
             yield
         finally:
@@ -788,7 +788,7 @@ class IlluminationAPI:
                 lit past the board's total (``_refuse_past_the_board_total``).
             HardwareCommandRefusedError: ``'not_connected'`` with no LED
                 controller connected; ``'not_on_this_scope'`` for an address this
-                model does not drive; ``'exclusive_activity_running'`` while
+                model does not drive; ``'scope_held'`` while
                 a lease other than ``_lease`` holds the LEDs. Nothing was
                 sent.
             BoardNoReplyError: the board did not answer; the address is
@@ -951,7 +951,7 @@ class IlluminationAPI:
         Raises:
             HardwareCommandRefusedError: ``'not_connected'``, an address
                 believed lit and no LED controller connected to darken it;
-                ``'exclusive_activity_running'``, an address believed lit
+                ``'scope_held'``, an address believed lit
                 while a lease other than ``_lease`` holds the LEDs.
             BoardNoReplyError: the board did not answer; the address is
                 unknown (``_write``).
@@ -1226,7 +1226,7 @@ class IlluminationAPI:
             HardwareCommandRefusedError: ``'not_connected'`` with no LED
                 controller connected; ``'not_on_this_scope'`` for a channel
                 whose LED this model does not drive;
-                ``'exclusive_activity_running'``, another activity holds the
+                ``'scope_held'``, another activity holds the
                 scope or the LEDs, or a manual recording runs and
                 ``illumination_ma`` is above 0 mA while the LED is not lit
                 above 0 mA (a recording keeps the light it started under; a
@@ -1274,7 +1274,7 @@ class IlluminationAPI:
                 scope is doing; nothing was sent.
             HardwareCommandRefusedError: ``'not_connected'``, the channel is
                 believed lit and no LED controller is connected to darken it;
-                ``'exclusive_activity_running'``, another activity holds the
+                ``'scope_held'``, another activity holds the
                 scope or the LEDs. Nothing was sent.
             BoardNoReplyError: the board did not answer; whether the LED
                 is lit is unknown.
@@ -1326,7 +1326,7 @@ class IlluminationAPI:
             HardwareCommandRefusedError: ``'not_connected'`` with no LED
                 controller connected; ``'not_on_this_scope'``
                 (``Part.LED_ADDRESS``) for an address this model does
-                not drive; ``'exclusive_activity_running'``, another activity
+                not drive; ``'scope_held'``, another activity
                 holds the scope or the LEDs, or a manual recording runs and
                 ``illumination_ma`` is above 0 mA while the address is not lit
                 above 0 mA, as ``led_on`` says. Nothing was sent.
@@ -1370,7 +1370,7 @@ class IlluminationAPI:
                 nothing was sent.
             HardwareCommandRefusedError: ``'not_connected'``, the address is
                 believed lit and no LED controller is connected to darken it;
-                ``'exclusive_activity_running'``, another activity holds the
+                ``'scope_held'``, another activity holds the
                 scope or the LEDs. Nothing was sent.
             BoardNoReplyError: the board did not answer; whether the LED
                 is lit is unknown.
@@ -1396,7 +1396,7 @@ class IlluminationAPI:
         Raises:
             HardwareCommandRefusedError: ``'not_connected'``, a channel
                 believed lit and no LED controller connected to darken it;
-                ``'exclusive_activity_running'``, a run, a diagnostic or a
+                ``'scope_held'``, a run, a diagnostic or a
                 home holds the scope. Nothing was sent.
             BoardNoReplyError: the board did not answer; whether each LED
                 is lit is unknown.
@@ -1515,7 +1515,7 @@ class IlluminationAPI:
                 saved.
 
         Raises:
-            HardwareCommandRefusedError: ``'exclusive_activity_running'``,
+            HardwareCommandRefusedError: ``'scope_held'``,
                 another activity holds the scope or the LEDs, raised at the
                 first channel it would change; or a manual recording runs
                 and the readings light an LED not lit above 0 mA, raised
@@ -1786,7 +1786,7 @@ class IlluminationAPI:
         active holder itself -- the object, not its purpose.
 
         Raises:
-            HardwareCommandRefusedError: ``'exclusive_activity_running'``,
+            HardwareCommandRefusedError: ``'scope_held'``,
                 naming the activity that took the root lease's claim, the
                 holder the IO lane names.
         """
@@ -1795,7 +1795,7 @@ class IlluminationAPI:
                 return
             holder = self._led_lease_stack[0]._claim.claim.holder
         raise HardwareCommandRefusedError(
-            'exclusive_activity_running', member, holder.kind if holder is not None else None
+            'scope_held', member, holder.kind if holder is not None else None
         )
 
     @property
@@ -1840,7 +1840,7 @@ class IlluminationAPI:
         ``member`` is the member whose call this is, named by its refusals.
 
         Raises:
-            HardwareCommandRefusedError: ``'exclusive_activity_running'``,
+            HardwareCommandRefusedError: ``'scope_held'``,
                 ``'not_connected'`` or ``'not_on_this_scope'``, before anything
                 is written.
             ArgumentRefusedError: ``'led_address_unknown'``,
@@ -1896,7 +1896,7 @@ class IlluminationAPI:
         emitted.
 
         Raises:
-            HardwareCommandRefusedError: ``'exclusive_activity_running'``,
+            HardwareCommandRefusedError: ``'scope_held'``,
                 a lease holds the LEDs, or a manual recording runs and the
                 target lights an LED not lit above 0 mA; nothing was sent.
             ArgumentRefusedError, BoardNoReplyError, BoardPortFailedError,

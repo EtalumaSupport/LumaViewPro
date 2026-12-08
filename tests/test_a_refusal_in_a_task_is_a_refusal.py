@@ -215,7 +215,7 @@ def test_a_gesture_a_run_refuses_on_its_lane_is_told_once_and_redrawn_once(
         lane.shutdown()
 
     assert [(n.severity, n.reason) for n in _shown(centre_posts)] == [
-        (Severity.WARNING, 'exclusive_activity_running')
+        (Severity.WARNING, 'scope_held')
     ]
     assert ran == []
     assert redrawn == [True]

@@ -20,7 +20,7 @@ import pytest
 from _lumascope.drivers.exceptions import CameraWriteFailedError
 from _lumascope.modules.exceptions import (
     ArgumentRefusedError,
-    CameraSettingRejected,
+    CameraSettingFailedError,
     CameraSettingUnsupportedError,
     HardwareCommandRefusedError,
     MissingPart,
@@ -100,7 +100,7 @@ class TestTheFrame:
         before = _stored_frame(session)
         monkeypatch.setattr(session.scope._camera_driver, 'set_frame_size', _refused)
 
-        with pytest.raises(CameraSettingRejected):
+        with pytest.raises(CameraSettingFailedError):
             session.scope.camera.set_frame_size(1000, 800)
         assert _stored_frame(session) == before
 
@@ -165,7 +165,7 @@ class TestTheFrame:
             return _refused() if refusing[0] else real(w, h)
 
         monkeypatch.setattr(driver, 'set_frame_size', _driver)
-        with pytest.raises(CameraSettingRejected):
+        with pytest.raises(CameraSettingFailedError):
             session.scope.camera.set_frame_size(1200, 800)
         refusing[0] = False
 
@@ -265,7 +265,7 @@ class TestTheBinning:
         before = (session.settings['binning']['size'], _stored_frame(session))
         monkeypatch.setattr(session.scope._camera_driver, 'set_binning_size', _refused)
 
-        with pytest.raises(CameraSettingRejected):
+        with pytest.raises(CameraSettingFailedError):
             session.scope.camera.set_binning(2)
         assert (session.settings['binning']['size'], _stored_frame(session)) == before
 
@@ -343,7 +343,7 @@ class TestTheImageMode:
         before = session.settings['image_mode']
         monkeypatch.setattr(session.scope._camera_driver, 'set_pixel_format', _refused)
 
-        with pytest.raises(CameraSettingRejected):
+        with pytest.raises(CameraSettingFailedError):
             session.scope.camera.set_image_mode('12bit_scientific')
         assert session.settings['image_mode'] == before
 

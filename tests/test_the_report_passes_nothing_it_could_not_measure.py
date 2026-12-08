@@ -245,7 +245,7 @@ def test_an_exit_that_fails_after_a_good_read_keeps_the_read(session, monkeypatc
 @pytest.mark.parametrize(
     'refusal',
     [
-        HardwareCommandRefusedError('exclusive_activity_running', 'enter_led_engineering_mode'),
+        HardwareCommandRefusedError('scope_held', 'enter_led_engineering_mode'),
         SessionClosingError('diagnostic'),
     ],
     ids=['held', 'closing'],

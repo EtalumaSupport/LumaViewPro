@@ -103,7 +103,7 @@ class TestWhoReports:
     def test_a_waiter_that_reports_what_the_executor_already_showed_adds_nothing(
         self, lane, centre_posts, caplog
     ):
-        refusal = HardwareCommandRefusedError('exclusive_activity_running', 'move', 'protocol')
+        refusal = HardwareCommandRefusedError('scope_held', 'move', 'protocol')
         with caplog.at_level(logging.DEBUG):
             fut = lane.put(IOTask(action=_raise, args=(refusal,)), return_future=True)
             with pytest.raises(HardwareCommandRefusedError) as raised:

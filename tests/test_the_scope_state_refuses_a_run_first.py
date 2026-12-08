@@ -59,7 +59,7 @@ def test_a_held_scope_is_refused_by_the_gates_as_by_a_start(make_session, tmp_pa
             session.protocol_runner.start_single_scan(protocol, parent_dir=str(tmp_path))
 
     assert answered is not None
-    assert answered.reason == 'exclusive_activity_running'
+    assert answered.reason == 'scope_held'
     assert refused.value.reason == answered.reason
     assert runner.state_refusal(session._activity_claim) is None
 

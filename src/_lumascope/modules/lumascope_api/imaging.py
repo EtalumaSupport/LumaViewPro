@@ -1202,7 +1202,7 @@ class ImagingAPI:
                 than ``channel``'s is lit; nothing was written or captured. As
                 ``_hold_channel_for_capture`` says, and whatever the capture
                 raises.
-            CameraSettingRejected: as ``_hold_channel_for_capture`` says.
+            CameraSettingFailedError: as ``_hold_channel_for_capture`` says.
         """
         if lit_other_than(self._scope.illumination, channel):
             raise HardwareCommandRefusedError('other_led_lit', member)
@@ -1494,7 +1494,7 @@ class ImagingAPI:
             ConfigurationDefectError: given ``channel``,
                 ``'channels_unresolved'``, this scope's channels could not be
                 resolved. Nothing reached the camera.
-            CameraSettingRejected: given ``channel``, the camera did not take
+            CameraSettingFailedError: given ``channel``, the camera did not take
                 one of its settings: ``'camera_rejected'``, it refused one or
                 its driver raised from the write (chained);
                 ``'camera_no_answer'``, it answered neither of two tries, so

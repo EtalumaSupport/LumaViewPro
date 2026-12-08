@@ -31,7 +31,7 @@ from _lumascope.modules.exceptions import (
     AutofocusRunEnded,
     AutofocusStopped,
     AutofocusZNotRestoredError,
-    CameraSettingRejected,
+    CameraSettingFailedError,
     CaptureFailedError,
     FileWriterReplacedError,
     MoveStoppedError,
@@ -947,7 +947,7 @@ class AutofocusRunner:
                 continue
             try:
                 setter(value)
-            except CameraSettingRejected as rejected:
+            except CameraSettingFailedError as rejected:
                 notifications.report_outcome(rejected, solicited=False, category='Camera')
         return 'step'
 

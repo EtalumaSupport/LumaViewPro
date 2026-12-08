@@ -1165,7 +1165,7 @@ class ScopeSession:
             The held claim.
 
         Raises:
-            DiagnosticRefusedError: ``'exclusive_activity_running'``, a
+            DiagnosticRefusedError: ``'scope_held'``, a
                 run, a recording, a home or another diagnostic holds the
                 scope. Nothing was taken.
             ControlSessionRefusedError: ``'control_session_held'``, a
@@ -1175,7 +1175,7 @@ class ScopeSession:
                 live after the wait; the claim is released when the run ends.
                 When the block raised, its own exception is raised and this is
                 reported once instead. Still a ``RuntimeError``.
-            CameraSettingRejected: at the end of a block that ended
+            CameraSettingFailedError: at the end of a block that ended
                 cleanly, the camera did not take a shown channel's setting
                 as it was put back: ``'camera_rejected'``, it refused one or
                 its driver raised from the write (chained);
@@ -1198,7 +1198,7 @@ class ScopeSession:
             # the refusal still stands, it just cannot name who refused it.
             named = the_holder_named(holder)
             raise DiagnosticRefusedError(
-                reason='exclusive_activity_running',
+                reason='scope_held',
                 message=f'{named} is using the microscope. Let it finish, then start the diagnostic.',
                 holder=kind,
                 holder_trigger=(holder.run_started_by if holder is not None else None),
@@ -1274,12 +1274,12 @@ class ScopeSession:
 
         Raises:
             ControlSessionRefusedError: ``'control_session_held'``, another
-                session is held; ``'exclusive_activity_running'``, a run, a
+                session is held; ``'scope_held'``, a run, a
                 recording, a home or a diagnostic holds the scope;
                 ``'write_in_flight'``, a setting or a file is being written.
                 Work still finishing after it let the scope go answers as it
                 does elsewhere: a run still ending, or a recording closing
-                its file, ``'exclusive_activity_running'``, naming it; a
+                its file, ``'scope_held'``, naming it; a
                 finished run's images or video, ``'files_writing'``, or
                 ``'files_writing_stalled'`` with the writer's recovery, as a
                 run's start is told; a build on the post-processing lane,
@@ -1304,15 +1304,13 @@ class ScopeSession:
         runner = self._sequenced_capture_runner
         if runner.run_live:
             return ControlSessionRefusedError(
-                'exclusive_activity_running',
+                'scope_held',
                 holder=WorkKind.PROTOCOL,
                 holder_trigger=runner.last_run_started_by(),
             )
         for item in self._finishing_work():
             if item.kind == live_work.WorkKind.RECORDING_FINISH:
-                return ControlSessionRefusedError(
-                    'exclusive_activity_running', holder=WorkKind.RECORDING
-                )
+                return ControlSessionRefusedError('scope_held', holder=WorkKind.RECORDING)
             if item.kind == live_work.WorkKind.RUN_VIDEO_FINISH:
                 return ControlSessionRefusedError(
                     'files_writing', message="A run's video is still being written. Please wait."
@@ -2554,9 +2552,7 @@ class ScopeSession:
 
         holder = self._activity_claim.owner
         if holder in SCOPE_HOLDING_KINDS:
-            raise HardwareCommandRefusedError(
-                'exclusive_activity_running', 'recover_file_writer', holder
-            )
+            raise HardwareCommandRefusedError('scope_held', 'recover_file_writer', holder)
         batch = self._sequenced_capture_runner.write_batch()
         if batch is None or not batch.stalled(WRITE_STALL_FATAL_S):
             raise FileWriterNotStuckError(batch.pending if batch is not None else 0)
@@ -2648,7 +2644,7 @@ class ScopeSession:
         """Take the action an outcome named as its remedy, and return its answer.
 
         The GUI's offer and a REST caller answer an outcome through this,
-        sending back the ``member`` of the ``Remedy`` the outcome carried;
+        sending back the ``name`` of the ``Remedy`` the outcome carried;
         only the remedies listed below are taken. The remedy still decides
         whether it applies now, and refuses if not.
 
@@ -2668,7 +2664,7 @@ class ScopeSession:
             identity bindings read after the repair.
 
         Raises:
-            HardwareCommandRefusedError: ``'exclusive_activity_running'``, the
+            HardwareCommandRefusedError: ``'scope_held'``, the
                 file writer's recovery while a run, a diagnostic or a home
                 holds the scope: the writer is recovered only while the scope
                 is held by nothing, so no live run's captures are given up on.
@@ -2902,7 +2898,7 @@ class ScopeSession:
                 reason a run would give for the same file.
             ConfigurationDefectError: ``'channels_unresolved'``, this
                 scope's channels could not be resolved, so no step can run.
-            HardwareCommandRefusedError: ``'exclusive_activity_running'``,
+            HardwareCommandRefusedError: ``'scope_held'``,
                 as ``select_labware``; the scope stays on the plate it had.
         """
         protocol = self.scope.protocols.load_protocol(file_path=file_path)
@@ -3011,12 +3007,12 @@ class ScopeSession:
             ArgumentRefusedError: ``'gain_range_inverted'``, a row turns
                 auto-gain on while the stored auto-gain range has its minimum
                 gain above its maximum.
-            HardwareCommandRefusedError: ``'exclusive_activity_running'``, a
+            HardwareCommandRefusedError: ``'scope_held'``, a
                 home holds the scope and the shown channel's row would change
                 its camera or LED; or the shown channel's LED is lit at 0 mA,
                 its row raises it, and a manual recording runs. Its camera
                 refusals are ``apply_channel_camera``'s.
-            CameraSettingRejected: the camera did not take a setting of the
+            CameraSettingFailedError: the camera did not take a setting of the
                 shown channel; or any row carries a gain or exposure while the
                 camera's gain and exposure range is unread, naming them, none
                 sent.
@@ -3246,12 +3242,12 @@ class ScopeSession:
             HardwareCommandRefusedError: ``'not_on_this_scope'``, this scope
                 does not have ``channel`` and the write sets it to acquire,
                 turns its auto-gain on or saves its focus;
-                ``'exclusive_activity_running'``, as described above, or the
+                ``'scope_held'``, as described above, or the
                 write is the shown channel's illumination, its LED is lit at
                 0 mA, the value is above 0 mA, and a manual recording runs (a
                 recording keeps the light it started under). Nothing is
                 stored.
-            CameraSettingRejected: the shown channel's camera did not take
+            CameraSettingFailedError: the shown channel's camera did not take
                 its gain, exposure or auto-gain, ``'camera_rejected'``, it
                 refused one or its driver raised from the write (chained), or
                 ``'camera_no_answer'``, it answered neither of two tries, so
@@ -3341,7 +3337,7 @@ class ScopeSession:
             HardwareCommandRefusedError: a run, a diagnostic or a home holds the
                 scope (an autofocus is a run), or ``'not_connected'``, naming
                 the camera, when it leaves during the call; nothing is applied.
-            CameraSettingRejected: the camera did not take a setting --
+            CameraSettingFailedError: the camera did not take a setting --
                 refused it, did not answer it, or a read it needed failed so
                 it was not sent (its ``reason``); the others were applied.
                 With the camera's range unread, ``'camera_read_failed'``
@@ -3421,7 +3417,7 @@ class ScopeSession:
                 nothing captured; ``'other_led_lit'``, given ``channel``, an
                 LED other than its own is lit before the grab (nothing
                 captured) or lit the frame;
-                ``'exclusive_activity_running'``, a run, a diagnostic or a
+                ``'scope_held'``, a run, a diagnostic or a
                 home holds the scope and this call is not made under it.
             ConfigurationDefectError: ``'channels_unresolved'``, this scope's
                 channels could not be resolved. Nothing is captured.
@@ -3433,7 +3429,7 @@ class ScopeSession:
                 none at the ``setting`` asked; ``'record_read_failed'``, a
                 frame came but the camera did not answer a read of the gain,
                 exposure or black level its record needs, so it was not kept.
-            CameraSettingRejected: given ``channel``, the camera did not take
+            CameraSettingFailedError: given ``channel``, the camera did not take
                 one of its settings: ``'camera_rejected'``, it refused one or
                 its driver raised from the write (chained);
                 ``'camera_no_answer'``, it answered neither of two tries, so
@@ -4374,11 +4370,11 @@ class ScopeSession:
                 ``'gain_range_inverted'``, as ``start_go_to_step``. Nothing
                 changes.
             HardwareCommandRefusedError: ``'not_on_this_scope'``,
-                ``'not_connected'`` or ``'exclusive_activity_running'``, as
+                ``'not_connected'`` or ``'scope_held'``, as
                 ``start_go_to_step``. Nothing changes.
             ConfigurationDefectError: ``'channels_unresolved'``, as
                 ``start_go_to_step``. Nothing changes.
-            CameraSettingRejected: ``'camera_read_failed'``, as
+            CameraSettingFailedError: ``'camera_read_failed'``, as
                 ``start_go_to_step``, and nothing changes; or the camera did
                 not take a setting of the step's channel, ``'camera_rejected'``
                 or ``'camera_no_answer'``, as ``start_go_to_step``, and the
@@ -4478,7 +4474,7 @@ class ScopeSession:
                 has no channel of the step's color; ``'not_connected'``, this
                 scope's motor controller or camera is not connected, or its
                 LED controller is not and the step's preview would light;
-                ``'exclusive_activity_running'``, a run, a diagnostic or a
+                ``'scope_held'``, a run, a diagnostic or a
                 home holds the scope, or a manual recording runs and the
                 step's channel is not the shown one or its preview would
                 light an LED not lit above 0 mA. Nothing changes.
@@ -4494,7 +4490,7 @@ class ScopeSession:
                 ``MotionAPI.start_move_z``.
             MoveStoppedError: ``'stopped'``, ``'lid_open_mid_move'`` or
                 ``'superseded'``, the turret's move to the step's slot was ended.
-            CameraSettingRejected: ``'camera_read_failed'``, the camera's gain
+            CameraSettingFailedError: ``'camera_read_failed'``, the camera's gain
                 and exposure range could not be read after its last readout
                 change, naming the step's gain and exposure, and nothing
                 changes; or the camera did not take a setting of the step's
@@ -4911,14 +4907,14 @@ class ScopeSession:
             HardwareCommandRefusedError: ``'not_on_this_scope'``, this scope has
                 no ``channel``; ``'not_connected'``, naming the LED
                 controller the light needs, or the camera when it leaves
-                during the call; or ``'exclusive_activity_running'``, a run,
+                during the call; or ``'scope_held'``, a run,
                 a diagnostic or a home holds the scope, or a manual recording
                 runs and ``channel`` is not the shown one, or its LED would be
                 lit from dark or 0 mA (a recording keeps one channel and the
                 light it started under; nothing is changed).
             ConfigurationDefectError: ``'channels_unresolved'``, this scope's
                 channels could not be resolved.
-            CameraSettingRejected: the camera did not take a setting of the
+            CameraSettingFailedError: the camera did not take a setting of the
                 channel: ``'camera_rejected'``, it refused one or its driver
                 raised from the write (chained); ``'camera_no_answer'``, it
                 answered neither of two tries, so whether it took it is not
@@ -4958,7 +4954,7 @@ class ScopeSession:
         refuses the change itself, on the lane it reaches.
 
         Raises:
-            HardwareCommandRefusedError: ``'exclusive_activity_running'``,
+            HardwareCommandRefusedError: ``'scope_held'``,
                 naming the recording.
             ControlSessionRefusedError: ``'control_session_held'``, naming
                 the session.
@@ -4999,14 +4995,14 @@ class ScopeSession:
             HardwareCommandRefusedError: ``'not_on_this_scope'``, this scope has
                 no shown channel; ``'not_connected'``, naming the LED
                 controller the light needs; or
-                ``'exclusive_activity_running'``, a run, a diagnostic or a
+                ``'scope_held'``, a run, a diagnostic or a
                 home holds the scope, or ``lit`` is True while a manual
                 recording runs and the channel's LED is not lit above 0 mA
                 (a recording keeps the light it started under; nothing is
                 changed). One lit above 0 mA is put at the stored current.
             ConfigurationDefectError: ``'channels_unresolved'``, this scope's
                 channels could not be resolved.
-            CameraSettingRejected: the camera did not take a setting of the
+            CameraSettingFailedError: the camera did not take a setting of the
                 channel: ``'camera_rejected'``, it refused one or its driver
                 raised from the write (chained); ``'camera_no_answer'``, it
                 answered neither of two tries, so whether it took it is not
@@ -5275,14 +5271,14 @@ class ScopeSession:
                 auto-gain bound the shown channel's camera takes and leaves
                 the minimum gain above the maximum. Nothing is stored, and
                 the camera keeps its arm.
-            CameraSettingRejected: the shown channel's camera did not take
+            CameraSettingFailedError: the shown channel's camera did not take
                 the auto-gain bound: ``'camera_rejected'``, it refused it or
                 its driver raised from the write (chained);
                 ``'camera_no_answer'``, it answered neither of two tries, so
                 whether it took it is not known; ``'camera_read_failed'``, the
                 camera's range, which the arm's exposure ceiling is held to,
                 could not be read, so nothing was sent. Nothing is stored.
-            HardwareCommandRefusedError: ``'exclusive_activity_running'``, a
+            HardwareCommandRefusedError: ``'scope_held'``, a
                 home holds the scope and the shown channel's camera would take
                 the write. Nothing is stored.
 
@@ -5349,12 +5345,12 @@ class ScopeSession:
         refused, as every other request during a home is.
 
         Raises:
-            HardwareCommandRefusedError: ``'exclusive_activity_running'``,
+            HardwareCommandRefusedError: ``'scope_held'``,
                 naming the home.
         """
         holder = self._activity_claim.holder
         if holder is not None and holder.kind == WorkKind.HOME:
-            raise HardwareCommandRefusedError('exclusive_activity_running', member, holder.kind)
+            raise HardwareCommandRefusedError('scope_held', member, holder.kind)
 
     def _a_bound_the_shown_camera_takes(self, path: str) -> bool:
         """Whether ``path`` is an auto-gain bound, which the camera takes while the shown channel is on auto-gain."""
@@ -5519,7 +5515,7 @@ class ScopeSession:
             for each value set at a limit.
 
         Raises:
-            CameraSettingRejected: ``'camera_read_failed'``, a gain or
+            CameraSettingFailedError: ``'camera_read_failed'``, a gain or
                 exposure is written while the camera's range is unread, naming
                 each the channel carries.
             HardwareCommandRefusedError: ``'not_connected'``, the camera was
@@ -5848,9 +5844,9 @@ class ScopeSession:
             ConfigurationDefectError: ``'channels_unresolved'``, as
                 ``load_protocol``.
             ConfigError: As ``load_protocol`` and ``apply_channel_settings``.
-            HardwareCommandRefusedError: ``'exclusive_activity_running'``,
+            HardwareCommandRefusedError: ``'scope_held'``,
                 as ``load_protocol`` and ``apply_channel_settings``.
-            CameraSettingRejected: As ``apply_channel_settings``.
+            CameraSettingFailedError: As ``apply_channel_settings``.
         """
         protocol = self.load_protocol(file_path)
         self.apply_channel_settings(protocol)
@@ -6284,39 +6280,39 @@ class ScopeSession:
             logger.info(
                 '[Session  ] objective at bring-up: unknown; captures wait until it is known'
             )
-        self._tell_capped_channels()
+        self._tell_clamped_channels()
         self._apply_bring_up_channel()
         self.scope.end_bring_up()
 
     @api(in_process=True)
     @property
-    def capped_channels(self) -> tuple[str, ...]:
+    def clamped_channels(self) -> tuple[str, ...]:
         """This scope's channels whose stored gain, exposure or current the attached hardware cannot reach.
 
         A stored value outside the camera's range is kept as stored and
         applied at the camera's limit (``CameraAPI.applied_gain_db_for`` and
         kin), and a stored current above the LED board's maximum is lit at
         the maximum, so a display shows the stored value beside the one in
-        force. In the scope's channel order. A limit not known caps nothing:
+        force. In the scope's channel order. A limit not known clamps nothing:
         no camera, or the camera's range not read
         (``CameraAPI.setting_limits`` raises), for gain and exposure; no LED
         board, for current. A wire client asks per value: ``channel_settings``
         against ``scope.camera.applied_gain_db_for`` and
-        ``applied_exposure_ms_for`` (``capped``), and ``illumination_ma``
+        ``applied_exposure_ms_for`` (``clamped``), and ``illumination_ma``
         against ``scope.capabilities.max_led_ma``.
 
         Raises:
             Nothing.
         """
-        return tuple(dict.fromkeys(channel for channel, *_ in self._capped_channel_settings()))
+        return tuple(dict.fromkeys(channel for channel, *_ in self._clamped_channel_settings()))
 
-    def _capped_channel_settings(self) -> tuple[tuple[str, str, float, float], ...]:
+    def _clamped_channel_settings(self) -> tuple[tuple[str, str, float, float], ...]:
         """Each stored channel value the hardware cannot reach: ``(channel, setting, stored, applied)``.
 
         ``setting`` is ``'gain_db'``, ``'exposure_ms'`` or, for a channel
         that lights an LED, ``'illumination_ma'``; ``applied`` the limit, by
         the rule every apply and every light follows (``cap_stored_value``).
-        A limit not known is not read, as ``capped_channels`` says.
+        A limit not known is not read, as ``clamped_channels`` says.
         """
         from _lumascope.modules.finite_number import cap_stored_value
 
@@ -6331,7 +6327,7 @@ class ScopeSession:
         )
         max_led_ma = self.scope.capabilities.max_led_ma
         led_bounds = () if max_led_ma is None else (('illumination_ma', None, max_led_ma),)
-        capped: list[tuple[str, str, float, float]] = []
+        clamped: list[tuple[str, str, float, float]] = []
         with self.settings_lock:
             for record in self.scope.channel_identity.channels:
                 channel = record.key_name
@@ -6341,25 +6337,25 @@ class ScopeSession:
                         float(self._settings[channel][setting]), floor, cap
                     )
                     if applied != stored:
-                        capped.append((channel, setting, stored, applied))
-        return tuple(capped)
+                        clamped.append((channel, setting, stored, applied))
+        return tuple(clamped)
 
-    def _tell_capped_channels(self) -> None:
+    def _tell_clamped_channels(self) -> None:
         """Tell, as one notice, every saved channel gain, exposure or current the attached hardware cannot reach.
 
         Each is applied at the camera's or the LED board's limit; this is
-        where the person is told, once per bring-up for every capped channel
-        at once (``capped_channels``). A limit not known caps nothing and
+        where the person is told, once per bring-up for every clamped channel
+        at once (``clamped_channels``). A limit not known clamps nothing and
         tells nothing.
         """
-        capped = list(self._capped_channel_settings())
-        if not capped:
+        clamped = list(self._clamped_channel_settings())
+        if not clamped:
             return
-        from _lumascope.modules.exceptions import ChannelSettingCappedNotice
+        from _lumascope.modules.exceptions import ChannelSettingClampedNotice
         from _lumascope.modules.notification_center import notifications
 
         notifications.report_outcome(
-            ChannelSettingCappedNotice(capped), solicited=False, category='Microscope'
+            ChannelSettingClampedNotice(clamped), solicited=False, category='Microscope'
         )
 
     def _apply_bring_up_channel(self) -> None:
@@ -6370,7 +6366,7 @@ class ScopeSession:
         set (``apply_channel_camera`` writes nothing then, and bring-up has
         already reported the camera missing), and skipped and said so once
         when this scope has no BF channel (a newer unit whose channels this
-        release cannot resolve still comes up). The values are capped to the
+        release cannot resolve still comes up). The values are clamped to the
         camera's range first, so a refusal here is the camera failing a write.
         It is one of bring-up's camera writes
         (``scope.write_camera_at_bring_up``): a setting the camera refuses or
@@ -7023,7 +7019,7 @@ class ScopeSession:
                 what the slots hold; assign it and ask again). Nothing is
                 moved.
             HardwareCommandRefusedError: A run, a diagnostic or a recording
-                holds the scope (``'exclusive_activity_running'``), nothing
+                holds the scope (``'scope_held'``), nothing
                 written or moved; or the turret move's own refusal,
                 ``'not_connected'`` or ``'axis_absent'``, nothing moved.
             AxisStateUnknownError: The turret has not been homed.
@@ -7079,7 +7075,7 @@ class ScopeSession:
                 ``'turret_objectives_unassigned'``, as ``select_objective``.
                 Nothing is moved.
             HardwareCommandRefusedError: A run, a diagnostic, a home or a
-                recording holds the scope (``'exclusive_activity_running'``),
+                recording holds the scope (``'scope_held'``),
                 nothing written or moved; or ``'not_connected'`` or
                 ``'axis_absent'``, as ``MotionAPI.start_move_turret``.
         """
@@ -7199,7 +7195,7 @@ class ScopeSession:
                 XY stage and ``labware_id`` is not Center Plate
                 (``missing`` is ``MissingPart(Part.XY_STAGE)``). A run, a diagnostic
                 or a recording holds the scope and ``labware_id`` is not the
-                plate in place (``'exclusive_activity_running'``): each states
+                plate in place (``'scope_held'``): each states
                 its positions against the plate it started with. Nothing is
                 written.
         """
@@ -7240,7 +7236,7 @@ class ScopeSession:
                 turret, said before ``slot`` or ``objective_id`` is
                 judged; or a run, a diagnostic or a recording holds the
                 scope and ``objective_id`` is not the slot's assignment
-                (``'exclusive_activity_running'``). Nothing is written.
+                (``'scope_held'``). Nothing is written.
             PositionOutOfRangeError: ``slot`` is not a slot number 1-4.
             CatalogNameRefusedError: ``'objective_not_in_catalog'``,
                 ``objective_id`` is not exactly a catalog key.
@@ -7294,7 +7290,7 @@ class ScopeSession:
             HardwareCommandRefusedError: ``'axis_absent'``, the scope has no
                 turret, said before ``slot`` is judged; or a run, a
                 diagnostic or a recording holds the scope and the slot has an
-                assignment (``'exclusive_activity_running'``). Nothing is
+                assignment (``'scope_held'``). Nothing is
                 written.
             PositionOutOfRangeError: ``slot`` is not a slot number 1-4.
         """
@@ -7323,7 +7319,7 @@ class ScopeSession:
             HardwareCommandRefusedError: ``'axis_absent'``, the scope has no
                 turret; or a run, a diagnostic or a recording holds the
                 scope and the slot has an assignment
-                (``'exclusive_activity_running'``). Nothing is written.
+                (``'scope_held'``). Nothing is written.
             ObjectiveUnknownError: ``'slot_unknown'``, the slot in the light
                 path is unknown, so there is no slot to clear.
         """
@@ -7346,7 +7342,7 @@ class ScopeSession:
         # view keeps the bar it started under.
         holder = self._activity_claim.owner
         if holder is not None:
-            raise HardwareCommandRefusedError('exclusive_activity_running', member, holder)
+            raise HardwareCommandRefusedError('scope_held', member, holder)
 
     @api
     @property
@@ -7415,7 +7411,7 @@ class ScopeSession:
                 not.
 
         Raises:
-            HardwareCommandRefusedError: ``'exclusive_activity_running'``, a
+            HardwareCommandRefusedError: ``'scope_held'``, a
                 run, a diagnostic, a home or a recording holds the scope and
                 ``enabled`` is not the setting now: each is captured under the
                 setting it started with. Nothing is written.
@@ -7817,7 +7813,7 @@ class ScopeSession:
 
         Raises:
             HardwareCommandRefusedError: ``'home_in_flight'`` or
-                ``'exclusive_activity_running'``: something already holds
+                ``'scope_held'``: something already holds
                 the scope. Nothing was taken.
             SessionClosingError: ``'session_closing'``, the session's close
                 has begun, so its diagnostics lane takes no motion and no
@@ -8010,7 +8006,7 @@ class ScopeSession:
                 ``'wait_on_ui_thread'``, called on the UI thread, whose form
                 is ``start_startup_motion`` too. Nothing was started.
             HardwareCommandRefusedError: ``'home_in_flight'`` or
-                ``'exclusive_activity_running'``, as
+                ``'scope_held'``, as
                 ``start_startup_motion``; nothing was taken.
                 ``'scope_disconnected'``, the scope shut down before or
                 during the startup motion.

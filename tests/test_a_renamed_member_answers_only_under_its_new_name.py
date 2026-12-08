@@ -410,6 +410,15 @@ RENAMED_REASONS = [
     ('focus_not_saved', 'no_saved_focus', exceptions.NoSavedFocusError),
     ('over_budget', 'handler_over_budget', exceptions.FrameHandlerRemovedNotice),
     ('raised', 'handler_raised', exceptions.FrameHandlerRemovedNotice),
+    # The scope held by another activity, in every carrier; the word level
+    # 167 retired for one of them, now the one word for all six.
+    ('exclusive_activity_running', 'scope_held', exceptions.ProtocolRunRefusedError),
+    ('exclusive_activity_running', 'scope_held', exceptions.RecordingRefusedError),
+    ('exclusive_activity_running', 'scope_held', exceptions.PostProcessingRefusedError),
+    ('exclusive_activity_running', 'scope_held', exceptions.HardwareCommandRefusedError),
+    ('exclusive_activity_running', 'scope_held', exceptions.DiagnosticRefusedError),
+    ('exclusive_activity_running', 'scope_held', exceptions.ControlSessionRefusedError),
+    ('channel_setting_capped', 'channel_setting_clamped', exceptions.ChannelSettingClampedNotice),
 ]
 
 # (old class name, new class name): a published outcome named for what it is.
@@ -417,6 +426,7 @@ RENAMED_CLASSES = [
     ('FocusNotSavedError', 'NoSavedFocusError'),
     ('ScopeDisconnectError', 'ScopeDisconnectFailedError'),
     ('LiveFolderPathRefusedError', 'PathRefusedError'),
+    ('CameraSettingRejected', 'CameraSettingFailedError'),
 ]
 
 # (published closed set, old value, new value): what a stored or wire value now says.
@@ -474,6 +484,11 @@ RENAMED_PARAMETERS = [
 # outcome, in Python and on the wire alike.
 RENAMED_FIELDS = [
     (lumascope.ControlSessionRefusedError, 'control_session', 'control_session_name'),
+    (lumascope.Remedy, 'member', 'name'),
+    # A value held at the hardware's limit is clamped, the API's one word.
+    (lumascope.AppliedGain, 'capped', 'clamped'),
+    (lumascope.AppliedExposure, 'capped', 'clamped'),
+    (lumascope.AppliedAutoGain, 'capped', 'clamped'),
 ]
 
 # (class, old member, new member): a member no route serves, or whose
@@ -481,6 +496,7 @@ RENAMED_FIELDS = [
 RENAMED_MEMBERS = [
     (lumascope.ScopeSession, 'run_startup_motion', 'startup_motion'),
     (lumascope.SimulationAPI, 'hold_axis', 'start_hold_axis'),
+    (lumascope.ScopeSession, 'capped_channels', 'clamped_channels'),
 ]
 
 # (old command-line flag, new flag) of `python -m lumascope.rest`.

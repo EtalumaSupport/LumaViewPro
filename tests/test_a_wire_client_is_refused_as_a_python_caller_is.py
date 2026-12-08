@@ -350,7 +350,7 @@ def test_a_setting_only_the_host_moves_is_refused_as_host_only_not_sent_to_a_mis
 
 
 def test_a_refusals_remedy_is_taken_by_sending_its_name_back(client, session, monkeypatch):
-    """A problem carries its remedy whole, and its ``member`` alone, sent back
+    """A problem carries its remedy whole, and its ``name`` alone, sent back
     to ``apply_remedy``, reaches that remedy: on an idle simulated scope
     nothing is stuck, so the file writer's recovery refuses as itself."""
     remedy = Remedy('recover_file_writer', 'Recover', 'Wait')
@@ -363,10 +363,10 @@ def test_a_refusals_remedy_is_taken_by_sending_its_name_back(client, session, mo
     monkeypatch.setattr(session.scope.illumination, 'leds_off', refuses)
 
     body = _problem(client.post('/api/v1/scope/illumination/leds_off'), 422)
-    taken = client.post('/api/v1/apply_remedy', json={'remedy': body['remedy']['member']})
+    taken = client.post('/api/v1/apply_remedy', json={'remedy': body['remedy']['name']})
 
     assert body['remedy'] == {
-        'member': 'recover_file_writer',
+        'name': 'recover_file_writer',
         'confirm_text': 'Recover',
         'cancel_text': 'Wait',
     }

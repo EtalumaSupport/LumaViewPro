@@ -244,7 +244,7 @@ def _open(n):
         # context exists: the session is taken from bring-up itself.
         App.get_running_app().with_the_session(
             lambda session: submit_reported(
-                lambda: session.apply_remedy(remedy.member),
+                lambda: session.apply_remedy(remedy.name),
                 None,
                 'APPLY_REMEDY',
                 lane=session.executor_bundle.worker_pool,

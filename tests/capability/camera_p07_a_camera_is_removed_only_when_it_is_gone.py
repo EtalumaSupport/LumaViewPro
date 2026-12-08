@@ -192,7 +192,7 @@ def _phase(session, phase):
         check(
             'each write that did not apply was rejected or refused not_connected',
             all(
-                a.endswith(':not_connected') or a.startswith('CameraSettingRejected:')
+                a.endswith(':not_connected') or a.startswith('CameraSettingFailedError:')
                 for a in failed
             ),
             failed,

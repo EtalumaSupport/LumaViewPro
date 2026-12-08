@@ -1,22 +1,22 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
 """A saved layer gain, exposure or current the hardware cannot reach is kept, run at the limit, and told once.
 
-The API capped a stored layer value to the attached camera's range at
+The API clamped a stored layer value to the attached camera's range at
 every apply and logged it there, and nobody was told: a configuration
 carried from a larger camera ran every channel at this body's limit with
-only an api-log line to say so. Bring-up now reports every capped layer
+only an api-log line to say so. Bring-up now reports every clamped layer
 value in one notice, the shape the load's replacements take, and the
 stored value stays what the person wrote.
 """
 
-from _lumascope.modules.exceptions import ChannelSettingCappedNotice
+from _lumascope.modules.exceptions import ChannelSettingClampedNotice
 from _lumascope.modules.scope_session import ScopeSession
 from tests.settings_fixtures import complete_settings
 from tests.stock_channels import LED0
 
 
 def _notices(heard):
-    return [n for n in heard if n.reason == ChannelSettingCappedNotice.reason]
+    return [n for n in heard if n.reason == ChannelSettingClampedNotice.reason]
 
 
 def _session(tmp_path, heard, **layers):
@@ -24,7 +24,7 @@ def _session(tmp_path, heard, **layers):
     return ScopeSession.create(settings, simulate=True, outcome_listener=heard.append)
 
 
-def test_every_capped_layer_value_is_one_notice_and_the_saved_values_are_kept(tmp_path):
+def test_every_clamped_layer_value_is_one_notice_and_the_saved_values_are_kept(tmp_path):
     heard = []
     session = _session(
         tmp_path,
@@ -40,7 +40,7 @@ def test_every_capped_layer_value_is_one_notice_and_the_saved_values_are_kept(tm
         assert max_gain < 1000.0 and max_exposure < 100000.0, 'the test needs a smaller camera'
         (notice,) = _notices(heard)
         assert notice.message == str(
-            ChannelSettingCappedNotice(
+            ChannelSettingClampedNotice(
                 [
                     ('BF', 'gain_db', 1000.0, max_gain),
                     ('BF', 'exposure_ms', 100000.0, max_exposure),
@@ -49,7 +49,7 @@ def test_every_capped_layer_value_is_one_notice_and_the_saved_values_are_kept(tm
             )
         )
         # The display's answer is the notice's: the same channels, in order.
-        assert session.capped_channels == ('BF', LED0)
+        assert session.clamped_channels == ('BF', LED0)
         assert session.settings['BF']['gain_db'] == 1000.0, 'the saved value is the intent'
         assert session.settings['BF']['exposure_ms'] == 100000.0
         assert session.settings[LED0]['exposure_ms'] == 100000.0
@@ -68,7 +68,7 @@ def test_a_saved_exposure_under_the_floor_runs_at_the_floor_and_is_told(tmp_path
         assert floor_ms is not None and floor_ms > 0.005, 'the test needs a camera with a floor'
         (notice,) = _notices(heard)
         assert notice.message == str(
-            ChannelSettingCappedNotice([('BF', 'exposure_ms', 0.005, floor_ms)])
+            ChannelSettingClampedNotice([('BF', 'exposure_ms', 0.005, floor_ms)])
         )
         assert session.settings['BF']['exposure_ms'] == 0.005, 'the saved value is the intent'
         assert session.scope.camera.read_exposure_ms() == floor_ms
@@ -93,7 +93,7 @@ def test_a_camera_that_reaches_every_saved_value_is_told_nothing(tmp_path):
     session = _session(tmp_path, heard, BF={'gain_db': 2.0, 'exposure_ms': 20.0})
     try:
         assert _notices(heard) == []
-        assert session.capped_channels == ()
+        assert session.clamped_channels == ()
     finally:
         session.shutdown()
 
@@ -113,9 +113,9 @@ def test_a_saved_current_above_the_led_board_is_kept_lit_at_the_maximum_and_told
         assert maximum < 5000.0, 'the test needs a board below the saved current'
         (notice,) = _notices(heard)
         assert notice.message == str(
-            ChannelSettingCappedNotice([('BF', 'illumination_ma', 5000.0, maximum)])
+            ChannelSettingClampedNotice([('BF', 'illumination_ma', 5000.0, maximum)])
         )
-        assert session.capped_channels == ('BF',)
+        assert session.clamped_channels == ('BF',)
 
         session.light_shown_channel(True)
 

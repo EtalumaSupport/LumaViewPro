@@ -19,7 +19,7 @@ scripts the driver's answer on the scope's own camera.
 
 import pytest
 
-from _lumascope.modules.exceptions import CameraSettingRejected
+from _lumascope.modules.exceptions import CameraSettingFailedError
 from tests.scope_fakes import bind_settings_like_a_session, build_scope
 
 # Inside the simulated camera's declared exposure range, so the request
@@ -61,7 +61,7 @@ def test_refused_write_records_no_target(sim_camera, monkeypatch):
     camera.set_exposure_ms(2.5)
     simulation.refuse_camera_write('exposure', 'raise')
 
-    with pytest.raises(CameraSettingRejected) as caught:
+    with pytest.raises(CameraSettingFailedError) as caught:
         camera.set_exposure_ms(REQUEST_MS)
 
     assert caught.value.setting == 'exposure_ms'

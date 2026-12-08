@@ -53,7 +53,7 @@ def test_a_held_refusal_carries_its_problems_keys():
     assert sent['reason'] == 'files_writing_stalled'
     assert sent['detail'] == "A protocol's files have stopped writing."
     assert sent['remedy'] == {
-        'member': 'recover_file_writer',
+        'name': 'recover_file_writer',
         'confirm_text': 'Recover',
         'cancel_text': 'Wait',
     }

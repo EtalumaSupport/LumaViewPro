@@ -22,7 +22,7 @@ import pytest
 from _lumascope.modules.acquire_mode import AcquireMode
 from _lumascope.modules.exceptions import (
     ArgumentRefusedError,
-    CameraSettingRejected,
+    CameraSettingFailedError,
     HardwareCommandRefusedError,
 )
 from _lumascope.modules.lumascope_api.illumination import LedState
@@ -125,7 +125,7 @@ class TestGoingToAStep:
             with pytest.raises(HardwareCommandRefusedError) as refused:
                 session.go_to_step(protocol, blue_idx)
             assert (refused.value.reason, refused.value.holder) == (
-                'exclusive_activity_running',
+                'scope_held',
                 'recording',
             )
             assert session.shown_channel.channel == 'BF'
@@ -147,7 +147,7 @@ class TestGoingToAStep:
             with pytest.raises(HardwareCommandRefusedError) as refused:
                 session.go_to_step(protocol, bf_idx)
             assert (refused.value.reason, refused.value.holder) == (
-                'exclusive_activity_running',
+                'scope_held',
                 'recording',
             )
             assert motion.get_current_position('Z') == away
@@ -333,9 +333,9 @@ class TestTheHeldLayer:
         monkeypatch.setattr(
             camera,
             '_apply_settings_impl',
-            MagicMock(side_effect=CameraSettingRejected('gain_db', 10.0, message='x')),
+            MagicMock(side_effect=CameraSettingFailedError('gain_db', 10.0, message='x')),
         )
-        with pytest.raises(CameraSettingRejected):
+        with pytest.raises(CameraSettingFailedError):
             session.apply_channel_camera(LED0)
         assert camera.get_held_channel() is None
 

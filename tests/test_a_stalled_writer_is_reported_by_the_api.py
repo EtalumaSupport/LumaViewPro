@@ -105,7 +105,7 @@ class TestTheStallIsReported:
         stall = stalls[0]
         assert (stall.kind, stall.shown, stall.solicited) == (OutcomeKind.FAULT, True, False)
         assert stall.title == 'File Writer Stalled'
-        assert stall.remedy is not None and stall.remedy.member == 'recover_file_writer'
+        assert stall.remedy is not None and stall.remedy.name == 'recover_file_writer'
         assert '3 unsaved image(s)' in stall.message
         assert "writing 'B2_BF', 45 s in flight" in stall.message
 

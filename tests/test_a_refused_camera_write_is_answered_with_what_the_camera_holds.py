@@ -27,7 +27,7 @@ from pypylon import genicam
 
 from _lumascope.drivers import camera_profiles
 from _lumascope.drivers.exceptions import CameraWriteFailedError
-from _lumascope.modules.exceptions import CameraSettingRejected
+from _lumascope.modules.exceptions import CameraSettingFailedError
 from _lumascope.modules.frame_validity import FrameValiditySource
 from _lumascope.modules.lumascope_api import Lumascope
 from _lumascope.modules.lumascope_api.camera import AutoGainSettings, CameraAutoMode
@@ -48,7 +48,7 @@ def test_a_refused_binning_is_answered_with_the_binning_the_camera_holds(sim_sco
     camera = sim_scope.camera
     sim_scope.simulation.refuse_camera_write('binning', 'raise')
 
-    with pytest.raises(CameraSettingRejected) as refused:
+    with pytest.raises(CameraSettingFailedError) as refused:
         camera.set_binning(2)
 
     assert refused.value.in_effect == 1 == camera.binning
@@ -64,7 +64,7 @@ def test_a_refused_write_makes_the_next_capture_wait_for_a_frame_after_it(sim_sc
     validity = sim_scope.imaging._frame_validity
     sim_scope.simulation.refuse_camera_write('binning', 'raise')
 
-    with pytest.raises(CameraSettingRejected):
+    with pytest.raises(CameraSettingFailedError):
         sim_scope.camera.set_binning(2)
 
     assert FrameValiditySource.BINNING in validity.changes()
@@ -87,7 +87,7 @@ def test_a_refused_auto_gain_arm_turns_both_auto_modes_off_and_clears_a_standing
     camera.set_auto_gain(CameraAutoMode.CONTINUOUS, _AUTO_GAIN)
     sim_scope.simulation.refuse_camera_write('auto_gain', 'raise')
 
-    with pytest.raises(CameraSettingRejected) as refused:
+    with pytest.raises(CameraSettingFailedError) as refused:
         camera.set_auto_gain(CameraAutoMode.CONTINUOUS, _AUTO_GAIN)
 
     assert camera._auto_gain_arm is None, 'no arm stands behind a loop the camera may run'
@@ -105,7 +105,7 @@ def test_a_refused_auto_gain_off_is_not_sent_again_and_keeps_its_arm(sim_scope):
     camera.set_auto_gain(CameraAutoMode.CONTINUOUS, _AUTO_GAIN)
     sim_scope.simulation.refuse_camera_write('auto_gain', 'raise')
 
-    with pytest.raises(CameraSettingRejected):
+    with pytest.raises(CameraSettingFailedError):
         camera.set_auto_gain(CameraAutoMode.OFF)
 
     assert camera._auto_gain_arm is not None
@@ -150,7 +150,7 @@ def test_a_gain_loop_the_camera_took_is_turned_off_when_its_exposure_loop_is_ref
 ):
     camera, cam = pylon_camera
 
-    with pytest.raises(CameraSettingRejected) as refused:
+    with pytest.raises(CameraSettingFailedError) as refused:
         camera.set_auto_gain(CameraAutoMode.CONTINUOUS, _AUTO_GAIN)
 
     assert isinstance(refused.value.__cause__, CameraWriteFailedError)
@@ -190,7 +190,7 @@ try:
 except ImportError:
     print(json.dumps({'sdk': False})); sys.exit(0)
 from _lumascope.drivers import camera as camera_module
-from _lumascope.modules.exceptions import CameraSettingRejected
+from _lumascope.modules.exceptions import CameraSettingFailedError
 from _lumascope.modules.scope_session import ScopeSession
 from tests.scope_fakes import stand_in_null_boards
 from tests.settings_fixtures import complete_settings
@@ -219,7 +219,7 @@ with tempfile.TemporaryDirectory() as folder:
         try:
             camera.set_frame_size(1024, 1008)
             refused = None
-        except CameraSettingRejected as rejected:
+        except CameraSettingFailedError as rejected:
             refused = rejected
         finally:
             camera_module.plan_aoi = planned

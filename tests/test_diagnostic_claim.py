@@ -107,7 +107,7 @@ class TestTheDiagnosticHoldsTheScope:
             pytest.raises(HardwareCommandRefusedError) as excinfo,
         ):
             write(sim_session)
-        assert excinfo.value.reason == 'exclusive_activity_running'
+        assert excinfo.value.reason == 'scope_held'
         assert sim_session.settings['turret_objectives'] == before
         assert sim_session.scope.runtime_state.get_current_objective_id() == '10x Oly'
 
@@ -126,7 +126,7 @@ class TestTheDiagnosticHoldsTheScope:
         )
         with session.diagnostic_claim(), pytest.raises(RecordingRefusedError) as excinfo:
             engine.start(lambda: (MagicMock(), None))
-        assert excinfo.value.reason == 'exclusive_activity_running'
+        assert excinfo.value.reason == 'scope_held'
         assert excinfo.value.holder == 'diagnostic'
 
 
@@ -139,7 +139,7 @@ class TestTheDiagnosticIsRefusedWhenTheScopeIsHeld:
         try:
             with pytest.raises(DiagnosticRefusedError) as excinfo, session.diagnostic_claim():
                 pytest.fail('the block ran while another activity held the scope')
-            assert excinfo.value.reason == 'exclusive_activity_running'
+            assert excinfo.value.reason == 'scope_held'
             assert excinfo.value.holder == holder_kind
             assert type(excinfo.value.holder) is Holder
             # A run is named by its kind in words; any other activity by its kind.
@@ -151,9 +151,7 @@ class TestTheDiagnosticIsRefusedWhenTheScopeIsHeld:
 
     def test_a_refusal_names_no_holder_outside_the_set(self):
         with pytest.raises(ValueError, match='Holder'):
-            DiagnosticRefusedError(
-                reason='exclusive_activity_running', message='Busy.', holder='nap'
-            )
+            DiagnosticRefusedError(reason='scope_held', message='Busy.', holder='nap')
 
     def test_who_started_the_holding_run_is_named(self):
         session = session_on_a_simulated_scope()

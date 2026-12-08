@@ -260,7 +260,7 @@ class TestARefusalThatNamesItsRemedyIsAnOffer:
         )
 
         remedy = Remedy(
-            member='recover_file_writer',
+            name='recover_file_writer',
             confirm_text='Discard 3 unsaved and unlock',
             cancel_text='Keep waiting',
         )
@@ -287,7 +287,7 @@ class TestARefusalThatNamesItsRemedyIsAnOffer:
     def test_the_next_refusal_replaces_the_offer(self, offers, popup_surface):
         from _lumascope.modules.exceptions import Remedy
 
-        remedy = Remedy(member='recover_file_writer', confirm_text='Go', cancel_text='Wait')
+        remedy = Remedy(name='recover_file_writer', confirm_text='Go', cancel_text='Wait')
         notification_popup.notification_popup_bridge(
             self._refusal('File Writer Stalled', monotonic_s=1.0, remedy=remedy)
         )

@@ -13,7 +13,7 @@ import pytest
 
 from _lumascope.drivers.exceptions import CameraWriteFailedError
 from _lumascope.drivers.simulated_camera import SimulatedCamera
-from _lumascope.modules.exceptions import CameraSettingRejected
+from _lumascope.modules.exceptions import CameraSettingFailedError
 from _lumascope.modules.scope_session import ScopeSession
 from tests.settings_fixtures import complete_settings
 
@@ -44,7 +44,7 @@ def test_bring_up_and_a_binning_change_keep_the_saved_frame(silent_frame_session
     assert session.settings['frame'] == saved_frame
 
     size = session.scope.capabilities.camera_binning_sizes[-1]
-    with pytest.raises(CameraSettingRejected):
+    with pytest.raises(CameraSettingFailedError):
         session.scope.camera.set_binning(size)
 
     assert session.settings['binning']['size'] == f'{size}x{size}'

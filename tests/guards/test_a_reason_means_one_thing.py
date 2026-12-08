@@ -116,19 +116,17 @@ def test_a_reason_or_cause_stated_in_the_class_body_is_refused():
 
 
 def test_a_string_carried_with_a_second_kind_or_cause_is_refused():
-    # 'exclusive_activity_running' is a refusal for the scope's state.
+    # 'scope_held' is a refusal for the scope's state.
     with pytest.raises(TypeError, match='one string, one meaning'):
 
         class _BusyFaultError(Fault, Exception):
-            causes: ClassVar[dict[str, RefusalCause | None]] = {'exclusive_activity_running': None}
+            causes: ClassVar[dict[str, RefusalCause | None]] = {'scope_held': None}
             same_fact_as = (HardwareCommandRefusedError,)
 
     with pytest.raises(TypeError, match='one string, one meaning'):
 
         class _BusyRequestError(Refusal, Exception):
-            causes: ClassVar[dict[str, RefusalCause | None]] = {
-                'exclusive_activity_running': RefusalCause.REQUEST
-            }
+            causes: ClassVar[dict[str, RefusalCause | None]] = {'scope_held': RefusalCause.REQUEST}
             same_fact_as = (HardwareCommandRefusedError,)
 
 
@@ -136,14 +134,10 @@ def test_a_string_another_class_carries_is_taken_only_as_the_same_fact():
     with pytest.raises(TypeError, match='same_fact_as'):
 
         class _UnmarkedBusyError(Refusal, Exception):
-            causes: ClassVar[dict[str, RefusalCause | None]] = {
-                'exclusive_activity_running': RefusalCause.STATE
-            }
+            causes: ClassVar[dict[str, RefusalCause | None]] = {'scope_held': RefusalCause.STATE}
 
     class _MarkedBusyError(Refusal, Exception):
-        causes: ClassVar[dict[str, RefusalCause | None]] = {
-            'exclusive_activity_running': RefusalCause.STATE
-        }
+        causes: ClassVar[dict[str, RefusalCause | None]] = {'scope_held': RefusalCause.STATE}
         same_fact_as = (HardwareCommandRefusedError,)
 
     assert _MarkedBusyError().cause == RefusalCause.STATE
@@ -193,32 +187,25 @@ def test_a_subclass_extends_its_parents_reasons_whoever_else_carries_them():
             'zz_extended': 'Extended',
         }
 
-    assert _ExtendedRunRefusedError.causes['exclusive_activity_running'] == RefusalCause.STATE
+    assert _ExtendedRunRefusedError.causes['scope_held'] == RefusalCause.STATE
 
 
 def test_a_reason_another_class_carries_under_another_title_is_refused():
     with pytest.raises(TypeError, match='one title'):
 
         class _OtherTitleBusyError(Refusal, Exception):
-            causes: ClassVar[dict[str, RefusalCause | None]] = {
-                'exclusive_activity_running': RefusalCause.STATE
-            }
+            causes: ClassVar[dict[str, RefusalCause | None]] = {'scope_held': RefusalCause.STATE}
             same_fact_as = (HardwareCommandRefusedError,)
             title = 'Another Activity Running'
 
 
 def test_a_class_reading_the_carriers_title_is_defined():
     class _SameTitleBusyError(Refusal, Exception):
-        causes: ClassVar[dict[str, RefusalCause | None]] = {
-            'exclusive_activity_running': RefusalCause.STATE
-        }
+        causes: ClassVar[dict[str, RefusalCause | None]] = {'scope_held': RefusalCause.STATE}
         same_fact_as = (HardwareCommandRefusedError,)
-        title = ProtocolRunRefusedError.titles['exclusive_activity_running']
+        title = ProtocolRunRefusedError.titles['scope_held']
 
-    assert (
-        _SameTitleBusyError().title
-        == HardwareCommandRefusedError.titles['exclusive_activity_running']
-    )
+    assert _SameTitleBusyError().title == HardwareCommandRefusedError.titles['scope_held']
 
 
 def test_a_subclass_that_inherits_its_parents_reason_under_another_title_is_refused():
@@ -366,15 +353,11 @@ def test_a_class_refused_where_it_is_defined_is_no_carrier():
         with pytest.raises(TypeError, match='one string, one meaning'):
 
             class _RefusedBusyError(Fault, Exception):
-                causes: ClassVar[dict[str, RefusalCause | None]] = {
-                    'exclusive_activity_running': None
-                }
+                causes: ClassVar[dict[str, RefusalCause | None]] = {'scope_held': None}
                 same_fact_as = (HardwareCommandRefusedError,)
 
         class _BusyAfterError(Refusal, Exception):
-            causes: ClassVar[dict[str, RefusalCause | None]] = {
-                'exclusive_activity_running': RefusalCause.STATE
-            }
+            causes: ClassVar[dict[str, RefusalCause | None]] = {'scope_held': RefusalCause.STATE}
             same_fact_as = (HardwareCommandRefusedError,)
 
         assert _BusyAfterError().cause == RefusalCause.STATE

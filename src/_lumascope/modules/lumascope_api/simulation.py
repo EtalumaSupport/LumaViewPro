@@ -983,7 +983,7 @@ class SimulationAPI:
                 ``'pixel_format'``, ``'black_level'``, ``'auto_gain'``,
                 or ``'auto_gain_once'``.
             answer: What the node write answers: ``'raise'`` (the
-                driver's failed node write, ``CameraSettingRejected``
+                driver's failed node write, ``CameraSettingFailedError``
                 ``'camera_rejected'`` to the caller); ``'removed'`` (the
                 same, with the camera gone from the bus during the write;
                 it stays removed for the session, as after

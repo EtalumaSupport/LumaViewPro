@@ -208,7 +208,7 @@ carries that action as `remedy`: its name (`RemedyName`:
 `recover_file_writer`, `repair_camera_driver`) and the words of the offer.
 An outcome whose answer is your own call, such as a home before a move
 (`'position_unknown'`), has `remedy` None, and its words say what to do. Take a remedy through
-`session.apply_remedy(outcome.remedy.member)`, the one door to every remedy and the
+`session.apply_remedy(outcome.remedy.name)`, the one door to every remedy and the
 one place its name becomes an action. The remedy still decides whether it
 applies now. It answers a `RemedyAnswer`, the remedy's own answer in its own
 field: `images_given_up` for `recover_file_writer`, `usb_bindings` for
@@ -376,7 +376,7 @@ of anyone else's is under way, the work still finishing named in its own words:
 | Under way | Reason |
 |---|---|
 | another control session | `'control_session_held'` |
-| work holding the scope; a run still ending; a recording closing its file | `'exclusive_activity_running'`, naming it |
+| work holding the scope; a run still ending; a recording closing its file | `'scope_held'`, naming it |
 | a setting or a file being written | `'write_in_flight'` |
 | a finished run's images or video | `'files_writing'`; `'files_writing_stalled'`, with the writer's recovery |
 | a build | `'post_processing_running'` |
@@ -385,7 +385,7 @@ of anyone else's is under way, the work still finishing named in its own words:
 
 A run, an autofocus, a recording, a diagnostic and a home each
 hold the scope for their length. A command that would change what one is doing
-is refused `HardwareCommandRefusedError` (`'exclusive_activity_running'`), its
+is refused `HardwareCommandRefusedError` (`'scope_held'`), its
 `holder` naming the work and, for a run, `holder_trigger` the host that started
 it (`gui`, `rest` or `api`; None for any other holder). A recording refuses only
 what would falsify its frames: the frame size, the binning, the image mode,
@@ -405,7 +405,7 @@ is saved nowhere.
 homing = scope.motion.start_home()
 ```
 
-```python raises=HardwareCommandRefusedError:exclusive_activity_running
+```python raises=HardwareCommandRefusedError:scope_held
 scope.motion.move_z(100.0)                  # refused while the home holds the scope: holder home
 ```
 
@@ -501,7 +501,7 @@ channel's settings go to the camera and its LED when the run or diagnostic
 ends. While a home holds the scope, a write that would change the shown
 channel's camera or LED is refused. Through this member or a Load, the camera
 and LED take the shown channel's write before it is stored. If either refuses
-it, the value is not stored: the write raises (`CameraSettingRejected` for the
+it, the value is not stored: the write raises (`CameraSettingFailedError` for the
 camera), and the channel keeps the value it had.
 
 ```python
@@ -561,7 +561,7 @@ commanded, the nearest step. A camera snaps or quantizes a gain or an exposure, 
 gain or exposure outside the camera's range stays stored. What the camera would
 be given for it is `scope.camera.applied_gain_db_for(gain)`,
 `applied_exposure_ms_for(exposure)` and `applied_auto_gain_for(...)`.
-Bring-up reports a stored value it capped (`'channel_setting_capped'`). A gain,
+Bring-up reports a stored value it clamped (`'channel_setting_clamped'`). A gain,
 exposure or black level asked of the camera directly outside its range is set
 at the range's end, and the call reports it (`'value_clamped'`).
 
@@ -577,7 +577,7 @@ says, and the run reports the steps once when it starts.
 assert scope.illumination.led_on('BF', 10.37) == 10.0      # the board's step
 scope.illumination.leds_off()
 applied = scope.camera.applied_gain_db_for(999.0)
-assert applied.capped and applied.applied_db == scope.camera.setting_limits.max_gain_db
+assert applied.clamped and applied.applied_db == scope.camera.setting_limits.max_gain_db
 ```
 
 ### What the settings hold, and what they do not

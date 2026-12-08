@@ -774,7 +774,7 @@ RUNNER_REFUSAL_COVERAGE = {
     # Raised at start(), not prepare(), so it cannot ride the scenario
     # loop (which drives _prepare); it gets the start-tier twin below.
     'recording_active': ('test_start_refused_while_recording_holds_activity_claim'),
-    'exclusive_activity_running': ('test_start_refused_while_a_diagnostic_holds_activity_claim'),
+    'scope_held': ('test_start_refused_while_a_diagnostic_holds_activity_claim'),
     # Raised at prepare() only for a composite run, so the SINGLE_SCAN
     # loop cannot reach it; its own class drives prepare() in that mode.
     'composite_needs_two_channels': (
@@ -1031,7 +1031,7 @@ class TestTheRefusalFunnel:
             assert diagnostic.holds, "a refused start must not touch the diagnostic's claim"
         finally:
             diagnostic.release()
-        assert excinfo.value.reason == 'exclusive_activity_running'
+        assert excinfo.value.reason == 'scope_held'
         assert 'diagnostic' in excinfo.value.message, excinfo.value.message
         assert list(captured) == [], f'the refusal is raised, not posted; got {captured}'
 
@@ -1111,7 +1111,7 @@ def test_every_runner_refusal_reason_is_covered():
     its own parameter, whose callers' literals are collected instead, or
     an interlock's entry in ``REFUSED_BEFORE_MOTION``, whose values are.
     This is what makes the refusal suite's enumeration unmissable
-    instead of remembered: exclusive_activity_running shipped with zero
+    instead of remembered: scope_held shipped with zero
     coverage because nothing coupled the scenario list to the refusal
     vocabulary.
     """

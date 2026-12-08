@@ -22,7 +22,7 @@ import pytest
 import tifffile
 
 from _lumascope.drivers.exceptions import CameraReadFailedError
-from _lumascope.modules.exceptions import CameraSettingRejected
+from _lumascope.modules.exceptions import CameraSettingFailedError
 from _lumascope.modules.scope_session import ScopeSession
 from _lumascope.modules.settings_paths import VIDEO_MAX_DURATION_S_RANGE
 from tests.disk_fakes import PLENTY_MB, free_space_is
@@ -60,7 +60,7 @@ def session(tmp_path, monkeypatch):
         # Unanswered twice: the write and the API's one resend. The camera
         # stays at 800 x 600 and the held frame size becomes unknown.
         s.scope.simulation.refuse_camera_write('frame_size', 'no_answer', count=2)
-        with pytest.raises(CameraSettingRejected):
+        with pytest.raises(CameraSettingFailedError):
             s.scope.camera.set_frame_size(400, 300)
         assert s.scope.camera.frame_size is None
         yield s

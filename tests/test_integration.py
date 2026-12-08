@@ -738,11 +738,11 @@ class TestRestAPIPrep:
         rejection (the apply contract: an L2 caller cannot mistake a
         rejected format for an applied one by dropping the return). No public
         member names a format, so the body runs on the camera lane."""
-        from _lumascope.modules.exceptions import CameraSettingRejected
+        from _lumascope.modules.exceptions import CameraSettingFailedError
 
         session = ScopeSession.create(complete_settings(), simulate=True)
         camera = session.scope.camera
-        with pytest.raises(CameraSettingRejected):
+        with pytest.raises(CameraSettingFailedError):
             camera._dispatch_camera(
                 camera._set_pixel_format_impl,
                 'set_pixel_format',

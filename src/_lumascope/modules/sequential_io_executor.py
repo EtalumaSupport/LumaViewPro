@@ -943,7 +943,7 @@ class SequentialIOExecutor:
             HardwareCommandRefusedError: ``'scope_disconnected'``, the
                 scope's lane closed before the task started, or before the
                 call was made (another executor raises the closed answer its
-                closer states); ``'exclusive_activity_running'``, the scope
+                closer states); ``'scope_held'``, the scope
                 is held by an activity this call is not made under;
                 ``'activity_ended'``, the call is made under an activity
                 that has ended, or a run's own call was still queued when
@@ -1054,7 +1054,7 @@ class SequentialIOExecutor:
         Raises:
             HardwareCommandRefusedError: ``'scope_disconnected'``, the
                 scope's lane has closed (another executor raises the closed
-                answer its closer states); ``'exclusive_activity_running'``,
+                answer its closer states); ``'scope_held'``,
                 the scope is held by an activity this call is not made
                 under; ``'activity_ended'``, the call is made under an
                 activity that has ended.
@@ -1079,7 +1079,7 @@ class SequentialIOExecutor:
             # The run's fence refused work the claim admitted.
             holder = self._claim.holder if self._claim is not None else None
             raise HardwareCommandRefusedError(
-                'exclusive_activity_running', member, holder.kind if holder is not None else None
+                'scope_held', member, holder.kind if holder is not None else None
             )
         if isinstance(fut, (HardwareCommandRefusedError, ControlSessionRefusedError)):
             raise fut

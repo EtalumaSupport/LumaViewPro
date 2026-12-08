@@ -58,7 +58,7 @@ from _lumascope.modules.channel_record import ChannelColors
 from _lumascope.modules.coord_transformations import PlateLocation, StageOffset
 from _lumascope.modules.exceptions import (
     POST_PROCESSING_RUNNING_MESSAGE,
-    CameraSettingRejected,
+    CameraSettingFailedError,
     CompositeFailedError,
     ControlSessionRefusedError,
     FileWriterStalledError,
@@ -150,7 +150,7 @@ RUN_REFUSAL_REASONS = (
     'channel_unknown',
     'disk_space_insufficient',
     'empty_protocol',
-    'exclusive_activity_running',
+    'scope_held',
     'files_writing',
     'files_writing_stalled',
     'frame_size_unread',
@@ -729,7 +729,7 @@ class SequencedCaptureRunner:
         self._auto_gain_armed_step = -1
         # The rejection of the current Auto_Gain step's arm, None when it
         # armed: written at each arm, read by that step's capture.
-        self._auto_gain_arm_refused: CameraSettingRejected | None = None
+        self._auto_gain_arm_refused: CameraSettingFailedError | None = None
         self._grease_redistribution_event.set()
         self._captures_taken = 0
         self._protocol_execution_record = None
@@ -1204,7 +1204,7 @@ class SequencedCaptureRunner:
                 holder_trigger=trigger,
             )
         return self._refusal(
-            reason='exclusive_activity_running',
+            reason='scope_held',
             message=(
                 f'{the_holder_named(holder)} is using the microscope. '
                 'Let it finish, then start the run.'
@@ -1432,7 +1432,7 @@ class SequencedCaptureRunner:
             ControlSessionRefusedError: ``'control_session_held'``, a
                 control session is held by someone else.
             ProtocolRunRefusedError: an activity holds the scope
-                (``'recording_active'``, ``'exclusive_activity_running'``),
+                (``'recording_active'``, ``'scope_held'``),
                 a run is already live (``'already_running'``), a run's files
                 are still writing (``'files_writing'``,
                 ``'files_writing_stalled'``), a build is running
@@ -1901,7 +1901,7 @@ class SequencedCaptureRunner:
             return
         try:
             self._scope.camera.set_auto_gain(CameraAutoMode.OFF)
-        except CameraSettingRejected as rejected:
+        except CameraSettingFailedError as rejected:
             # The run goes on with the camera as it is; the refusal ends its
             # flight here.
             from _lumascope.modules.notification_center import notifications
@@ -2007,7 +2007,7 @@ class SequencedCaptureRunner:
 
         Raises:
             ProtocolRunRefusedError: reason 'already_running' for the
-                prepare-to-start race, 'exclusive_activity_running' when
+                prepare-to-start race, 'scope_held' when
                 the session's activity claim is held (e.g. a video
                 recording in progress); 'holder' names it.
             HardwareCommandRefusedError: ``'activity_ended'``, the run was

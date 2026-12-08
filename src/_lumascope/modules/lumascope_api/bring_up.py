@@ -114,7 +114,7 @@ class PartStatus:
             none.
         remedy: The action LumaViewPro can take for the part, the one the
             notice of its reason offered, taken through
-            ``ScopeSession.apply_remedy`` by its ``member``: Repair for a
+            ``ScopeSession.apply_remedy`` by its ``name``: Repair for a
             camera on ``camera_driver_unusable`` where this installation can
             run it. None when there is none.
     """

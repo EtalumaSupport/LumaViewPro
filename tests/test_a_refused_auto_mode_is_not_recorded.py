@@ -4,14 +4,14 @@
 The auto-mode setters dropped the driver's answer: a refused arm was still
 recorded as standing, so the next capture's lock wrote back values from a
 loop that never ran, and an SDK or REST caller heard success. Now the
-public members raise ``CameraSettingRejected`` and record nothing, the layer
+public members raise ``CameraSettingFailedError`` and record nothing, the layer
 apply names a refused auto-gain among the settings it could not apply, and
 the lock's disarm reports a refusal it would otherwise drop.
 """
 
 import pytest
 
-from _lumascope.modules.exceptions import CameraSettingRejected
+from _lumascope.modules.exceptions import CameraSettingFailedError
 from _lumascope.modules.lumascope_api.camera import AutoGainSettings, CameraAutoMode
 
 AG_SETTINGS = AutoGainSettings(
@@ -35,7 +35,7 @@ def test_a_refused_auto_gain_arm_raises_and_is_not_recorded(sim_scope):
     camera = sim_scope.camera
     sim_scope.simulation.refuse_camera_write('auto_gain', 'raise')
 
-    with pytest.raises(CameraSettingRejected) as excinfo:
+    with pytest.raises(CameraSettingFailedError) as excinfo:
         camera.set_auto_gain(CameraAutoMode.CONTINUOUS, AG_SETTINGS)
 
     assert excinfo.value.setting == 'auto_gain'
@@ -46,7 +46,7 @@ def test_a_refused_auto_exposure_raises(sim_scope):
     camera = sim_scope.camera
     sim_scope.simulation.refuse_camera_write('auto_exposure', 'raise')
 
-    with pytest.raises(CameraSettingRejected) as excinfo:
+    with pytest.raises(CameraSettingFailedError) as excinfo:
         camera.set_auto_exposure(CameraAutoMode.CONTINUOUS)
 
     assert excinfo.value.setting == 'auto_exposure'
@@ -56,7 +56,7 @@ def test_the_layer_apply_names_a_refused_auto_gain(sim_scope):
     camera = sim_scope.camera
     sim_scope.simulation.refuse_camera_write('auto_gain', 'raise')
 
-    with pytest.raises(CameraSettingRejected) as excinfo:
+    with pytest.raises(CameraSettingFailedError) as excinfo:
         camera.apply(
             gain_db=5.0,
             exposure_ms=40.0,
@@ -81,7 +81,7 @@ def test_the_locks_refused_disarm_is_reported(sim_scope, reported):
 
 
 def _refusal(setting='auto_gain'):
-    return CameraSettingRejected(setting, False, message='x')
+    return CameraSettingFailedError(setting, False, message='x')
 
 
 def test_the_runs_arm_take_reports_a_refused_disarm(reported):
@@ -122,7 +122,7 @@ def test_the_video_steps_refused_disarm_leaves_the_step_unreported(sim_scope, tm
     recorder = video_step_on(sim_scope, tmp_path, autogain_settings=AG_SETTINGS)
     sim_scope.simulation.refuse_camera_write('auto_gain', 'raise')
 
-    with pytest.raises(CameraSettingRejected) as raised:
+    with pytest.raises(CameraSettingFailedError) as raised:
         recorder._prologue({'Exposure': 10.0, 'Auto_Gain': True})
 
     assert raised.value.setting == 'auto_gain'

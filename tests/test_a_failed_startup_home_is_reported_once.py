@@ -65,7 +65,7 @@ def test_no_motor_controller_is_shown_once_as_not_connected(session, centre_post
 
 
 def test_a_busy_refusal_reaches_the_caller(session, centre_posts, monkeypatch):
-    refusal = HardwareCommandRefusedError('exclusive_activity_running', 'home', 'protocol')
+    refusal = HardwareCommandRefusedError('scope_held', 'home', 'protocol')
     stand_in_startup_motion(monkeypatch, session, home=_raises(refusal), turret=lambda slot: None)
 
     with pytest.raises(HardwareCommandRefusedError) as raised:

@@ -57,7 +57,7 @@ def test_a_headless_run_visits_each_steps_slot(tmp_path, monkeypatch):
 
 
 def test_a_refused_move_raises_instead_of_being_skipped():
-    refusal = HardwareCommandRefusedError('exclusive_activity_running', 'move', 'diagnostic')
+    refusal = HardwareCommandRefusedError('scope_held', 'move', 'diagnostic')
 
     def _refuse(*args, **kwargs):
         raise refusal

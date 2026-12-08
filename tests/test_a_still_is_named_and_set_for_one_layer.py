@@ -278,7 +278,7 @@ def test_a_still_that_would_change_a_recordings_layer_is_refused(session):
         with pytest.raises(HardwareCommandRefusedError) as refused:
             session.manual_capture.start_save_still().result(timeout=30)
 
-        assert refused.value.reason == 'exclusive_activity_running'
+        assert refused.value.reason == 'scope_held'
         assert refused.value.holder == 'recording'
         assert session.scope.camera.get_held_channel() == LED0
     finally:

@@ -168,7 +168,7 @@ def test_a_write_by_anyone_but_the_holder_is_refused_naming_the_holder(scope):
     for writer in (stale, None):  # None: a bare UI click
         with pytest.raises(HardwareCommandRefusedError) as refused:
             scope.illumination._led_on_impl(1, 100, member='led_on', _lease=writer)
-        assert refused.value.reason == 'exclusive_activity_running'
+        assert refused.value.reason == 'scope_held'
         # The activity that took the lease's claim, as the IO lane names it.
         assert refused.value.holder == 'protocol'
         assert not _lit(scope, 1)
@@ -183,7 +183,7 @@ def test_external_led_off_during_lease_is_refused(scope):
     scope.illumination._led_on_impl(0, 100, member='led_on', _lease=lease)
     with pytest.raises(HardwareCommandRefusedError) as refused:
         scope.illumination.led_off_by_address(0)  # live UI off
-    assert refused.value.reason == 'exclusive_activity_running'
+    assert refused.value.reason == 'scope_held'
     assert _lit(scope, 0)
 
 
@@ -192,7 +192,7 @@ def test_owner_write_during_own_lease_is_allowed(scope):
     # Naming the holder's purpose is not holding the lease: refused.
     with pytest.raises(HardwareCommandRefusedError) as refused:
         scope.illumination._led_on_impl(0, 100, member='led_on', _lease='protocol')
-    assert refused.value.reason == 'exclusive_activity_running'
+    assert refused.value.reason == 'scope_held'
     assert not _lit(scope, 0), 'a write naming the holder was permitted without its lease'
     # Writing as the lease object itself is permitted.
     scope.illumination._led_on_impl(0, 100, member='led_on', _lease=lease)

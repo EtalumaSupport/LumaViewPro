@@ -53,7 +53,7 @@ def pool(monkeypatch):
 
 
 def _refuse():
-    raise HardwareCommandRefusedError('exclusive_activity_running', 'select_objective', 'protocol')
+    raise HardwareCommandRefusedError('scope_held', 'select_objective', 'protocol')
 
 
 def _fail():

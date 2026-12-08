@@ -141,7 +141,7 @@ def test_a_jog_while_an_activity_holds_the_scope_is_refused_for_the_activity(tur
     try:
         with pytest.raises(HardwareCommandRefusedError) as refused:
             turret_session.scope.motion.start_jog('Z', 1, coarse=True)
-        assert refused.value.reason == 'exclusive_activity_running'
+        assert refused.value.reason == 'scope_held'
     finally:
         diagnostic.release()
 

@@ -194,7 +194,7 @@ def test_showing_another_layer_during_a_recording_is_refused_and_changes_nothing
         with pytest.raises(HardwareCommandRefusedError) as refused:
             session.show_channel(LED0)
         assert (refused.value.reason, refused.value.holder) == (
-            'exclusive_activity_running',
+            'scope_held',
             'recording',
         )
         assert session.shown_channel == ShownChannel('BF', lit=True)

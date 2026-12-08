@@ -224,7 +224,7 @@ class ManualCaptureController:
                 removed during the still; ``'camera_not_streaming'``, its feed
                 is stopped; ``'other_led_lit'``, an LED other than the shown
                 channel's is lit before the frame or lit it, and nothing is
-                saved; ``'exclusive_activity_running'``, a run took the scope
+                saved; ``'scope_held'``, a run took the scope
                 while the still was queued behind other camera work, or a
                 recording runs and the camera would have to change channels
                 for the still (nothing is written, and the recording is
@@ -338,7 +338,7 @@ class ManualCaptureController:
             HardwareCommandRefusedError: as ``start_save_still``:
                 ``'capture_in_flight'``, ``'not_connected'``,
                 ``'camera_not_streaming'``, ``'other_led_lit'``,
-                ``'exclusive_activity_running'`` or ``'scope_disconnected'``.
+                ``'scope_held'`` or ``'scope_disconnected'``.
             ObjectiveUnknownError: as ``start_save_still``: ``'slot_unknown'``,
                 ``'slot_unassigned'``, ``'not_in_catalog'`` or
                 ``'objective_not_confirmed'``.

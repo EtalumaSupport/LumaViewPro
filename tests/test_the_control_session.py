@@ -136,7 +136,7 @@ class TestTheTake:
         try:
             with pytest.raises(ControlSessionRefusedError) as refused:
                 _take(claim)
-            assert refused.value.reason == 'exclusive_activity_running'
+            assert refused.value.reason == 'scope_held'
             assert refused.value.holder == 'diagnostic'
             assert claim.control is None
             assert held.holds, "a refused take leaves the operator's activity untouched"
@@ -234,7 +234,7 @@ class TestTheLanes:
             fut, ran = _run_on_lane(lane, controller)
             with pytest.raises(HardwareCommandRefusedError) as refused:
                 fut.result(timeout=_WAIT_S)
-            assert refused.value.reason == 'exclusive_activity_running'
+            assert refused.value.reason == 'scope_held'
             assert refused.value.holder == 'diagnostic'
             fut, ran = _run_on_lane(lane, held)
             fut.result(timeout=_WAIT_S)
@@ -309,7 +309,7 @@ class TestTheLanesDuringARun:
         a_run()
         with pytest.raises(HardwareCommandRefusedError) as refused:
             lane.submit(IOTask(action=lambda: None), 'led_on').result(timeout=_WAIT_S)
-        assert refused.value.reason == 'exclusive_activity_running'
+        assert refused.value.reason == 'scope_held'
         assert refused.value.holder == 'protocol'
 
 
@@ -877,7 +877,7 @@ class TestATakeWaitsForWhatIsStillFinishing:
             try:
                 with pytest.raises(ControlSessionRefusedError) as refused:
                     session.take_control('plate reader')
-                assert refused.value.reason == 'exclusive_activity_running'
+                assert refused.value.reason == 'scope_held'
                 assert refused.value.holder == 'recording'
             finally:
                 recording._engine = None
@@ -944,7 +944,7 @@ class TestATakeWaitsForWhatIsStillFinishing:
 
             with pytest.raises(ControlSessionRefusedError) as refused:
                 sim_session.take_control('plate reader')
-            assert refused.value.reason == 'exclusive_activity_running'
+            assert refused.value.reason == 'scope_held'
             assert refused.value.holder == 'recording'
         finally:
             release.set()
@@ -998,7 +998,7 @@ class TestATakeWaitsForWhatIsStillFinishing:
 
         with pytest.raises(ControlSessionRefusedError) as refused:
             sim_session.take_control('plate reader')
-        assert refused.value.reason == 'exclusive_activity_running'
+        assert refused.value.reason == 'scope_held'
         assert (refused.value.holder, refused.value.holder_trigger) == ('protocol', Caller.API)
 
 
