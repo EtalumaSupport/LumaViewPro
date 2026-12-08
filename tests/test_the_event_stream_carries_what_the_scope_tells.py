@@ -26,6 +26,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import dataclasses
+import datetime
 import json
 import threading
 
@@ -439,6 +440,19 @@ def test_an_outcomes_event_carries_its_cause_and_a_plain_post_none(client):
         'request',
     )
     assert outcomes['Plain']['cause'] is None
+
+
+def test_an_outcomes_event_states_when_it_was_posted_as_a_time_with_its_offset(client):
+    with _reading(client) as stream:
+        stream.until('status')
+        notifications.warning('Plain', 'A plain post', 'No outcome is behind it.')
+        client.post(
+            '/api/v1/scope/illumination/led_on', json={'channel': LED0, 'illumination_ma': 10.0}
+        )
+        events = stream.until('led')
+
+    (posted,) = [e['data'] for e in events if e['event'] == 'outcome']
+    assert datetime.datetime.fromisoformat(posted['wall_time']).utcoffset() is not None, posted
 
 
 def test_a_reconnect_is_sent_what_it_missed_and_no_status(client):

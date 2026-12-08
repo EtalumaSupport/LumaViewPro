@@ -10815,7 +10815,7 @@ record -- a wire client, a plugin, the GUI -- can act as the holder.
 **Fields**
 
 - <a id="ControlSession.name"></a>`name`: `str` -- The name the client took it with, for the person at the scope.
-- <a id="ControlSession.taken_at_epoch_s"></a>`taken_at_epoch_s`: `float` -- When it was taken, as `time.time()`.
+- <a id="ControlSession.taken_at"></a>`taken_at`: `datetime` -- When it was taken, the host's local time with its offset.
 - <a id="ControlSession.taken_by"></a>`taken_by`: `Caller` -- The host the take came through.
 
 <a id="ControlTaken"></a>
@@ -11734,7 +11734,7 @@ them all.
 - <a id="Notification.shown"></a>`shown`: `bool = True` -- Whether it is for display now; False when shutdown, an unattended run's mute, a run that already showed it, or the repeat window holds it back. The window never holds back a post a run tells once, such as its ending.
 - <a id="Notification.solicited"></a>`solicited`: `bool = False` -- True when it answers a request just made, a refused press or call, so neither the unattended mute nor the repeat window holds it back.
 - <a id="Notification.title"></a>`title`: `str` -- The short heading a person reads.
-- <a id="Notification.wall_time_epoch_s"></a>`wall_time_epoch_s`: `float = ...` -- When it was posted, in seconds since the epoch, for a client in another process.
+- <a id="Notification.wall_time"></a>`wall_time`: `datetime = ...` -- When it was posted, the host's local time with its offset, for a client in another process.
 
 <a id="Objective"></a>
 ## `lumascope.Objective`

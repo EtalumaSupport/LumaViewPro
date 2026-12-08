@@ -28,6 +28,7 @@ import time
 from collections.abc import Callable, Iterable
 from concurrent.futures import CancelledError
 from dataclasses import dataclass, field
+from datetime import datetime
 from enum import StrEnum
 
 from av.error import FFmpegError
@@ -45,6 +46,7 @@ from _lumascope.modules.exceptions import (
     Remedy,
     system_words,
 )
+from _lumascope.modules import wall_time
 from _lumascope.modules.api_surface import api, api_fields
 
 logger = logging.getLogger('LVP.notifications')
@@ -286,7 +288,7 @@ def _next_outcome_id() -> int:
     'reason',
     'cause',
     'shown',
-    'wall_time_epoch_s',
+    'wall_time',
 )
 @dataclass(frozen=True)
 class Notification:
@@ -335,8 +337,8 @@ class Notification:
             unattended run's mute, a run that already showed it, or the
             repeat window holds it back. The window never holds back a
             post a run tells once, such as its ending.
-        wall_time_epoch_s: When it was posted, in seconds since the epoch,
-            for a client in another process.
+        wall_time: When it was posted, the host's local time with its
+            offset, for a client in another process.
     """
 
     severity: Severity
@@ -373,9 +375,9 @@ class Notification:
     reason: str = ''
     cause: RefusalCause | None = None
     shown: bool = True
-    # Wall-clock seconds, for a client in another process; ``monotonic_s``
+    # The wall clock, for a client in another process; ``monotonic_s``
     # orders two notifications within this one.
-    wall_time_epoch_s: float = field(default_factory=time.time)
+    wall_time: datetime = field(default_factory=wall_time.now)
 
 
 @dataclass

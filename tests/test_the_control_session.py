@@ -12,6 +12,7 @@ a guarded write still in flight.
 """
 
 import concurrent.futures
+import datetime
 import functools
 import threading
 
@@ -673,7 +674,7 @@ class TestTheSessionsMembers:
 
         sim_session.take_control('plate reader')
         fields = {f.name for f in dataclasses.fields(sim_session.control)}
-        assert fields == {'name', 'taken_by', 'taken_at_epoch_s'}, (
+        assert fields == {'name', 'taken_by', 'taken_at'}, (
             'only the taker holds the id: a plugin reading session.control could act as the holder'
         )
 
@@ -1046,6 +1047,13 @@ class TestTheRestDoor:
         # The id is the one a call in the session names.
         with sim_session.acting_in_control(answered['control_session_id']) as acting:
             assert acting == sim_session.control
+
+    def test_a_take_states_when_it_was_taken_as_a_time_with_its_offset(self, client):
+        taken = client.post('/api/v1/take_control', json={'name': 'plate reader'})
+        assert taken.status_code == 200, taken.text
+
+        stated = client.get('/api/v1/control').json()['taken_at']
+        assert datetime.datetime.fromisoformat(stated).utcoffset() is not None, stated
 
     def test_a_refused_lane_write_is_logged_once(self, client, caplog):
         """Logged by the one reporter where the refusal's flight stops, never also by the lane."""

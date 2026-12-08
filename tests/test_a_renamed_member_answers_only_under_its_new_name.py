@@ -496,6 +496,9 @@ RENAMED_FIELDS = [
     (lumascope.FilesWritten, 'outcome', 'status'),
     # An outcome's words are its detail, as a problem's are.
     (lumascope.Notification, 'message', 'detail'),
+    # A time is a datetime, ISO 8601 on the wire, as every other time is.
+    (lumascope.ControlSession, 'taken_at_epoch_s', 'taken_at'),
+    (lumascope.Notification, 'wall_time_epoch_s', 'wall_time'),
 ]
 
 # (class, old member, new member): a member no route serves, or whose

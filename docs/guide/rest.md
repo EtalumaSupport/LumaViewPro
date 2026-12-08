@@ -210,8 +210,7 @@ own member and route, refused and answered its own way
   running there.
 - **Units are the API's**: an axis position crosses as
   `{"position_um": ..., "state": ...}`, a duration as a number of seconds, and
-  a `datetime` as ISO 8601 with its offset. A field whose name ends in
-  `_epoch_s` is a number, seconds since the epoch.
+  a time as ISO 8601 with its offset.
 
 In-process members -- those taking a callback, returning a live object, or
 waiting on the caller's thread -- have no route. Each has a wire form beside
