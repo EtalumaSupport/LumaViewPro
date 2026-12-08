@@ -264,9 +264,8 @@ _ACQUIRE_ROWS = (
         'COMPOSITE_THRESHOLD',
         None,
         False,
-        lambda shown: (
-            _colored(shown) and shown.settings.composite_brightness_threshold_pct is not None
-        ),
+        # A channel the API gives no threshold has none to set (a write is refused not_offered).
+        lambda shown: shown.settings.composite_brightness_threshold_pct is not None,
         lambda session, shown: (
             float(COMPOSITE_THRESHOLD_RANGE[0]),
             float(COMPOSITE_THRESHOLD_RANGE[1]),

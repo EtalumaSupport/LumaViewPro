@@ -129,6 +129,10 @@ def test_a_channel_drawer_shows_its_channel_and_opens_under_its_bar(driven):
     assert results['open_bar_after_move'].endswith(' Excitation')
     assert results['body_under_open_bar'] is True
     assert results['false_color_visible'] is True
+    # The CBT row is shown where the API gives the channel a threshold and only there:
+    # [shown, the API gives one], on the transmitted channel first shown, then on fluorescence.
+    assert results['threshold_first'] == [False, False]
+    assert results['threshold_moved'] == [True, True]
     assert (
         results['illumination_box_after_move'] == f'{results["illumination_stored_after_move"]:g}'
     )

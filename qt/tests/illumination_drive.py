@@ -161,6 +161,11 @@ def main() -> None:
 
     shown = session.shown_channel.channel
     results['first_shown'] = shown
+    threshold_row = rows['composite_brightness_threshold_pct']
+    results['threshold_first'] = [
+        threshold_row.isVisibleTo(panel),
+        stored('composite_brightness_threshold_pct') is not None,
+    ]
     results['first_gain_box'] = rows['gain_db']._box.text()
     results['first_gain_stored'] = stored('gain_db')
     # The drawer's sections and words, as built.
@@ -323,6 +328,10 @@ def main() -> None:
     results['open_bar_after_move'] = panel._channel_buttons.checkedButton().text()
     results['body_under_open_bar'] = panel._drawers.indexOf(panel._open_body) == index + 1
     results['false_color_visible'] = panel._false_color.isVisibleTo(panel)
+    results['threshold_moved'] = [
+        threshold_row.isVisibleTo(panel),
+        stored('composite_brightness_threshold_pct') is not None,
+    ]
     results['illumination_box_after_move'] = illumination._box.text()
     results['illumination_stored_after_move'] = stored('illumination_ma')
 
