@@ -5518,6 +5518,12 @@ def describe_unknown_positions(axes: dict[str, str]) -> str:
     return '; '.join(parts)
 
 
+# The end of an unknown-position refusal whose caller names no next step:
+# "Home the scope, then try again." One default for the refusal and every
+# read that raises it.
+TRY_AGAIN = 'try again'
+
+
 def unknown_positions_sentence(axes: dict[str, str], then: str) -> str:
     """The whole refusal a user reads: what is unknown, and what to do about it.
 
@@ -5576,15 +5582,15 @@ class AxisStateUnknownError(Refusal, Exception):
 
     axes_without_position: dict[Axis, AxisState]
 
-    def __init__(self, axes_without_position: dict[Axis, AxisState], then: str = 'move it'):
+    def __init__(self, axes_without_position: dict[Axis, AxisState], then: str = TRY_AGAIN):
         """Build the refusal for ``axes_without_position``.
 
         Args:
             axes_without_position: Axis to state for every axis refused.
                 Must not be empty.
             then: What the user does once the scope knows its position,
-                ending the sentence (e.g. ``'move it'``, ``'save the
-                focus'``).
+                ending the sentence (e.g. ``'save the focus'``); by
+                default ``'try again'``.
         """
         if not axes_without_position:
             raise TypeError('an unknown position names the axes without one, and none was given')

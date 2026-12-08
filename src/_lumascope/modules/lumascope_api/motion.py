@@ -62,6 +62,7 @@ from _lumascope.modules.exceptions import (
     MoveStoppedError,
     MoveWaitExpiredError,
     PositionOutOfRangeError,
+    TRY_AGAIN,
 )
 from _lumascope.modules.scope_parts import Board, Part
 from _lumascope.modules.notification_center import notifications
@@ -2513,7 +2514,9 @@ class MotionAPI:
         }
 
     @api(reads=True)
-    def positions_to_keep(self, axes: Iterable[StageAxis], *, then: str) -> dict[StageAxis, float]:
+    def positions_to_keep(
+        self, axes: Iterable[StageAxis], *, then: str = TRY_AGAIN
+    ) -> dict[StageAxis, float]:
         """The positions of ``axes``, each one an axis at rest whose reference is known.
 
         The read for a caller that keeps a position: a sweep's center, a
@@ -2529,7 +2532,8 @@ class MotionAPI:
         Args:
             axes: The axes the caller keeps.
             then: What the caller does once the scope knows the position,
-                ending the refusal (e.g. ``'start the measurement'``).
+                ending the refusal (e.g. ``'start the measurement'``); by
+                default ``'try again'``: "Home the scope, then try again."
 
         Returns:
             dict[StageAxis, float]: Axis to its position, in the order asked.

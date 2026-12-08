@@ -10,7 +10,7 @@ refused, in one snapshot with the number, so a home that starts between a
 separate state question and a read cannot pass the number Z left behind
 (``focus_z_um`` answered a stale 3000.0 with Z homing that way). An axis the
 scope has no motor for is refused, never answered 0.0. Over REST each
-refusal is a 409.
+refusal is a 409. A caller that names no next step is told to try again.
 
 The members that keep a position for the user -- ``focus_z_um``, a
 bookmark, the session's plate read -- read through it, and are refused as
@@ -144,6 +144,13 @@ class TestTheRead:
         assert refused.value.reason == 'position_unknown'
         assert 'start the sweep' in str(refused.value)
 
+    def test_a_caller_naming_no_next_step_is_told_to_try_again(self, session):
+        _lose_z(session)
+        with pytest.raises(AxisStateUnknownError) as refused:
+            session.scope.motion.positions_to_keep(('Z',))
+        assert refused.value.reason == 'position_unknown'
+        assert str(refused.value).endswith('Home the scope, then try again.')
+
     def test_an_axis_the_scope_has_no_motor_for_is_refused_not_answered_zero(self, tmp_path):
         z_only = _session(tmp_path, simulated_scope=SimulatedScope(model='LS820'))
         try:
@@ -208,3 +215,17 @@ class TestOverRest:
         answer = self._read(client, 'Z')
         assert answer.status_code == 409, answer.text
         assert answer.json()['reason'] == 'position_unknown'
+
+    def test_then_may_be_left_out(self, session, client):
+        def read_without_then():
+            return client.get('/api/v1/scope/motion/positions_to_keep', params={'axes': 'Z'})
+
+        session.scope.motion.move_z(3000.0)
+        answer = read_without_then()
+        assert answer.status_code == 200, answer.text
+        assert answer.json() == {'Z': session.scope.motion.axis_positions['Z'].position_um}
+        _lose_z(session)
+        answer = read_without_then()
+        assert answer.status_code == 409, answer.text
+        assert answer.json()['reason'] == 'position_unknown'
+        assert answer.json()['detail'].endswith('Home the scope, then try again.')

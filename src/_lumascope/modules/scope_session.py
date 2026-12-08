@@ -99,6 +99,7 @@ from _lumascope.modules.exceptions import (
     SimulatorTierFallbackNotice,
     SettingsFileNotWrittenError,
     SettingsNotSavedNotice,
+    TRY_AGAIN,
     ValueClampedNotice,
 )
 from _lumascope.modules.host_resources import DrawingGpu, HostReading
@@ -7354,7 +7355,7 @@ class ScopeSession:
         import _lumascope.modules.config_helpers as config_helpers
 
         return config_helpers.kept_plate_position(
-            self.scope, self._settings['protocol']['labware'], tuple(StageAxis), then='try again'
+            self.scope, self._settings['protocol']['labware'], tuple(StageAxis), then=TRY_AGAIN
         )
 
     def plate_position_on(self, labware_id: str) -> PlateLocation:

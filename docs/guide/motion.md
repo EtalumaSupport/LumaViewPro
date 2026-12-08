@@ -50,9 +50,9 @@ sweep's center -- is read while its axes are still, by
 `scope.motion.positions_to_keep`. It is refused `AxisMovingError` (`'axis_moving'`)
 while an axis it names moves, and `AxisStateUnknownError` (`'position_unknown'`)
 while one of them has no position: a number is never
-answered for a position the controller cannot vouch for. Its `then` is
-required: the words that end the refusal a person reads, "Home the scope,
-then <then>."
+answered for a position the controller cannot vouch for. Its `then`
+is the words that end the refusal a person reads, "Home the scope, then
+<then>."; left out, the refusal reads "Home the scope, then try again."
 
 ```python
 kept = scope.motion.positions_to_keep(

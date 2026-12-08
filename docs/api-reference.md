@@ -8708,7 +8708,7 @@ def positions_to_keep(
     self,
     axes: Iterable[StageAxis],
     *,
-    then: str,
+    then: str = 'try again',
 ) -> dict[StageAxis, float]
 ```
 
@@ -8730,7 +8730,7 @@ pass the number it left behind. X, Y and Z, in um. No serial I/O.
 **Args**
 
 - `axes`: The axes the caller keeps.
-- `then`: What the caller does once the scope knows the position, ending the refusal (e.g. `'start the measurement'`).
+- `then`: What the caller does once the scope knows the position, ending the refusal (e.g. `'start the measurement'`); by default `'try again'`: "Home the scope, then try again."
 
 **Returns**
 
