@@ -30,6 +30,9 @@ class SessionInfoPanel(Panel):
     def __init__(self, context: PanelContext) -> None:
         super().__init__(context)
         layout = QFormLayout(self)
+        # A field too wide beside its label goes under it, the whole panel's
+        # width (the GPU's description): the form's own wrap, not a label's.
+        layout.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
         self._model = QLabel()
         self._channel = QLabel()
         # No word wrap in these form rows: on the native macOS style a
