@@ -156,7 +156,6 @@ class CellCountPanel(Panel):
         self._method: CellCountMethod = post.default_cell_count_method
 
         column = QVBoxLayout()
-        column.setSpacing(5)
 
         # The scale the count measures at: the method's, else each image's own.
         # Shown, not typed: typing it waits on an API member (the pixel ratio).

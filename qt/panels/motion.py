@@ -120,7 +120,6 @@ class MotionPanel(Panel):
         # Objective Control, in Kivy's order: focus, then the turret or the objective.
         self._objective_section = QWidget()
         layout = QVBoxLayout(self._objective_section)
-        layout.setSpacing(5)
         self._focus_block: QWidget | None = None
         self._focus_buttons: list[FocusButton] = []
         if capabilities.has_focus:
@@ -129,7 +128,6 @@ class MotionPanel(Panel):
             layout.addWidget(self._focus_block)
             # Under the focus block, outside its lock: a run either started stays stoppable.
             focus_row = QHBoxLayout()
-            focus_row.setSpacing(5)
             for kind in FOCUS_KINDS:
                 button = FocusButton(context, kind)
                 button.setFixedHeight(30)
@@ -194,7 +192,6 @@ class MotionPanel(Panel):
             slots.setFixedHeight(44)
             row = QHBoxLayout(slots)
             row.setContentsMargins(0, 0, 0, 0)
-            row.setSpacing(5)
             for slot in self.session.scope.runtime_state.turret_config():
                 button = QPushButton()
                 button.setCheckable(True)
@@ -219,7 +216,6 @@ class MotionPanel(Panel):
         section = QWidget()
         layout = QVBoxLayout(section)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(5)
         layout.addWidget(
             narrow(
                 _button('Home Stage', 'Home every axis,\nthen center the stage', self._home_stage)
@@ -231,7 +227,6 @@ class MotionPanel(Panel):
         columns.setFixedHeight(_FOCUS_BLOCK_HEIGHT)
         row = QHBoxLayout(columns)
         row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(5)
         self._x_box = _position_box()
         self._y_box = _position_box()
         # Each axis's jogs in Kivy's order, its icon and tooltip. Y's arrows
@@ -263,7 +258,6 @@ class MotionPanel(Panel):
             ),
         ):
             column = QVBoxLayout()
-            column.setSpacing(5)
             label = QLabel(f'{axis}: (mm)')
             label.setToolTip(label_tip)
             column.addWidget(label, 0, Qt.AlignmentFlag.AlignHCenter)
@@ -283,7 +277,6 @@ class MotionPanel(Panel):
                 )
             )
             pad = QHBoxLayout()
-            pad.setSpacing(5)
             pad.addStretch(1)
             for icon, tooltip, direction, coarse in jogs:
                 button = icon_button(
@@ -316,7 +309,6 @@ class MotionPanel(Panel):
         block.setFixedHeight(_FOCUS_BLOCK_HEIGHT)
         row = QHBoxLayout(block)
         row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(5)
 
         self._z_jog_buttons: dict[tuple[int, bool], QToolButton] = {}
         jogs = QVBoxLayout()
@@ -367,13 +359,11 @@ class MotionPanel(Panel):
 
         stored = QVBoxLayout()
         stored.setContentsMargins(5, 5, 5, 5)
-        stored.setSpacing(5)
         stored.addWidget(QLabel('Z-Position (um)'), 0, Qt.AlignmentFlag.AlignHCenter)
         self._z_box = _position_box()
         self._z_box.committed.connect(self._z_typed)
         stored.addWidget(narrow(self._z_box))
         buttons = QHBoxLayout()
-        buttons.setSpacing(5)
         buttons.addWidget(_button('Home', 'Lower focus completely', self._home_z))
         buttons.addWidget(
             _button(

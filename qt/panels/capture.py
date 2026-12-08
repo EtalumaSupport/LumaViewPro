@@ -54,8 +54,8 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger('LVP.qt.panels.capture')
 
-# Kivy's row: 40 dp buttons, 5 dp apart and padded 5 dp, a 30 dp gap before STOP.
-ROW_SPACING = 5
+# Kivy's row: 40 dp buttons, 5 dp apart and padded 5 dp (the window's style,
+# ``qt.style``), a 30 dp gap before STOP.
 STOP_GAP = 30
 
 # How often the panel redraws from the API: Record as a recording ends, and
@@ -116,8 +116,6 @@ class CapturePanel(Panel):
         self._stop.clicked.connect(self._stop_pressed)
 
         row = QHBoxLayout(self)
-        row.setContentsMargins(ROW_SPACING, ROW_SPACING, ROW_SPACING, ROW_SPACING)
-        row.setSpacing(ROW_SPACING)
         # Packed at its own width, as Kivy's minimum_width row, whatever width it is given.
         row.addStretch(1)
         for widget in (

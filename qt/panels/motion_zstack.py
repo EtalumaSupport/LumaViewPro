@@ -66,12 +66,9 @@ class ZStack(QWidget):
         self._closed = False
 
         column = QVBoxLayout(self)
-        column.setContentsMargins(5, 5, 5, 5)
-        column.setSpacing(5)
         column.addWidget(heading('Acquire Z Stack', 'Acquire and save Z-stack images'))
         # Kivy's two rows: three headings over the two boxes and the count.
         grid = QGridLayout()
-        grid.setSpacing(5)
         for place, words in enumerate(('Step size (um)', 'Range (um)', '# of Steps')):
             grid.addWidget(QLabel(words), 0, place, Qt.AlignmentFlag.AlignHCenter)
         # Numbers as Python writes them, whatever the system's locale.

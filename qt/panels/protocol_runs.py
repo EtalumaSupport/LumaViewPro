@@ -151,8 +151,6 @@ class ProtocolRuns(QWidget):
         self._closed = False
 
         column = QVBoxLayout(self)
-        column.setContentsMargins(5, 5, 5, 5)
-        column.setSpacing(5)
         self._buttons: dict[str, QPushButton] = {}
         for look in _BUTTONS:
             if look.trigger == 'scan':

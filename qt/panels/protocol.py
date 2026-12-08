@@ -74,7 +74,6 @@ def _row(*widgets: QWidget) -> QWidget:
     holder = QWidget()
     layout = QHBoxLayout(holder)
     layout.setContentsMargins(0, 0, 0, 0)
-    layout.setSpacing(5)
     for widget in widgets:
         layout.addWidget(widget)
     return holder
@@ -119,7 +118,6 @@ class ProtocolPanel(Panel):
         self._closed = False
 
         outer = QVBoxLayout(self)
-        outer.setSpacing(5)
 
         # ---- time settings ----
         outer.addWidget(heading('Time Settings', 'Set Interval and Duration for time lapse'))
