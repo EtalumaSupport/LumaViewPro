@@ -48,7 +48,7 @@ from qt.objective_question import ObjectiveAsker
 from qt.panels import Panel, PanelContext, Place, Section
 from qt.panels.motion_stage_map import StageMap
 from qt.panels.registry import PANELS
-from qt.style import ROUNDED_BUTTON_SHEET, kivy_font
+from qt.style import KIVY_SCROLL_BAR_SHEET, ROUNDED_BUTTON_SHEET, kivy_font
 
 if TYPE_CHECKING:
     from _lumascope.modules.live_work import WorkItem
@@ -155,7 +155,7 @@ class SidePanel(QWidget):
         super().__init__(parent)
         self.side = side
         self.setFont(kivy_font(SIDE_PANEL_FONT_PX))
-        self.setStyleSheet(ROUNDED_BUTTON_SHEET)
+        self.setStyleSheet(ROUNDED_BUTTON_SHEET + KIVY_SCROLL_BAR_SHEET)
         self._log_name = log_name
         self.is_open = True
         # Kivy's arrows: the one pointing the way a press moves the panel.
