@@ -60,7 +60,7 @@ def body(session):
         ]
         figure('answered_ms', answered)
         figure('stored_ms', stored)
-        figure('clamp_notices', [post.message for post in clamps])
+        figure('clamp_notices', [post.detail for post in clamps])
         check(
             'the answer is the camera maximum', answered == maximum, f'{answered} against {maximum}'
         )

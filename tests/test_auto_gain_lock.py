@@ -297,8 +297,8 @@ def test_a_live_view_lock_at_both_limits_names_both(centre_posts):
     assert [(n.kind, n.reason) for n in centre_posts] == [
         (OutcomeKind.NOTICE, ExposureAtMaximumNotice.reason)
     ]
-    assert '200 ms exposure ceiling' in centre_posts[0].message
-    assert '20 dB gain limit' in centre_posts[0].message
+    assert '200 ms exposure ceiling' in centre_posts[0].detail
+    assert '20 dB gain limit' in centre_posts[0].detail
 
 
 def test_auto_gain_capture_failed_readback_fails_the_capture(caplog):
@@ -364,7 +364,7 @@ def test_live_view_lock_tells_the_user_and_a_protocol_lock_does_not(centre_posts
     assert [(n.kind, n.reason) for n in centre_posts] == [
         (OutcomeKind.NOTICE, ExposureAtMinimumNotice.reason)
     ]
-    assert '0.4' in centre_posts[0].message
+    assert '0.4' in centre_posts[0].detail
 
     centre_posts.clear()
     _imaging, camera, _cam = _build(ae_lands_on_ms=0.4)

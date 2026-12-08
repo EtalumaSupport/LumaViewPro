@@ -35,6 +35,7 @@ from _lumascope.modules import image_mode, image_utils, zprojection
 from _lumascope.modules.exceptions import (
     ArgumentRefusedError,
     FrameDepthError,
+    Limits,
     ValueClampedNotice,
 )
 from _lumascope.modules.scope_session import ScopeSession
@@ -184,7 +185,7 @@ def test_a_sum_of_fewer_than_one_frame_is_refused(sim_camera):
 
 
 def _clamp_notices(centre_posts):
-    return [post.message for post in centre_posts if post.reason == ValueClampedNotice.reason]
+    return [post.detail for post in centre_posts if post.reason == ValueClampedNotice.reason]
 
 
 _SUM_HELD = str(ValueClampedNotice([('camera', 'frames_summed', 101.0, 100.0)]))
@@ -235,7 +236,7 @@ def test_a_lane_still_of_more_than_100_frames_is_refused_by_its_range(sim_camera
     assert (refused.value.reason, refused.value.argument, refused.value.limits) == (
         'out_of_range',
         'frames_summed',
-        (1, 100),
+        Limits(1, 100),
     )
 
 

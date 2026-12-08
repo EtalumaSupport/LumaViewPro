@@ -211,7 +211,7 @@ step_dict = {
 T = typing.TypeVar('T')
 
 
-@api_fields('not_written', 'not_written_reason', 'outcome', 'written')
+@api_fields('not_written', 'not_written_reason', 'status', 'written')
 @dataclasses.dataclass(frozen=True)
 class RunFiles:
     """What became of one run's images, once its writes are done.
@@ -219,7 +219,7 @@ class RunFiles:
     The run's batch's own account, read when it completed.
 
     Attributes:
-        outcome: ``WRITTEN`` when every image the run captured is on disk,
+        status: ``WRITTEN`` when every image the run captured is on disk,
             ``INCOMPLETE`` when some are not.
         written: How many of the run's images landed on disk.
         not_written: How many images the run captured that are not on disk.
@@ -231,7 +231,7 @@ class RunFiles:
             to happen. None when none is missing.
     """
 
-    outcome: FilesOutcome
+    status: FilesOutcome
     written: int
     not_written: int
     not_written_reason: str | None
@@ -349,7 +349,7 @@ class EngineRun:
             concurrent.futures.Future.set_result(
                 self.files,
                 RunFiles(
-                    outcome=batch.outcome,
+                    status=batch.outcome,
                     written=batch.written,
                     not_written=batch.not_written,
                     not_written_reason=batch.not_written_reason,

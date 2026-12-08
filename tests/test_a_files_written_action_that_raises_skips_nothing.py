@@ -65,7 +65,7 @@ def test_a_raising_run_ended_send_still_tells_the_files_and_ends_the_drain(tmp_p
             parent_dir=str(tmp_path / 'runs'),
             events=RunEvents(
                 run_ended=lambda _ended: None,
-                files_written=lambda written: files.append(written.outcome),
+                files_written=lambda written: files.append(written.status),
                 # Through the dispatcher, whose refusal is what is under test.
                 on_ui_thread=True,
             ),
@@ -123,7 +123,7 @@ def test_a_files_written_handler_that_fails_is_reported_as_itself(monkeypatch):
     run_events.deliver(
         RunEvents(files_written=_raising),
         'files_written',
-        FilesWritten(run_dir=pathlib.Path('run'), outcome=FilesOutcome.WRITTEN),
+        FilesWritten(run_dir=pathlib.Path('run'), status=FilesOutcome.WRITTEN),
     )
 
     [(ex, kwargs)] = reported

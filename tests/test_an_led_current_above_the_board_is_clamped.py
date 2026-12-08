@@ -18,7 +18,7 @@ from tests.stock_channels import LED0
 
 
 def _clamp_notices(centre_posts):
-    return [post.message for post in centre_posts if post.reason == ValueClampedNotice.reason]
+    return [post.detail for post in centre_posts if post.reason == ValueClampedNotice.reason]
 
 
 def _lit_ma(scope, address):

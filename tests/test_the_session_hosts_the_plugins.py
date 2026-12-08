@@ -153,7 +153,7 @@ class TestAFullProtocolRunsTheOptedInProcessors:
             assert opted_in.called.wait(WAIT_S), 'the opted-in processor never ran'
             _drain_lane(session)
 
-        assert files.outcome == 'written'
+        assert files.status == 'written'
         assert len(opted_in.calls) == 1
         input_dir, manifest, thread_name, output_dir, output_made = opted_in.calls[0]
         assert input_dir == str(run.progress().run_dir)
@@ -210,7 +210,7 @@ class TestAFullProtocolRunsTheOptedInProcessors:
             assert session.plugins is None
             _run, files = _run_protocol(runner, tmp_path)
 
-        assert files.outcome == 'written'
+        assert files.status == 'written'
 
     def test_a_processor_that_raises_is_reported_and_the_next_still_runs(self, tmp_path):
         def raises(*_args):
@@ -355,7 +355,7 @@ class TestOnlyALoadedPluginIsHandedTheFolder:
                 protocol=_one_scan_protocol(), parent_dir=str(tmp_path / 'runs')
             )
             files = run.files.result(timeout=WAIT_S)
-            assert files is not None and files.outcome == 'incomplete'
+            assert files is not None and files.status == 'incomplete'
             assert handed_on.wait(WAIT_S), 'the run was never handed on'
 
         assert handed == ['incomplete']

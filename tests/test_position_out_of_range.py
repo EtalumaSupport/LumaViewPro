@@ -15,9 +15,11 @@ what the scope's own driver publishes.
 
 import pytest
 
+from _lumascope.modules.coord_transformations import PlateLocation
 from _lumascope.modules.exceptions import (
     AxisStateUnknownError,
     HardwareCommandRefusedError,
+    Limits,
     PositionOutOfRangeError,
 )
 from _lumascope.modules.lumascope_api._constants import MOTOR_POSITION_LIMIT
@@ -62,7 +64,7 @@ def test_the_message_names_the_axis_the_request_and_the_range(motion):
         motion.move_xy(y_um=200000.0)
 
     assert str(caught.value) == 'Y position 200000 is outside the travel range 0 to 77000.'
-    assert (caught.value.axis, caught.value.position) == ('Y', 200000.0)
+    assert (caught.value.axis, caught.value.requested) == ('Y', 200000.0)
 
 
 @pytest.mark.parametrize(
@@ -116,6 +118,39 @@ def test_an_absent_axis_is_refused_before_its_travel_is_judged(tmp_path):
         session.shutdown()
 
 
+def test_each_refusal_states_what_was_asked_and_its_limits_in_the_unit_of_what_was_refused(motion):
+    """One field holds a stage position, a distance, a plate position or a slot.
+
+    ``unit`` is read from what was refused, so a client reading ``requested``
+    and ``limits`` knows their unit without reading the sentence, and the
+    limits are named by their ends wherever a refusal carries them.
+    """
+    reach = motion.plate_reach('Y')
+    cases = [
+        (lambda: motion.move_xy(y_um=200000.0), 200000.0, 'um', Limits(0.0, 77000.0)),
+        (
+            lambda: motion.move_xy_by(dx_um=MOTOR_POSITION_LIMIT + 1),
+            MOTOR_POSITION_LIMIT + 1,
+            'um',
+            Limits(-MOTOR_POSITION_LIMIT, MOTOR_POSITION_LIMIT),
+        ),
+        (
+            lambda: motion.move_to_plate(PlateLocation(x_mm=None, y_mm=180.0, z_um=None)),
+            180.0,
+            'mm',
+            Limits(reach.min_mm, reach.max_mm),
+        ),
+        (lambda: motion.move_turret(7), 7, 'slot', Limits(1, 4)),
+    ]
+    stated = []
+    for refuse, *_ in cases:
+        with pytest.raises(PositionOutOfRangeError) as caught:
+            refuse()
+        stated.append((caught.value.requested, caught.value.unit, caught.value.limits))
+
+    assert stated == [tuple(case[1:]) for case in cases]
+
+
 def test_axis_state_unknown_is_a_separate_failure():
     """The two refusals are distinct; neither should catch the other."""
     assert not issubclass(AxisStateUnknownError, PositionOutOfRangeError)
@@ -141,7 +176,7 @@ def test_a_slot_the_turret_does_not_have_is_refused_before_z_is_parked(motion, s
     with pytest.raises(PositionOutOfRangeError) as caught:
         motion.move_turret(slot)
 
-    assert (caught.value.axis, caught.value.position, caught.value.bound) == (
+    assert (caught.value.axis, caught.value.requested, caught.value.bound) == (
         'T',
         slot,
         'turret slots',

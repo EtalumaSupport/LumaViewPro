@@ -453,8 +453,8 @@ class TestTheQuestionIsAskable:
         assert [(n.title, n.severity) for n in centre_posts] == [
             ('Settings File Not Replaced', notification_center.Severity.ERROR)
         ]
-        assert 'The process cannot access the file' in centre_posts[0].message
-        assert 'in use by another program' not in centre_posts[0].message
+        assert 'The process cannot access the file' in centre_posts[0].detail
+        assert 'in use by another program' not in centre_posts[0].detail
         assert stand.re_asked == 1, 'the unresolved question must be put back to the user'
         assert stand.objective_prompts == 0, (
             'settings are still provisional, so the objective answer still could not be kept'

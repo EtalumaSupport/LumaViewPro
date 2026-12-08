@@ -275,7 +275,7 @@ heard = []
 def on_outcome(note):
     heard.append(note)
     if note.shown:
-        print(note.kind, note.title, '--', note.message)
+        print(note.kind, note.title, '--', note.detail)
 
 session.add_outcome_listener(on_outcome)
 ```

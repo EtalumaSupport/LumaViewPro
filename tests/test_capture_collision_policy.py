@@ -144,7 +144,7 @@ def test_load_warns_same_base_in_same_tile_group_and_still_loads(tmp_path, centr
         file_path=tsv,
     )
     assert proto.num_steps == 2, 'the file must load so the user can rename the steps'
-    captured = [n.message for n in centre_posts]
+    captured = [n.detail for n in centre_posts]
     assert len(captured) == 1, captured
     assert 'refused' in captured[0].lower()
     assert 'rename' in captured[0].lower()
@@ -774,7 +774,7 @@ def test_labels_differing_only_in_stripped_chars_collide(tmp_path, centre_posts)
         file_path=tsv,
     )
     assert list(proto.steps()['Label']) == ['A1', 'A1']
-    notified = [n.message for n in centre_posts]
+    notified = [n.detail for n in centre_posts]
     assert len(notified) == 1 and 'refused' in notified[0].lower(), notified
 
     errors = proto.validate_for_run(

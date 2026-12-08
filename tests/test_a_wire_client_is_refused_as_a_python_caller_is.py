@@ -231,19 +231,23 @@ def test_a_refusal_carries_the_fields_its_type_publishes(client, session, monkey
     assert (body['reason'], body['argument']) == ('not_a_number', 'illumination_ma')
 
 
-def test_a_move_past_the_travel_answers_the_axis_and_its_limits(client, session):
+def test_a_move_past_the_travel_answers_the_axis_what_was_asked_its_unit_and_its_limits(
+    client, session
+):
     home_sim_scope(session.scope)
     travel = session.scope.motion.axis_limits('Z')
+    asked = travel.max_um + 1000
 
-    body = _problem(
-        client.post('/api/v1/scope/motion/start_move_z', json={'z_um': travel.max_um + 1000}), 422
-    )
+    body = _problem(client.post('/api/v1/scope/motion/start_move_z', json={'z_um': asked}), 422)
 
-    # A client corrects the move from the fields, not the words.
-    assert (body['reason'], body['axis'], body['limits']) == (
+    # A client corrects the move from the fields, not the words: the limits
+    # by their ends' names, in the unit beside what was asked.
+    assert (body['reason'], body['axis'], body['requested'], body['unit'], body['limits']) == (
         'position_out_of_range',
         'Z',
-        [travel.min_um, travel.max_um],
+        asked,
+        'um',
+        {'min': travel.min_um, 'max': travel.max_um},
     )
 
 
@@ -255,7 +259,7 @@ def test_a_setting_outside_its_range_answers_the_range(client, session):
     assert (body['reason'], body['path'], body['limits']) == (
         'out_of_range',
         'jpg_quality',
-        [1, 100],
+        {'min': 1, 'max': 100},
     )
     assert session.settings_snapshot == before
 

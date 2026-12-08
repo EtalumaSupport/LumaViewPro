@@ -275,7 +275,7 @@ def _next_outcome_id() -> int:
 @api_fields(
     'category',
     'title',
-    'message',
+    'detail',
     'monotonic_s',
     'fatal',
     'solicited',
@@ -305,7 +305,8 @@ class Notification:
         category: The part of the instrument it is about, such as
             ``'Motor'``, ``'Camera'``, ``'FileIO'`` or ``'Protocol'``.
         title: The short heading a person reads.
-        message: The words a person reads.
+        detail: The words a person reads, as a REST problem's ``detail``
+            carries them.
         monotonic_s: When it was posted, on this process's monotonic clock,
             in seconds: the order of two notifications within one process.
         source: The module or function that posted it; empty when none was
@@ -341,7 +342,7 @@ class Notification:
     severity: Severity
     category: str  # e.g. "Motor", "Camera", "FileIO", "Protocol"
     title: str  # short summary shown in popup title
-    message: str  # detail shown in popup body
+    detail: str  # shown in popup body
     monotonic_s: float = field(default_factory=time.monotonic)
     source: str = ''  # optional originating module/function
     fatal: bool = False  # reaches listeners even while a protocol suppresses popups
@@ -668,7 +669,7 @@ class NotificationCenter:
             severity=severity,
             category=category,
             title=title,
-            message=message,
+            detail=message,
             monotonic_s=now,
             source=source,
             fatal=fatal,

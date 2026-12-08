@@ -917,11 +917,13 @@ UNITLESS: dict[str, str] = {
     # concurrent.futures.Future's name, kept so an Operation is waited on as any Future is.
     'Operation.exception parameter timeout': "the Future's name for a wait in seconds",
     'Operation.result parameter timeout': "the Future's name for a wait in seconds",
-    'ArgumentRefusedError.limits field': "the refused argument's bounds, in that argument's unit",
+    'Limits.min field': "a refusal's lowest value, in the refused value's unit",
+    'Limits.max field': "a refusal's highest value, in the refused value's unit",
     'CameraSettingFailedError.requested field': "a camera setting's value, in the unit its setting names",
     'CameraSettingFailedError.in_effect field': "a camera setting's value, in the unit its setting names",
-    'PositionOutOfRangeError.limits field': "the bound's ends, in the refused quantity's unit",
-    'SettingRefusedError.limits field': "the setting's range, in the setting's unit",
+    'PositionOutOfRangeError.requested field': (
+        'um, mm or slot, the unit its sibling unit names: one field holds three quantities'
+    ),
     'CameraNodeValue.value field': "the camera's value, in the unit its node states beside it",
     'CameraAPI.set_black_level parameter level': 'a raw sensor level',
     'BlackLevelLimits.min field': 'a raw sensor level',
@@ -1157,7 +1159,7 @@ OPEN_STRINGS: dict[str, str] = {
     'MotorBoardInfo.serial_number field': _BOARD,
     'NamespaceHealth.namespace field': _PLUGIN,
     'Notification.category field': _CATEGORY,
-    'Notification.message field': _PROSE,
+    'Notification.detail field': _PROSE,
     'Notification.operation_key field': _KEY,
     'Notification.reason field': _REASON,
     'Notification.title field': _PROSE,

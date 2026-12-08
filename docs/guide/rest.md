@@ -427,7 +427,8 @@ Every job's end is a
 `files` in a run's `job_ended` can still read `running`, its own `job_ended`
 following. A run's `files` job ends with its own, so
 match a `job_ended` by its `id`. Every notice, and every outcome nobody asked
-for, is an `outcome` event (a model set for the next start among them). A
+for, is an `outcome` event (a model set for the next start among them), its
+words a `title` and a `detail` as a problem's are. A
 refusal or fault that answered a call is not, its asker having had it, and
 neither is a notice that ended a REST client's job (a move stopped by its
 `POST /api/v1/jobs/<id>/stop`, `'stopped'`): it reaches the stream as that job's

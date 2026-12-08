@@ -58,7 +58,7 @@ class _Heard:
         )
 
     def _files_written(self, written):
-        self.events.append(('files_written', written.run_dir, written.outcome))
+        self.events.append(('files_written', written.run_dir, written.status))
         self.files_done.set()
 
 

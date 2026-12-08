@@ -27,7 +27,7 @@ from _lumascope.modules.coord_transformations import (
     PlateLocation,
     StageOffset,
 )
-from _lumascope.modules.exceptions import PositionOutOfRangeError
+from _lumascope.modules.exceptions import Limits, PositionOutOfRangeError
 from tests.ast_seams import REPO_ROOT, tracked_files
 
 # The shipped 96-well geometry and a stock LS850T's limits (its stated
@@ -78,7 +78,7 @@ class TestRefusalNamesWhatTheUserTyped:
     def test_a_clicked_coordinate_is_stated_as_the_range_is(self, scope):
         """A plate point from a click is a float of sixteen digits; the
         sentence states it to two decimals, as it states the band, and the
-        published position keeps it exact."""
+        published request keeps it exact."""
         clicked = 1.4752919691773196
 
         with pytest.raises(PositionOutOfRangeError) as exc:
@@ -87,7 +87,7 @@ class TestRefusalNamesWhatTheUserTyped:
         assert str(exc.value) == (
             'X plate position 1.48 is outside the reachable range 5.26 to 122.26.'
         )
-        assert exc.value.position == clicked
+        assert exc.value.requested == clicked
 
     def test_the_bound_is_reachable_not_the_labware_extent(self, scope):
         """85.0 is ON the plate (extent 85.48) and past what Y can reach.
@@ -99,7 +99,7 @@ class TestRefusalNamesWhatTheUserTyped:
             scope.motion.move_to_plate(_y(85.0))
 
         assert exc.value.bound == 'reachable range'
-        assert exc.value.limits == REACHABLE['Y']
+        assert exc.value.limits == Limits(*REACHABLE['Y'])
 
     def test_a_reachable_coordinate_converts(self, scope):
         """40 mm is inside the band and the stage goes to its stage um."""
@@ -175,14 +175,14 @@ class TestTheStatedRangeIsTheAcceptedOne:
         motion = offset_scope.motion
         with pytest.raises(PositionOutOfRangeError) as exc:
             motion.move_to_plate(_on(axis, 9999.0))
-        low, high = exc.value.limits
+        low, high = exc.value.limits.min, exc.value.limits.max
 
         for edge in (low, high):
             motion.move_to_plate(_on(axis, edge))
         for past in (round(low - 0.01, 2), round(high + 0.01, 2)):
             with pytest.raises(PositionOutOfRangeError) as exc:
                 motion.move_to_plate(_on(axis, past))
-            assert (exc.value.bound, exc.value.limits) == ('reachable range', (low, high))
+            assert (exc.value.bound, exc.value.limits) == ('reachable range', Limits(low, high))
 
 
 class TestAPickedPointGoesAsNearAsTheStageReaches:

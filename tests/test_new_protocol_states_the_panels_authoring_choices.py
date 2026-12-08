@@ -146,7 +146,7 @@ def test_an_unknown_objective_is_shown_not_raised(monkeypatch, tmp_path, caplog,
             _Panel('1x1', False).new_protocol()
 
         shown = [
-            (n.title, n.message) for n in centre_posts[start:] if n.severity == Severity.WARNING
+            (n.title, n.detail) for n in centre_posts[start:] if n.severity == Severity.WARNING
         ]
         assert len(shown) == 1, shown
         assert 'slot 2 has no objective assigned' in shown[0][1], shown

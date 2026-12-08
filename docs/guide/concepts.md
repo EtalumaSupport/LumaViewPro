@@ -179,7 +179,7 @@ A number setting written by path with something that is not a number at all,
 a word say, is refused `'not_a_number'` too.
 Over REST a number that is not finite is refused before the member runs
 (`'invalid_request'`). A number outside its fixed rule is `'out_of_range'` at
-either door, with `limits` when the rule includes both its ends. A rule with
+either door, with `limits`, its `min` and `max`, when the rule includes both its ends. A rule with
 one end, or an end the value must be past (`auto_gain.target_brightness`,
 above 0 and at most 1), leaves `limits` null: the rule is in the `detail`'s
 words, and an argument's refusal also says it in `takes`.

@@ -313,7 +313,7 @@ def test_report_outcome_hands_a_faults_operation_key_to_the_popup():
     ((notification,),) = [shown]
     assert notification.operation_key == 'post-processing:Stitched'
     assert notification.title == 'Post-Processing Failed'
-    assert notification.message.startswith('Stitch: 2 of 9 stitch group(s) failed.')
+    assert notification.detail.startswith('Stitch: 2 of 9 stitch group(s) failed.')
 
 
 # ---------------------------------------------------------------------------

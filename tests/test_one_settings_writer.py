@@ -22,6 +22,7 @@ from _lumascope.modules.exceptions import (
     ArgumentRefusedError,
     CameraSettingFailedError,
     HardwareCommandRefusedError,
+    Limits,
     Refusal,
     SettingRefusedError,
 )
@@ -326,7 +327,7 @@ def test_a_fraction_where_a_whole_number_is_held_says_the_range_it_must_be_in(se
     with pytest.raises(SettingRefusedError) as refused:
         session.set_setting('jpg_quality', 50.0)
     low, high = settings_paths.JPG_QUALITY_RANGE
-    assert (refused.value.reason, refused.value.limits) == ('wrong_kind', (low, high))
+    assert (refused.value.reason, refused.value.limits) == ('wrong_kind', Limits(low, high))
     assert refused.value.takes == f'a whole number between {low} and {high}'
 
 
@@ -530,7 +531,7 @@ def test_an_acceleration_out_of_range_is_a_refusal_not_a_fault(session):
     with pytest.raises(ArgumentRefusedError) as refused:
         session.set_acceleration_limit_pct(250)
     assert isinstance(refused.value, Refusal) and isinstance(refused.value, ValueError)
-    assert (refused.value.reason, refused.value.limits) == ('out_of_range', (1, 100))
+    assert (refused.value.reason, refused.value.limits) == ('out_of_range', Limits(1, 100))
     assert '250' in str(refused.value) and '1 to 100' in str(refused.value)
 
 

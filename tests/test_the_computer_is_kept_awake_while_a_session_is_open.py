@@ -133,7 +133,7 @@ def test_a_request_the_host_refuses_is_told_and_the_session_comes_up(tmp_path, h
 
     told = _told(heard)
     assert [(n.kind, n.reason) for n in told] == [('notice', 'keep_awake_refused')], told
-    assert 'the host said no' in told[0].message
+    assert 'the host said no' in told[0].detail
 
 
 def test_a_hold_the_host_ends_by_itself_is_told(session, heard):
@@ -141,7 +141,7 @@ def test_a_hold_the_host_ends_by_itself_is_told(session, heard):
 
     told = _told(heard)
     assert [(n.kind, n.reason) for n in told] == [('notice', 'keep_awake_refused')], told
-    assert 'logind ended it' in told[0].message
+    assert 'logind ended it' in told[0].detail
 
 
 def test_a_release_the_host_refuses_leaves_the_close_complete(tmp_path, heard):

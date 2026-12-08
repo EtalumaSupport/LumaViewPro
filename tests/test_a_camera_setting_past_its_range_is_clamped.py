@@ -25,7 +25,7 @@ from tests.scope_fakes import set_camera_limits
 
 
 def _clamp_notices(centre_posts):
-    return [post.message for post in centre_posts if post.reason == ValueClampedNotice.reason]
+    return [post.detail for post in centre_posts if post.reason == ValueClampedNotice.reason]
 
 
 def test_a_gain_above_the_maximum_is_set_at_it_and_told(sim_camera, centre_posts):

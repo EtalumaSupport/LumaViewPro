@@ -49,7 +49,7 @@ def main():
             video_progress=lambda e: heard.append(('video_progress', e.phase)),  # a video step's
             scan_ended=lambda e: heard.append(('scan_ended', e.scan_index)),
             run_ended=lambda e: heard.append(('run_ended', e.outcome.status)),
-            files_written=lambda e: heard.append(('files_written', e.outcome)),
+            files_written=lambda e: heard.append(('files_written', e.status)),
         )
 
         # One outcome on purpose: a current past the LED board's limit is set

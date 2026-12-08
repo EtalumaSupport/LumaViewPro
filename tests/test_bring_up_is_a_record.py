@@ -176,7 +176,7 @@ class TestEachPartNamesItsCause:
             assert [(n.title, n.reason, n.category) for n in faults] == [
                 (MotorBoardUnavailableError.titles['port_in_use'], 'port_in_use', 'Motion')
             ]
-            assert 'Close other programs holding the port' in faults[0].message
+            assert 'Close other programs holding the port' in faults[0].detail
             assert faults[0].shown
         finally:
             s.shutdown()
@@ -204,7 +204,7 @@ class TestEachPartNamesItsCause:
                 )
                 try:
                     told = [
-                        (n.title, n.reason, n.message)
+                        (n.title, n.reason, n.detail)
                         for n in _outcomes(centre_posts, OutcomeKind.FAULT)
                     ]
                 finally:
@@ -296,7 +296,7 @@ class TestEachPartNamesItsCause:
             assert [(n.title, n.reason) for n in faults] == [
                 (LedBoardUnavailableError.titles['not_responding'], 'not_responding')
             ]
-            assert 'Power-cycle' in faults[0].message
+            assert 'Power-cycle' in faults[0].detail
         finally:
             s.shutdown()
             s.scope.disconnect()
@@ -435,7 +435,7 @@ class TestAClassicRefusedItsDriver:
             assert _status(record, Board.LED).reason == 'fx2_failed'
             assert [n.reason for n in centre_posts] == ['camera_driver_unusable']
             # Which driver, and Windows' own sentence for its code, never the log.
-            said = centre_posts[0].message
+            said = centre_posts[0].detail
             assert (
                 "Windows has the Lumascope Classic on LumaViewPro's driver, which Windows did "
                 'not start (This device is not working properly because Windows cannot load'
@@ -520,8 +520,8 @@ def test_a_classic_still_running_lumaview_firmware_is_told_so_by_the_camera_alon
         assert _status(record, Board.LED).reason == 'fx2_failed'
         (told,) = centre_posts
         assert told.reason == 'camera_running_lumaview_firmware'
-        assert told.message == CameraRunningLumaViewFirmwareError.person_words
-        assert 'Close LumaView' in told.message and 'power' in told.message
+        assert told.detail == CameraRunningLumaViewFirmwareError.person_words
+        assert 'Close LumaView' in told.detail and 'power' in told.detail
     finally:
         s.shutdown()
 
@@ -607,7 +607,7 @@ class TestADeclinedFx2IsToldOnlyWhereItCouldBeTheBoard:
         try:
             assert [n.reason for n in centre_posts] == ['no_hardware_driver_unavailable']
             # Why the driver did not load, in the person's words; nothing left to the log.
-            said = centre_posts[0].message
+            said = centre_posts[0].detail
             assert fx2driver._LIBRARY_NOT_LOADED in said and 'log' not in said, said
         finally:
             s.shutdown()
@@ -633,7 +633,7 @@ class TestADeclinedFx2IsToldOnlyWhereItCouldBeTheBoard:
                 ('Illumination', 'led_driver_unavailable'),
             ]
             for told in _outcomes(centre_posts, OutcomeKind.FAULT):
-                said = told.message
+                said = told.detail
                 assert fx2driver._LIBRARY_NOT_LOADED in said and 'log' not in said, said
         finally:
             s.shutdown()
@@ -694,7 +694,7 @@ class TestAProblemOnAPartThatCameUp:
             safety = [n for n in centre_posts if n.reason == 'safety_off_failed']
             assert len(safety) == 1
             assert safety[0].title == LedSafetyOffNotTakenError.title
-            assert 'LEDS_OFF: no reply from the board' in safety[0].message
+            assert 'LEDS_OFF: no reply from the board' in safety[0].detail
         finally:
             s.shutdown()
             s.scope.disconnect()
@@ -731,10 +731,10 @@ class TestSubstitutions:
             notices = [n for n in centre_posts if n.reason == BinningSubstitutedNotice.reason]
             assert len(notices) == 1
             assert notices[0].kind == OutcomeKind.NOTICE
-            assert '8x8' in notices[0].message and '1x1' in notices[0].message
+            assert '8x8' in notices[0].detail and '1x1' in notices[0].detail
             # The notice tells the person what became of the saved value,
             # and what it says is what the store did.
-            assert 'now the saved binning' in notices[0].message
+            assert 'now the saved binning' in notices[0].detail
             assert s.settings['binning']['size'] == '1x1', 'the delivered binning is stored'
         finally:
             s.shutdown()
@@ -807,11 +807,11 @@ class TestSubstitutions:
             assert len(notices) == 1
             assert notices[0].kind == OutcomeKind.NOTICE
             assert notices[0].title == FrameRefittedNotice.title
-            assert f'{saved[0]}x{saved[1]} frame' in notices[0].message
-            assert f'runs at {ran[0]}x{ran[1]}' in notices[0].message
+            assert f'{saved[0]}x{saved[1]} frame' in notices[0].detail
+            assert f'runs at {ran[0]}x{ran[1]}' in notices[0].detail
             # What the notice says became of the saved frame is what the
             # store did.
-            assert 'now the saved frame' in notices[0].message
+            assert 'now the saved frame' in notices[0].detail
         finally:
             first.shutdown()
             first.scope.disconnect()

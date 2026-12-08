@@ -14,6 +14,7 @@ from _lumascope.lib.real_numbers import is_integer_number
 from _lumascope.modules.finite_number import refuse_unless_finite_number
 from _lumascope.modules.exceptions import (
     ArgumentRefusedError,
+    Limits,
     PositionOutOfRangeError,
 )
 from _lumascope.modules.api_surface import api_fields
@@ -88,7 +89,7 @@ def refuse_acceleration_pct(val_pct: object) -> None:
             'out_of_range',
             argument='limit_pct',
             value=val_pct,
-            limits=(ACCELERATION_PCT_MIN, ACCELERATION_PCT_MAX),
+            limits=Limits(ACCELERATION_PCT_MIN, ACCELERATION_PCT_MAX),
             takes=takes,
         )
 

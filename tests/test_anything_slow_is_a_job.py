@@ -611,7 +611,7 @@ def test_a_runs_job_names_its_files_job_which_ends_once_they_are_written(client,
     files = client.get(files_job, headers={'Prefer': 'wait=30'}).json()
 
     assert files['status'] == 'completed', files
-    assert (files['result']['outcome'], files['result']['written']) == ('written', 2)
+    assert (files['result']['status'], files['result']['written']) == ('written', 2)
     assert len(list((live / ended['progress']['run_dir']['name']).glob('*.tiff'))) == 2
     # The same files job however often the run's job is read.
     assert client.get(f'/api/v1/jobs/{run["id"]}').json()['files']['id'] == files['id']

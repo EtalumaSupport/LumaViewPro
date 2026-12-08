@@ -65,7 +65,7 @@ def session_factory(tmp_path):
 def _notices(centre_posts):
     """Every notification posted at a level the user is told at, as (title, message)."""
     told = {Severity.INFO, Severity.WARNING, Severity.ERROR, Severity.CRITICAL}
-    return [(n.title, n.message) for n in centre_posts if n.severity in told]
+    return [(n.title, n.detail) for n in centre_posts if n.severity in told]
 
 
 def _drop_board_writes(session, prefix, which):

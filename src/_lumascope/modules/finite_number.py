@@ -9,7 +9,7 @@ importers ``common_utils`` reaches while it is still loading) can ask it.
 """
 
 from _lumascope.lib.real_numbers import is_finite_number, is_integer_number
-from _lumascope.modules.exceptions import ArgumentRefusedError
+from _lumascope.modules.exceptions import ArgumentRefusedError, Limits
 
 
 def refuse_unless_finite_number(value: object, argument: str) -> None:
@@ -31,7 +31,9 @@ def refuse_outside(value: object, argument: str, limits: tuple[float, float]) ->
     refuse_unless_finite_number(value, argument)
     low, high = limits
     if not low <= value <= high:
-        raise ArgumentRefusedError('out_of_range', argument=argument, value=value, limits=limits)
+        raise ArgumentRefusedError(
+            'out_of_range', argument=argument, value=value, limits=Limits(low, high)
+        )
 
 
 def cap_stored_value(value: float, floor: float | None, cap: float | None) -> tuple[float, float]:

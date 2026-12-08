@@ -126,7 +126,7 @@ class TestARunThatMeetsTheLidEndsAtOnce:
 
         outcome = _run(session, tmp_path, scans=3)
 
-        shown = [(n.title, n.message) for n in centre_posts if n.shown]
+        shown = [(n.title, n.detail) for n in centre_posts if n.shown]
         assert (outcome.status, outcome.reason) == ('failed', 'interlock')
         assert outcome.title == 'Run Failed -- Stage Interlock'
         assert LID_WORDS in outcome.message

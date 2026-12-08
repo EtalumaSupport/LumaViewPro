@@ -97,7 +97,7 @@ class TestAFailedMergeTellsTheUserOnce:
             ('Post-Processing Failed', Severity.ERROR),
             ('Run Incomplete', Severity.ERROR),
         ], told
-        assert all(LED0 in n.message for n in seen if n.severity.level >= Severity.NOTICE.level), (
+        assert all(LED0 in n.detail for n in seen if n.severity.level >= Severity.NOTICE.level), (
             'each notice must name the channel that failed'
         )
 

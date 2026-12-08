@@ -138,6 +138,7 @@ NaN stays a NaN, and a key keeps its type.
 - [`LedBoardInfo`](#LedBoardInfo)
 - [`LedReading`](#LedReading)
 - [`LeftOutImage`](#LeftOutImage)
+- [`Limits`](#Limits)
 - [`LiveFolderEntry`](#LiveFolderEntry)
 - [`LiveWork`](#LiveWork)
 - [`MissingPart`](#MissingPart)
@@ -256,6 +257,7 @@ NaN stays a NaN, and a key keeps its type.
 - [`Part`](#Part)
 - [`PartReason`](#PartReason)
 - [`PlateAxis`](#PlateAxis)
+- [`PositionUnit`](#PositionUnit)
 - [`PostProcessingOperation`](#PostProcessingOperation)
 - [`RecordingEndReason`](#RecordingEndReason)
 - [`RefusalCause`](#RefusalCause)
@@ -11067,8 +11069,8 @@ A `files_written` event, sent once the run's last image write has landed.
 
 **Fields**
 
-- <a id="FilesWritten.outcome"></a>`outcome`: `FilesOutcome` -- `WRITTEN`, or `INCOMPLETE` when some of the run's images are not on disk: the run's files' outcome, as `RunFiles.outcome` names it.
 - <a id="FilesWritten.run_dir"></a>`run_dir`: `pathlib.Path | None` -- The run's folder; None for a run that saved nothing.
+- <a id="FilesWritten.status"></a>`status`: `FilesOutcome` -- `WRITTEN`, or `INCOMPLETE` when some of the run's images are not on disk: the run's files' status, as `RunFiles.status` names it.
 
 <a id="FilterBounds"></a>
 ## `lumascope.FilterBounds`
@@ -11547,6 +11549,23 @@ An image in a counted folder the count left out, and why.
 - <a id="LeftOutImage.path"></a>`path`: `pathlib.Path` -- The image, by its name in the folder.
 - <a id="LeftOutImage.reason"></a>`reason`: `LeftOutReason` -- Why the count left it out.
 
+<a id="Limits"></a>
+## `lumascope.Limits`
+
+A record ([`to_dict()`](#to_dict)).  
+Held in: [`ArgumentRefusedError.limits`](#ArgumentRefusedError.limits), [`PositionOutOfRangeError.limits`](#PositionOutOfRangeError.limits), [`SettingRefusedError.limits`](#SettingRefusedError.limits).
+
+The lowest and highest value a refused value could have taken, ends included.
+
+One shape for every refusal that names its range, a setting's, an
+argument's or a move's, so a client reads the two ends by name
+wherever it meets them, as `FilterBounds` and `SliderSpan` are read.
+
+**Fields**
+
+- <a id="Limits.max"></a>`max`: `float` -- The highest value taken, in the refused value's unit.
+- <a id="Limits.min"></a>`min`: `float` -- The lowest value taken, in the refused value's unit.
+
 <a id="LiveFolderEntry"></a>
 ## `lumascope.LiveFolderEntry`
 
@@ -11704,9 +11723,9 @@ them all.
 
 - <a id="Notification.category"></a>`category`: `str` -- The part of the instrument it is about, such as `'Motor'`, `'Camera'`, `'FileIO'` or `'Protocol'`.
 - <a id="Notification.cause"></a>`cause`: `RefusalCause | None = None` -- Whether the same request could succeed later: the outcome type's cause for its reason, None where its type declares none (a fault among them), and None for a post made with no outcome behind it.
+- <a id="Notification.detail"></a>`detail`: `str` -- The words a person reads, as a REST problem's `detail` carries them.
 - <a id="Notification.fatal"></a>`fatal`: `bool = False` -- True for a fault that ended its operation: it reaches a person even while an unattended run mutes the others.
 - <a id="Notification.kind"></a>`kind`: `OutcomeKind = OutcomeKind.UNCLASSIFIED` -- What the outcome is, read from its type; `UNCLASSIFIED` for a post made with no outcome behind it.
-- <a id="Notification.message"></a>`message`: `str` -- The words a person reads.
 - <a id="Notification.monotonic_s"></a>`monotonic_s`: `float = ...` -- When it was posted, on this process's monotonic clock, in seconds: the order of two notifications within one process.
 - <a id="Notification.operation_key"></a>`operation_key`: `str = ''` -- The piece of work it is one of a sequence about, a starting notice and the notice that answers it, so a display can replace the earlier one; empty for a notification on its own.
 - <a id="Notification.outcome_id"></a>`outcome_id`: `int = ...` -- The outcome's number: the same for both deliveries of one outcome (muted, then shown when a person asks for it), different for every other.
@@ -12611,7 +12630,7 @@ The run's batch's own account, read when it completed.
 
 - <a id="RunFiles.not_written"></a>`not_written`: `int` -- How many images the run captured that are not on disk.
 - <a id="RunFiles.not_written_reason"></a>`not_written_reason`: `str | None` -- Why some are not on disk, as a reason code: `write_batch_abandoned` (a recovery or a shutdown gave up on some writes), `write_batch_not_taken` (the writer never took some), or the first of `write_batch_save_failed`, `write_batch_disk_full` and `write_batch_video_unfinished` to happen. None when none is missing.
-- <a id="RunFiles.outcome"></a>`outcome`: `FilesOutcome` -- `WRITTEN` when every image the run captured is on disk, `INCOMPLETE` when some are not.
+- <a id="RunFiles.status"></a>`status`: `FilesOutcome` -- `WRITTEN` when every image the run captured is on disk, `INCOMPLETE` when some are not.
 - <a id="RunFiles.written"></a>`written`: `int` -- How many of the run's images landed on disk.
 
 <a id="RunOutcome"></a>
@@ -14126,7 +14145,7 @@ What a live-folder listing's entry is.
 <a id="FilesOutcome"></a>
 ### `lumascope.FilesOutcome`
 
-Held in: [`FilesWritten.outcome`](#FilesWritten.outcome), [`RunFiles.outcome`](#RunFiles.outcome).
+Held in: [`FilesWritten.status`](#FilesWritten.status), [`RunFiles.status`](#RunFiles.status).
 
 What became of a run's images once its writes are done.
 
@@ -14483,6 +14502,17 @@ Z has a position but no plate coordinate: a `PlateLocation`'s
 
 - `X`
 - `Y`
+
+<a id="PositionUnit"></a>
+### `lumascope.PositionUnit`
+
+Held in: [`PositionOutOfRangeError.unit`](#PositionOutOfRangeError.unit).
+
+The unit a refused move's request and limits are in.
+
+- `um`
+- `mm`
+- `slot`
 
 <a id="PostProcessingOperation"></a>
 ### `lumascope.PostProcessingOperation`
@@ -14977,7 +15007,7 @@ them beside the words; the client already holds the value it sent.
 - <a id="ArgumentRefusedError.argument"></a>`argument`: `str` -- The name of the argument refused.
 - <a id="ArgumentRefusedError.board"></a>`board`: `str | None` -- The simulated board, in words, for `'not_injectable_on_board'`, `'argument_not_on_board'` and `'needs_simulated_firmware'`; None otherwise.
 - <a id="ArgumentRefusedError.labware_id"></a>`labware_id`: `str | None` -- The `Labware.id` of the plate looked on, for `'well_unknown'`; None otherwise.
-- <a id="ArgumentRefusedError.limits"></a>`limits`: `tuple[float, float] | None` -- The lowest and highest value the argument takes, for an `'out_of_range'` whose rule includes both its ends; None otherwise, a rule with one end or an end the value must be past (`'above 0 and at most 1'`) said in `takes` alone.
+- <a id="ArgumentRefusedError.limits"></a>`limits`: `Limits | None` -- The lowest and highest value the argument takes, for an `'out_of_range'` whose rule includes both its ends; None otherwise, a rule with one end or an end the value must be past (`'above 0 and at most 1'`) said in `takes` alone.
 - <a id="ArgumentRefusedError.member"></a>`member`: `str | None` -- The member to read instead, for `'has_member'`; None otherwise.
 - <a id="ArgumentRefusedError.offered"></a>`offered`: `tuple[str | int, ...] | None` -- The values the argument takes, where it takes a list; None otherwise.
 - <a id="ArgumentRefusedError.takes"></a>`takes`: `str | None` -- The value the argument takes, in words, for `'out_of_range'`, `'wrong_kind'`, `'fault_bound'` and `'argument_not_on_board'`, the board's total for `'led_total_exceeded'`, and when it is read, for `'not_read'`; None otherwise.
@@ -16200,17 +16230,21 @@ refusal is the same event, and only the sentence differs.
 
 **Attributes**
 
-- `position`: What was asked for.
 - `bound`: Which limit refused it.
-- `quantity`: What was refused: a position, a distance, a plate position.
+- `quantity`: What was refused: a position, a distance, a plate position or a slot.
 
-`axis` and `limits` are published, so a client corrects the move
-without reading the words.
+`axis`, `requested`, `unit` and `limits` are published, so a
+client corrects the move without reading the words. `requested` names
+no unit of its own because one field holds three quantities; `unit`
+beside it is derived from `quantity`, never passed, so the two cannot
+disagree.
 
 **Fields**
 
 - <a id="PositionOutOfRangeError.axis"></a>`axis`: `Axis` -- The axis whose position or distance was refused.
-- <a id="PositionOutOfRangeError.limits"></a>`limits`: `tuple[float, float]` -- The lowest and highest value `bound` allows, in the quantity's own unit.
+- <a id="PositionOutOfRangeError.limits"></a>`limits`: `Limits` -- The lowest and highest value `bound` allows, in `unit`.
+- <a id="PositionOutOfRangeError.requested"></a>`requested`: `float` -- What was asked for, in `unit`.
+- <a id="PositionOutOfRangeError.unit"></a>`unit`: `PositionUnit` -- The unit of `requested` and `limits`, read from the quantity refused: `'um'` for a stage position or distance, `'mm'` for a plate position, `'slot'` for a turret slot.
 
 Reason `position_out_of_range`: cause request, REST 422.
 
@@ -16703,7 +16737,7 @@ the in-process one only the host calls.
 
 **Fields**
 
-- <a id="SettingRefusedError.limits"></a>`limits`: `tuple[float, float] | None` -- The lowest and highest value the setting takes, for an `'out_of_range'` or `'wrong_kind'` whose rule includes both its ends; otherwise None. A rule with one end, or an end the value must be past (`'above 0 and at most 1'`), has no lowest or highest value to name: its words are the message's alone.
+- <a id="SettingRefusedError.limits"></a>`limits`: `Limits | None` -- The lowest and highest value the setting takes, for an `'out_of_range'` or `'wrong_kind'` whose rule includes both its ends; otherwise None. A rule with one end, or an end the value must be past (`'above 0 and at most 1'`), has no lowest or highest value to name: its words are the message's alone.
 - <a id="SettingRefusedError.member"></a>`member`: `str | None` -- The member that changes the setting, for `'has_member'`, and for `'host_only'` when that member is published (in-process); otherwise None.
 - <a id="SettingRefusedError.path"></a>`path`: `str` -- The dotted path that was written.
 

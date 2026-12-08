@@ -70,8 +70,8 @@ def test_the_files_wait_returns_once_the_images_land_and_the_next_run_is_admitte
         held_saves.set()
         files = first.files.result(timeout=WAIT_S)
         assert files is not None
-        assert files.outcome == FilesOutcome.WRITTEN
-        assert type(files.outcome) is FilesOutcome
+        assert files.status == FilesOutcome.WRITTEN
+        assert type(files.status) is FilesOutcome
         assert files.written >= 1
         assert files.not_written == 0
         assert files.not_written_reason is None
@@ -80,19 +80,19 @@ def test_the_files_wait_returns_once_the_images_land_and_the_next_run_is_admitte
         assert second.result(timeout=WAIT_S) is not None
 
 
-def test_a_files_outcome_is_one_of_the_set_wherever_it_is_built(tmp_path):
+def test_a_files_status_is_one_of_the_set_wherever_it_is_built(tmp_path):
     # Both records a caller reads it in: the operation's result and the
     # event a host carries elsewhere builds from its arguments.
-    assert RunFiles('incomplete', 0, 1, 'write_batch_save_failed').outcome == (
+    assert RunFiles('incomplete', 0, 1, 'write_batch_save_failed').status == (
         FilesOutcome.INCOMPLETE
     )
-    assert type(FilesWritten(tmp_path, 'written').outcome) is FilesOutcome
+    assert type(FilesWritten(tmp_path, 'written').status) is FilesOutcome
     with pytest.raises(ArgumentRefusedError) as refused:
         RunFiles('partial', 0, 1, 'write_batch_save_failed')
-    assert (refused.value.reason, refused.value.argument) == ('not_offered', 'RunFiles.outcome')
+    assert (refused.value.reason, refused.value.argument) == ('not_offered', 'RunFiles.status')
     with pytest.raises(ArgumentRefusedError) as refused:
         FilesWritten(tmp_path, 'partial')
-    assert (refused.value.reason, refused.value.argument) == ('not_offered', 'FilesWritten.outcome')
+    assert (refused.value.reason, refused.value.argument) == ('not_offered', 'FilesWritten.status')
 
 
 def test_an_image_that_failed_to_save_is_counted(tmp_path, monkeypatch):
@@ -105,7 +105,7 @@ def test_an_image_that_failed_to_save_is_counted(tmp_path, monkeypatch):
         files = run.files.result(timeout=WAIT_S)
 
     assert files is not None
-    assert files.outcome == 'incomplete'
+    assert files.status == 'incomplete'
     assert files.not_written >= 1
     assert files.not_written_reason == 'write_batch_save_failed'
 

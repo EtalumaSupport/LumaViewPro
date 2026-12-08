@@ -44,7 +44,7 @@ def test_a_homing_fault_is_shown_once_and_the_turret_is_not_moved(
     stand_in_startup_motion(monkeypatch, session, home=_raises(fault), turret=turret.append)
     session.startup_motion()
 
-    assert [(n.severity, n.title, n.message) for n in centre_posts] == [
+    assert [(n.severity, n.title, n.detail) for n in centre_posts] == [
         (
             Severity.ERROR,
             'Motor Command Failed',

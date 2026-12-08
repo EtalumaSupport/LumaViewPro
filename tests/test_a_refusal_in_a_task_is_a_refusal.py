@@ -91,7 +91,7 @@ class TestAFireAndForgetRefusal:
         error = make_error()
         shown = _run_on_the_lane(centre_posts, _move_absolute_impl, error)
 
-        assert [(n.severity, n.title, n.message) for n in shown] == [
+        assert [(n.severity, n.title, n.detail) for n in shown] == [
             (Severity.WARNING, title, str(error))
         ]
 
@@ -181,7 +181,7 @@ def test_a_one_axis_move_on_an_unhomed_scope_is_refused_as_not_homed(
 
     assert [(n.severity, n.title) for n in centre_posts] == [(Severity.WARNING, 'Scope Not Homed')]
     assert centre_posts[0].reason == 'position_unknown'
-    assert centre_posts[0].message.startswith('The X, Y and Z positions are unknown.')
+    assert centre_posts[0].detail.startswith('The X, Y and Z positions are unknown.')
 
 
 def test_a_gesture_a_run_refuses_on_its_lane_is_told_once_and_redrawn_once(

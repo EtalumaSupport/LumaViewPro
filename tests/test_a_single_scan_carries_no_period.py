@@ -77,7 +77,7 @@ def _periods_seen(tmp_path, start_name, duration):
 
 def _single_scans_told(centre_posts):
     """The single-scan notices a person was shown, by their words."""
-    return [post.message for post in centre_posts if post.title == 'Single Scan' and post.shown]
+    return [post.detail for post in centre_posts if post.title == 'Single Scan' and post.shown]
 
 
 def test_a_single_scan_carries_no_period(tmp_path, centre_posts):

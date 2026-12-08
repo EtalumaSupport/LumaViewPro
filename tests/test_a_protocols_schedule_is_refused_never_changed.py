@@ -321,7 +321,7 @@ class TestAStoredDefaultOutOfRange:
         try:
             told = [n for n in heard if n.title == 'Saved Settings Replaced']
             assert len(told) == 1 and told[0].shown
-            assert '0.001' in told[0].message and 'period' in told[0].message
+            assert '0.001' in told[0].detail and 'period' in told[0].detail
         finally:
             built.shutdown()
 

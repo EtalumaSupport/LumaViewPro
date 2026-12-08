@@ -132,7 +132,7 @@ class TestTaskFailureNotificationWording:
             queue.put(task)
             queue.get_nowait()
             executor._on_task_done(task, None, RuntimeError('boom'))
-            calls = [(n.title, n.message) for n in centre_posts if n.severity == Severity.ERROR]
+            calls = [(n.title, n.detail) for n in centre_posts if n.severity == Severity.ERROR]
             assert len(calls) == 1
             return calls[0]
         finally:
@@ -275,6 +275,6 @@ class TestCaptureAbortWording:
             protocol=protocol,
             enable_image_saving=True,
         )
-        criticals = [n.message for n in centre_posts if n.severity == Severity.CRITICAL]
+        criticals = [n.detail for n in centre_posts if n.severity == Severity.CRITICAL]
         assert len(criticals) == 1, criticals
         assert criticals[0].startswith('The camera failed 3 steps in a row; the last: ')

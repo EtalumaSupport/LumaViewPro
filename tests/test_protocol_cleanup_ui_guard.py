@@ -96,7 +96,7 @@ def test_a_fault_is_reported_once_as_that_fault_under_the_events_name(
     deliver(
         _on_ui('files_written', _raise(fault)),
         'files_written',
-        FilesWritten(run_dir=None, outcome=FilesOutcome.WRITTEN),
+        FilesWritten(run_dir=None, status=FilesOutcome.WRITTEN),
     )
 
     assert len(reported) == 1, reported

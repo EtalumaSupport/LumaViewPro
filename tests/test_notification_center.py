@@ -168,7 +168,7 @@ class TestNotificationCenter:
         assert n.severity == Severity.INFO
         assert n.category == 'A'
         assert n.title == 'B'
-        assert n.message == 'C'
+        assert n.detail == 'C'
 
     def test_clear_resets_state(self):
         nc = NotificationCenter()

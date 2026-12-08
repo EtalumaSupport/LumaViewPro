@@ -64,7 +64,7 @@ def test_a_refusal_reads_as_a_sentence(button_ctx, centre_posts, reason):
         button_ctx, raises=HardwareCommandRefusedError(reason, 'manual_capture.start_save_still')
     )
 
-    body = _one_notice(centre_posts).message
+    body = _one_notice(centre_posts).detail
     assert reason not in body
     assert body.endswith('.')
 
@@ -77,7 +77,7 @@ def test_a_diagnostics_refusal_shows_its_own_title_and_words(button_ctx, centre_
 
     notice = _one_notice(centre_posts)
     assert notice.title == refused.title
-    assert notice.message == str(refused)
+    assert notice.detail == str(refused)
 
 
 def test_a_capture_failure_shows_the_captures_own_words(button_ctx, centre_posts):
@@ -86,7 +86,7 @@ def test_a_capture_failure_shows_the_captures_own_words(button_ctx, centre_posts
 
     notice = _one_notice(centre_posts)
     assert notice.title == 'Capture Failed'
-    assert notice.message == str(failed)
+    assert notice.detail == str(failed)
 
 
 def test_an_unknown_objective_shows_what_to_do(button_ctx, centre_posts):
@@ -95,13 +95,13 @@ def test_an_unknown_objective_shows_what_to_do(button_ctx, centre_posts):
 
     _press(button_ctx, settles=_settled_with(exc))
 
-    assert _one_notice(centre_posts).message == 'Home the turret, then capture.'
+    assert _one_notice(centre_posts).detail == 'Home the turret, then capture.'
 
 
 def test_anything_else_is_not_shown_raw(button_ctx, centre_posts):
     _press(button_ctx, settles=_settled_with(KeyError('live_folder')))
 
-    assert 'live_folder' not in _one_notice(centre_posts).message
+    assert 'live_folder' not in _one_notice(centre_posts).detail
 
 
 def test_the_button_hands_the_member_the_overlays_asked_for_and_the_stills_hold(button_ctx):

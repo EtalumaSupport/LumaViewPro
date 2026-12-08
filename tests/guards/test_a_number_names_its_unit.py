@@ -66,6 +66,7 @@ EXEMPT = {
     'FrameRecord.black_level': "the camera's own units for its pixel format",
     'SensorExposure.black_level': "the simulated camera's own units",
     'CameraLink.link_speed': 'in the unit its sibling link_speed_unit names, which varies by camera',
+    'PositionOutOfRangeError.requested': 'in the unit its sibling unit names: um, mm or slot',
     'SizeSliderStops.reach': 'um, or pixels when the image has no scale',
     'CellCounts.total_object_intensity': 'pixels times percent of full scale',
     'SensorExposure.light': "the simulator's own scale",

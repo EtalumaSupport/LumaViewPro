@@ -728,7 +728,7 @@ def test_a_camera_removed_during_bring_up_is_reported_once_and_the_scope_comes_u
     session = make_session('LS850')
 
     assert session.scope.camera.camera_removed
-    assert [n.message for n in _camera_posts(centre_posts)] == [MissingPart(Part.CAMERA).sentence]
+    assert [n.detail for n in _camera_posts(centre_posts)] == [MissingPart(Part.CAMERA).sentence]
 
 
 class _CameraControls:

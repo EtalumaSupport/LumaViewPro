@@ -212,7 +212,7 @@ def test_load_warns_on_duplicate_filename_keys_and_loads(tmp_path, centre_posts)
         file_path=tsv,
     )
     assert proto.num_steps == 2, 'the colliding file must load so the steps can be renamed'
-    captured = [n.message for n in centre_posts]
+    captured = [n.detail for n in centre_posts]
     assert len(captured) == 1, captured
     assert 'refused' in captured[0].lower()
     assert 'rename' in captured[0].lower()
@@ -261,7 +261,7 @@ def test_load_warns_on_cross_tgid_filename_collision(tmp_path, centre_posts):
         'Cross-TGID duplicates must NOT be rejected (the legitimate tiled-'
         'acquisition pattern still loads).'
     )
-    captured_notifications = [(n.category, n.title, n.message) for n in centre_posts]
+    captured_notifications = [(n.category, n.title, n.detail) for n in centre_posts]
     assert len(captured_notifications) == 1, (
         f'Cross-TGID duplicate filenames must fire exactly one '
         f'notifications.warning at load time. Captured: {captured_notifications}'

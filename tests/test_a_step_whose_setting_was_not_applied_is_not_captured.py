@@ -41,7 +41,7 @@ def _auto_gain(step: dict) -> dict:
 
 
 def _errors(centre_posts):
-    return [(n.title, n.message) for n in centre_posts if n.severity is Severity.ERROR]
+    return [(n.title, n.detail) for n in centre_posts if n.severity is Severity.ERROR]
 
 
 def test_a_manual_step_whose_exposure_was_not_taken_is_not_captured(tmp_path):

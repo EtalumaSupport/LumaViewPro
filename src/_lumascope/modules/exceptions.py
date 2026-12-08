@@ -2154,6 +2154,24 @@ class CatalogNameRefusedError(Refusal, ConfigError):
         self.offered = offered
 
 
+@api_fields('min', 'max')
+@dataclass(frozen=True)
+class Limits:
+    """The lowest and highest value a refused value could have taken, ends included.
+
+    One shape for every refusal that names its range, a setting's, an
+    argument's or a move's, so a client reads the two ends by name
+    wherever it meets them, as ``FilterBounds`` and ``SliderSpan`` are read.
+
+    Attributes:
+        min: The lowest value taken, in the refused value's unit.
+        max: The highest value taken, in the refused value's unit.
+    """
+
+    min: float
+    max: float
+
+
 @api_fields('path', 'member', 'limits')
 class SettingRefusedError(Refusal, ConfigError):
     """A settings write was refused; nothing was written.
@@ -2220,7 +2238,7 @@ class SettingRefusedError(Refusal, ConfigError):
 
     path: str
     member: str | None
-    limits: tuple[float, float] | None
+    limits: Limits | None
     causes: ClassVar[dict[str, RefusalCause | None]] = dict.fromkeys(
         (
             'out_of_range',
@@ -2255,7 +2273,7 @@ class SettingRefusedError(Refusal, ConfigError):
         detail: str,
         *,
         member: str | None = None,
-        limits: tuple[float, float] | None = None,
+        limits: Limits | None = None,
         takes: str | None = None,
         subject: str | None = None,
     ):
@@ -5141,7 +5159,7 @@ class ArgumentRefusedError(Refusal, ValueError):
 
     argument: str
     offered: tuple[str | int, ...] | None
-    limits: tuple[float, float] | None
+    limits: Limits | None
     takes: str | None
     board: str | None
     labware_id: str | None
@@ -5300,7 +5318,7 @@ class ArgumentRefusedError(Refusal, ValueError):
         argument: str,
         value: object,
         offered: tuple[str | int, ...] | None = None,
-        limits: tuple[float, float] | None = None,
+        limits: Limits | None = None,
         takes: str | None = None,
         board: str | None = None,
         labware_id: str | None = None,
@@ -5310,7 +5328,7 @@ class ArgumentRefusedError(Refusal, ValueError):
         _, words = self._WORDS[reason]
         if reason == 'out_of_range' and takes is None and limits is not None:
             # A rule with two ends is said by them.
-            takes = f'from {_figures(limits[0])} to {_figures(limits[1])}'
+            takes = f'from {_figures(limits.min)} to {_figures(limits.max)}'
         if ('{offered}' in words) != (offered is not None):
             raise TypeError(
                 f'ArgumentRefusedError({reason!r}) takes offered values exactly when its words name them'
@@ -5392,7 +5410,25 @@ class ArgumentTypeRefusedError(Refusal, TypeError):
         self.value = value
 
 
-@api_fields('axis', 'limits')
+class PositionUnit(StrEnum):
+    """The unit a refused move's request and limits are in."""
+
+    UM = 'um'
+    MM = 'mm'
+    SLOT = 'slot'
+
+
+# The unit each quantity a move refusal names is in: a stage position or
+# distance in um, a plate position in mm, a turret slot by its number.
+_UNIT_OF_QUANTITY: dict[str, PositionUnit] = {
+    'position': PositionUnit.UM,
+    'distance': PositionUnit.UM,
+    'plate position': PositionUnit.MM,
+    'slot': PositionUnit.SLOT,
+}
+
+
+@api_fields('axis', 'requested', 'unit', 'limits')
 class PositionOutOfRangeError(Refusal, ValueError):
     """An absolute move was commanded beyond the axis's travel.
 
@@ -5424,18 +5460,26 @@ class PositionOutOfRangeError(Refusal, ValueError):
 
     Attributes:
         axis: The axis whose position or distance was refused.
-        position: What was asked for.
-        limits: The lowest and highest value ``bound`` allows, in the
-            quantity's own unit.
+        requested: What was asked for, in ``unit``.
+        unit: The unit of ``requested`` and ``limits``, read from the
+            quantity refused: ``'um'`` for a stage position or distance,
+            ``'mm'`` for a plate position, ``'slot'`` for a turret slot.
+        limits: The lowest and highest value ``bound`` allows, in ``unit``.
         bound: Which limit refused it.
-        quantity: What was refused: a position, a distance, a plate position.
+        quantity: What was refused: a position, a distance, a plate
+            position or a slot.
 
-    ``axis`` and ``limits`` are published, so a client corrects the move
-    without reading the words.
+    ``axis``, ``requested``, ``unit`` and ``limits`` are published, so a
+    client corrects the move without reading the words. ``requested`` names
+    no unit of its own because one field holds three quantities; ``unit``
+    beside it is derived from ``quantity``, never passed, so the two cannot
+    disagree.
     """
 
     axis: Axis
-    limits: tuple[float, float]
+    requested: float
+    unit: PositionUnit
+    limits: Limits
 
     # The travel is the model's, fixed for the scope's life, so a target
     # outside it is refused every time it is sent.
@@ -5447,19 +5491,20 @@ class PositionOutOfRangeError(Refusal, ValueError):
     def __init__(
         self,
         axis: Axis,
-        position: float,
+        requested: float,
         low: float,
         high: float,
         bound: str = 'travel range',
         quantity: str = 'position',
     ):
         super().__init__(
-            f'{axis} {quantity} {_as_stated(position)} is outside the {bound} '
+            f'{axis} {quantity} {_as_stated(requested)} is outside the {bound} '
             f'{_as_stated(low)} to {_as_stated(high)}.'
         )
         self.axis = Axis(axis)
-        self.position = position
-        self.limits = (low, high)
+        self.requested = requested
+        self.unit = _UNIT_OF_QUANTITY[quantity]
+        self.limits = Limits(low, high)
         self.bound = bound
         self.quantity = quantity
 

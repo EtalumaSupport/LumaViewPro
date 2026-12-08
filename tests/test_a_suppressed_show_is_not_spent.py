@@ -35,7 +35,7 @@ def test_a_report_muted_by_an_unattended_run_leaves_it_to_the_request(centre):
 
     centre.report_outcome(fault, solicited=True, category='UI:MOVE_Z')
 
-    assert [n.message for n in centre.shown] == [str(fault)]
+    assert [n.detail for n in centre.shown] == [str(fault)]
 
 
 def test_a_report_inside_the_dedup_window_leaves_it_to_the_request(centre):

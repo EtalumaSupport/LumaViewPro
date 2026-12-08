@@ -342,7 +342,7 @@ def test_scan_completes_and_keeps_an_image_of_each_well():
     outcome, files, run_dir = _run_example('scan')
     assert outcome.status is RunStatus.COMPLETED, outcome.message
     assert (outcome.captures.asked, outcome.captures.captured) == (2, 2)
-    assert (files.outcome, files.written) == (FilesOutcome.WRITTEN, 2)
+    assert (files.status, files.written) == (FilesOutcome.WRITTEN, 2)
     records = [read_file_record(p) for p in sorted(run_dir.glob('*.tiff'))]
     assert [(r['channel'], r['labware']['well_label'], r['dark']) for r in records] == [
         ('BF', 'B2', False),
@@ -359,7 +359,7 @@ def test_scan_over_rest_completes_and_keeps_its_images(served):
     assert (job['result']['captures']['asked'], job['result']['captures']['captured']) == (2, 2)
     files = _files_job(client, job)
     assert files['status'] == 'completed', files
-    assert (files['result']['outcome'], files['result']['written']) == ('written', 2)
+    assert (files['result']['status'], files['result']['written']) == ('written', 2)
     record = read_file_record(folder / 'first.tiff')
     assert (record['channel'], record['labware']['well_label'], record['dark']) == (
         'BF',
@@ -389,7 +389,7 @@ def test_z_stack_saved_writes_a_slice_per_step_of_its_range_and_their_maximum_pr
 
     outcome, files, slices, projection = _run_example('z_stack_saved')
     assert outcome.status is RunStatus.COMPLETED, outcome.message
-    assert (files.outcome, files.written, len(slices)) == (FilesOutcome.WRITTEN, 5, 5)
+    assert (files.status, files.written, len(slices)) == (FilesOutcome.WRITTEN, 5, 5)
     assert _slice_steps_um(slices) == [5.0] * 4
     assert projection == slices[0].parent / 'ZProject' / 'ZStack_BF_0000_zproj_max.tiff'
     assert projection.is_file()
@@ -401,7 +401,7 @@ def test_z_stack_saved_over_rest_writes_the_same_slices_and_projection(served, p
     assert job['result']['status'] == 'completed', job
     files = _files_job(client, job)
     assert files['status'] == 'completed', files
-    assert (files['result']['outcome'], files['result']['written']) == ('written', 5)
+    assert (files['result']['status'], files['result']['written']) == ('written', 5)
     run_dir = pathlib.Path(prepared_settings['live_folder']) / job['progress']['run_dir']['name']
     assert _slice_steps_um(sorted(run_dir.glob('*.tiff'))) == [5.0] * 4
     [build] = _jobs_of(client, 'start_build')
@@ -420,7 +420,7 @@ def test_stop_a_run_ends_it_aborted_after_its_first_scan_with_its_images_written
     outcome, files = _run_example('stop_a_run')
     assert (outcome.status, outcome.reason) == (RunStatus.ABORTED, 'stopped')
     assert outcome.captures.captured == 3 < outcome.captures.asked
-    assert (files.outcome, files.written) == (FilesOutcome.WRITTEN, 3)
+    assert (files.status, files.written) == (FilesOutcome.WRITTEN, 3)
 
 
 def test_stop_a_run_over_rest_ends_it_aborted_after_its_first_scan_with_its_images_written(
@@ -433,7 +433,7 @@ def test_stop_a_run_over_rest_ends_it_aborted_after_its_first_scan_with_its_imag
     assert (outcome['status'], outcome['reason']) == ('aborted', 'stopped')
     assert outcome['captures']['captured'] == 3 < outcome['captures']['asked']
     files = _files_job(client, job)
-    assert (files['result']['outcome'], files['result']['written']) == ('written', 3)
+    assert (files['result']['status'], files['result']['written']) == ('written', 3)
 
 
 @pytest.mark.parametrize('microscope', ['LS850T'])

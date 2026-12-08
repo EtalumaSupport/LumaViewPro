@@ -70,7 +70,7 @@ def test_another_model_is_reported_once_as_waiting_for_the_next_start(ls620_sess
     assert deferred[0].reason == 'scope_model_deferred'
     assert deferred[0].solicited is True
     assert deferred[0].category == 'Microscope'
-    assert 'LS560' in deferred[0].message and 'next time' in deferred[0].message
+    assert 'LS560' in deferred[0].detail and 'next time' in deferred[0].detail
 
 
 def test_the_running_model_is_reported_as_nothing(ls620_session, heard):

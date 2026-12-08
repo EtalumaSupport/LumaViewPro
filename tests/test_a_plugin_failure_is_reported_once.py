@@ -81,7 +81,7 @@ def _load(ctx, *eps):
 
 def _assert_one_report(centre_posts, caplog, kind, plugin, *, cause=None):
     assert [(n.severity, n.title) for n in centre_posts] == [(Severity.ERROR, kind.title)]
-    assert f'"{plugin}"' in centre_posts[0].message, centre_posts[0].message
+    assert f'"{plugin}"' in centre_posts[0].detail, centre_posts[0].detail
     faults = _faults(caplog)
     assert len(faults) == 1, [r.getMessage() for r in faults]
     reported = faults[0].exc_info[1]
@@ -122,7 +122,7 @@ def test_a_package_that_is_not_a_plugin_is_reported(harness_ctx, centre_posts, o
     _load(harness_ctx, _EntryPoint('not_a_plugin', _module('not_a_plugin', spec=False)))
 
     _assert_one_report(centre_posts, outcome_records, PluginNotLoadedError, 'not_a_plugin')
-    assert 'PluginSpec' in centre_posts[0].message
+    assert 'PluginSpec' in centre_posts[0].detail
 
 
 def test_a_plugin_for_another_version_is_reported(harness_ctx, centre_posts, outcome_records):
@@ -130,7 +130,7 @@ def test_a_plugin_for_another_version_is_reported(harness_ctx, centre_posts, out
     _load(harness_ctx, _EntryPoint('too_new', mod))
 
     _assert_one_report(centre_posts, outcome_records, PluginNotLoadedError, 'too_new')
-    assert '>=5.0.0' in centre_posts[0].message and '4.0.0' in centre_posts[0].message
+    assert '>=5.0.0' in centre_posts[0].detail and '4.0.0' in centre_posts[0].detail
     assert 'too_new' in [s.name for s in harness_ctx.plugins.not_loaded()]
 
 
@@ -155,7 +155,7 @@ def test_a_plugin_whose_register_raises_is_reported(harness_ctx, centre_posts, o
         'bad_register',
         cause=boom,
     )
-    assert 'register exploded' in centre_posts[0].message
+    assert 'register exploded' in centre_posts[0].detail
 
 
 def test_two_plugins_failing_together_are_one_notice_naming_both(harness_ctx, centre_posts):
@@ -166,7 +166,7 @@ def test_two_plugins_failing_together_are_one_notice_naming_both(harness_ctx, ce
     )
 
     assert [n.title for n in centre_posts] == ['Plugin Not Loaded']
-    assert '"alpha"' in centre_posts[0].message and '"beta"' in centre_posts[0].message
+    assert '"alpha"' in centre_posts[0].detail and '"beta"' in centre_posts[0].detail
 
 
 def test_a_discovery_that_raises_still_reports_what_did_not_load(harness_ctx, centre_posts):
@@ -180,7 +180,7 @@ def test_a_discovery_that_raises_still_reports_what_did_not_load(harness_ctx, ce
         _load(harness_ctx, _EntryPoint('alpha', raises=ImportError('a')), _EntryPoint('beta'))
 
     assert [n.title for n in centre_posts] == ['Plugin Not Loaded']
-    assert '"alpha"' in centre_posts[0].message
+    assert '"alpha"' in centre_posts[0].detail
 
 
 # ---------------------------------------------------------------------------
@@ -223,7 +223,7 @@ def test_a_plugin_in_no_namespace_is_still_reported(harness_ctx, centre_posts, o
     harness_ctx.plugins.record_runtime_error('homeless', 'unregister', RuntimeError('no namespace'))
 
     assert [n.title for n in centre_posts] == ['Plugin Error']
-    assert '"homeless"' in centre_posts[0].message
+    assert '"homeless"' in centre_posts[0].detail
 
 
 def _run_complete(ctx, tmp_path):
@@ -253,7 +253,7 @@ def test_a_post_run_processor_returning_the_wrong_type_is_reported(
     _run_complete(harness_ctx, tmp_path)
 
     _assert_one_report(centre_posts, outcome_records, PluginFailedError, 'auto_wrong')
-    assert 'str' in centre_posts[0].message
+    assert 'str' in centre_posts[0].detail
 
 
 def test_a_post_run_processor_reporting_failure_is_shown_in_its_words(
@@ -268,7 +268,7 @@ def test_a_post_run_processor_reporting_failure_is_shown_in_its_words(
     _run_complete(harness_ctx, tmp_path)
 
     _assert_one_report(centre_posts, outcome_records, PluginFailedError, 'auto_failed')
-    assert 'no tiles found in the run folder' in centre_posts[0].message
+    assert 'no tiles found in the run folder' in centre_posts[0].detail
 
 
 def test_a_post_run_processor_that_succeeds_is_not_reported(harness_ctx, centre_posts, tmp_path):
