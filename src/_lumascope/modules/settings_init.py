@@ -251,15 +251,17 @@ def _validate_settings(settings: dict, filepath: str, logger) -> None:
     # Validate channel settings have expected structure
     from _lumascope.modules.common_utils import get_channels
 
-    _REQUIRED_CHANNEL_FIELDS = {
-        'illumination_ma': (int, float),
-        'gain_db': (int, float),
-        'exposure_ms': (int, float),
-        'acquire': (str, type(None)),
-        'autofocus': bool,
-        'false_color': (bool, list),
-        'focus': (int, float, type(None)),
-    }
+    # Presence only: each field's kind and range are the template's and
+    # _RANGES', judged where the load repairs the value.
+    _REQUIRED_CHANNEL_FIELDS = (
+        'illumination_ma',
+        'gain_db',
+        'exposure_ms',
+        'acquire',
+        'autofocus',
+        'false_color',
+        'focus',
+    )
     for channel in get_channels():
         if channel not in settings:
             logger.warning(f'[Settings ] {filepath}: missing channel "{channel}"')
@@ -268,7 +270,7 @@ def _validate_settings(settings: dict, filepath: str, logger) -> None:
         if not isinstance(channel_config, dict):
             logger.warning(f'[Settings ] {filepath}: "{channel}" should be dict')
             continue
-        for field, _expected_type in _REQUIRED_CHANNEL_FIELDS.items():
+        for field in _REQUIRED_CHANNEL_FIELDS:
             if field not in channel_config:
                 logger.warning(f'[Settings ] {filepath}: "{channel}" missing "{field}"')
 

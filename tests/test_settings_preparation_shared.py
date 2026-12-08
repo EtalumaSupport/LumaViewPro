@@ -133,6 +133,39 @@ def test_a_stored_zstack_label_loads_as_its_reference_with_nothing_replaced(
     assert settings_init.take_stored_replacements() == []
 
 
+def test_a_stored_channel_field_of_the_wrong_kind_is_replaced_and_told(tmp_path):
+    """A hand-edited channel field holding another kind loads as the shipped
+    value, and the load tells which: the template is the one judge of a
+    field's kind, as ``_RANGES`` is of its range."""
+    data_dir = _data_dir(tmp_path)
+    current = settings_init.load_template(logger, SHIPPED_TEMPLATE)
+    shipped = copy.deepcopy(current['BF'])
+    wrong = {
+        'illumination_ma': 'x',
+        'gain_db': 'x',
+        'exposure_ms': 'x',
+        'acquire': 3,
+        'autofocus': 'yes',
+        'false_color': 5,
+        'focus': 'x',
+    }
+    current['BF'].update(wrong)
+    (data_dir / 'current.json').write_text(json.dumps(current))
+    settings_init.take_stored_replacements()
+
+    prepared, _rejected = settings_init.prepare_settings(
+        logger, str(tmp_path), fall_back_to_template=False
+    )
+
+    assert {field: prepared['BF'][field] for field in wrong} == {
+        field: shipped[field] for field in wrong
+    }
+    (notice,) = settings_init.take_stored_replacements()
+    assert sorted(notice.replacements) == sorted(
+        (f'BF.{field}', value, shipped[field]) for field, value in wrong.items()
+    )
+
+
 def test_a_handed_zstack_label_is_read_as_its_reference(tmp_path):
     from _lumascope.modules.scope_session import ScopeSession
     from tests.settings_fixtures import complete_settings
