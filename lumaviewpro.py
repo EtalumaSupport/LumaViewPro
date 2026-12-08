@@ -352,6 +352,7 @@ from _lumascope.modules.app_config import (
 from _lumascope.modules.exceptions import (
     CatalogNameRefusedError,
     ObjectiveUnknownError,
+    SessionClosingError,
 )
 from _lumascope.modules.host_resources import DrawingGpu
 from _lumascope.modules.settings_init import fall_back_to_template
@@ -1254,9 +1255,9 @@ class LumaViewProApp(TooltipMixin, App):
             # The window's close began, in this tick or an earlier one.
             if self._closing_begun:
                 return
-            # The app is closing: the close found the motion unstarted, began
-            # before it took the scope, or closed its lane while it ran.
-            if ctx.session.startup_motion_ended_by_the_close(done):
+            # The session's close ended the startup: its answer, a refusal
+            # shown and reported by nobody.
+            if isinstance(done.exception(), SessionClosingError):
                 return
             # Raised here, on this thread, where the app's one exception
             # handler takes it, as it took it from on_start when the motion

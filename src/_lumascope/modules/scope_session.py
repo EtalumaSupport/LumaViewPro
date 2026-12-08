@@ -84,7 +84,6 @@ from _lumascope.modules.exceptions import (
     HARDWARE_STATE_REASONS,
     HardwareCommandRefusedError,
     HomingFailedError,
-    LaneCallStillRunningError,
     LiveFolderFileNotWrittenError,
     PathRefusedError,
     MissingPart,
@@ -204,6 +203,7 @@ _COUNTED_WORK = (
     live_work.WorkKind.SUPPORT_REPORT,
     live_work.WorkKind.LOGS_ZIP,
     live_work.WorkKind.PLUGIN_RUN,
+    live_work.WorkKind.STARTUP,
 )
 
 # The session's work as a status names it while it is done ('Homing'), by
@@ -216,6 +216,7 @@ _WORK_WORDS = {
     live_work.WorkKind.SUPPORT_REPORT: 'Writing a support report',
     live_work.WorkKind.LOGS_ZIP: 'Writing a logs zip',
     live_work.WorkKind.PLUGIN_RUN: 'Running an engineering plugin',
+    live_work.WorkKind.STARTUP: 'Ending the startup',
 }
 
 
@@ -797,7 +798,6 @@ def _read_only(value):
     'open_remembered_protocol',
     'as_a_guarded_write',
     'status_at_edge',
-    'startup_motion_ended_by_the_close',
     'enable_metrics',
     'disable_metrics',
 )
@@ -1727,7 +1727,7 @@ class ScopeSession:
 
     @contextlib.contextmanager
     def _count_in_flight(self, kind: str):
-        """Count a support report, logs zip or plugin run from its entry to its exit."""
+        """Count a support report, logs zip, plugin run or skipped startup motion from its entry to its exit."""
         with self._counted_lock:
             self._counted_work[kind] += 1
         try:
@@ -7773,6 +7773,13 @@ class ScopeSession:
         move against a reference the home did not establish; the operation
         settles with None.
 
+        A close begun while the motion runs, a skip's as well, waits for it,
+        and the operation then settles with ``SessionClosingError``: the
+        close ended the startup, no host reading is kept, and what a host
+        does after the startup motion is not done. It is the close's answer,
+        a refusal a window neither shows nor reports. A defect raised while
+        the close runs settles as itself.
+
         ``skip_motion=True`` skips every step: no startup motion on any
         axis. The turret is left where it is, like the stage axes, in no
         known slot -- positioning it without a home would be an absolute
@@ -7782,7 +7789,8 @@ class ScopeSession:
         A scope whose model has no motor board (``scope.has_motor_board``
         False) has nothing to home, so it issues no startup motion either;
         nor does one whose motor board bring-up recorded as missing, which
-        bring-up's own report has already named. A skip takes nothing.
+        bring-up's own report has already named. A skip takes nothing; it
+        is live work (``'startup'``) until it ends, so the close waits for it.
 
         The operation, a skip's as well, is done only once the session's
         host reading (``host_reading``) is kept, so a caller told the motion
@@ -7796,8 +7804,8 @@ class ScopeSession:
                 ``'scope_held'``: something already holds
                 the scope. Nothing was taken.
             SessionClosingError: ``'session_closing'``, the session's close
-                has begun, so its diagnostics lane takes no motion and no
-                skip. Nothing was started.
+                had begun: nothing was started. The operation settles with it
+                when the close begins while the motion runs.
         """
         from _lumascope.lib import log_helpers
 
@@ -7807,9 +7815,22 @@ class ScopeSession:
             self._take_the_host_reading()
 
         # On the diagnostics lane, because the host reading walks every
-        # process and a GUI asks for the motion on its UI thread.
+        # process and a GUI asks for the motion on its UI thread. Counted
+        # from here until its operation settles, however it settles, so the
+        # close waits for it as it waits for the motion's taking; read
+        # against the close only once counted, so a close that read no live
+        # work has already begun and is refused here.
         def skipped(why: str) -> Operation[None]:
-            return self._start_on_diagnostics_lane(skip, why=why)
+            counted = contextlib.ExitStack()
+            counted.enter_context(self._count_in_flight(live_work.WorkKind.STARTUP))
+            try:
+                self._refuse_once_closing()
+                started = self._start_on_diagnostics_lane(skip, why=why)
+            except BaseException:
+                counted.close()
+                raise
+            started.add_done_callback(lambda _settled: counted.close())
+            return started
 
         if skip_motion:
             return skipped('skip_motion asked; the turret is left where it is')
@@ -7854,16 +7875,21 @@ class ScopeSession:
         The motion's last step on its lane, so its operation is done only once
         the reading is kept. Taken only at a motion that ended as the motion's
         (homed, a reported failed home, a skip, STOP), never a defect's, which
-        raises before it, or the close's, and only once a session: a later
-        startup motion's end reads nothing.
+        raises before it, and only once a session: a later startup motion's
+        end reads nothing.
 
         A read Windows refuses (``OSError``, its GPUs not listed) is reported
         and leaves no reading: the reading observes the PC, so the motion's
         end stands. Windows Update's reach is read once at the same moment,
         as a task of its own after the motion's, whatever this reading finds.
+
+        Raises:
+            SessionClosingError: the session's close has begun, before the
+                read or during it: the close ended the startup, and nothing
+                is kept or told. Read before the read too, so a close during
+                the motion does not wait out a read it would discard.
         """
-        if self.live_work.lifecycle != SessionLifecycle.OPEN:
-            return
+        self._refuse_once_closing()
         opened, self._host_opened = self._host_opened, None
         if opened is None:
             return
@@ -7874,6 +7900,7 @@ class ScopeSession:
         except OSError as refused:
             notifications.report_outcome(refused, solicited=False, category='Host')
             return
+        self._refuse_once_closing()
         reading = host_resources.reading_between(
             opened, settled, pathlib.Path(live_folder), self._drawing_gpu
         )
@@ -7943,24 +7970,10 @@ class ScopeSession:
         """
         return self._host_reading
 
-    def startup_motion_ended_by_the_close(self, done: concurrent.futures.Future) -> bool:
-        """Whether the session's close ended the settled startup motion, rather than the motion.
-
-        The close found the motion unstarted or began before it took the
-        scope (``SessionClosingError``), closed its lane while it ran
-        (``LaneCallStillRunningError`` ``'lane_closed'``), or has begun or
-        finished by the time the motion's end is read. A home, a reported
-        failed home, a skip, STOP and a defect are the motion's own ends.
-
-        Args:
-            done: The settled operation ``start_startup_motion`` returned.
-        """
-        exception = done.exception()
-        if isinstance(exception, SessionClosingError) or (
-            isinstance(exception, LaneCallStillRunningError) and exception.reason == 'lane_closed'
-        ):
-            return True
-        return self.live_work.lifecycle != SessionLifecycle.OPEN
+    def _refuse_once_closing(self) -> None:
+        """Raise ``SessionClosingError`` when the session's close has begun: the close ended the startup."""
+        if self._activity_claim.lifecycle != SessionLifecycle.OPEN:
+            raise SessionClosingError(None, work='start_startup_motion')
 
     @api(in_process=True)
     def startup_motion(

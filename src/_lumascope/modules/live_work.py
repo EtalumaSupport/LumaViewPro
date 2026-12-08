@@ -58,6 +58,10 @@ class WorkKind(enum.StrEnum):
     SUPPORT_REPORT = 'support_report', 'a support report being written'
     LOGS_ZIP = 'logs_zip', 'a logs zip being written'
     PLUGIN_RUN = 'plugin_run', "a plugin's run, from its start to its end"
+    STARTUP = (
+        'startup',
+        "the startup's end when it moves nothing (a skipped startup motion): the host reading",
+    )
     STILL = (
         'still',
         'a still being captured; a summed still counts its frames still to take in ``left``',

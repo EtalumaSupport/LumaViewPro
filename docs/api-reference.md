@@ -3667,6 +3667,13 @@ hears it) and ends the motion without the turret move -- an absolute
 move against a reference the home did not establish; the operation
 settles with None.
 
+A close begun while the motion runs, a skip's as well, waits for it,
+and the operation then settles with `SessionClosingError`: the
+close ended the startup, no host reading is kept, and what a host
+does after the startup motion is not done. It is the close's answer,
+a refusal a window neither shows nor reports. A defect raised while
+the close runs settles as itself.
+
 `skip_motion=True` skips every step: no startup motion on any
 axis. The turret is left where it is, like the stage axes, in no
 known slot -- positioning it without a home would be an absolute
@@ -3676,7 +3683,8 @@ skip is logged, and no outcome is told.
 A scope whose model has no motor board (`scope.has_motor_board`
 False) has nothing to home, so it issues no startup motion either;
 nor does one whose motor board bring-up recorded as missing, which
-bring-up's own report has already named. A skip takes nothing.
+bring-up's own report has already named. A skip takes nothing; it
+is live work (`'startup'`) until it ends, so the close waits for it.
 
 The operation, a skip's as well, is done only once the session's
 host reading (`host_reading`) is kept, so a caller told the motion
@@ -3689,7 +3697,7 @@ has ended reads it.
 **Raises**
 
 - `HardwareCommandRefusedError`: `'home_in_flight'` or `'scope_held'`: something already holds the scope. Nothing was taken.
-- `SessionClosingError`: `'session_closing'`, the session's close has begun, so its diagnostics lane takes no motion and no skip. Nothing was started.
+- `SessionClosingError`: `'session_closing'`, the session's close had begun: nothing was started. The operation settles with it when the close begins while the motion runs.
 
 **Outcomes**
 
@@ -14897,6 +14905,7 @@ so a holder's kind is its item's kind.
 - `support_report` -- a support report being written.
 - `logs_zip` -- a logs zip being written.
 - `plugin_run` -- a plugin's run, from its start to its end.
+- `startup` -- the startup's end when it moves nothing (a skipped startup motion): the host reading.
 - `still` -- a still being captured; a summed still counts its frames still to take in `left`.
 
 <a id="ZProjectMethod"></a>

@@ -18,7 +18,12 @@ import threading
 
 import pytest
 
-from _lumascope.modules.exceptions import BlockingCallRefusedError, HardwareCommandRefusedError
+from _lumascope.modules import host_resources
+from _lumascope.modules.exceptions import (
+    BlockingCallRefusedError,
+    HardwareCommandRefusedError,
+    SessionClosingError,
+)
 from _lumascope.modules.scope_session import ScopeSession
 from _lumascope.modules.sequential_io_executor import IOTask
 from tests.settings_fixtures import complete_settings
@@ -149,43 +154,76 @@ def test_a_stop_refused_during_its_home_cancels_the_legs_after_it(session, monke
     assert motion.get_current_position('Z') == pytest.approx(homed_z, abs=1.0)
 
 
-def _settled(*, result=None, raised: BaseException | None = None) -> concurrent.futures.Future:
-    done: concurrent.futures.Future = concurrent.futures.Future()
-    if raised is None:
-        done.set_result(result)
-    else:
-        done.set_exception(raised)
-    return done
+def _closing_once_plugins_unload(session, monkeypatch, then) -> None:
+    """Run *then* at the close's first step after it has begun: the plugins' unload."""
+    real = session.unload_plugins
+
+    def unload_then():
+        real()
+        then()
+
+    monkeypatch.setattr(session, 'unload_plugins', unload_then)
 
 
-def test_a_startup_motion_the_close_ended_is_told_apart_from_one_that_ended(session):
-    """The close's own ends are the close's; a home, a skip and a defect are the motion's."""
-    from _lumascope.modules.exceptions import LaneCallStillRunningError, SessionClosingError
+def test_a_close_during_the_startup_motion_settles_it_as_the_closes(session, monkeypatch):
+    """The close waits for the motion, then its operation settles with
+    ``SessionClosingError``, the close's answer, and keeps no host reading."""
+    held = _HeldHome(session.scope, monkeypatch)
+    started = session.start_startup_motion()
+    assert held.entered.wait(HOME_S)
+    _closing_once_plugins_unload(session, monkeypatch, held.release.set)
+    try:
+        session.shutdown()
+    finally:
+        held.release.set()
 
-    closed = {
-        'the close found it unstarted': _settled(raised=SessionClosingError('home')),
-        'its lane closed while it ran': _settled(
-            raised=LaneCallStillRunningError('lane_closed', 'start_startup_motion')
-        ),
-    }
-    ended = {
-        'homed': _settled(),
-        'a defect': _settled(raised=ValueError('a defect')),
-        'its own bound ran out': _settled(
-            raised=LaneCallStillRunningError('call_overran', 'start_startup_motion', 5.0)
-        ),
-    }
-
-    told = {name: session.startup_motion_ended_by_the_close(done) for name, done in closed.items()}
-    told |= {name: session.startup_motion_ended_by_the_close(done) for name, done in ended.items()}
-
-    assert told == dict.fromkeys(closed, True) | dict.fromkeys(ended, False)
+    raised = started.exception(timeout=HOME_S)
+    assert isinstance(raised, SessionClosingError), raised
+    assert raised.reason == 'session_closing'
+    assert session.host_reading is None
 
 
-def test_a_startup_motion_that_settles_after_the_close_is_the_closes():
-    s = ScopeSession.create(
-        complete_settings(microscope='LS850T'), simulate=True, warn_pre_release=False
-    )
-    s.shutdown()
+def test_a_close_during_a_skipped_startup_waits_for_it_and_settles_it_as_the_closes(
+    session, monkeypatch
+):
+    """A skip takes nothing, but it is live work until it ends: the close
+    waits for its host read rather than closing the lane under it, and the
+    operation settles with ``SessionClosingError``, keeping no reading."""
+    entered, release = threading.Event(), threading.Event()
+    real_read = host_resources.read_host
 
-    assert s.startup_motion_ended_by_the_close(_settled()) is True
+    def held_read(*args, **kwargs):
+        entered.set()
+        assert release.wait(HOME_S), 'the held read was never released'
+        return real_read(*args, **kwargs)
+
+    monkeypatch.setattr(host_resources, 'read_host', held_read)
+    started = session.start_startup_motion(skip_motion=True)
+    assert entered.wait(ASKED_S)
+    listed = {item.kind for item in session.live_work.work}
+    _closing_once_plugins_unload(session, monkeypatch, release.set)
+    try:
+        session.shutdown()
+    finally:
+        release.set()
+
+    raised = started.exception(timeout=ASKED_S)
+    assert isinstance(raised, SessionClosingError), raised
+    assert raised.reason == 'session_closing'
+    assert session.host_reading is None
+    assert 'startup' in listed, listed
+
+
+def test_a_skipped_startup_asked_once_the_close_has_begun_is_refused(session, monkeypatch):
+    refused: list[BaseException] = []
+
+    def ask_for_a_skip():
+        try:
+            session.start_startup_motion(skip_motion=True)
+        except SessionClosingError as e:
+            refused.append(e)
+
+    _closing_once_plugins_unload(session, monkeypatch, ask_for_a_skip)
+    session.shutdown()
+
+    assert [e.reason for e in refused] == ['session_closing']
