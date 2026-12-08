@@ -7552,13 +7552,26 @@ class ScopeSession:
 
         Then metrics stop, the settings are saved once, the LEDs turned off, motion
         stopped, and the scope disconnected; the outcome listeners are
-        removed last.
+        removed last, a disconnect that raised included, so nothing after
+        the close reaches them.
+
+        For as long as it runs, no outcome is shown: every listener still
+        hears each one, its ``shown`` False, and the log has them all, so
+        the failures of work cut off by the teardown reach the log and the
+        support bundle, not a stack of popups on a closing window. The
+        close's end, finished or raised, shows outcomes again, so a session
+        brought up after it shows its own. The mute is the process's one
+        notification center's: while one session closes, another open in
+        the same process shows nothing either.
 
         Callable from any thread, a run's ``run_ended`` handler included.
         One close runs: a call on another thread while it runs waits for it
         and returns; a call after it is a logged no-op; a call from inside
         the close returns at once; a call that raised part-way can be called
-        again.
+        again. Called on a window's UI thread, it holds that thread for as
+        long as ``live_work`` lists anything, so a window calls it off its
+        UI thread and reads ``live_work`` meanwhile to show what it waits
+        for.
 
         Raises:
             ScopeDisconnectFailedError: a part of the scope did not shut down
@@ -7570,6 +7583,7 @@ class ScopeSession:
                 logger.info('[Session  ] shutdown() called again -- nothing to do')
                 return
             finished = False
+            notifications.set_shutting_down(True)
             try:
                 self._finish_live_work()
                 self._save_at_close()
@@ -7577,6 +7591,7 @@ class ScopeSession:
                 finished = True
             finally:
                 self._activity_claim.end_closing(closed=finished)
+                notifications.set_shutting_down(False)
 
     _CLOSE_WAIT_LOG_S = 5.0
 
@@ -7707,25 +7722,29 @@ class ScopeSession:
                         logger.warning(f'[Session  ] shutdown leds_off failed: {e}')
             except Exception as e:
                 logger.warning(f'[Session  ] leds_off submission failed during shutdown: {e}')
-        # The bundle stops its consumers before the lanes they consume: a
-        # consumer mid-iteration that finds its lane shut can hang on a
-        # dispatch that never fires. The display thread consumes the CAMERA
-        # lane; the protocol thread drives the IO, MOTION, CAMERA and FILE lanes.
-        self.executor_bundle.shutdown()
-        # disconnect() shuts the scope's lanes first, so nothing still
-        # queued on them runs after the off, then turns the LEDs off
-        # inline and bounded, stops motion, ends the motion monitor and
-        # unregisters the atexit hook; it is repeatable, so a host's own
-        # later disconnect is harmless.
-        self.scope.disconnect()
-        # After the disconnect, which can settle the moves it stops, so their
-        # done-callbacks run before the session reports itself closed.
-        from _lumascope.modules.operation import join_callback_thread
+        try:
+            # The bundle stops its consumers before the lanes they consume: a
+            # consumer mid-iteration that finds its lane shut can hang on a
+            # dispatch that never fires. The display thread consumes the CAMERA
+            # lane; the protocol thread drives the IO, MOTION, CAMERA and FILE lanes.
+            self.executor_bundle.shutdown()
+            # disconnect() shuts the scope's lanes first, so nothing still
+            # queued on them runs after the off, then turns the LEDs off
+            # inline and bounded, stops motion, ends the motion monitor and
+            # unregisters the atexit hook; it is repeatable, so a host's own
+            # later disconnect is harmless.
+            self.scope.disconnect()
+        finally:
+            # After the disconnect, which can settle the moves it stops, so their
+            # done-callbacks run before the session reports itself closed.
+            from _lumascope.modules.operation import join_callback_thread
 
-        join_callback_thread()
-        # Last, so a listener hears what the teardown itself reported.
-        for listener in list(self._outcome_listeners):
-            self.remove_outcome_listener(listener)
+            join_callback_thread()
+            # Last, so a listener hears what the teardown itself reported; in
+            # the finally, so a disconnect that raised leaves no listener for
+            # its caller's report to reach.
+            for listener in list(self._outcome_listeners):
+                self.remove_outcome_listener(listener)
 
     @api(in_process=True, stop='Operation.stop')
     def start_startup_motion(

@@ -1529,12 +1529,12 @@ class LumaViewProApp(TooltipMixin, App):
         """The host's part of a close, on the Kivy thread, before the session's own.
 
         Before the fit there is no window surface, server or plugin to
-        release: a close during bring-up mutes the notifications, as every
-        close does, and nothing more.
+        release, so a close during bring-up does nothing here. What these
+        steps report is shown; the session's own close mutes what its
+        teardown reports.
         """
         self._closing_begun = True
         if self._phase is not _Phase.FITTED:
-            self._mute_notifications()
             return
 
         # A client's take_control landing after the take-back below would
@@ -1546,8 +1546,6 @@ class LumaViewProApp(TooltipMixin, App):
         # offers its Discard before the session's own close has begun, and
         # the session would refuse a Discard that is not its holder's.
         run_unasked(ctx.session.take_back_control, 'CLOSE_TAKE_BACK_CONTROL')
-
-        self._mute_notifications()
 
         # The window stops listening to the scope and redrawing its position
         # before the scope is torn down: the teardown's own events would
@@ -1565,18 +1563,6 @@ class LumaViewProApp(TooltipMixin, App):
         # still unload. The session's close finds them unloaded.
         ctx.session.unload_plugins()
 
-    def _mute_notifications(self) -> None:
-        """Stop the notification popups for the rest of the process; the log still has every outcome."""
-        # Suppress notification-listener dispatch during shutdown so the user
-        # doesn't see 30+ error toasts as queued IO tasks fail against
-        # disconnecting hardware. Log lines still fire for post-mortem.
-        try:
-            from _lumascope.modules.notification_center import notifications
-
-            notifications.set_shutting_down(True)
-        except Exception as e:  # grain: ignore NAKED_EXCEPT
-            logger.warning(f'[LVP Main  ] Failed to suppress notifications on shutdown: {e}')
-
     def _shut_the_session_down(self, session: 'ScopeSession') -> None:
         """The session's close: it stops a live run and recording, finishes the rest, then tears down."""
         logger.info('[LVP Main  ] session.shutdown()')
@@ -1589,8 +1575,8 @@ class LumaViewProApp(TooltipMixin, App):
             with calling(Caller.GUI):
                 session.shutdown()
         except ScopeDisconnectFailedError as e:
-            # Every teardown step has run; the window is closing, so the
-            # record is the log (notifications are muted).
+            # Every teardown step has run; the window is closing, and the
+            # close removed its listener, so the record is the log.
             notifications.report_outcome(e, solicited=False, category='Hardware')
 
     def on_stop(self) -> None:

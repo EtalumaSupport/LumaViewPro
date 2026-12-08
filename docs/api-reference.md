@@ -3472,13 +3472,26 @@ logs what it waits for.
 
 Then metrics stop, the settings are saved once, the LEDs turned off, motion
 stopped, and the scope disconnected; the outcome listeners are
-removed last.
+removed last, a disconnect that raised included, so nothing after
+the close reaches them.
+
+For as long as it runs, no outcome is shown: every listener still
+hears each one, its `shown` False, and the log has them all, so
+the failures of work cut off by the teardown reach the log and the
+support bundle, not a stack of popups on a closing window. The
+close's end, finished or raised, shows outcomes again, so a session
+brought up after it shows its own. The mute is the process's one
+notification center's: while one session closes, another open in
+the same process shows nothing either.
 
 Callable from any thread, a run's `run_ended` handler included.
 One close runs: a call on another thread while it runs waits for it
 and returns; a call after it is a logged no-op; a call from inside
 the close returns at once; a call that raised part-way can be called
-again.
+again. Called on a window's UI thread, it holds that thread for as
+long as `live_work` lists anything, so a window calls it off its
+UI thread and reads `live_work` meanwhile to show what it waits
+for.
 
 **Raises**
 

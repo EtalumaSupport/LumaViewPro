@@ -432,8 +432,8 @@ class NotificationCenter:
         self._dedup: dict[tuple[str, str], float] = {}
         self._dedup_window_s = dedup_window_s
         # Shutdown suppression flag. When True, notifications still
-        # get LOGGED (so post-mortem diagnostics survive) but no
-        # listeners are invoked -- prevents the 30+ error-notification
+        # get LOGGED (so post-mortem diagnostics survive) and reach every
+        # listener, but none is shown -- prevents the 30+ error-notification
         # flood during close that fires when queued IO tasks fail en
         # masse after the motor/camera disconnects. Issue #622.
         self._shutting_down = False
@@ -452,10 +452,12 @@ class NotificationCenter:
         self._run_scope: _RunScope | None = None
 
     def set_shutting_down(self, value: bool = True) -> None:
-        """Toggle suppression of listener dispatch. Call from on_stop
-        BEFORE disconnecting hardware so teardown-induced task failures
-        don't spam popups/toasts on their way out. Logs still capture
-        everything."""
+        """Toggle whether posts are shown; listeners hear every post either way, ``shown`` saying which.
+
+        A session's close (``ScopeSession.shutdown``) sets it for as long as
+        it runs, so the teardown's task failures do not spam popups on
+        their way out. Logs still capture everything.
+        """
         with self._lock:
             self._shutting_down = bool(value)
 
