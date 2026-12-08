@@ -34,7 +34,7 @@ OBJECTIVE=$(call $API/current_slot_objective_question | jq -r .proposed)   # 200
 SLOT=$(call $API/current_slot_objective_question | jq -r .turret_slot)    # 200: null without a turret
 call --json "{\"objective_id\": \"$OBJECTIVE\", \"slot\": $SLOT}" $API/confirm_objective   # 200
 
-CONTROL=$(call --json '{"name": "plate reader"}' $API/take_control | jq -r .)   # 200: the id, for this client alone
+CONTROL=$(call --json '{"name": "plate reader"}' $API/take_control | jq -r .control_session_id)   # 200: the id, for this client alone
 call $API/control                                        # 200: who holds it, and since when
 
 # In the session: a move, and a still.
@@ -51,6 +51,6 @@ ANSWER=$(curl --fail-with-body -sS --json '{"z_um": 4000.0}' $API/scope/motion/s
 jq -ce --arg reason control_session_held "$REFUSAL" <<< "$ANSWER"
 
 # Ending it; its id then acts no more.
-call --json "{\"session_id\": \"$CONTROL\"}" $API/end_control                    # 200
+call --json "{\"control_session_id\": \"$CONTROL\"}" $API/end_control                    # 200
 ANSWER=$(curl --fail-with-body -sS -H "Control-Session: $CONTROL" --json '{"z_um": 4000.0}' $API/scope/motion/start_move_z || true)   # 422 control_session_ended
 jq -ce --arg reason control_session_ended "$REFUSAL" <<< "$ANSWER"

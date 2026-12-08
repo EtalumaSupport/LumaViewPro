@@ -4868,7 +4868,7 @@ class SessionClosingError(Refusal, Exception):
         self.work = work
 
 
-@api_fields('holder', 'holder_trigger', 'control_session')
+@api_fields('holder', 'holder_trigger', 'control_session_name')
 class ControlSessionRefusedError(Refusal, Exception):
     """Control of the scope was not taken or used: someone else's work holds it.
 
@@ -4902,17 +4902,17 @@ class ControlSessionRefusedError(Refusal, Exception):
         holder_trigger: Who holds the scope: the control session's taker,
             or the holding run's starter (``'gui'``, ``'rest'``, ``'api'``);
             None when neither is known.
-        control_session: The name of the control session that holds, for
-            ``'control_session_held'``; None otherwise.
+        control_session_name: The name of the control session that holds,
+            for ``'control_session_held'``; None otherwise.
         remedy: The file writer's recovery, for
             ``'files_writing_stalled'``; else None.
 
-    ``holder``, ``holder_trigger`` and ``control_session`` are published.
+    ``holder``, ``holder_trigger`` and ``control_session_name`` are published.
     """
 
     holder: Holder | None
     holder_trigger: Caller | None
-    control_session: str | None
+    control_session_name: str | None
 
     # An id that is not the live session's never becomes it again: the
     # caller takes control anew.
@@ -4943,7 +4943,7 @@ class ControlSessionRefusedError(Refusal, Exception):
         *,
         holder: Holder | None = None,
         holder_trigger: Caller | None = None,
-        control_session: str | None = None,
+        control_session_name: str | None = None,
         message: str | None = None,
         remedy: Remedy | None = None,
     ):
@@ -4964,11 +4964,11 @@ class ControlSessionRefusedError(Refusal, Exception):
         super().__init__(
             message
             if message is not None
-            else _control_refused_sentence(reason, holder, holder_trigger, control_session)
+            else _control_refused_sentence(reason, holder, holder_trigger, control_session_name)
         )
         self.holder = _holder(holder)
         self.holder_trigger = holder_trigger
-        self.control_session = control_session
+        self.control_session_name = control_session_name
         self.remedy = remedy
 
 
@@ -4979,10 +4979,13 @@ _CONTROL_REFUSED_IN_THE_DRAINS_WORDS = frozenset({'files_writing', 'files_writin
 
 
 def _control_refused_sentence(
-    reason: str, holder: Holder | None, holder_trigger: Caller | None, control_session: str | None
+    reason: str,
+    holder: Holder | None,
+    holder_trigger: Caller | None,
+    control_session_name: str | None,
 ) -> str:
     if reason == 'control_session_held':
-        return under_control_sentence(holder_trigger, control_session)
+        return under_control_sentence(holder_trigger, control_session_name)
     if reason == 'exclusive_activity_running':
         return f'{the_activity_named(holder)} is using the microscope. Take control when it ends.'
     if reason == 'write_in_flight':
@@ -4995,13 +4998,13 @@ def _control_refused_sentence(
     )
 
 
-def under_control_sentence(holder_trigger: Caller | None, control_session: str | None) -> str:
+def under_control_sentence(holder_trigger: Caller | None, control_session_name: str | None) -> str:
     """The one sentence for every refusal a held control session makes: who holds, and the way out.
 
     The way out is the one every asker has, since the refusal does not know
     who asks and only the window can take control back.
     """
-    who = f'"{control_session}"' if control_session else 'A client'
+    who = f'"{control_session_name}"' if control_session_name else 'A client'
     through = f' ({holder_trigger.words})' if holder_trigger is not None else ''
     return f'{who}{through} has control of the microscope. Try again when it ends.'
 

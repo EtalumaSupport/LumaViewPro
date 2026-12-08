@@ -98,7 +98,7 @@ def test_a_display_of_a_step_during_a_run_writes_no_setting(monkeypatch):
 
 def test_a_refused_slider_write_shows_the_stored_value_again(monkeypatch, centre_posts):
     def _refuse(path, value):
-        raise ControlSessionRefusedError('control_session_held', control_session='a client')
+        raise ControlSessionRefusedError('control_session_held', control_session_name='a client')
 
     panel, _writes = _panel(monkeypatch, initializing=False, set_setting=_refuse)
     import ui.channel_control as channel_control

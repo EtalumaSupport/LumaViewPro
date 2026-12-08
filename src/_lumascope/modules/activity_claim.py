@@ -79,9 +79,9 @@ class FalsifyingChangeInFlightError(Refusal, Exception):
 class ControlSession:
     """The one client controlling the scope: what it was taken as, and by whom.
 
-    Carries no id: the id ``take_control`` returns is the only proof of
-    holding, and only the taker has it, so no reader of this record -- a
-    wire client, a plugin, the GUI -- can act as the holder.
+    Carries no id: the id ``take_control`` answers (``ControlTaken``) is the
+    only proof of holding, and only the taker has it, so no reader of this
+    record -- a wire client, a plugin, the GUI -- can act as the holder.
 
     Attributes:
         name: The name the client took it with, for the person at the scope.
@@ -94,6 +94,25 @@ class ControlSession:
     taken_at_epoch_s: float
 
 
+@api_fields('control_session_id', 'control_session')
+@dataclass(frozen=True)
+class ControlTaken:
+    """What ``take_control`` answers its taker: the session's id, and the session taken.
+
+    Told to the taker alone, as the answer to its take; nothing else
+    publishes the id, so no reader of ``ControlSession`` can act as the holder.
+
+    Attributes:
+        control_session_id: What a call in the session names, and what ends
+            it: ``acting_in_control``, ``end_control``, ``renew_control``,
+            and the ``Control-Session`` header over REST.
+        control_session: The session taken, as ``control`` reads it.
+    """
+
+    control_session_id: str
+    control_session: ControlSession
+
+
 def control_refused(session: ControlSession) -> ControlSessionRefusedError:
     """The refusal of anything asked for, while ``session`` is held, by someone other than its holder.
 
@@ -102,7 +121,9 @@ def control_refused(session: ControlSession) -> ControlSessionRefusedError:
     diagnostic or a home -- refuses it as one class and names it the same way.
     """
     return ControlSessionRefusedError(
-        'control_session_held', holder_trigger=session.taken_by, control_session=session.name
+        'control_session_held',
+        holder_trigger=session.taken_by,
+        control_session_name=session.name,
     )
 
 
@@ -432,10 +453,12 @@ class ControllerTaking:
 
     __slots__ = ('_calls', '_claim', '_id', '_renewed_ns', '_session', '_started')
 
-    def __init__(self, claim: 'ActivityClaim', session: ControlSession, session_id: str) -> None:
+    def __init__(
+        self, claim: 'ActivityClaim', session: ControlSession, control_session_id: str
+    ) -> None:
         self._claim = claim
         self._session = session
-        self._id = session_id
+        self._id = control_session_id
         self._renewed_ns = host_clock.steady_ns()
         self._calls = 0
         self._started: list[Operation] = []
@@ -765,7 +788,7 @@ class ActivityClaim:
         return controller
 
     @contextlib.contextmanager
-    def calling_in(self, session_id: str) -> Iterator[ControllerTaking]:
+    def calling_in(self, control_session_id: str) -> Iterator[ControllerTaking]:
         """A call in the live control session, named by its id, for the length of a ``with`` block.
 
         Yields the taking the call acts under. The session is renewed as the
@@ -778,7 +801,7 @@ class ActivityClaim:
         """
         with self._lock:
             control = self._control
-            if control is None or control[1].id != session_id:
+            if control is None or control[1].id != control_session_id:
                 raise ControlSessionRefusedError('control_session_ended')
             controller = control[1]
             controller._calls += 1
@@ -790,8 +813,8 @@ class ActivityClaim:
                 controller._calls -= 1
                 controller._renewed_ns = host_clock.steady_ns()
 
-    def renew_control(self, session_id: str) -> bool:
-        """Renew the live control session when ``session_id`` names it: a request in it was made.
+    def renew_control(self, control_session_id: str) -> bool:
+        """Renew the live control session when ``control_session_id`` names it: a request in it was made.
 
         A request that acts in the session renews it through ``calling_in``;
         this is for one that only names it -- a job poll -- and for the
@@ -802,19 +825,19 @@ class ActivityClaim:
         anyone's.
 
         Returns:
-            Whether ``session_id`` named the live session, now renewed.
+            Whether ``control_session_id`` named the live session, now renewed.
 
         Raises:
             Nothing.
         """
         with self._lock:
             control = self._control
-            if control is None or control[1].id != session_id:
+            if control is None or control[1].id != control_session_id:
                 return False
             control[1]._renewed_ns = host_clock.steady_ns()
             return True
 
-    def end_control(self, session_id: str) -> ControlSession:
+    def end_control(self, control_session_id: str) -> ControlSession:
         """End the live control session, named by its id: its taker, or the GUI. Announced.
 
         Then the run or recording taken for it is stopped
@@ -830,7 +853,7 @@ class ActivityClaim:
         """
         with self._lock:
             control = self._control
-            if control is None or control[1].id != session_id:
+            if control is None or control[1].id != control_session_id:
                 raise ControlSessionRefusedError('control_session_ended')
             self._control = None
         return self._ended(control[0])

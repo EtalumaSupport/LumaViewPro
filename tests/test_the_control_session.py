@@ -76,7 +76,7 @@ def _take(claim, name='plate reader', caller=Caller.REST):
 def _take_on(session, name='plate reader', caller=Caller.REST):
     """Take ``session``'s control session as ``caller``; the id its holder acts in it by."""
     with calling(caller):
-        return session.take_control(name)
+        return session.take_control(name).control_session_id
 
 
 def _run_on_lane(lane, taking):
@@ -117,7 +117,7 @@ class TestTheTake:
         with pytest.raises(ControlSessionRefusedError) as refused:
             _take(claim, 'second client')
         assert refused.value.reason == 'control_session_held'
-        assert refused.value.control_session == 'plate reader'
+        assert refused.value.control_session_name == 'plate reader'
         assert claim.control is first.session
 
     def test_a_held_sessions_refusal_names_only_what_every_asker_can_do(self, claim):
@@ -215,7 +215,7 @@ class TestTheLanes:
         with pytest.raises(ControlSessionRefusedError) as refused:
             fut.result(timeout=_WAIT_S)
         assert refused.value.reason == 'control_session_held'
-        assert refused.value.control_session == 'plate reader'
+        assert refused.value.control_session_name == 'plate reader'
         assert refused.value.holder_trigger == Caller.REST
         assert refused.value.holder is None, 'the session is not an activity'
         assert not ran.wait(0.3)
@@ -249,7 +249,7 @@ class TestTheLanes:
             fut.result(timeout=_WAIT_S)
         fields = outcome_fields(refused.value, lambda value: value)
         assert fields['reason'] == 'control_session_held'
-        assert fields['control_session'] == 'plate reader'
+        assert fields['control_session_name'] == 'plate reader'
         assert fields['holder_trigger'] == 'rest'
         assert fields['holder'] is None
 
@@ -289,7 +289,7 @@ class TestTheLanesDuringARun:
         with pytest.raises(ControlSessionRefusedError) as refused:
             lane.submit(IOTask(action=ran.set), 'led_on').result(timeout=_WAIT_S)
         assert refused.value.reason == 'control_session_held'
-        assert refused.value.control_session == 'plate reader'
+        assert refused.value.control_session_name == 'plate reader'
         assert not ran.wait(0.3)
 
     def test_a_non_holders_put_during_the_holders_run_is_refused_for_the_session(
@@ -379,21 +379,21 @@ class TestEveryDoorRefusesAsOneClass:
         with pytest.raises(ControlSessionRefusedError) as refused, sim_session.diagnostic_claim():
             pass
         assert refused.value.reason == 'control_session_held'
-        assert refused.value.control_session == 'plate reader'
+        assert refused.value.control_session_name == 'plate reader'
         assert refused.value.holder_trigger == Caller.REST
 
     def test_a_home(self, sim_session, held):
         with pytest.raises(ControlSessionRefusedError) as refused:
             sim_session.scope.motion.start_home('Z')
         assert refused.value.reason == 'control_session_held'
-        assert refused.value.control_session == 'plate reader'
+        assert refused.value.control_session_name == 'plate reader'
         assert sim_session._activity_claim.holder is None
 
     def test_an_led_command(self, sim_session, held):
         with pytest.raises(ControlSessionRefusedError) as refused:
             sim_session.scope.illumination.led_on(LED1, 10)
         assert refused.value.reason == 'control_session_held'
-        assert refused.value.control_session == 'plate reader'
+        assert refused.value.control_session_name == 'plate reader'
         lit = [r for r in sim_session.scope.illumination.led_states if r.state == LedState.LIT]
         assert lit == []
 
@@ -418,7 +418,7 @@ class TestEveryDoorRefusesAsOneClass:
         with pytest.raises(ControlSessionRefusedError) as refused:
             sim_session.manual_recording.start()
         assert refused.value.reason == 'control_session_held'
-        assert refused.value.control_session == 'plate reader'
+        assert refused.value.control_session_name == 'plate reader'
         assert sim_session._activity_claim.holder is None
 
     def test_a_change_of_the_shown_layer(self, sim_session, held):
@@ -521,7 +521,7 @@ class TestTheSessionsWrites:
         with pytest.raises(ControlSessionRefusedError) as refused:
             sim_session.set_setting('jpg_quality', 50 if before != 50 else 60)
         assert refused.value.reason == 'control_session_held'
-        assert refused.value.control_session == 'plate reader'
+        assert refused.value.control_session_name == 'plate reader'
         assert sim_session.settings['jpg_quality'] == before
 
     def test_the_holders_setting_is_stored(self, sim_session, held):
@@ -593,7 +593,7 @@ class TestTheSessionsMembers:
 
     def test_the_holder_acts_in_the_session_by_its_id(self, sim_session):
         with calling(Caller.REST):
-            session_id = sim_session.take_control('plate reader')
+            session_id = sim_session.take_control('plate reader').control_session_id
         wanted = 50 if sim_session.settings['jpg_quality'] != 50 else 60
         with pytest.raises(ControlSessionRefusedError):
             sim_session.set_setting('jpg_quality', wanted)
@@ -602,7 +602,7 @@ class TestTheSessionsMembers:
         assert sim_session.settings['jpg_quality'] == wanted
 
     def test_acting_in_an_ended_session_is_refused_before_the_block_runs(self, sim_session):
-        session_id = sim_session.take_control('plate reader')
+        session_id = sim_session.take_control('plate reader').control_session_id
         sim_session.end_control(session_id)
         ran = []
         with (
@@ -615,7 +615,7 @@ class TestTheSessionsMembers:
 
     def test_renewing_an_ended_session_is_refused(self, sim_session):
         # The keep-alive tells its holder the session is gone, as a call in it would.
-        session_id = sim_session.take_control('plate reader')
+        session_id = sim_session.take_control('plate reader').control_session_id
         sim_session.renew_control(session_id)
         sim_session.end_control(session_id)
         with pytest.raises(ControlSessionRefusedError) as refused:
@@ -626,7 +626,7 @@ class TestTheSessionsMembers:
         self, sim_session
     ):
         with calling(Caller.REST):
-            session_id = sim_session.take_control('plate reader')
+            session_id = sim_session.take_control('plate reader').control_session_id
         with sim_session.acting_in_control(session_id):
             sim_session.manual_recording.start()
         assert sim_session.manual_recording.is_recording
@@ -641,7 +641,7 @@ class TestTheSessionsMembers:
     def test_taking_back_an_ended_session_leaves_the_operators_recording_begun_since(
         self, sim_session
     ):
-        session_id = sim_session.take_control('plate reader')
+        session_id = sim_session.take_control('plate reader').control_session_id
         ended = sim_session.end_control(session_id)
         sim_session.manual_recording.start()
         try:
@@ -656,7 +656,7 @@ class TestTheSessionsMembers:
         self, sim_session
     ):
         with calling(Caller.REST):
-            session_id = sim_session.take_control('plate reader')
+            session_id = sim_session.take_control('plate reader').control_session_id
         with sim_session.acting_in_control(session_id):
             sim_session.manual_recording.start()
 
@@ -682,7 +682,7 @@ class TestTheSessionsMembers:
     def test_the_objective_question_is_put_to_the_holder_and_not_to_anyone_else(self, sim_session):
         assert sim_session.objective_question is not None
         with calling(Caller.REST):
-            session_id = sim_session.take_control('plate reader')
+            session_id = sim_session.take_control('plate reader').control_session_id
 
         assert sim_session.objective_question is None, 'its answer would be refused'
         with sim_session.acting_in_control(session_id):
@@ -736,7 +736,7 @@ class TestTheTakeBackPress:
     def test_a_press_ends_the_held_session_and_stops_its_recording(self, sim_session, press):
         take_back, reported = press
         with calling(Caller.REST):
-            session_id = sim_session.take_control('plate reader')
+            session_id = sim_session.take_control('plate reader').control_session_id
         with sim_session.acting_in_control(session_id):
             sim_session.manual_recording.start()
 
@@ -751,7 +751,7 @@ class TestTheTakeBackPress:
         self, sim_session, press
     ):
         take_back, reported = press
-        sim_session.end_control(sim_session.take_control('plate reader'))
+        sim_session.end_control(sim_session.take_control('plate reader').control_session_id)
 
         with calling(Caller.GUI):
             take_back()
@@ -765,7 +765,7 @@ class TestTheTakeBackPress:
         self, sim_session, press
     ):
         take_back, reported = press
-        sim_session.end_control(sim_session.take_control('plate reader'))
+        sim_session.end_control(sim_session.take_control('plate reader').control_session_id)
         sim_session.take_control('second client')
 
         with calling(Caller.GUI):
@@ -798,7 +798,7 @@ def test_taking_back_control_stops_the_clients_run_and_the_session_is_cleared_at
     from tests.test_a_run_records_who_started_it import _start_held
 
     with calling(Caller.REST):
-        session_id = run_session.take_control('plate reader')
+        session_id = run_session.take_control('plate reader').control_session_id
     with run_session.acting_in_control(session_id):
         run = _start_held(run_session, tmp_path)
 
@@ -815,7 +815,7 @@ def test_taking_back_an_ended_session_leaves_the_operators_run_begun_since(run_s
     from tests.test_a_run_needs_every_axis_position import COMPLETION_TIMEOUT
     from tests.test_a_run_records_who_started_it import _start_held
 
-    session_id = run_session.take_control('plate reader')
+    session_id = run_session.take_control('plate reader').control_session_id
     ended = run_session.end_control(session_id)
     with calling(Caller.GUI):
         run = _start_held(run_session, tmp_path)
@@ -1019,13 +1019,13 @@ class TestTheRestDoor:
     ):
         taken = client.post('/api/v1/take_control', json={'name': 'plate reader'})
         assert taken.status_code == 200, taken.text
-        session_id = taken.json()
+        session_id = taken.json()['control_session_id']
         assert sim_session.control.taken_by == Caller.REST
 
         refused = client.put('/api/v1/labware_id', json={'labware_id': '384 well microplate'})
         assert refused.status_code == 409
         assert refused.json()['reason'] == 'control_session_held'
-        assert refused.json()['control_session'] == 'plate reader'
+        assert refused.json()['control_session_name'] == 'plate reader'
 
         written = client.put(
             '/api/v1/labware_id',
@@ -1034,6 +1034,18 @@ class TestTheRestDoor:
         )
         assert written.status_code == 200, written.text
         assert sim_session.labware_id == '384 well microplate'
+
+    def test_a_take_answers_the_id_beside_the_session_it_took(self, sim_session, client):
+        taken = client.post('/api/v1/take_control', json={'name': 'plate reader'})
+        assert taken.status_code == 200, taken.text
+        answered = taken.json()
+
+        assert set(answered) == {'control_session_id', 'control_session'}, answered
+        assert answered['control_session']['name'] == 'plate reader'
+        assert answered['control_session']['taken_by'] == 'rest'
+        # The id is the one a call in the session names.
+        with sim_session.acting_in_control(answered['control_session_id']) as acting:
+            assert acting == sim_session.control
 
     def test_a_refused_lane_write_is_logged_once(self, client, caplog):
         """Logged by the one reporter where the refusal's flight stops, never also by the lane."""
@@ -1051,7 +1063,9 @@ class TestTheRestDoor:
         assert len(logged) == 1, logged
 
     def test_the_status_names_the_session_and_never_its_id(self, client):
-        session_id = client.post('/api/v1/take_control', json={'name': 'plate reader'}).json()
+        session_id = client.post('/api/v1/take_control', json={'name': 'plate reader'}).json()[
+            'control_session_id'
+        ]
         status = client.get('/api/v1/status')
         assert status.json()['control']['name'] == 'plate reader'
         assert session_id not in status.text, (
@@ -1059,7 +1073,9 @@ class TestTheRestDoor:
         )
 
     def test_a_request_naming_an_ended_session_is_refused_422(self, sim_session, client):
-        session_id = client.post('/api/v1/take_control', json={'name': 'plate reader'}).json()
+        session_id = client.post('/api/v1/take_control', json={'name': 'plate reader'}).json()[
+            'control_session_id'
+        ]
         with calling(Caller.GUI):
             sim_session.end_control(session_id)
 
@@ -1081,7 +1097,9 @@ class TestTheRestDoor:
         refused there, the move it was told to stop ran on.
         """
         held = sim_session.scope.simulation.start_hold_axis('Z')
-        session_id = client.post('/api/v1/take_control', json={'name': 'plate reader'}).json()
+        session_id = client.post('/api/v1/take_control', json={'name': 'plate reader'}).json()[
+            'control_session_id'
+        ]
         ended = {'Control-Session': session_id}
         move = client.post(
             '/api/v1/scope/motion/start_move_z_by', json={'dz_um': 100.0}, headers=ended
@@ -1118,7 +1136,7 @@ class TestTheRestDoor:
         old = {
             'Control-Session': client.post(
                 '/api/v1/take_control', json={'name': 'plate reader'}
-            ).json()
+            ).json()['control_session_id']
         }
         with calling(Caller.GUI):
             sim_session.take_back_control()
@@ -1157,7 +1175,9 @@ class TestTheRestDoor:
 
     def test_a_protocol_is_edited_and_its_handle_forgotten_by_the_holder_alone(self, client):
         protocol = client.post('/api/v1/create_empty_protocol').json()['handle']
-        session_id = client.post('/api/v1/take_control', json={'name': 'plate reader'}).json()
+        session_id = client.post('/api/v1/take_control', json={'name': 'plate reader'}).json()[
+            'control_session_id'
+        ]
         forget = f'/api/v1/handles/Protocol/{protocol}'
 
         for path, body in self._protocol_edits(protocol):
@@ -1195,7 +1215,7 @@ class TestTheRestDoor:
         holder = {
             'Control-Session': client.post(
                 '/api/v1/take_control', json={'name': 'plate reader'}
-            ).json()
+            ).json()['control_session_id']
         }
         try:
             started = client.post(
@@ -1402,7 +1422,7 @@ class TestASessionWhoseHolderGoesSilent:
         # the holder's call stamped on its task.
         home_sim_scope(sim_session.scope)
         sim_session.scope.simulation.start_hold_axis('Z')
-        session_id = sim_session.take_control('plate reader')
+        session_id = sim_session.take_control('plate reader').control_session_id
         with sim_session.acting_in_control(session_id):
             move = sim_session.scope.motion.start_move_z(3000.0, approach_from_below=False)
         silence.passes(10 * CONTROL_SILENCE_S)
@@ -1421,7 +1441,9 @@ class TestASessionWhoseHolderGoesSilent:
         from _lumascope.rest.app import build_app
 
         with TestClient(build_app(sim_session)) as client:
-            session_id = client.post('/api/v1/take_control', json={'name': 'plate reader'}).json()
+            session_id = client.post('/api/v1/take_control', json={'name': 'plate reader'}).json()[
+                'control_session_id'
+            ]
             silence.passes(CONTROL_SILENCE_S - 1)
             polled = client.get('/api/v1/jobs', headers={'Control-Session': session_id})
             assert polled.status_code == 200, polled.text
@@ -1438,10 +1460,12 @@ class TestASessionWhoseHolderGoesSilent:
         from _lumascope.rest.app import build_app
 
         with TestClient(build_app(sim_session)) as client:
-            session_id = client.post('/api/v1/take_control', json={'name': 'plate reader'}).json()
-            ended = client.post('/api/v1/end_control', json={'session_id': session_id})
+            session_id = client.post('/api/v1/take_control', json={'name': 'plate reader'}).json()[
+                'control_session_id'
+            ]
+            ended = client.post('/api/v1/end_control', json={'control_session_id': session_id})
             assert ended.status_code == 200, ended.text
-            renewed = client.post('/api/v1/renew_control', json={'session_id': session_id})
+            renewed = client.post('/api/v1/renew_control', json={'control_session_id': session_id})
             assert renewed.json()['reason'] == 'control_session_ended', renewed.text
             # Reads are anyone's: the header naming the ended session refuses nothing.
             polled = client.get('/api/v1/jobs', headers={'Control-Session': session_id})

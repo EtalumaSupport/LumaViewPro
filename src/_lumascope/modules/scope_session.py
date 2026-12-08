@@ -57,6 +57,7 @@ from _lumascope.modules.activity_claim import (
     ActivityClaim,
     ActivityHolder,
     ControlSession,
+    ControlTaken,
     HeldClaim,
     a_guarded_write,
     acting,
@@ -1241,7 +1242,7 @@ class ScopeSession:
                     held.release()
 
     @api
-    def take_control(self, name: str) -> str:
+    def take_control(self, name: str) -> ControlTaken:
         """Take the one control session: from now on only work in it writes to the scope.
 
         While it is held every other caller's write -- a lane command, a
@@ -1267,9 +1268,9 @@ class ScopeSession:
             name: What the person at the scope is told holds it.
 
         Returns:
-            The session's id, told to its taker and to no one else: what a
-            call in the session names, and what ends it. ``control`` reads
-            the session without it.
+            The session's id, told to its taker and to no one else -- what a
+            call in the session names, and what ends it -- with the session
+            taken. ``control`` reads the session without it.
 
         Raises:
             ControlSessionRefusedError: ``'control_session_held'``, another
@@ -1288,7 +1289,7 @@ class ScopeSession:
                 is running or has finished.
         """
         controller = self._activity_claim.take_control(name, finishing=self._finishing_refusal)
-        return controller.id
+        return ControlTaken(control_session_id=controller.id, control_session=controller.session)
 
     def _finishing_refusal(self) -> ControlSessionRefusedError | None:
         """Why a control take is refused for work still finishing after it let the scope go; None when nothing is.
@@ -1329,7 +1330,7 @@ class ScopeSession:
         return None
 
     @api
-    def end_control(self, session_id: str) -> ControlSession:
+    def end_control(self, control_session_id: str) -> ControlSession:
         """End the control session named by its id: its taker ends it, or the person at the scope.
 
         The session ends at once, and the run or recording taken in it is
@@ -1341,7 +1342,7 @@ class ScopeSession:
         is refused from now on.
 
         Args:
-            session_id: The ``id`` the session was taken with.
+            control_session_id: The ``id`` the session was taken with.
 
         Returns:
             The session ended.
@@ -1350,10 +1351,10 @@ class ScopeSession:
             ControlSessionRefusedError: ``'control_session_ended'``, no
                 session is held, or the live one has another id.
         """
-        return self._activity_claim.end_control(session_id)
+        return self._activity_claim.end_control(control_session_id)
 
     @api
-    def renew_control(self, session_id: str) -> None:
+    def renew_control(self, control_session_id: str) -> None:
         """Renew the control session named by its id, so it does not go silent (``take_control``).
 
         Every call in the session renews it; this renews it without one. The
@@ -1361,17 +1362,17 @@ class ScopeSession:
         included.
 
         Args:
-            session_id: The ``id`` the session was taken with.
+            control_session_id: The ``id`` the session was taken with.
 
         Raises:
             ControlSessionRefusedError: ``'control_session_ended'``, no
                 session is held, or the live one has another id: the session
                 has ended, and its holder takes control again to act.
         """
-        if not self._activity_claim.renew_control(session_id):
+        if not self._activity_claim.renew_control(control_session_id):
             raise ControlSessionRefusedError('control_session_ended')
 
-    def renew_named_control(self, session_id: str) -> None:
+    def renew_named_control(self, control_session_id: str) -> None:
         """Renew the control session a request names, when it is the live one.
 
         For a host's request that names a session without acting in it -- a
@@ -1384,7 +1385,7 @@ class ScopeSession:
         Raises:
             Nothing.
         """
-        self._activity_claim.renew_control(session_id)
+        self._activity_claim.renew_control(control_session_id)
 
     @api(in_process=True)
     def take_back_control(self) -> ControlSession | None:
@@ -1415,7 +1416,7 @@ class ScopeSession:
 
     @api(in_process=True)
     @contextlib.contextmanager
-    def acting_in_control(self, session_id: str) -> Iterator[ControlSession]:
+    def acting_in_control(self, control_session_id: str) -> Iterator[ControlSession]:
         """Act in the control session named by its id for the length of a ``with`` block.
 
         Every call the block makes on this thread is the session's, and so
@@ -1426,7 +1427,7 @@ class ScopeSession:
         session cannot go silent while it runs (``take_control``).
 
         Args:
-            session_id: The ``id`` the session was taken with.
+            control_session_id: The ``id`` the session was taken with.
 
         Yields:
             The session.
@@ -1436,7 +1437,7 @@ class ScopeSession:
                 session is held, or the live one has another id. The block
                 did not run.
         """
-        with self._activity_claim.calling_in(session_id) as controller, acting(controller):
+        with self._activity_claim.calling_in(control_session_id) as controller, acting(controller):
             yield controller.session
 
     @_guarded_write

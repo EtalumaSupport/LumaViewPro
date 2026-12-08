@@ -107,5 +107,5 @@ call, as the `Control-Session` header over REST
 ([The control session](rest.md#the-control-session)). A session in which nothing has
 acted for 180 s, with nothing it started still running, is silent and ends
 ([The control session](concepts.md#the-control-session)), so an engine idle
-between time points longer than that renews it (`session.renew_control(session_id)`). A refused `take_control` and an ended session are the engine's to report.
+between time points longer than that renews it (`session.renew_control(control_session_id)`). A refused `take_control` and an ended session are the engine's to report.
 Neither is retried behind its back.

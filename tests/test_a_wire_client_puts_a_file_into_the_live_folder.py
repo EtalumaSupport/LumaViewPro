@@ -124,7 +124,9 @@ def test_the_write_runs_as_a_rest_client(client, monkeypatch):
 
 
 def test_under_a_held_session_only_its_holder_writes(client, live):
-    session_id = client.post('/api/v1/take_control', json={'name': 'plate reader'}).json()
+    session_id = client.post('/api/v1/take_control', json={'name': 'plate reader'}).json()[
+        'control_session_id'
+    ]
 
     refused = client.put('/api/v1/files/stranger.txt', content=b'x')
     written = client.put(

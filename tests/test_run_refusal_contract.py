@@ -1047,7 +1047,7 @@ class TestTheRefusalFunnel:
             with pytest.raises(ControlSessionRefusedError) as excinfo:
                 _prepare(executor, _make_single_step_protocol(), tmp_path)
             assert excinfo.value.reason == 'control_session_held'
-            assert excinfo.value.control_session == 'plate reader'
+            assert excinfo.value.control_session_name == 'plate reader'
             assert excinfo.value.holder_trigger == Caller.REST
             assert claim.holder is None, 'a refused run takes nothing'
             with acting(controller):

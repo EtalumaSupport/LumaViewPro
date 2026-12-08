@@ -544,7 +544,9 @@ def test_a_hold_over_the_wire_is_a_job_that_ends_when_its_move_halts_or_the_hold
 
 
 def test_a_held_control_session_refuses_another_callers_fault_and_admits_its_holders(client):
-    session_id = client.post('/api/v1/take_control', json={'name': 'plate reader'}).json()
+    session_id = client.post('/api/v1/take_control', json={'name': 'plate reader'}).json()[
+        'control_session_id'
+    ]
 
     refused = client.post('/api/v1/scope/simulation/unplug', json={'board': 'motor'})
     assert (refused.status_code, refused.json()['reason']) == (409, 'control_session_held')

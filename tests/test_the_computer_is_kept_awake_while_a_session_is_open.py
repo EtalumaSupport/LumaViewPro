@@ -98,7 +98,7 @@ def test_a_run_a_recording_and_a_control_session_end_without_releasing_it(sessio
     recording.stop()
     recording.result(timeout=SETTLE_S)
     after_the_recording = host.held
-    session.end_control(session.take_control('plate reader'))
+    session.end_control(session.take_control('plate reader').control_session_id)
 
     assert (after_the_run, after_the_recording, host.held) == (1, 1, 1)
 

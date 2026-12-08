@@ -148,7 +148,9 @@ def test_a_still_the_scope_refuses_is_answered_the_members_problem(client, sessi
 
 
 def test_under_a_held_session_only_its_holder_takes_a_still(client):
-    session_id = client.post('/api/v1/take_control', json={'name': 'acquisition engine'}).json()
+    session_id = client.post('/api/v1/take_control', json={'name': 'acquisition engine'}).json()[
+        'control_session_id'
+    ]
 
     refused = client.post('/api/v1/still')
     taken = client.post('/api/v1/still', headers={'Control-Session': session_id})

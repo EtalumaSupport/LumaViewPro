@@ -105,6 +105,7 @@ NaN stays a NaN, and a key keeps its type.
 - [`ChannelSliders`](#ChannelSliders)
 - [`ClockMapping`](#ClockMapping)
 - [`ControlSession`](#ControlSession)
+- [`ControlTaken`](#ControlTaken)
 - [`ControlsLock`](#ControlsLock)
 - [`Credit`](#Credit)
 - [`DegradedOutput`](#DegradedOutput)
@@ -503,7 +504,7 @@ Session things are its members; hardware is `scope`
 ### `ScopeSession.acting_in_control`
 
 ```python
-def acting_in_control(self, session_id: str) -> Iterator[ControlSession]
+def acting_in_control(self, control_session_id: str) -> Iterator[ControlSession]
 ```
 
 Marks: in-process.
@@ -519,7 +520,7 @@ session cannot go silent while it runs (`take_control`).
 
 **Args**
 
-- `session_id`: The `id` the session was taken with.
+- `control_session_id`: The `id` the session was taken with.
 
 **Yields**
 
@@ -1456,7 +1457,7 @@ most, on disk but uncounted by the manifest and unnamed in
 ### `ScopeSession.end_control`
 
 ```python
-def end_control(self, session_id: str) -> ControlSession
+def end_control(self, control_session_id: str) -> ControlSession
 ```
 
 Route: `POST /api/v1/end_control`.
@@ -1473,7 +1474,7 @@ is refused from now on.
 
 **Args**
 
-- `session_id`: The `id` the session was taken with.
+- `control_session_id`: The `id` the session was taken with.
 
 **Returns**
 
@@ -2575,7 +2576,7 @@ Give step `step_index` of `protocol` the label `label`; returns its new name.
 ### `ScopeSession.renew_control`
 
 ```python
-def renew_control(self, session_id: str) -> None
+def renew_control(self, control_session_id: str) -> None
 ```
 
 Route: `POST /api/v1/renew_control`.
@@ -2588,7 +2589,7 @@ included.
 
 **Args**
 
-- `session_id`: The `id` the session was taken with.
+- `control_session_id`: The `id` the session was taken with.
 
 **Raises**
 
@@ -3734,7 +3735,7 @@ The session ended, or None when none was held.
 ### `ScopeSession.take_control`
 
 ```python
-def take_control(self, name: str) -> str
+def take_control(self, name: str) -> ControlTaken
 ```
 
 Route: `POST /api/v1/take_control`.
@@ -3766,7 +3767,7 @@ calls renews it.
 
 **Returns**
 
-The session's id, told to its taker and to no one else: what a call in the session names, and what ends it. `control` reads the session without it.
+The session's id, told to its taker and to no one else -- what a call in the session names, and what ends it -- with the session taken. `control` reads the session without it.
 
 **Raises**
 
@@ -10801,19 +10802,35 @@ middle by the steady clock.
 
 A record ([`to_dict()`](#to_dict)).  
 Returned by: [`ScopeSession.acting_in_control`](#ScopeSession.acting_in_control), [`ScopeSession.control`](#ScopeSession.control), [`ScopeSession.end_control`](#ScopeSession.end_control), [`ScopeSession.take_back_control`](#ScopeSession.take_back_control).  
-Held in: [`Status.control`](#Status.control).
+Held in: [`ControlTaken.control_session`](#ControlTaken.control_session), [`Status.control`](#Status.control).
 
 The one client controlling the scope: what it was taken as, and by whom.
 
-Carries no id: the id `take_control` returns is the only proof of
-holding, and only the taker has it, so no reader of this record -- a
-wire client, a plugin, the GUI -- can act as the holder.
+Carries no id: the id `take_control` answers (`ControlTaken`) is the
+only proof of holding, and only the taker has it, so no reader of this
+record -- a wire client, a plugin, the GUI -- can act as the holder.
 
 **Fields**
 
 - <a id="ControlSession.name"></a>`name`: `str` -- The name the client took it with, for the person at the scope.
 - <a id="ControlSession.taken_at_epoch_s"></a>`taken_at_epoch_s`: `float` -- When it was taken, as `time.time()`.
 - <a id="ControlSession.taken_by"></a>`taken_by`: `Caller` -- The host the take came through.
+
+<a id="ControlTaken"></a>
+## `lumascope.ControlTaken`
+
+A record ([`to_dict()`](#to_dict)).  
+Returned by: [`ScopeSession.take_control`](#ScopeSession.take_control).
+
+What `take_control` answers its taker: the session's id, and the session taken.
+
+Told to the taker alone, as the answer to its take; nothing else
+publishes the id, so no reader of `ControlSession` can act as the holder.
+
+**Fields**
+
+- <a id="ControlTaken.control_session"></a>`control_session`: `ControlSession` -- The session taken, as `control` reads it.
+- <a id="ControlTaken.control_session_id"></a>`control_session_id`: `str` -- What a call in the session names, and what ends it: `acting_in_control`, `end_control`, `renew_control`, and the `Control-Session` header over REST.
 
 <a id="ControlsLock"></a>
 ## `lumascope.ControlsLock`
@@ -15472,11 +15489,11 @@ was taken or written.
 - `reason`: `'control_session_held'` -- a control session is held, and the request is not its holder's. `'write_in_flight'` -- a setting or a file is still being written, so control is not taken over it half done. `'control_session_ended'` -- the request names a control session that is not the live one: it has ended, or was never issued. `'exclusive_activity_running'` (an activity holding the scope, or a run or a recording still ending after it let the scope go, which occupies it as it did while it held it), `'files_writing'` and `'files_writing_stalled'` (a finished run's images or video still being written), and `'post_processing_running'` (a build), are `ProtocolRunRefusedError`'s to explain.
 - `remedy`: The file writer's recovery, for `'files_writing_stalled'`; else None.
 
-`holder`, `holder_trigger` and `control_session` are published.
+`holder`, `holder_trigger` and `control_session_name` are published.
 
 **Fields**
 
-- <a id="ControlSessionRefusedError.control_session"></a>`control_session`: `str | None` -- The name of the control session that holds, for `'control_session_held'`; None otherwise.
+- <a id="ControlSessionRefusedError.control_session_name"></a>`control_session_name`: `str | None` -- The name of the control session that holds, for `'control_session_held'`; None otherwise.
 - <a id="ControlSessionRefusedError.holder"></a>`holder`: `Holder | None` -- The kind of activity holding the scope, for `'exclusive_activity_running'`; None otherwise.
 - <a id="ControlSessionRefusedError.holder_trigger"></a>`holder_trigger`: `Caller | None` -- Who holds the scope: the control session's taker, or the holding run's starter (`'gui'`, `'rest'`, `'api'`); None when neither is known.
 

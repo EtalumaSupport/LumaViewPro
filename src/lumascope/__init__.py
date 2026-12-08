@@ -49,6 +49,7 @@ from _lumascope.modules.acquire_mode import (
 )
 from _lumascope.modules.activity_claim import (
     ControlSession,
+    ControlTaken,
     HeldClaim,
 )
 from _lumascope.modules.axes import (
@@ -514,6 +515,7 @@ __all__ = [
     'ConfigurationDefectError',
     'ControlSession',
     'ControlSessionRefusedError',
+    'ControlTaken',
     'ControlsLock',
     'Counter',
     'Credit',

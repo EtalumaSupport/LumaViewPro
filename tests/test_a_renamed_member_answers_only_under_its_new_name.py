@@ -20,6 +20,7 @@ import lumascope
 
 from _lumascope.lib.lumascope_error import defined_classes
 from _lumascope.modules import exceptions
+from _lumascope.modules.api_surface import fields_of
 from _lumascope.modules.scope_session import ScopeSession
 from _lumascope.rest.app import build_app
 from tests.scope_fakes import home_sim_scope
@@ -463,6 +464,16 @@ RENAMED_PARAMETERS = [
     (lumascope.ScopeSession.load_user_settings, 'source_path', 'installation_path'),
     (lumascope.ScopeSession.user_settings_file, 'source_path', 'installation_path'),
     (lumascope.Lumascope, 'source_path', 'installation_path'),
+    # An id is named an id: the control session's.
+    (lumascope.ScopeSession.end_control, 'session_id', 'control_session_id'),
+    (lumascope.ScopeSession.renew_control, 'session_id', 'control_session_id'),
+    (lumascope.ScopeSession.acting_in_control, 'session_id', 'control_session_id'),
+]
+
+# (published class, old field, new field): a field of a record or an
+# outcome, in Python and on the wire alike.
+RENAMED_FIELDS = [
+    (lumascope.ControlSessionRefusedError, 'control_session', 'control_session_name'),
 ]
 
 # (class, old member, new member): a member no route serves, or whose
@@ -574,6 +585,15 @@ def test_each_renamed_parameter_is_taken_under_its_new_name_only():
         taken = inspect.signature(owner).parameters
         if (old is not None and old in taken) or (new is not None and new not in taken):
             wrong.append(f'{owner.__qualname__}: {old} -> {new}, takes {sorted(taken)}')
+    assert not wrong, wrong
+
+
+def test_each_renamed_field_is_published_under_its_new_name_only():
+    wrong = [
+        f'{owner.__name__}: {old} -> {new}, publishes {fields_of(owner)}'
+        for owner, old, new in RENAMED_FIELDS
+        if old in fields_of(owner) or new not in fields_of(owner)
+    ]
     assert not wrong, wrong
 
 

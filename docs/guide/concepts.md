@@ -335,7 +335,7 @@ the control session. Its routes are [The control session](rest.md#the-control-se
   `preview_host_downscale`; written by path, they change nothing but
   LumaViewPro's window).
 - **Renewal.** Any call in it renews it. A holder that waits longer between
-  calls renews it with no other call, `session.renew_control(session_id)`,
+  calls renews it with no other call, `session.renew_control(control_session_id)`,
   refused `control_session_ended` once the session has ended.
 - **Ending.** `end_control` ends it, and stops a run or recording taken in it.
   It also ends when its holder goes silent: once 180 s pass with no call in it
@@ -348,8 +348,9 @@ the control session. Its routes are [The control session](rest.md#the-control-se
   (`take_back_control`, in-process only).
 
 ```python
-session_id = session.take_control('plate reader')     # the id goes to the taker alone
-with session.acting_in_control(session_id):
+taken = session.take_control('plate reader')          # the id goes to the taker alone
+control_session_id = taken.control_session_id
+with session.acting_in_control(control_session_id):
     scope.motion.move_z(100)                          # work in the session
 print(session.control)                                # who holds it, and since when
 ```
@@ -358,14 +359,14 @@ The `with` block covers the thread that entered it, and the lane work its
 calls hand on. A thread your program starts inside it, and an operation's
 done-callback, are outside the session: their writes are refused
 `'control_session_held'`, the session's own holder's included. A thread of
-yours that writes enters its own `acting_in_control(session_id)`.
+yours that writes enters its own `acting_in_control(control_session_id)`.
 
 ```python raises=ControlSessionRefusedError:control_session_held
 scope.motion.move_z(200)                    # outside the session: refused while it is held
 ```
 
 ```python
-ended = session.end_control(session_id)     # ends it, and stops a run or recording taken in it; answers the ControlSession that was held
+ended = session.end_control(control_session_id)     # ends it, and stops a run or recording taken in it; answers the ControlSession that was held
 assert session.control is None
 ```
 
