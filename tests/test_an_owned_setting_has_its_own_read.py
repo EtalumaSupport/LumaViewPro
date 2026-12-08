@@ -8,6 +8,7 @@ Each now has a named read on the Session, beside its setter.
 """
 
 import logging
+import re
 
 import pytest
 from fastapi.testclient import TestClient
@@ -23,6 +24,7 @@ from _lumascope.modules.exceptions import (
 from _lumascope.modules.lumascope_api.camera import CameraAPI
 from _lumascope.modules.scope_session import ScopeSession
 from _lumascope.rest.app import build_app
+from tests.ast_seams import REPO_ROOT
 from tests.scope_fakes import home_sim_scope
 from tests.settings_fixtures import complete_settings
 from tests.stock_channels import LED0, LED1
@@ -206,6 +208,30 @@ def test_get_setting_refuses_a_setting_with_its_own_read_and_names_it(session):
         with pytest.raises(ArgumentRefusedError) as refused:
             session.setting(path)
         assert (refused.value.reason, refused.value.member) == ('has_member', read), path
+
+
+def test_the_settings_table_names_the_read_that_answers_each_setting(session):
+    # The published table, read as a caller reads it: every row's Read by
+    # is what setting does with the path, answered there or refused
+    # has_member for the member the row names, so no row's read is a
+    # surprise refusal. A channel row is read for one channel.
+    reference = (REPO_ROOT / 'docs' / 'api-reference.md').read_text(encoding='utf-8')
+    rows = [line for line in reference.splitlines() if line.startswith('| <a id="setting.')]
+    assert rows
+    wrong = {}
+    for row in rows:
+        path = re.search(r'</a>`([^`]+)`', row).group(1).replace('<channel>', LED0)
+        read_cell = row.rstrip(' |').rsplit(' | ', 2)[-2]
+        named = re.fullmatch(r'\[`([^`]+)`\]\(#[^)]+\)', read_cell)
+        try:
+            session.setting(path)
+        except ArgumentRefusedError as refused:
+            answered = refused.member if refused.reason == 'has_member' else refused.reason
+        else:
+            answered = 'setting'
+        if named is None or named.group(1) != answered:
+            wrong[path] = (read_cell, answered)
+    assert wrong == {}, f'row read cell, what setting does: {wrong}'
 
 
 def test_a_wire_get_setting_of_an_owned_setting_names_its_read(session):

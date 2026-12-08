@@ -76,7 +76,7 @@ def _module(name, *, requires='>=4.0.0', register=None, spec=True, **spec_kw):
 
 def _load(ctx, *eps):
     with patch('importlib.metadata.entry_points', return_value=list(eps)):
-        ctx.plugins.load(ctx, '4.0.0')
+        ctx.plugins.load(ctx, '4.0.0', no_engineering=False)
 
 
 def _assert_one_report(centre_posts, caplog, kind, plugin, *, cause=None):

@@ -207,6 +207,14 @@ SETTING_MEANINGS: typing.Final[dict[str, str]] = {
         "5.0 firmware's motor build, behind its own. Read when the session is created; the "
         '`fast` tier and a model with another motor board run no firmware, and do not read it.'
     ),
+    'simulator_led_firmware': (
+        "The firmware a simulated scope's EL-0940 LED board runs on the `firmware` and "
+        '`realistic` tiers: `field`, the firmware in the field, behind its driver; `5.0`, the '
+        "5.0 firmware's LED build for the boards in the field, behind its own. Chosen apart "
+        'from `simulator_firmware`, so a scope can have one board on each. Read when the '
+        'session is created; the `fast` tier and a model with another LED board run no '
+        'firmware, and do not read it.'
+    ),
     'image_output_format.live': (
         'The format a still is saved in, and each frame of a manual recording saved as frames.'
     ),
@@ -588,6 +596,9 @@ _RANGES: typing.Final[dict[str, typing.Callable[[str, typing.Any], None]]] = {
     ),
     'simulator_tier': functools.partial(_refuse_unless_member, closed_set=SimulatorTier),
     'simulator_firmware': functools.partial(_refuse_unless_member, closed_set=SimulatorFirmware),
+    'simulator_led_firmware': functools.partial(
+        _refuse_unless_member, closed_set=SimulatorFirmware
+    ),
     'zstack.position': functools.partial(_refuse_unless_member, closed_set=ZStackReference),
     'image_mode': functools.partial(_refuse_unless_member, closed_set=ImageMode),
     'logging.default.level': functools.partial(

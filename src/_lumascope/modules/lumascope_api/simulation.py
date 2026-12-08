@@ -13,10 +13,10 @@ Each member is answered by the simulated board the scope built -- the
 capability probe is the board itself -- and refused by name on a board
 that cannot produce the fault, never a silent no-op. Which board answers
 which member: the fault table of ``docs/guide/simulator.md``. Every member but
-``hold_axis`` and ``exposed_under``, whose event and frame are in-process
-objects, is on the wire too, so a REST client injects a fault as a Python
-caller does. Each injection and take-back is a guarded write: a held
-control session refuses another caller's fault.
+``exposed_under``, whose frame is an in-process object, is on the wire too,
+so a REST client injects a fault as a Python caller does. Each injection
+and take-back is a guarded write: a held control session refuses another
+caller's fault.
 
 A fault is armed for the next command, not the one in flight.
 """
@@ -239,7 +239,7 @@ type BoardConfigValue = str | int | float | bool | list | dict | None
 class SimulatedScope:
     """The scope a simulated session is built as, and what it shows from bring-up on.
 
-    Handed to ``ScopeSession.create(simulate=True, simulated=...)``, which
+    Handed to ``ScopeSession.create(simulate=True, simulated_scope=...)``, which
     builds the scope from it and arms each fault before bring-up, so what
     bring-up does with a fault is what a caller sees. Each part's default
     is the declared scope with no fault. A fault is refused where the
@@ -843,7 +843,7 @@ class SimulationAPI:
 
     @api(admitted_by=(Admission.GUARDED_WRITE,))
     @_guarded_write
-    def hold_axis(self, axis: Axis, at_fraction: float = 0.5) -> Operation[None]:
+    def start_hold_axis(self, axis: Axis, at_fraction: float = 0.5) -> Operation[None]:
         """``axis``'s next move halts part of the way and never arrives, until ``clear``.
 
         A stop, a home or a new target on the axis ends the move it holds,
@@ -873,11 +873,11 @@ class SimulationAPI:
                 ``'released'``, the hold ended before the move reached it;
                 the operation raises it, never the call.
         """
-        self._refuse_unless_simulated('hold_axis')
+        self._refuse_unless_simulated('start_hold_axis')
         self._bound('at_fraction', at_fraction, 'above 0 and below 1', 0 < at_fraction < 1)
-        target = self._board('hold_axis', Board.MOTOR)
+        target = self._board('start_hold_axis', Board.MOTOR)
         if not isinstance(target, SimulatedMotorBoard):
-            raise self._not_injectable('hold_axis', target)
+            raise self._not_injectable('start_hold_axis', target)
         halted: Operation[None] = Operation()
 
         def ended(how: str | None) -> None:
@@ -887,7 +887,7 @@ class SimulationAPI:
                 concurrent.futures.Future.set_exception(halted, HoldEndedError(axis, how))
 
         hold = target.hold_travel(axis, at_fraction, on_end=ended)
-        self._record('hold_axis', hold.release, axis=axis, at_fraction=at_fraction)
+        self._record('start_hold_axis', hold.release, axis=axis, at_fraction=at_fraction)
         return halted
 
     @api(admitted_by=(Admission.GUARDED_WRITE,))

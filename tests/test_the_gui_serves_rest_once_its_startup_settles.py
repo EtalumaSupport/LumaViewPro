@@ -2,9 +2,9 @@
 """The GUI starts REST beside its window once the startup motion settles, never after its close began.
 
 The window starts the server on its own session
-(``_lumascope.rest.server.serve_beside``) after the metrics, as the
+(``_lumascope.rest.server.ServedBeside.start``) after the metrics, as the
 headless launcher serves after its own; whether it serves is
-``serve_beside``'s to decide, and the window reads no ``rest_api`` setting.
+``ServedBeside``'s to decide, and the window reads no ``rest_api`` setting.
 Everything that follows the startup motion is refused by the fact the
 window's close sets first, on the Kivy thread: the session's own closing
 is set later, on the close's thread, so a close in the motion's own tick
@@ -86,15 +86,10 @@ def test_the_server_starts_after_the_metrics_and_the_window_keeps_no_rule_of_its
         i
         for i, call in enumerate(calls)
         if ast.unparse(call.func) == 'run_unasked'
-        and ast.unparse(call.args[0]) == 'self._start_the_rest_server'
+        and ast.unparse(call.args[0]) == 'lambda: self.rest.start(ctx.session)'
     ]
 
     assert len(started) == 1, called
     assert called.index('ctx.session.enable_metrics') < started[0], called
-    start = _function(app, '_start_the_rest_server')
-    assert 'serve_beside' in _called(start)
-    # Whether it serves is serve_beside's: the window keeps no rule of its own.
-    for name in ('_start_the_rest_server', 'rest_reach'):
-        method = _function(app, name)
-        body = method.body[1 if ast.get_docstring(method) is not None else 0 :]
-        assert all('rest_api' not in ast.unparse(s) for s in body), name
+    # Whether it serves is ServedBeside's: the window keeps no rule of its own.
+    assert 'rest_api' not in ast.unparse(app)

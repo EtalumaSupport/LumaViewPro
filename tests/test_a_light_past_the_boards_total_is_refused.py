@@ -19,8 +19,11 @@ before those that do, so no state on the way holds more than the target.
 An address held unknown counts as nothing. A board that states no total
 refuses nothing.
 
-No driver states a total until the 5.0 LED board's does, so the scope here
-is the simulated one with its board given a total of 3000 mA.
+The fast tier's simulated board is the field firmware's, which states no
+total, so the scope here is that one with its board given a total of
+3000 mA. The board that states one, the 5.0 LED board, is refused the same
+on the firmware tier in
+``test_a_simulated_scope_runs_the_5_0_led_firmware``.
 """
 
 from unittest.mock import MagicMock
@@ -42,8 +45,9 @@ _TOTAL_MA = 3000
 
 @pytest.fixture
 def scope(monkeypatch):
-    # a stand-in by design: the simulator has no board that states a total
-    # until the 5.0 LED build is simulated, so the simulated board's answer
+    # a stand-in by design: the fast tier's board is the field firmware's,
+    # which states no total (a simulator gap: the 5.0 LED board, which states
+    # one, runs on the firmware tier alone), so the simulated board's answer
     # is given here, before the capabilities read it.
     monkeypatch.setattr(SimulatedLEDBoard, 'max_total_ma', lambda self: _TOTAL_MA)
     built = build_scope(simulate=True)

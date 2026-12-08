@@ -19,7 +19,7 @@ from _lumascope.modules.exceptions import (
     MotorBoardUnavailableError,
     NoHardwareDetectedNotice,
 )
-from _lumascope.modules.lumascope_api.motion import HomeTarget
+from _lumascope.modules.axes import HomeTarget
 from _lumascope.modules.notification_center import OutcomeKind
 from tests.scope_fakes import stand_in_startup_motion
 from tests.test_bring_up_is_a_record import _bring_up
@@ -61,7 +61,7 @@ def test_a_missing_motor_is_reported_once_and_never_homed(
 
     stand_in_startup_motion(monkeypatch, session, home=_home, turret=turret.append)
     try:
-        session.run_startup_motion()
+        session.startup_motion()
     finally:
         session.shutdown()
         session.scope.disconnect()
@@ -75,7 +75,7 @@ def test_a_motor_that_came_up_is_homed(monkeypatch, tmp_path, centre_posts):
     homed = []
     stand_in_startup_motion(monkeypatch, session, home=homed.append, turret=lambda slot: None)
     try:
-        session.run_startup_motion()
+        session.startup_motion()
     finally:
         session.shutdown()
         session.scope.disconnect()

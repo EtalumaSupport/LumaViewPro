@@ -82,7 +82,7 @@ def _stop_count(motion):
 def test_a_held_axis_is_given_up_stalled_and_halted(session, centre_posts):
     motion = session.scope.motion
     halts = _stop_count(motion)
-    held = session.scope.simulation.hold_axis('X')
+    held = session.scope.simulation.start_hold_axis('X')
     operation = motion.start_move_xy(x_um=60000.0)
     held.result(_GIVE_UP_WAIT_S)
     held_at = time.monotonic()
@@ -149,7 +149,7 @@ def test_a_turret_home_whose_z_park_stalls_ends_in_the_parks_fault(session, cent
     motion = session.scope.motion
     motion.move_z(3000.0)
     turret_before = motion.turret_status
-    session.scope.simulation.hold_axis('Z')
+    session.scope.simulation.start_hold_axis('Z')
 
     with pytest.raises(MoveFaultError) as raised:
         motion.start_home('T').result(timeout=_GIVE_UP_WAIT_S + 4.0)

@@ -83,7 +83,7 @@ def bring_up() -> ScopeSession:
         with calling(Caller.GUI):
             made['session'] = ScopeSession.create(
                 ScopeSession.load_user_settings(str(ROOT)),
-                source_path=str(ROOT),
+                installation_path=str(ROOT),
                 simulate=True,
                 warn_pre_release=False,
                 outcome_listener=outcome_listener,

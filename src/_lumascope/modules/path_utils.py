@@ -554,7 +554,7 @@ def data_folder_name(version: str) -> str:
 
 
 def get_source_root(
-    source_path: str | pathlib.Path | None = None,
+    installation_path: str | pathlib.Path | None = None,
 ) -> pathlib.Path:
     """Return the writable user data root for the current app session.
 
@@ -566,8 +566,8 @@ def get_source_root(
         InstallationFileError: an installed build whose ``version.txt`` names
             no version, so its data folder has no name.
     """
-    if source_path is not None:
-        return pathlib.Path(source_path)
+    if installation_path is not None:
+        return pathlib.Path(installation_path)
 
     if app_runtime() != AppRuntime.INSTALLED:
         return launch_root()
@@ -640,14 +640,14 @@ def seed_installed_data_root() -> None:
             shutil.copy2(source, partial)
 
 
-def get_log_dir(source_path: str | pathlib.Path | None = None) -> pathlib.Path:
+def get_log_dir(installation_path: str | pathlib.Path | None = None) -> pathlib.Path:
     """The one log folder: ``logs/LVP_Log`` under the data root.
 
     Every log the app writes goes here, and so does every bench result
     (a probe's verdict, a hardware test's record), so the support zip
     carries them together.
     """
-    return get_source_root(source_path) / 'logs' / 'LVP_Log'
+    return get_source_root(installation_path) / 'logs' / 'LVP_Log'
 
 
 def desktop_folder() -> pathlib.Path:
@@ -665,22 +665,22 @@ def desktop_folder() -> pathlib.Path:
 
 def resolve_data_file(
     *parts: str,
-    source_path: str | pathlib.Path | None = None,
+    installation_path: str | pathlib.Path | None = None,
 ) -> pathlib.Path:
     """The file under ``data/`` that a reader of it reads: the one answer.
 
-    The data root's (``get_source_root(source_path)``), but on an installed
+    The data root's (``get_source_root(installation_path)``), but on an installed
     build: there a file the build ships for its own reading -- every one
     but ``USER_DATA_FILES`` -- is the build's (``build_root()/data``), so
     the build that runs is the build whose template and catalogs are read,
     whatever an earlier build of the version left in the data folder. A
     file the build does not ship (``current.json``, anything the user
-    keeps there) is the data folder's. A caller's ``source_path`` naming a
+    keeps there) is the data folder's. A caller's ``installation_path`` naming a
     folder of its own reads that folder's. The installed folder is
     recognized as the folder it names, however the path is spelled: the
     hosts hand it on as a string.
     """
-    root = get_source_root(source_path)
+    root = get_source_root(installation_path)
     installed = installed_data_root()
     shipped = build_root().joinpath('data', *parts)
     if (

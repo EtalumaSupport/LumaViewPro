@@ -99,7 +99,7 @@ def served(prepared_settings, tmp_path):
     """Runs an example's REST twin under bash on a simulated server; answers its client and its folder.
 
     The server is the one the README starts, ``python -m lumascope.rest
-    --simulate --source-path <a copy of data/>``: a session brought up as that
+    --simulate --installation <a copy of data/>``: a session brought up as that
     command brings it up, on the test's installation -- the shipped data and a
     new install's settings -- its startup motion run, served by the one
     builder on a port the system found free. The twin runs as a reader runs
@@ -131,7 +131,7 @@ def served(prepared_settings, tmp_path):
     pathlib.Path(settings_file).write_text(json.dumps(current), encoding='utf-8')
     session = ScopeSession.create(
         ScopeSession.load_user_settings(str(installation)),
-        source_path=str(installation),
+        installation_path=str(installation),
         simulate=True,
         warn_pre_release=False,
         settings_file=settings_file,
@@ -140,7 +140,7 @@ def served(prepared_settings, tmp_path):
     thread = threading.Thread(target=server.run)
     try:
         # The startup motion first, as the command runs it before it serves.
-        session.run_startup_motion()
+        session.startup_motion()
         thread.start()
         while not server.serving:
             assert thread.is_alive(), 'the server ended before it served'

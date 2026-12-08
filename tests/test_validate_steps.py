@@ -137,7 +137,7 @@ class TestValidateObjective:
         )
 
         p = _make_protocol([_valid_step(Objective='10x Oly')])
-        errors = p.validate_steps(ObjectiveLoader(source_path=tmp_path).objectives)
+        errors = p.validate_steps(ObjectiveLoader(installation_path=tmp_path).objectives)
         assert len(errors) == 1
         assert "Objective '10x Oly'" in errors[0]
 

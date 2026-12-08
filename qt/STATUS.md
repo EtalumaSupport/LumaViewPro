@@ -14,7 +14,7 @@ sometimes loses 1-2 frames.**
 ## Try this first
 
 1. From `/Users/ericweiner/Projects/LumaViewPro-qt`:
-   `.venv-qt/bin/python lumaviewpro_qt.py --simulate --no-engineering`
+   `.venv-qt/bin/python lumaviewpro_qt.py --simulate`
    (it homes, then shows the live image within about 5 s).
 2. **Image Settings**: press the LED button, then switch channels (BF, 405,
    488, 589). Move LED current, gain and exposure, and try Auto Gain/Exp and
@@ -43,7 +43,7 @@ sometimes loses 1-2 frames.**
 From `/Users/ericweiner/Projects/LumaViewPro-qt`:
 
 ```
-.venv-qt/bin/python lumaviewpro_qt.py --simulate --no-engineering
+.venv-qt/bin/python lumaviewpro_qt.py --simulate
 ```
 
 This uses the worktree's own data and logs, and the shipped lock port, so it
@@ -55,7 +55,7 @@ To run it in a throwaway folder (safe beside other runs), and close it after
 20 s with a screenshot:
 
 ```
-.venv-qt/bin/python -c "from qt.testing import make_installation; i=make_installation(); d=i.run_host('--simulate','--no-engineering','--light','--quit-after=20','--screenshot=qt/_shots/x.png'); print(d.returncode); i.remove()"
+.venv-qt/bin/python -c "from qt.testing import make_installation; i=make_installation(); d=i.run_host('--simulate','--light','--quit-after=20','--screenshot=qt/_shots/x.png'); print(d.returncode); i.remove()"
 ```
 
 The Qt tests (19 tests, about 4 minutes; windows open briefly, so it needs a

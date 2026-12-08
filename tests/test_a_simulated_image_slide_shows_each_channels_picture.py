@@ -84,7 +84,7 @@ def _session(model: str, folder: str):
     session = ScopeSession.create(
         complete_settings(microscope=model),
         simulate=True,
-        simulated=SimulatedScope(slide=Slide.IMAGES, slide_images=folder),
+        simulated_scope=SimulatedScope(slide=Slide.IMAGES, slide_images=folder),
         warn_pre_release=False,
     )
     try:

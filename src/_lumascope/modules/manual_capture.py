@@ -35,8 +35,9 @@ from _lumascope.modules.lumascope_api.frame_record import CapturedStill, FrameRe
 from _lumascope.modules.lumascope_api.illumination import lit_other_than
 from _lumascope.modules.recording_frames import frame_fact
 from _lumascope.modules.api_surface import Admission, api, api_fields
-from _lumascope.modules.operation import Operation
+from _lumascope.modules.operation import Operation, refuse_waiting_on_ui_thread
 from _lumascope.modules.protocol_image_writer import WRITE_STALL_FATAL_S
+from _lumascope.modules.sequential_io_executor import refuse_blocking_on_a_lane_worker
 from _lumascope.modules.run_events import FrameCaptured, RunEvents, deliver_here
 
 if TYPE_CHECKING:
@@ -306,6 +307,57 @@ class ManualCaptureController:
             self._in_flight.release()
             raise
         return Operation.following(told)
+
+    @api(in_process=True)
+    def save_still(
+        self,
+        *,
+        bullseye: bool = False,
+        crosshairs: bool = False,
+        events: RunEvents | None = None,
+    ) -> tuple[SavedStill, ...]:
+        """Take one still and save it into the live folder, and wait for it.
+
+        ``start_save_still``, waited for: returns once every file is on disk,
+        and raises what its operation would.
+
+        Args:
+            bullseye: As ``start_save_still``.
+            crosshairs: As ``start_save_still``.
+            events: As ``start_save_still``.
+
+        Returns:
+            A ``SavedStill`` per file written, the unmarked file first.
+
+        Raises:
+            BlockingCallRefusedError: ``'wait_on_ui_thread'``, called on the
+                UI thread; ``'blocking_on_worker'``, called on a lane's
+                worker, which the still's own lane work could be waiting
+                behind. ``start_save_still`` is the form either uses. Nothing
+                was started.
+            HardwareCommandRefusedError: as ``start_save_still``:
+                ``'capture_in_flight'``, ``'not_connected'``,
+                ``'camera_not_streaming'``, ``'other_led_lit'``,
+                ``'exclusive_activity_running'`` or ``'scope_disconnected'``.
+            ObjectiveUnknownError: as ``start_save_still``: ``'slot_unknown'``,
+                ``'slot_unassigned'``, ``'not_in_catalog'`` or
+                ``'objective_not_confirmed'``.
+            PathRefusedError: ``'capture_location_unusable'``, as
+                ``start_save_still``.
+            CaptureFailedError: as ``start_save_still``: ``'no_frame'``,
+                ``'deadline_expired'``, ``'no_fresh_frame'``,
+                ``'chunk_rejected'`` or ``'record_read_failed'``.
+            ImageSaveError: ``'image_save_failed'``, as ``start_save_still``.
+            LaneCallStillRunningError: ``'call_overran'`` or ``'lane_closed'``,
+                as ``start_save_still``.
+            FrameDepthError: ``'frame_depth_exceeded'``, as
+                ``start_save_still``.
+        """
+        refuse_waiting_on_ui_thread('save_still')
+        refuse_blocking_on_a_lane_worker('save_still')
+        return self.start_save_still(
+            bullseye=bullseye, crosshairs=crosshairs, events=events
+        ).result()
 
     def _release_if_unrun(self, request: '_StillRequest') -> None:
         # Refused while queued or dropped before the lane ran the body, so

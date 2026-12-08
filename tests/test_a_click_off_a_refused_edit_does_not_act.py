@@ -8,8 +8,8 @@ input carried one. This is the order measured with real touches; a stubbed
 widget tree cannot show it, so a real (hidden) window runs in a child
 process, through the real boundary and the protocol's real range rule.
 
-A window needs a display. Linux CI has none, so there the test is skipped;
-the suite run before every push runs on a desktop and runs it.
+A window needs a display. CI runs the test under a virtual display; a
+Linux host with no display skips it.
 """
 
 import os

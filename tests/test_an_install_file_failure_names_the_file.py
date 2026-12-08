@@ -78,7 +78,7 @@ def test_the_loader_raises_one_error_naming_the_file_and_folder(
     root = _install(tmp_path, name, content)
 
     with caplog.at_level(logging.DEBUG), pytest.raises(InstallationFileError) as failure:
-        loader(source_path=root)
+        loader(installation_path=root)
 
     assert name in str(failure.value)
     assert str(root / 'data') in str(failure.value)
@@ -95,7 +95,7 @@ def test_an_unreadable_catalogue_path_names_the_file(tmp_path, loader, name):
     (tmp_path / 'data' / name).mkdir(parents=True)
 
     with pytest.raises(InstallationFileError, match='cannot be read') as failure:
-        loader(source_path=tmp_path)
+        loader(installation_path=tmp_path)
 
     assert failure.value.file_path == tmp_path / 'data' / name
 
@@ -128,7 +128,7 @@ def test_an_objective_entry_off_its_declared_shape_names_the_objective_and_key(
     root = _install(tmp_path, 'objectives.json', _objectives_with(change))
 
     with pytest.raises(InstallationFileError, match=f"objective '4x Oly' {words}"):
-        ObjectiveLoader(source_path=root)
+        ObjectiveLoader(installation_path=root)
 
 
 def _labware_with(change) -> str:
@@ -153,7 +153,7 @@ def test_a_plate_entry_the_record_cannot_be_built_from_names_the_plate_and_key(
     root = _install(tmp_path, 'labware.json', _labware_with(change))
 
     with pytest.raises(InstallationFileError, match=f"plate '96 well microplate' {words}"):
-        WellPlateLoader(source_path=root)
+        WellPlateLoader(installation_path=root)
 
 
 def test_a_plate_value_out_of_its_range_names_the_plate_key_and_value(tmp_path):
@@ -184,7 +184,7 @@ def test_a_plate_value_out_of_its_range_names_the_plate_key_and_value(tmp_path):
         root.mkdir()
         _install(root, 'labware.json', _labware_with(change))
         try:
-            WellPlateLoader(source_path=root)
+            WellPlateLoader(installation_path=root)
             wrong[case] = 'loaded'
         except InstallationFileError as e:
             if f"plate '96 well microplate' {words}" not in str(e):
@@ -203,7 +203,7 @@ def test_a_plate_keyed_by_a_retired_name_is_refused(tmp_path):
     with pytest.raises(
         InstallationFileError, match="plate 'Center Dish', a retired name read as 'Center Plate'"
     ):
-        WellPlateLoader(source_path=root)
+        WellPlateLoader(installation_path=root)
 
 
 def test_every_shipped_plate_loads():

@@ -48,7 +48,7 @@ def _from_a_file(tmp_path, **stored) -> ScopeSession:
     )
     current.write_text(json.dumps(on_disk))
     return ScopeSession.create(
-        ScopeSession.load_user_settings(root), source_path=root, simulate=True
+        ScopeSession.load_user_settings(root), installation_path=root, simulate=True
     )
 
 
@@ -136,4 +136,4 @@ def test_a_catalogue_keying_an_objective_with_the_turret_word_refuses_to_load(tm
     (tmp_path / 'data' / 'objectives.json').write_text(json.dumps(catalog))
 
     with pytest.raises(InstallationFileError, match=repr(OBJECTIVE_CONFIRMED_ON_A_TURRET)):
-        ObjectiveLoader(source_path=tmp_path)
+        ObjectiveLoader(installation_path=tmp_path)

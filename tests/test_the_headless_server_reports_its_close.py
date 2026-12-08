@@ -61,7 +61,7 @@ def test_a_close_that_failed_is_reported_once_with_its_traceback(
     monkeypatch.setattr(_lumascope.rest.server, 'build_server', serve_and_close)
 
     try:
-        exited = main(['--simulate', '--source-path', str(root)])
+        exited = main(['--simulate', '--installation', str(root)])
     finally:
         for session in served:
             session.shutdown()

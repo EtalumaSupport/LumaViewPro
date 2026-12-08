@@ -919,9 +919,9 @@ class IDSCamera(Camera):
     def _entries_of(self, node) -> tuple[str, ...]:
         return tuple(entry.SymbolicValue() for entry in node.AvailableEntries())
 
-    # Node types that hold no value, by what they are. Every other node is
-    # one of the value types (IntegerNode, FloatNode, BooleanNode,
-    # StringNode, EnumerationNode).
+    # Node types that hold no value, by what they are. Every other node but
+    # the port (``_read_node_in``) is one of the value types (IntegerNode,
+    # FloatNode, BooleanNode, StringNode, EnumerationNode).
     _NO_VALUE_TYPES = (
         (ids_peak.CommandNode, CameraNodeHasNoValue.COMMAND),
         (ids_peak.CategoryNode, CameraNodeHasNoValue.CATEGORY),
@@ -939,6 +939,11 @@ class IDSCamera(Camera):
             for node_type, kind in cls._NO_VALUE_TYPES:
                 if isinstance(node, node_type):
                     return kind
+            # The binding has a class for every GenICam node type but the
+            # port (ids_peak 1.17: no PortNode, no NodeType_Port), which it
+            # hands back as its base Node: DevicePort, StreamPort.
+            if type(node) is ids_peak.Node:
+                return CameraNodeHasNoValue.PORT
             if not node.IsReadable():
                 return CameraNodeHasNoValue.NOT_READABLE_NOW
             if isinstance(node, ids_peak.EnumerationNode):
@@ -977,6 +982,13 @@ class IDSCamera(Camera):
         absent or read-only on a given camera. This lets a single bench snapshot
         confirm a node is actually usable here before any setter is wired to it.
         Never raises: a missing node records ``present=False``.
+
+        The value is the driver's one node reader's (``_read_node_in``): an
+        enumeration records its entries and its ``current`` entry, any other
+        value node its ``value``, and a node that holds no value (a command,
+        a category, a register, a port, or a value node not readable now) records
+        ``holds_no_value`` with why, so a dump of a whole node map reads
+        every node.
         """
         try:
             node = self._node_in(nodemap, name)
@@ -993,25 +1005,24 @@ class IDSCamera(Camera):
             )
         except Exception as e:
             info['access'] = f'<error: {type(e).__name__}>'
-        # Enum nodes report symbolic entries; scalar nodes a value. Resolve the
-        # enum shape first and fall back to a scalar read on any failure, so a
-        # node is never left both entry- and value-shaped (a non-enum node that
-        # happens to expose AvailableEntries falls through cleanly to Value()).
+        # The node's type decides its shape, so a node is never left both
+        # entry- and value-shaped.
+        is_enum = isinstance(node, ids_peak.EnumerationNode)
+        if is_enum:
+            try:
+                info['entries'] = list(self._entries_of(node))
+            except ids_peak.Exception as e:
+                info['entries'] = f'<error: {type(e).__name__}>'
         try:
-            entries = [entry.SymbolicValue() for entry in node.AvailableEntries()]
-        except Exception:
-            entries = None
-        if entries is not None:
-            info['entries'] = entries
-            try:
-                info['current'] = node.CurrentEntry().SymbolicValue()
-            except Exception as e:
-                info['current'] = f'<error: {type(e).__name__}>'
+            read = self._read_node_in(nodemap, name)
+        except CameraReadFailedError as e:
+            read = f'<error: {type(e).__name__}>'
+        if isinstance(read, CameraNodeHasNoValue):
+            info['holds_no_value'] = read.value
         else:
-            try:
-                info['value'] = node.Value()
-            except Exception as e:
-                info['value'] = f'<error: {type(e).__name__}>'
+            info['current' if is_enum else 'value'] = (
+                read.value if isinstance(read, CameraNodeValue) else read
+            )
         return info
 
     def _probe_feature_nodes(self) -> dict:
@@ -1727,7 +1738,10 @@ class IDSCamera(Camera):
                     'The camera stream did not start: the prior grab threads have not '
                     'quiesced (stream wedged), so no fresh buffer pool was stacked'
                 )
-            _cam_log.info('ids start_grabbing: alloc buffers + StartAcquisition + AcquisitionStart')
+            _cam_log.info(
+                'ids start_grabbing: free run + TLParamsLocked + alloc buffers + '
+                'StartAcquisition + AcquisitionStart'
+            )
             # Reclaim any pool a prior unclean-but-now-quiesced stop left announced
             # BEFORE allocating fresh, so the announced count cannot grow cycle over
             # cycle (the mid-suite wedge). Safe: threads are confirmed dead above.
@@ -1740,6 +1754,18 @@ class IDSCamera(Camera):
                     'reclaimed (data stream unhappy), so no fresh pool was stacked'
                 )
 
+            # Re-assert free-run -- a stop/start cycle resets the rate config,
+            # and AcquisitionFrameRate's max depends on the current resolution.
+            # Before the lock, so none of its writes meets a locked node.
+            self._configure_free_run()
+
+            # Lock the transport-layer params before the buffers are sized and
+            # announced, as IDS's USB3 Vision firmware 4.0 requires: from 4.0
+            # AcquisitionStart is refused without the lock, and the pool is
+            # sized from a PayloadSize the camera can no longer change. A lock
+            # the camera refuses fails the start here, naming the lock.
+            self.write_node('TLParamsLocked', 1)
+
             # Allocate buffers -- minimum + extra so the pool never starves while
             # the unpack worker holds a buffer through ConvertTo. In flight at
             # once: the worker's buffer, the newest-wins slot's buffer, and the
@@ -1751,17 +1777,7 @@ class IDSCamera(Camera):
                 buffer = self.data_stream.AllocAndAnnounceBuffer(payload_size)
                 self.data_stream.QueueBuffer(buffer)
 
-            # Re-assert free-run -- a stop/start cycle resets the rate config,
-            # and AcquisitionFrameRate's max depends on the current resolution.
-            self._configure_free_run()
-
-            # Lock transport-layer params for the streaming session, then start
-            # the host stream before the device (IDS example ordering).
-            try:
-                self.write_node('TLParamsLocked', 1)
-            except HardwareError as e:
-                logger.debug(f'[CAM Class ] TLParamsLocked=1 not available: {e}')
-
+            # Start the host stream before the device (IDS example ordering).
             self.data_stream.StartAcquisition()
             self.write_node('AcquisitionStart', self.RUN)
 
@@ -1784,8 +1800,8 @@ class IDSCamera(Camera):
     def _rollback_failed_start(self):
         """Return to a clean stopped state after start_grabbing raised partway.
 
-        start_grabbing announces a buffer pool and takes the transport-layer lock
-        (TLParamsLocked=1) before StartAcquisition. If a later step raises, the
+        start_grabbing takes the transport-layer lock (TLParamsLocked=1), then
+        announces a buffer pool, before StartAcquisition. If a later step raises, the
         camera is left half-started: the lock stays set and the announced buffers
         stay in the pool, yet is_grabbing() is False -- so disconnect() skips
         stop_grabbing() and never releases either, and the next start_grabbing()

@@ -24,7 +24,7 @@ Each change is a row there. Every 4.x release serves the REST API at the same
 [setting paths](api-reference.md#settings) among them, and the plugin contract
 ([Plugins](#plugins)), with one exception: the simulator's surface --
 [`SimulationAPI`](api-reference.md#SimulationAPI),
-[`SimulatedScope`](api-reference.md#SimulatedScope) (the `simulated=` of
+[`SimulatedScope`](api-reference.md#SimulatedScope) (the `simulated_scope=` of
 `create`) and every type only those two take, hold or return -- may change in
 any 4.x release ([The simulator](guide/simulator.md#the-simulator)). Etaluma's
 bench and support members are not in the reference and are outside the freeze.
@@ -129,8 +129,10 @@ interactive reference at `/docs`, both served by the server itself.
   listeners. It is a refusal (nothing was done), a fault (something broke), a
   notice (something the caller should know, a stopped move among them) or
   quiet (an expected answer, such as a wait that ran out).
-- **One client at a time may take the control session.** Work holds the scope
-  for its length: a run, a home, a recording or a diagnostic
+- **One client at a time may take the control session**, so that no other
+  client writes ([Who may act](guide/concepts.md#who-may-act)).
+- **Work holds the scope for its length** -- a run, a home, a recording, a
+  diagnostic -- and a command that would change what it uses is refused
   ([The holders](guide/concepts.md#the-holders)).
 
 The detail is [concepts.md](guide/concepts.md).
@@ -156,7 +158,7 @@ for MATLAB; its [README](api_examples/README.md) says how to run them.
 
 | Task | Start from | Example | Read |
 |---|---|---|---|
-| Bring a session up; read and write its settings | `ScopeSession.create` (`simulate=True` for the simulator), `session.run_startup_motion()`, `session.set_setting` | `first_still` | [concepts.md](guide/concepts.md), [python.md](guide/python.md), [rest.md](guide/rest.md) |
+| Bring a session up; read and write its settings | `ScopeSession.create` (`simulate=True` for the simulator), `session.startup_motion()`, `session.set_setting` | `first_still` | [concepts.md](guide/concepts.md), [python.md](guide/python.md), [rest.md](guide/rest.md) |
 | Move the stage, the focus or the turret, by stage position or on the plate | `scope.motion`'s `home`, `move_z`, `move_xy`, `move_to_well`, `move_turret`, which wait, in-process; over REST their `start_` forms (`start_home`, `start_move_z`, `start_move_xy`, `start_move_to_well`, `start_move_turret`), read as jobs; `scope.motion.axis_limits` bounds every move | `motion` | [motion.md](guide/motion.md) |
 | Light a channel; set the camera | `session.show_channel`, the channel a capture is named for; `scope.illumination.led_on`, `leds_off`; `session.set_channel_settings`; `scope.camera.set_exposure_ms`, `set_gain_db` | `channel_settings` | [light-and-camera.md](guide/light-and-camera.md) |
 | Take a still or a recording; download a file | `session.capture_still`, `session.manual_capture.start_save_still`, `session.manual_recording.start`; the record a saved file carries | `first_still`, `still_as_array` | [light-and-camera.md](guide/light-and-camera.md), [captures-and-files.md](guide/captures-and-files.md) |

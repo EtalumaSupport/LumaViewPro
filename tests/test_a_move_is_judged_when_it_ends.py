@@ -61,7 +61,7 @@ def _held_move(session, axis='X', target=60000.0):
     """A move held part of the way, in flight when the caller acts."""
     motion = session.scope.motion
     motion._driver.set_timing_mode('realistic')
-    held = session.scope.simulation.hold_axis(axis)
+    held = session.scope.simulation.start_hold_axis(axis)
     handle = start_axis_move(motion, axis, target)
     held.result(_WAIT_S)
     return handle
@@ -150,7 +150,7 @@ def test_a_move_that_ended_is_answered_while_a_later_one_travels(session):
     first = motion.start_move_xy(x_um=1000.0)
     motion.wait_until_finished_moving()
     driver.set_timing_mode('realistic')
-    held = session.scope.simulation.hold_axis('X')
+    held = session.scope.simulation.start_hold_axis('X')
     motion.start_move_xy(x_um=60000.0)
     held.result(_WAIT_S)
 

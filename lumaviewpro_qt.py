@@ -65,9 +65,6 @@ def _arguments(argv: list[str]):
     )
     parser.add_argument('--simulate', action='store_true', help='drive the simulated scope')
     parser.add_argument(
-        '--no-engineering', action='store_true', help='leave the engineering plugin out'
-    )
-    parser.add_argument(
         '--skip-startup-motion', action='store_true', help='run no startup motion (home, turret)'
     )
     parser.add_argument(
@@ -163,7 +160,7 @@ def main(argv: list[str]) -> int:
     from _lumascope.modules.app_environment import init_environment
 
     environment = init_environment()
-    source_path = environment.source_path
+    installation_path = environment.installation_path
     title_version = environment.version
     if environment.build_timestamp:
         title_version = f'{environment.version} ({environment.build_timestamp})'
@@ -175,7 +172,7 @@ def main(argv: list[str]) -> int:
 
     from _lumascope.modules.settings_init import load_lvp_settings
 
-    settings = load_lvp_settings(logger, source_path)
+    settings = load_lvp_settings(logger, installation_path)
 
     from PySide6.QtWidgets import QApplication, QMessageBox
 
@@ -190,7 +187,7 @@ def main(argv: list[str]) -> int:
     # second launch exits before it touches the scope.
     import _lumascope.modules.lvp_lock as lvp_lock
 
-    instance_lock = lvp_lock.take_instance_lock(source_path)
+    instance_lock = lvp_lock.take_instance_lock(installation_path)
     if instance_lock is None:
         logger.error('[LVP Lock ] Another instance of LVP may already be running. Exiting.')
         QMessageBox.critical(
@@ -207,12 +204,11 @@ def main(argv: list[str]) -> int:
 
     host = QtHost(
         HostOptions(
-            source_path=source_path,
+            installation_path=installation_path,
             settings=settings,
             title=f'LumaViewPro {title_version} (Qt)',
             simulate=arguments.simulate,
             simulated=simulated,
-            no_engineering=arguments.no_engineering,
             skip_motion=arguments.skip_startup_motion,
         )
     )

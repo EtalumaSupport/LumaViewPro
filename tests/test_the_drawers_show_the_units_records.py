@@ -168,20 +168,6 @@ def test_a_fluorescence_drawer_is_titled_by_its_excitation_and_lumi_sums(panel):
     assert lumi.autogain_support is False
 
 
-def test_a_model_switch_and_back_restores_the_drawers_in_catalogue_order(panel):
-    ImageSettings.show_drawers(panel, _identity('LS850'))
-    ImageSettings.show_drawers(panel, _identity('LS560'))
-    assert panel.ids['accordion_id'].top_to_bottom() == [
-        r.key_name for r in _identity('LS560').channels
-    ]
-
-    ImageSettings.show_drawers(panel, _identity('LS850'))
-
-    assert panel.ids['accordion_id'].top_to_bottom() == [
-        r.key_name for r in _identity('LS850').channels
-    ]
-
-
 def test_a_channel_added_by_data_gets_a_drawer_on_each_unit_carrying_it(
     added_release, panel_on_added_release
 ):

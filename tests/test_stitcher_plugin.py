@@ -230,7 +230,7 @@ def test_processor_real_stitch_via_test_fixtures(harness_ctx, tmp_path):
 
 def _load(harness_ctx, *entry_points):
     with patch('importlib.metadata.entry_points', return_value=list(entry_points)):
-        harness_ctx.plugins.load(harness_ctx, '4.0.0')
+        harness_ctx.plugins.load(harness_ctx, '4.0.0', no_engineering=False)
 
 
 def test_the_load_registers_the_stitcher_as_a_built_in(harness_ctx):

@@ -68,7 +68,7 @@ def test_the_graph_shows_its_points_labels_and_title(table):
 
 
 def test_a_trendline_is_drawn_as_a_red_dashed_line(table):
-    trendline = graph_analysis.fit_trendline('Linear', table['time'], table['count'])
+    trendline = graph_analysis.fit_trendline('linear', table['time'], table['count'])
 
     figure = graph_analysis.draw_graph(
         table, 'time', 'count', trendline, x_label='', y_label='', title=''
@@ -186,7 +186,7 @@ def test_a_save_that_fails_partway_leaves_the_graph_saved_before(session, tmp_pa
 
 def test_the_in_process_drawing_matches_the_saved_choices(session, tmp_path):
     figure = session.post_processing.draw_graph(
-        tmp_path / 'results.csv', x='count', y='mean_area', trendline='Linear'
+        tmp_path / 'results.csv', x='count', y='mean_area', trendline='linear'
     )
 
     axes = figure.axes[0]
@@ -205,8 +205,8 @@ def test_the_trendlines_offered_are_those_the_axes_given_take(session, tmp_path)
         'Mon Oct 13 10:05:00 2025,5,2.5\n'
         'Mon Oct 13 10:10:00 2025,8,4.0\n'
     )
-    every = ('Linear', 'Quadratic', 'Exponential', 'Power', 'Logarithmic')
-    by_time = ('Linear', 'Quadratic', 'Exponential')
+    every = ('linear', 'quadratic', 'exponential', 'power', 'logarithmic')
+    by_time = ('linear', 'quadratic', 'exponential')
     options = session.post_processing.graph_options
 
     assert options(results).trendlines == every

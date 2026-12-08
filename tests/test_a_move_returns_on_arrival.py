@@ -66,7 +66,7 @@ def _pull_the_cable_mid_move(session, axes, monkeypatch) -> threading.Thread:
     gives each axis up as 'board_lost'. The monitor's bound on a lost board
     is 3 s; the patch stays until it has a seam."""
     monkeypatch.setattr(session.scope.motion, '_DISCONNECT_FAULT_S', 0.1)
-    halted = [session.scope.simulation.hold_axis(axis) for axis in axes]
+    halted = [session.scope.simulation.start_hold_axis(axis) for axis in axes]
 
     def pull():
         if all(halt.exception(_TRAVEL_WAIT_S) is None for halt in halted):
@@ -194,7 +194,7 @@ class TestTheWaitIsOffTheLane:
         it travels however loaded the host; the new target ends the hold."""
         motion = session.scope.motion
         first_target = _z_target(motion)
-        halted = session.scope.simulation.hold_axis('Z')
+        halted = session.scope.simulation.start_hold_axis('Z')
         first = motion.start_move_z(first_target)
         halted.result(_TRAVEL_WAIT_S)
         second = motion.start_move_z(first_target + 100.0)
@@ -241,7 +241,7 @@ class TestWaitingForMotionTheCallerDidNotStart:
         motion._driver.set_timing_mode('realistic')
         monkeypatch.setattr(motion, '_MOVE_STALL_WINDOW_S', _TRAVEL_WAIT_S)
         session.scope.simulation.drop_replies('motor', count=None, command='STATUS_RX')
-        held = session.scope.simulation.hold_axis('X')
+        held = session.scope.simulation.start_hold_axis('X')
         motion.start_move_xy(x_um=_far_x(motion))
         taken = _once_the_wait_has_its_axes(motion, monkeypatch)
         closer = threading.Thread(
@@ -274,11 +274,11 @@ class TestWaitingForMotionTheCallerDidNotStart:
         motion._driver.set_timing_mode('realistic')
         monkeypatch.setattr(motion, '_MOVE_STALL_WINDOW_S', _TRAVEL_WAIT_S)
         session.scope.simulation.drop_replies('motor', count=None, command='STATUS_RY')
-        session.scope.simulation.hold_axis('Y')
+        session.scope.simulation.start_hold_axis('Y')
         limits = motion.axis_limits('Y')
         motion.start_move_xy(y_um=limits.max_um * 0.9)
         x_start = motion.get_current_position('X')
-        held_x = session.scope.simulation.hold_axis('X')
+        held_x = session.scope.simulation.start_hold_axis('X')
         motion.start_move_xy(x_um=x_start + 2000.0)
         taken = _once_the_wait_has_its_axes(motion, monkeypatch)
 
@@ -524,7 +524,7 @@ class TestAStartedMoveIsAnOperation:
         motion = session.scope.motion
         target = _z_target(motion)
         x_target = motion.get_current_position('X') + 500.0
-        halted = session.scope.simulation.hold_axis('Z')
+        halted = session.scope.simulation.start_hold_axis('Z')
         first = motion.start_move_z(target)
         halted.result(_TRAVEL_WAIT_S)
 
@@ -569,7 +569,7 @@ class TestAStartedMoveIsAnOperation:
     def test_a_callers_expired_wait_raises_timeout_and_the_move_still_arrives(self, session):
         motion = session.scope.motion
         target = _z_target(motion)
-        halted = session.scope.simulation.hold_axis('Z')
+        halted = session.scope.simulation.start_hold_axis('Z')
         move = motion.start_move_z(target)
         halted.result(_TRAVEL_WAIT_S)
 

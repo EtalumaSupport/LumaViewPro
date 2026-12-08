@@ -167,7 +167,7 @@ def test_a_command_gives_an_in_force_time_only_to_the_changes_it_held(scope):
 
 
 def test_a_stop_during_a_turret_changes_park_closes_the_command(scope):
-    parked = scope.simulation.hold_axis('Z')
+    parked = scope.simulation.start_hold_axis('Z')
     with concurrent.futures.ThreadPoolExecutor(1) as pool:
         change = pool.submit(scope.motion.move_turret, 2)
         parked.result(_WAIT_S)

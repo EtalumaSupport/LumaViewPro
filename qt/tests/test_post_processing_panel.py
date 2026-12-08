@@ -303,9 +303,7 @@ def test_post_processing_opens_in_the_window_and_it_closes_cleanly():
     installation = make_installation(prefix='lvp_qt_pp_win_')
     try:
         for title in ('Post Processing',):
-            done = installation.run_host(
-                '--simulate', '--no-engineering', '--quit-after=4', f'--show-panel={title}'
-            )
+            done = installation.run_host('--simulate', '--quit-after=4', f'--show-panel={title}')
             assert done.returncode == 0, done.stderr[-4000:]
         errors = [
             line

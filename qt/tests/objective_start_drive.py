@@ -81,8 +81,6 @@ def _drive(host, arguments) -> None:
 
 if __name__ == '__main__':
     lumaviewpro_qt._finish_automatically = _drive
-    code = lumaviewpro_qt.main(
-        ['--simulate', '--no-engineering', '--skip-startup-motion', '--quit-after=0']
-    )
+    code = lumaviewpro_qt.main(['--simulate', '--skip-startup-motion', '--quit-after=0'])
     print(REPORT_MARK + json.dumps({'exit': code, **_report}))
     sys.exit(0)

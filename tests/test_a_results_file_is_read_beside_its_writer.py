@@ -29,6 +29,7 @@ from _lumascope.modules import image_utils
 from _lumascope.modules.cell_count_method import CellCountMethod
 import ui.post_processing as panel_module
 from _lumascope.modules.exceptions import PostProcessingOperation, PostProcessingRefusedError
+from _lumascope.modules.graph_analysis import Trendline
 from _lumascope.modules.channel_record import release_color
 from _lumascope.modules.lumascope_api.frame_record import TimestampSource
 from _lumascope.modules.post_processing import (
@@ -217,10 +218,10 @@ def _graph() -> SimpleNamespace:
         _results='first.csv',
         _x_axes=[],
         _y_axes=[],
-        _trendline_kinds=('Linear',),
+        _trendline_kinds=(Trendline.LINEAR,),
         selected_x_axis='num_cells',
         selected_y_axis='total_object_area (um2)',
-        _trendline_kind='Linear',
+        _trendline_kind=Trendline.LINEAR,
         _figure=object(),
         shown=0,
     )

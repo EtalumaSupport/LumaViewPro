@@ -130,7 +130,7 @@ def session():
 
 
 def test_a_startup_home_that_succeeds_is_followed_by_the_post_homing_snapshot(session, snapshots):
-    session.run_startup_motion()
+    session.startup_motion()
 
     assert snapshots == ['post_homing']
 
@@ -140,12 +140,12 @@ def test_a_startup_home_that_fails_takes_no_snapshot(session, snapshots, monkeyp
         raise HomingFaultError('ALL', 'driver_failed', ('X', 'Y', 'Z', 'T'))
 
     stand_in_startup_motion(monkeypatch, session, home=failed)
-    session.run_startup_motion()
+    session.startup_motion()
 
     assert snapshots == []
 
 
 def test_a_start_with_homing_disabled_takes_no_snapshot(session, snapshots):
-    session.run_startup_motion(skip_motion=True)
+    session.startup_motion(skip_motion=True)
 
     assert snapshots == []

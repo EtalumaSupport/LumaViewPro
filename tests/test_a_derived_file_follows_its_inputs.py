@@ -36,7 +36,7 @@ RGB_MODE = '12bit_false_color_rgb'
 
 _BUILDS = {
     'stitch': lambda post_processing, folder: post_processing.stitch(folder),
-    'zproject': lambda post_processing, folder: post_processing.zproject(folder, method='Max'),
+    'zproject': lambda post_processing, folder: post_processing.zproject(folder, method='max'),
 }
 
 

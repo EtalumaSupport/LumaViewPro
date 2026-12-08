@@ -29,11 +29,19 @@ from tests.scope_fakes import capabilities_of
 # ---------------------------------------------------------------------------
 
 
+# The drivers whose ceiling is the board's own statement, read at connect:
+# one has no answer before it has a board, and its answer is pinned against
+# the board in its own file (``test_el0940_ledboard``).
+_STATED_BY_THE_BOARD = frozenset({'el0940'})
+
+
 def test_every_registered_led_driver_answers_max_ma():
     def check(name):
         cls = led_registry.get(name)
         fn = getattr(cls, 'max_ma', None)
         assert callable(fn), f'{cls.__name__} does not publish max_ma()'
+        if name in _STATED_BY_THE_BOARD:
+            return
         value = fn(object.__new__(cls))
         assert isinstance(value, int) and value >= 0, f'{cls.__name__}.max_ma() -> {value!r}'
 

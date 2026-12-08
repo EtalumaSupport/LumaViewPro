@@ -9,7 +9,7 @@ turret, turns it to slot 2. Prints where each move left the scope.
 
 Run it in a LumaViewPro source folder (how, step by step: README.md here):
 
-    python3 docs/api_examples/motion.py
+    venv/bin/python docs/api_examples/motion.py
 
 The same moves over REST are ``motion.sh``.
 """
@@ -19,12 +19,12 @@ from lumascope import MoveStoppedError, ScopeSession
 
 def main():
     session = ScopeSession.create(
-        ScopeSession.load_user_settings('.'), source_path='.', simulate=True
+        ScopeSession.load_user_settings('.'), installation_path='.', simulate=True
     )
     try:
         # The startup motion: every axis homed, then the turret. A move
         # before it is refused, because the position is unknown.
-        session.run_startup_motion()
+        session.startup_motion()
         scope = session.scope
         motion = scope.motion
 

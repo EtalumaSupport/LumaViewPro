@@ -13,14 +13,28 @@ An axis's state is an ``AxisState`` the same way: answered as the member,
 and judged where a record holding one is built, so an ``AxisPosition`` or a
 ``TurretStatus`` a caller builds with a plain string holds the member and
 one built with any other word is refused.
+
+An outcome that names an axis holds the member the same way, whatever its
+raiser passed: a refused, failed or stopped move, an ended hold, a home
+that ended short (and what it homed, a ``HomeTarget``), and a move outside
+the travel, each with the words it had.
 """
 
 from __future__ import annotations
 
 import pytest
 
-from _lumascope.modules.axes import Axis, AxisState, StageAxis
-from _lumascope.modules.exceptions import ArgumentRefusedError
+from _lumascope.modules.axes import Axis, AxisState, HomeTarget, StageAxis
+from _lumascope.modules.exceptions import (
+    ArgumentRefusedError,
+    AxisMovingError,
+    HoldEndedError,
+    HomingFaultError,
+    HomingStoppedError,
+    MoveFaultError,
+    MoveStoppedError,
+    PositionOutOfRangeError,
+)
 from _lumascope.modules.lumascope_api import AxisPosition, TurretStatus
 from tests.test_a_command_for_absent_motion_hardware_is_refused import _session
 
@@ -113,3 +127,35 @@ def test_a_position_record_built_with_a_word_that_is_no_state_is_refused():
             argument,
             states,
         )
+
+
+def test_an_outcome_built_with_a_plain_letter_holds_the_member():
+    moving = AxisMovingError(['X', 'Z'])
+    homed = HomingFaultError('ALL', 'driver_failed', ('Z', 'T'))
+    built = {
+        'AxisMovingError.axes': moving.axes,
+        'AxisMovingError.axis': [moving.axis],
+        'MoveFaultError.axis': [MoveFaultError('Z', 'stalled').axis],
+        'MoveStoppedError.axis': [MoveStoppedError('T', 'stopped').axis],
+        'HoldEndedError.axis': [HoldEndedError('Z', 'homed').axis],
+        'HomingFaultError.home': [homed.home],
+        'HomingFaultError.axes': list(homed.axes),
+        'HomingStoppedError.home': [HomingStoppedError('Z', 'stopped', ('Z',)).home],
+        'PositionOutOfRangeError.axis': [PositionOutOfRangeError('Y', 1e9, 0.0, 80000.0).axis],
+    }
+
+    assert {field: [(type(a), a) for a in held] for field, held in built.items()} == {
+        'AxisMovingError.axes': [(Axis, 'X'), (Axis, 'Z')],
+        'AxisMovingError.axis': [(Axis, 'X')],
+        'MoveFaultError.axis': [(Axis, 'Z')],
+        'MoveStoppedError.axis': [(Axis, 'T')],
+        'HoldEndedError.axis': [(Axis, 'Z')],
+        'HomingFaultError.home': [(HomeTarget, 'ALL')],
+        'HomingFaultError.axes': [(Axis, 'Z'), (Axis, 'T')],
+        'HomingStoppedError.home': [(HomeTarget, 'Z')],
+        'PositionOutOfRangeError.axis': [(Axis, 'Y')],
+    }
+    assert [str(moving), str(homed)] == [
+        'X and Z are still moving. Wait for them to stop, then try again.',
+        'Homing encountered an error. Position is unknown.',
+    ]

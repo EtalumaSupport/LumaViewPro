@@ -21,7 +21,7 @@ from _lumascope.drivers.exceptions import (
     BoardReplyUnreadableError,
     BoardReportedError,
 )
-from _lumascope.drivers.sim_wire.backend import El0940BuildSpec
+from _lumascope.drivers.sim_wire.backend import LedBoardSpec
 from _lumascope.drivers.sim_wire.port import EmulatedBoard
 from _lumascope.lib.log_helpers import VERBOSE
 from tests.wire_boards import WatchedPort
@@ -90,10 +90,10 @@ def test_a_line_is_read_as_one_of_the_four_kinds_or_as_none():
     params=[('led-field', '1.19.1'), ('led-factory', '1.29.0')], ids=['mp1.19.1', 'mp1.29.0']
 )
 def wired(request):
-    """A board running one build of the tree, a port open to it, and the
+    """An LED board running one build of the tree, a port open to it, and the
     link on that port: (link, board, port, the runtime's version)."""
     build, micropython = request.param
-    board = EmulatedBoard(El0940BuildSpec(build).image())
+    board = EmulatedBoard(LedBoardSpec('LS850T', firmware='5.0', build=build).image())
     port = WatchedPort(board, port='simwire:el0940', baudrate=115200, write_timeout=1)
     yield BoardLink(port, f'[{build}]'), board, port, micropython
     port.close()
@@ -103,10 +103,11 @@ def wired(request):
 def test_a_reply_is_read_to_its_status_line(wired):
     link, _board, _port, micropython = wired
     reply = link.ask('INFO', timeout_s=_PATIENCE_S)
-    assert reply.data == ('HEAP INFO REPL',)
+    assert reply.data == ('HEAP INFO OFF ON REPL',)
     assert re.fullmatch(
         r'board=led fw=5\.0\.0 build=[0-9a-f]{8} proto=1 '
-        rf'mp={re.escape(micropython)} uid=e661410353494d01 reset=power',
+        rf'mp={re.escape(micropython)} uid=e661410353494d01 reset=power '
+        r'channels=8 max=1000 total=3000 cal=0',
         reply.values,
     ), reply.values
 
@@ -115,7 +116,8 @@ def test_a_reply_is_read_to_its_status_line(wired):
 def test_a_refused_request_raises_with_the_boards_code_and_the_next_is_answered(wired):
     link, _board, _port, _ = wired
     with pytest.raises(BoardReportedError) as refused:
-        link.ask('ON', '5', '999.5', timeout_s=_PATIENCE_S)
+        # The motor board's verb, which an LED board's table does not hold.
+        link.ask('MOVE', 'X', '5', timeout_s=_PATIENCE_S)
     assert refused.value.code == 'UNKNOWN_CMD'
     assert _HEAP_VALUES.fullmatch(link.ask('HEAP', timeout_s=_PATIENCE_S).values)
 
@@ -172,7 +174,7 @@ def test_a_request_cut_short_does_nothing_and_the_next_gets_its_own_reply(wired)
     link, _board, port, _ = wired
     port.write(b'>HEAP 99')
     reply = link.ask('INFO', timeout_s=_PATIENCE_S)
-    assert reply.data == ('HEAP INFO REPL',)
+    assert reply.data == ('HEAP INFO OFF ON REPL',)
     assert reply.values.startswith('board=')
 
 
@@ -189,7 +191,7 @@ def test_a_request_cut_short_is_dropped_once_no_byte_has_come_for_its_silence(wi
     # host only lengthens it.
     time.sleep(0.4)
     port.write(b'\n>INFO#aa\n')
-    assert port.readline() == b'+ HEAP INFO REPL\n'
+    assert port.readline() == b'+ HEAP INFO OFF ON REPL\n'
 
 
 @pytest.mark.firmware_tier
@@ -227,7 +229,9 @@ def test_every_exchange_is_in_the_serial_trace_with_what_it_ended_in(wired, capl
     ]
     assert [level for level, _ in traced] == [VERBOSE, logging.INFO]
     answered, refused = (message for _, message in traced)
-    assert re.search(r"b'>INFO#\w\w\\n' -> 'board=led .*' \('HEAP INFO REPL',\) \(\d", answered)
+    assert re.search(
+        r"b'>INFO#\w\w\\n' -> 'board=led .*' \('HEAP INFO OFF ON REPL',\) \(\d", answered
+    )
     assert re.search(r"b'>ON 5#\w\w\\n' -> BoardReportedError \(\d", refused), refused
 
 

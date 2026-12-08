@@ -173,7 +173,9 @@ class TestTheLaneNamesTheHome:
 
     @pytest.mark.parametrize('axis', ['ALL', 'Z', 'T'])
     def test_the_body_carries_its_homes_name(self, axis):
-        s = build_scope(simulate=True, sim_model='LS850T', source_path='.', register_atexit=False)
+        s = build_scope(
+            simulate=True, sim_model='LS850T', installation_path='.', register_atexit=False
+        )
         try:
             impl = s.motion._home_body(axis)
             body, release_if_unrun, _stop, _taking = s.motion.claim_home(impl)

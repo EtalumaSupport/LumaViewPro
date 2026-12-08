@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Refusals, one of each cause, over REST: refusals_and_faults.py's,
+# Refusals over REST, refusals_and_faults.py's request and restart ones,
 # on a simulated server running on a copy of LumaViewPro's data/; how to start
 # one and run this: README.md here.
-# The server has already homed the scope, so the refusal of a move before
-# homing is not shown here.
+# The server has already homed the scope, so the state refusal of a move
+# before homing is not shown here.
 # Each line's comment is the status it answers, and for a problem its reason.
 
 set -euo pipefail

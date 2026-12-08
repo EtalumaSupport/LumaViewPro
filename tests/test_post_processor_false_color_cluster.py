@@ -103,7 +103,7 @@ class TestPostProcessorSkipsFalseColorForTransmitted:
         result = zproj._zproject(
             path=tmp_path,
             df=df,
-            method='Average',
+            method='average',
             output_file_loc=pd.Series(['out.tiff'])[0],
             channel_colors=release_colors(),
         )

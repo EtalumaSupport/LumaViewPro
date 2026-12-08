@@ -30,7 +30,7 @@ def el_0940_session():
     session = ScopeSession.create(
         complete_settings(microscope='LS850T'),
         simulate=True,
-        simulated=SimulatedScope(unidentified_usb_devices=1),
+        simulated_scope=SimulatedScope(unidentified_usb_devices=1),
         warn_pre_release=False,
     )
     yield session

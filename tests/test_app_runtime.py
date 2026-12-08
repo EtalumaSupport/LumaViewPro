@@ -148,7 +148,7 @@ print(json.dumps({
         'launch_root': str(path_utils.launch_root()),
         'get_source_root': str(path_utils.get_source_root()),
         'lvp_appdata': _lumascope.lvp_logger.lvp_appdata,
-        'init_environment': env.source_path,
+        'init_environment': env.installation_path,
     },
     'versions': {
         'init_environment': env.version,
@@ -297,8 +297,8 @@ if reads:
     from _lumascope.modules.scope_session import ScopeSession
 
     answer['served_motion'] = sorted(ScopeSession.load_user_settings(root)['motion'])
-    answer['objectives'] = sorted(ObjectiveLoader(source_path=root).objectives)
-    answer['plates'] = sorted(WellPlateLoader(source_path=root).plates)
+    answer['objectives'] = sorted(ObjectiveLoader(installation_path=root).objectives)
+    answer['plates'] = sorted(WellPlateLoader(installation_path=root).plates)
 print(json.dumps(answer))
 """
 

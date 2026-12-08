@@ -934,7 +934,7 @@ UNITLESS: dict[str, str] = {
         'a fraction of full-scale brightness; named as the stored protocol.autogain '
         'setting it is read from'
     ),
-    'SimulationAPI.hold_axis parameter at_fraction': "a fraction of the move's travel",
+    'SimulationAPI.start_hold_axis parameter at_fraction': "a fraction of the move's travel",
     'MotionAPI.start_jog parameter steps': "a count of the active objective's jog steps",
     'MotionAPI.start_center_on parameter x_fraction': "a fraction of the frame's width",
     'MotionAPI.start_center_on parameter y_fraction': "a fraction of the frame's height",

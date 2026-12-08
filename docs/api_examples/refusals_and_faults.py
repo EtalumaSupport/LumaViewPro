@@ -11,7 +11,7 @@ pulled the camera's cable (nothing until a restart) -- and prints each.
 
 Run it in a LumaViewPro source folder (how, step by step: README.md here):
 
-    python3 docs/api_examples/refusals_and_faults.py
+    venv/bin/python docs/api_examples/refusals_and_faults.py
 
 The same refusals over REST are ``refusals_and_faults.sh``.
 """
@@ -31,7 +31,7 @@ def refused(attempt):
 
 def main():
     session = ScopeSession.create(
-        ScopeSession.load_user_settings('.'), source_path='.', simulate=True
+        ScopeSession.load_user_settings('.'), installation_path='.', simulate=True
     )
     try:
         scope = session.scope
@@ -39,7 +39,7 @@ def main():
         # The scope's state: until it is homed its position is unknown, so
         # a move is refused rather than driven blind. Retry once it is homed.
         before_home = refused(lambda: scope.motion.move_z(4000.0))
-        session.run_startup_motion()
+        session.startup_motion()
 
         # The request: no state of the scope lets this move succeed.
         past_travel = refused(lambda: scope.motion.move_z(1_000_000.0))

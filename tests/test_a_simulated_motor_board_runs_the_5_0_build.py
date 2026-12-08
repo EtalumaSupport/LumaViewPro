@@ -15,7 +15,6 @@ from _lumascope.drivers.board_link import BoardLink
 from _lumascope.drivers.sim_wire.backend import (
     EL0940_Z_MODULE,
     MOTOR_DEVICE,
-    El0940BuildSpec,
     MotorBoardSpec,
 )
 from _lumascope.drivers.sim_wire.port import EmulatedBoard, EmulatedPort
@@ -135,10 +134,3 @@ def test_a_field_units_config_is_refused_as_a_5_0_boards_unit_file():
 
     with pytest.raises(ValueError, match='names no Z module'):
         MotorBoardSpec.for_unit(unit_config, dialect='5.0')
-
-
-def test_the_motor_build_is_refused_as_a_board_with_no_hardware():
-    """The motor build drives its chips at boot, so the spec of a build that
-    drives none refuses it and names the spec that gives it its drivers."""
-    with pytest.raises(ValueError, match=r"MotorBoardSpec\(dialect='5\.0'\)"):
-        El0940BuildSpec('motor')

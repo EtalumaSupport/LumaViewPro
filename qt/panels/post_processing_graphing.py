@@ -363,7 +363,7 @@ class GraphingPanel(QWidget):
         self._trendline_choices = choices
         self._trendline_picker.clear()
         self._trendline_picker.addItems(
-            [_NO_TRENDLINE if kind is None else str(kind) for kind in choices]
+            [_NO_TRENDLINE if kind is None else kind.label for kind in choices]
         )
         self._trendline_picker.setCurrentIndex(choices.index(self._trendline))
         if self._figure is None:

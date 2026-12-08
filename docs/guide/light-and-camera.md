@@ -7,7 +7,8 @@ Channels, the LEDs, the shown channel, and the camera's settings.
 **Channels.** A channel is a way of imaging the sample: brightfield (`BF`),
 phase contrast (`PC`), darkfield (`DF`), a fluorescence channel named for its
 excitation (`Ex405`, `Ex488`, `Ex550`, `Ex589`, `Ex640`), or luminescence
-(`Lumi`), which lights nothing. Which channels this scope has, and which LEDs
+(`Lumi`), which lights nothing. `Ex550` and `Ex640` are names the release
+knows that no model in its catalog carries. Which channels this scope has, and which LEDs
 each drives, is `scope.channel_identity`. A channel is always named, never
 numbered: a number where a channel is taken is refused.
 
@@ -59,7 +60,9 @@ light and gives it back reads it first and restores it after
 (`led_states`, then `restore_led_state` with what it answered).
 
 **The shown channel.** LumaViewPro shows one channel at a time, and so does
-the session. `session.show_channel(channel)` puts that channel's stored gain,
+the session. `session.shown_channel` answers which channel is shown and
+whether it is lit (`GET /api/v1/shown_channel`), the read a client makes
+before it names a capture. `session.show_channel(channel)` puts that channel's stored gain,
 exposure and auto-gain on the camera. With no camera connected, the channel is
 still shown and the camera half is skipped. `session.light_shown_channel(lit)`
 lights or darkens it at its stored current. This is the one way a channel's
@@ -149,8 +152,10 @@ settings, which a capture of that channel uses:
 sets the channel's settings. A raw write is for work on the camera itself.
 
 **Auto gain and exposure.** `set_auto_gain(mode, settings)` and
-`set_auto_exposure(mode)` take a `CameraAutoMode` (`OFF`, `CONTINUOUS`), the
-closed set their reads answer. Auto-gain is armed with an `AutoGainSettings`,
+`set_auto_exposure(mode)` take `CameraAutoMode.OFF` or `CONTINUOUS` (`"off"`
+or `"continuous"` over REST), the closed set their reads answer; a read also
+answers `ONCE` while a one-shot `auto_gain_once()` started is still running.
+Auto-gain is armed with an `AutoGainSettings`,
 its target and the bounds it settles in, given with `CONTINUOUS` and only
 with it. `lock_auto_gain()` fixes the gain and exposure it reached. On a
 camera without the feature the reads answer `OFF`, and turning it on is
@@ -184,7 +189,7 @@ scope.camera.set_auto_gain(CameraAutoMode.OFF)
 `read_black_level()` reads it fresh, and `read_black_level_range()` answers its
 range. Every saved file records it.
 
-**Geometry and image mode.** `set_binning(size)` and
+**Geometry and image mode.** `set_binning(binning)` and
 `set_frame_size(width, height)` answer the `FrameSize` the camera delivers.
 A side below `camera_limits.min_frame` (the smallest frame the camera
 delivers, 2 x 2 on every camera) is set at that limit and reported

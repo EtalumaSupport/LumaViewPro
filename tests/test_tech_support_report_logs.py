@@ -54,7 +54,7 @@ def test_a_session_on_another_installation_brings_that_installations_logs(
     # installation; a script's session can run on one that is not the
     # process's, and the report carries both.
     session = sim_session_on_its_own_installation
-    result = get_log_dir(session.scope.source_path) / 'characterization_results' / 'run.csv'
+    result = get_log_dir(session.scope.installation_path) / 'characterization_results' / 'run.csv'
     result.parent.mkdir(parents=True)
     result.write_text('result\n')
 

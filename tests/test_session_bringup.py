@@ -97,7 +97,7 @@ class TestSettingsHandedToAFactory:
         with pytest.raises(ArgumentRefusedError) as refused:
             ScopeSession.create(
                 ScopeSession.load_user_settings(str(tmp_path)),
-                source_path=str(tmp_path),
+                installation_path=str(tmp_path),
                 simulate=True,
             )
         assert (refused.value.reason, refused.value.value) == ('not_an_installation', str(tmp_path))
@@ -111,7 +111,7 @@ class TestSettingsHandedToAFactory:
         with pytest.raises(ArgumentRefusedError) as refused:
             ScopeSession.create(
                 complete_settings(live_folder=str(tmp_path)),
-                source_path=str(tmp_path),
+                installation_path=str(tmp_path),
                 simulate=True,
             )
         assert (refused.value.reason, refused.value.value) == ('not_an_installation', str(tmp_path))
@@ -155,7 +155,7 @@ class TestDisableHomingIsNoStartupMotion:
             turret=lambda slot: attempts.append(('turret', slot)),
         )
 
-        session.run_startup_motion(skip_motion=True)
+        session.startup_motion(skip_motion=True)
 
         assert attempts == [], f'a skipped motion must issue no motion, got {attempts}'
 
@@ -168,7 +168,7 @@ class TestDisableHomingIsNoStartupMotion:
         rather than guessing where it is. Skipping the home therefore has
         to skip the placement too, and this pins that they stay together.
         """
-        session.run_startup_motion(skip_motion=True)
+        session.startup_motion(skip_motion=True)
 
         assert session.scope.motion.get_current_position('Z') == pytest.approx(0.0, abs=1.0), (
             'a skipped motion must leave the stage untouched at its unhomed origin'
@@ -186,7 +186,7 @@ class TestTheSimulatorStartsWhereItsSampleIs:
     """
 
     def test_bringup_leaves_z_near_the_sample(self, session):
-        session.run_startup_motion()
+        session.startup_motion()
 
         z = session.scope.motion.get_current_position('Z')
 
@@ -206,7 +206,7 @@ class TestTheSimulatorStartsWhereItsSampleIs:
         s = ScopeSession.create(
             complete_settings(live_folder=str(tmp_path)),
             simulate=True,
-            simulated=SimulatedScope(focal_spread_um=25.0),
+            simulated_scope=SimulatedScope(focal_spread_um=25.0),
         )
         try:
             camera = s.scope._camera_driver
@@ -238,9 +238,9 @@ class TestTheSimulatorStartsWhereItsSampleIs:
         with pytest.raises(ArgumentRefusedError) as refused:
             ScopeSession.create(
                 complete_settings(live_folder=str(tmp_path)),
-                simulated=SimulatedScope(focal_spread_um=25.0),
+                simulated_scope=SimulatedScope(focal_spread_um=25.0),
             )
         assert (refused.value.reason, refused.value.argument) == (
             'needs_simulated_scope',
-            'simulated',
+            'simulated_scope',
         )

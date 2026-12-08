@@ -138,7 +138,6 @@ HOST_INJECTIONS = MemberNames(
         'simulate',
         'warn_pre_release',
         'engineering_mode',
-        'no_engineering',
     },
 )
 
@@ -173,14 +172,12 @@ class TestCreateTakesTheHostInjections:
                 simulate=True,
                 warn_pre_release=False,
                 engineering_mode=True,
-                no_engineering=True,
             )
         try:
             assert [w.category for w in caught if w.category is FutureWarning] == [], (
                 'warn_pre_release=False gates the factory call AND the constructor call'
             )
             assert session.engineering_mode is True
-            assert session.no_engineering is True
             assert session.scope.no_hardware is False, 'simulate=True reached the scope'
             assert session.scope.diagnostics.motor_info.model is not None
         finally:
@@ -230,10 +227,10 @@ class TestCreateTakesTheHostInjections:
             ),
         ):
             with pytest.raises(ArgumentRefusedError) as refused:
-                ScopeSession.create(settings=complete_settings(), simulated=record)
+                ScopeSession.create(settings=complete_settings(), simulated_scope=record)
             if (refused.value.reason, refused.value.argument) != (
                 'needs_simulated_scope',
-                'simulated',
+                'simulated_scope',
             ):
                 wrong[label] = (refused.value.reason, refused.value.argument)
         assert not wrong, wrong
@@ -485,5 +482,5 @@ class TestOneSessionFactory:
             ScopeSession.load_user_settings(str(tmp_path))
         assert (refused.value.reason, refused.value.argument) == (
             'not_an_installation',
-            'source_path',
+            'installation_path',
         )

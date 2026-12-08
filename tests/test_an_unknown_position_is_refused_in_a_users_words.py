@@ -39,7 +39,7 @@ def test_the_gate_refuses_in_words_a_user_acts_on(unhomed_scope):
         unhomed_scope.motion._move_absolute_impl('X', position=1000)
 
     message = str(excinfo.value)
-    assert message == 'The X, Y, Z and T positions are unknown. Home the scope, then move it.'
+    assert message == 'The X, Y, Z and T positions are unknown. Home the scope, then try again.'
     assert 'force' not in message
     assert excinfo.value.axes_without_position == dict.fromkeys(
         unhomed_scope.capabilities.axes, AxisState.UNKNOWN
@@ -51,7 +51,7 @@ def test_one_refusal_names_every_axis():
         {'X': AxisState.UNKNOWN, 'Y': AxisState.UNKNOWN, 'Z': AxisState.UNKNOWN}
     )
 
-    assert str(error) == 'The X, Y and Z positions are unknown. Home the scope, then move it.'
+    assert str(error) == 'The X, Y and Z positions are unknown. Home the scope, then try again.'
     assert list(error.axes_without_position) == ['X', 'Y', 'Z']
 
 
@@ -65,7 +65,7 @@ def test_a_lost_axis_beside_a_homing_one_asks_for_a_home():
     error = AxisStateUnknownError({'X': AxisState.UNKNOWN, 'Z': AxisState.HOMING})
 
     assert str(error) == (
-        'Z is still homing; the X position is unknown. Home the scope, then move it.'
+        'Z is still homing; the X position is unknown. Home the scope, then try again.'
     )
 
 

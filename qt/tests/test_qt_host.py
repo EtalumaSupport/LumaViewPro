@@ -22,7 +22,6 @@ def _run_lit_window(installation, seconds: float = 3.0) -> dict:
     stats_path = installation.root / 'stats.json'
     done = installation.run_host(
         '--simulate',
-        '--no-engineering',
         '--light',
         f'--quit-after={seconds}',
         f'--stats={stats_path}',

@@ -165,7 +165,7 @@ def _probe(session, args):
     )
     check(
         'both loops read Off at the end',
-        (str(camera.read_auto_gain()), str(camera.read_auto_exposure())) == ('Off', 'Off'),
+        (camera.read_auto_gain(), camera.read_auto_exposure()) == (CameraAutoMode.OFF,) * 2,
     )
 
 

@@ -10,7 +10,7 @@ A report is made by ``ScopeSession.make_support_report``, the one way every
 client makes one: the GUI's "Generate Support Report" button, REST, the SDK
 and a script. The report is built on that session and its scope, and every
 folder it collects from is that session's: the captures from its live
-folder, the data and the logs from its installation (``scope.source_path``),
+folder, the data and the logs from its installation (``scope.installation_path``),
 the logs from this process's own log folder too. A script's session may run
 on an installation that is not the process's.
 
@@ -206,7 +206,7 @@ def _data_folder_not_copied(
                 name
                 for name in names
                 if name not in skipped
-                and resolve_data_file(name, source_path=root) != data_dir / name
+                and resolve_data_file(name, installation_path=root) != data_dir / name
             )
             unread.extend(elsewhere)
             skipped.update(elsewhere)
@@ -861,6 +861,15 @@ NO_MOTOR_TEXT = 'Not supported on this motor board (no text command channel)'
 
 # What a typed motor read writes when the board's firmware does not offer it.
 NOT_OFFERED = 'not offered by this motor firmware'
+
+
+def _firmware_version_line(version: str | None) -> str:
+    """A board file's firmware version line: the version the board stated at connect.
+
+    Read at connect, so a board with no text command channel, which the
+    report cannot send INFO, still has its firmware named.
+    """
+    return f'Firmware version (read at connect): {version or "not known"}\n'
 
 
 def _serial_line(serial: str | None) -> str:
@@ -1674,7 +1683,7 @@ class TechSupportReport:
 
     def _data_folder(self) -> pathlib.Path:
         """The data folder of the session's installation."""
-        return self.scope.source_path / 'data'
+        return self.scope.installation_path / 'data'
 
     def generate(
         self,
@@ -1749,7 +1758,8 @@ class TechSupportReport:
 
         led_info = self.diag.get_led_info()
         with open(d / 'led_info.txt', 'w', encoding='utf-8') as f:
-            f.write(f'{Board.LED.label} INFO:\n{led_info}\n')
+            f.write(f'{Board.LED.label} INFO:\n{led_info}\n\n')
+            f.write(_firmware_version_line(self.scope.diagnostics.led_info.firmware_version))
 
         if self._no_motor_board_on_this_model():
             motor_info = fan = MotorBoardPresence.NOT_ON_THIS_MODEL.value
@@ -1762,11 +1772,10 @@ class TechSupportReport:
             # and FULLINFO cannot ask, still states its firmware and serial.
             identity = self.scope.diagnostics.motor_info
             sn = identity.serial_number
-            version = identity.firmware_version
             with open(d / 'motor_info.txt', 'w', encoding='utf-8') as f:
                 f.write(f'{Board.MOTOR.label} INFO:\n{motor_info}\n\n')
                 f.write(f'{Board.MOTOR.label} FULLINFO:\n{fullinfo}\n\n')
-                f.write(f'Firmware version (read at connect): {version or "not known"}\n')
+                f.write(_firmware_version_line(identity.firmware_version))
                 f.write(_serial_line(sn))
 
             positions = self.diag.get_motor_positions_all()
@@ -2649,11 +2658,11 @@ class TechSupportReport:
             )
         # This process's log files are under its own installation; the
         # session's characterization runs and probes write under the
-        # session's (``get_log_dir(source_path)``). One folder unless a
+        # session's (``get_log_dir(installation_path)``). One folder unless a
         # script's session runs on another installation.
         process_logs = get_log_dir().parent
         self._copy_logs(process_logs, tmp / 'logs')
-        session_logs = get_log_dir(self.scope.source_path).parent
+        session_logs = get_log_dir(self.scope.installation_path).parent
         if session_logs.resolve() != process_logs.resolve():
             self._copy_logs(session_logs, tmp / 'session_installation_logs')
 

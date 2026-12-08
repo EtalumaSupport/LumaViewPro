@@ -50,5 +50,5 @@ call "$API/live_folder_listing?name=$RUN_DIR"            # 200: a file per slice
 
 # The stack's maximum projection, built into the run's folder: the folder is the
 # run's, named as the live folder holds it.
-BUILD=$(call --json "{\"folder\": \"$RUN_DIR\", \"zproject\": {\"method\": \"Max\"}}" $API/post_processing/start_build | jq -r .id)   # 202
+BUILD=$(call --json "{\"folder\": \"$RUN_DIR\", \"zproject\": {\"method\": \"max\"}}" $API/post_processing/start_build | jq -r .id)   # 202
 call -H 'Prefer: wait=60' $API/jobs/$BUILD | jq -c "$COMPLETED | .result.built[0].result.artifact_paths[0]"   # 200: the projection's file

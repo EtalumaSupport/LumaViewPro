@@ -20,7 +20,8 @@ script installs into `venv/` in the source folder, so run your program with
 `venv\Scripts\python`. A Python it did not
 install into fails at the import, `ModuleNotFoundError: No module named
 'lumascope'`. A Python older than 3.12 is refused at the import before
-anything else loads, `PythonBelowFloorError`, whose words name the version
+anything else loads, `PythonBelowFloorError` (a plain `Exception` the import
+itself raises, not a `LumascopeError`), whose words name the version
 running and the one needed. A Python whose installed packages are not the ones
 `requirements.txt` pins is refused at the import, `'packages_not_as_pinned'`.
 The refusal names each package, the version installed, the version pinned and
@@ -54,10 +55,10 @@ root = '.'                                   # the LumaViewPro source folder, wh
 settings = ScopeSession.load_user_settings(root)
 session = ScopeSession.create(
     settings,
-    source_path=root,                        # the installation the scope is built from
+    installation_path=root,                  # the installation the scope is built from
     simulate=True,                           # False (the default) opens the real hardware
 )
-session.run_startup_motion()                 # the startup motion: home, then the turret
+session.startup_motion()                     # the startup motion: home, then the turret
 scope = session.scope
 assert not scope.motion.axes_without_position  # a failed home is reported, not raised
 question = session.objective_question      # a new install: which objective is mounted?
@@ -68,14 +69,14 @@ if question is not None:                     # until answered, a saved still and
 
 `root` is `'.'` here, so the program runs from the source folder, as the
 examples do. A script kept elsewhere names the source folder in full
-(`root = '/home/me/LumaViewPro'`). `create` may leave `source_path` out: None is
+(`root = '/home/me/LumaViewPro'`). `create` may leave `installation_path` out: None is
 the checkout `lumascope` is imported from, whatever folder the program runs
 in.
 
 `create` warns once (`FutureWarning`) that the API is pre-release until
 `4.0.0` ([the note](../api-guide.md)). Its other keywords are
 [its reference's](../api-reference.md#ScopeSession.create).
-`run_startup_motion(skip_motion=True)` runs no startup motion at all.
+`startup_motion(skip_motion=True)` runs no startup motion at all.
 
 ### What `create` reads from the settings
 
@@ -118,10 +119,17 @@ from lumascope import ScopeSession
 lumascope.configure_logging(log_files=False)        # before any session call: no log file
 session = ScopeSession.create(
     {'live_folder': '/tmp/my_run'},                     # stills and runs go here
-    source_path='.',
+    installation_path='.',
     simulate=True,
 )
 ```
+
+The settings handed to `create` need hold only what the script changes; the
+rest come from the shipped template. Add `'simulator_tier': 'fast'` for a
+simulated scope that takes no time, and `simulated_scope=SimulatedScope(model='LS850T')`
+for a model other than the settings' ([The simulator](simulator.md)). End the
+script with `session.shutdown()` in a `finally`, as
+[Shutting down](#shutting-down) says.
 
 ### The host reading
 
@@ -134,7 +142,8 @@ hands `create` the GPU it draws on (`drawing_gpu`). The reading is
 `host_reading`, and `status` carries it. A `'low_system_resources'` notice is reported
 then, once, when memory is under 4 GB, free space under 50 GB, another program
 over 30% of the machine, or the window draws on the integrated GPU beside a
-discrete one.
+discrete one. A busy development machine meets it often; a test that hears
+outcomes leaves it out by its `reason`.
 
 ### Logging
 
@@ -142,7 +151,7 @@ Importing the API configures no logging: your `basicConfig()`,
 the root logger and your own records stay yours. The session's first call
 (`load_user_settings` or `create`) starts LumaViewPro's log folder,
 `logs/LVP_Log` under the source folder `lumascope` is imported from, whatever
-`root` names, so a script leaves the support bundle without a line of setup.
+`root` names, so a script's logs reach the support report without a line of setup.
 LumaViewPro logs everything under one logger, `LVP`, and
 the files hang off it. Its main-log records also reach your logging as any
 library's do, so a handler on `LVP` captures them. Its level is the setting
@@ -159,7 +168,7 @@ it. Logging is configured once per process: a call asking for another logging
 than the process already has is refused (`LoggingConfigurationRefusedError`,
 `'logging_configured_otherwise'`), and changes nothing.
 
-**The support bundle.** What Etaluma support asks for is
+**The support report.** What Etaluma support asks for is
 `session.make_support_report(output_dir=...)`: a ZIP of the boards', motors'
 and camera's answers, the data folder and the logs, written into `output_dir`.
 It takes minutes, and its hardware steps hold the scope as a diagnostic does;
@@ -193,9 +202,13 @@ assert record.missing == ()                # the simulator has every part
 ### A record as a dict
 
 Every record the API answers -- the bring-up record,
-`session.status`, a still's record -- has [`to_dict()`](../api-reference.md#to_dict): its fields as plain Python, a
-nested record a dict, an enum its string, a sequence a list. It is for a caller
-that takes a dict and not a record, such as MATLAB's `struct()`:
+`session.status`, a still's record -- has [`to_dict()`](../api-reference.md#to_dict): its fields as a dict, a
+nested record a dict, an enum value its string, a sequence a list. A path, a
+handle and a running call stay the objects they are, and a key keeps its type:
+`session.status.to_dict()['axes']` is keyed by `StageAxis`. So the dict is not
+JSON, and `json.dumps` of one holding a path raises; a caller that wants JSON
+reads the record over REST. `to_dict()` is for a caller that takes a dict and
+not a record, such as MATLAB's `struct()`:
 
 ```python
 facts = record.to_dict()
@@ -368,11 +381,19 @@ whether it has, and `progress()` answers where it has got. `stop()` asks it to
 stop and returns at once: the run unwinds, puts the scope back, and ends
 `aborted`. A run's images keep writing after it lets go: `files` is their own
 operation ([A run's files](runs.md#a-runs-files)). `result()` and `exception()` take a timeout; one that runs out raises
-`OperationWaitExpiredError` (a `TimeoutError`), and the operation goes on. On the UI thread of
+`OperationWaitExpiredError` (a `TimeoutError`), and the operation goes on.
+`add_done_callback(fn)` runs `fn(operation)` on the callback thread once it is
+done, for a program that would rather be told than wait. On the UI thread of
 a host with a window, they are refused (`'wait_on_ui_thread'`) until the
 operation is done, as every waiting member is. A still's `stop()` does nothing, and a move's or a
-home's stop can be refused or fail as `stop_motion()` can. In-process each run
-also has a waiting form (`run_single_scan`, `run_protocol`, ...). Over REST a run
+home's stop can be refused or fail as `stop_motion()` can.
+
+A member's name says how it returns: `start_x` starts the work and returns its
+operation, a bare `x` is the same work waited for (`move_z`, `home`,
+`save_still`, `startup_motion`), and `run_x` is a protocol runner's run waited
+for (`run_single_scan`, `run_protocol`, ...). Not every `start_` member has a
+waiting form; where one has none (`start_hold_axis`), its operation's
+`result()` waits. The waiting forms are in-process only. Over REST a run
 is a job ([Jobs](rest.md#jobs)). An `asyncio` program waits for one off its
 event loop: `outcome = await asyncio.to_thread(running.result)`.
 

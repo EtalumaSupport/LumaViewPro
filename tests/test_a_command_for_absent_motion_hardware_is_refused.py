@@ -52,7 +52,7 @@ def _session(
     *,
     homed: bool = True,
     acquiring: tuple = (),
-    simulated: SimulatedScope | None = None,
+    simulated_scope: SimulatedScope | None = None,
     **extra,
 ) -> ScopeSession:
     settings = _settings(tmp_path, microscope=model, **extra)
@@ -61,7 +61,7 @@ def _session(
     settings = complete_settings(**settings)
     for layer in acquiring:
         settings[layer]['acquire'] = 'image'
-    session = ScopeSession.create(settings, simulate=True, simulated=simulated)
+    session = ScopeSession.create(settings, simulate=True, simulated_scope=simulated_scope)
     if homed and session.scope.motor_connected:
         home_sim_scope(session.scope)
     return session

@@ -5,10 +5,10 @@ use. It displays; the API decides. Nothing under `qt/` imports Kivy or
 `ui/`.
 
 ```
-.venv-qt/bin/python lumaviewpro_qt.py --simulate --no-engineering
+.venv-qt/bin/python lumaviewpro_qt.py --simulate
 ```
 
-Flags: `--simulate`, `--no-engineering`, `--skip-startup-motion`,
+Flags: `--simulate`, `--skip-startup-motion`,
 `--sim-scene=still|drift`, `--sim-camera=absent|hcg`,
 `--sim-slide=cells|ronchi[:N]|images:<folder>`; for unattended checks
 `--light` (light the shown channel once started), `--quit-after=S`,
@@ -138,7 +138,7 @@ Registry line: `'qt.panels.led:LedPanel',`
 ```python
 from qt.testing import make_installation
 i = make_installation(prefix='lvp_qt_mypanel_')
-done = i.run_host('--simulate', '--no-engineering', '--light', '--quit-after=6',
+done = i.run_host('--simulate', '--light', '--quit-after=6',
                   '--show-panel=Light', '--screenshot=qt/_shots/mypanel.png')
 print(done.returncode, i.errors_log())   # then Read the PNG; i.remove() when done
 ```

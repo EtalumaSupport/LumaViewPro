@@ -24,6 +24,7 @@ from _lumascope.modules.post_processing_api import (
     ZProject,
 )
 from _lumascope.modules.stitch_mode import StitchMode
+from _lumascope.modules.graph_analysis import Trendline
 from _lumascope.modules.zproject_method import ZProjectMethod
 import _lumascope.modules.post_processing as post_processing
 import _lumascope.modules.image_utils as image_utils
@@ -177,12 +178,10 @@ class ZProjectionControls(BoxLayout):
         Clock.schedule_once(self._init_ui, 0)
 
     def _init_ui(self, dt=0):
-        # Kivy is handed each method's word as plain text: it builds the
-        # strings it renders from the type of the text it holds, which a
-        # member's set refuses. The pick goes back as that word.
-        self.ids['zprojection_method_spinner'].values = [str(method) for method in ZProjectMethod]
+        # Each method shown by its label; the pick goes back as its method.
+        self.ids['zprojection_method_spinner'].values = [method.label for method in ZProjectMethod]
         # Opens on the API's default projection, as a REST or script caller's does.
-        self.ids['zprojection_method_spinner'].text = str(ZProject.method)
+        self.ids['zprojection_method_spinner'].text = ZProject.method.label
 
     @show_popup
     def run_zprojection(self, popup, path):
@@ -194,7 +193,8 @@ class ZProjectionControls(BoxLayout):
 
         popup.text = 'Generating Z-Projection images...'
 
-        method = self.ids['zprojection_method_spinner'].text
+        label = self.ids['zprojection_method_spinner'].text
+        method = next(m for m in ZProjectMethod if m.label == label)
         _run_build(
             lambda progress: ctx.session.post_processing.zproject(
                 path, method=method, on_progress=progress
@@ -338,7 +338,8 @@ class GraphingControls(BoxLayout):
         run_reported(self._take_axes, self._redraw_graph, 'GRAPHING_Y_AXIS')
 
     def update_trendline(self):
-        kind = self.ids.trendline_spinner.text
+        label = self.ids.trendline_spinner.text
+        kind = next((k for k in Trendline if k.label == label), _NO_TRENDLINE)
         if kind == self._trendline_kind:
             return
         self._trendline_kind = kind
@@ -367,7 +368,7 @@ class GraphingControls(BoxLayout):
         self._figure = self._drawn(kind)
         self._trendline_kind = kind
 
-    def _drawn(self, kind: str):
+    def _drawn(self, kind):
         """The session's figure of the form, with the *kind* of trendline."""
         return _app_ctx.ctx.session.post_processing.draw_graph(
             self._results,
@@ -385,12 +386,14 @@ class GraphingControls(BoxLayout):
         self.ids.graphing_y_axis_spinner.values = self._y_axes
         self.ids.graphing_x_axis_spinner.text = self.selected_x_axis or _NO_X_AXIS
         self.ids.graphing_y_axis_spinner.text = self.selected_y_axis or _NO_Y_AXIS
-        # As the projection spinner: each trendline's word as plain text.
+        # As the projection spinner: each trendline shown by its label.
         self.ids.trendline_spinner.values = (
             _NO_TRENDLINE,
-            *(str(kind) for kind in self._trendline_kinds),
+            *(kind.label for kind in self._trendline_kinds),
         )
-        self.ids.trendline_spinner.text = str(self._trendline_kind)
+        self.ids.trendline_spinner.text = (
+            _NO_TRENDLINE if self._trendline_kind == _NO_TRENDLINE else self._trendline_kind.label
+        )
         if self._figure is None:
             self._figure = self._drawn(self._trendline_kind)
         if self.graph_widget is None:

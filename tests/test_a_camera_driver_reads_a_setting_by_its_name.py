@@ -159,6 +159,9 @@ def test_an_ids_node_with_no_value_answers_what_kind_it_is():
         'Root': (ids_peak.CategoryNode(), CameraNodeHasNoValue.CATEGORY),
         'LUTValueAll': (ids_peak.RegisterNode(), CameraNodeHasNoValue.REGISTER),
         'Mono8': (ids_peak.EnumerationEntryNode('Mono8'), CameraNodeHasNoValue.ENUM_ENTRY),
+        # The binding has no class for a port: it answers its base Node
+        # (DevicePort, StreamPort on the U3-34L, 2026-12-07).
+        'DevicePort': (ids_peak.Node(), CameraNodeHasNoValue.PORT),
         'Gain': (ids_peak.FloatNode(1.0, readable=False), CameraNodeHasNoValue.NOT_READABLE_NOW),
     }
     cam = _ids({name: node for name, (node, _kind) in kinds.items()})

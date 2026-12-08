@@ -44,7 +44,7 @@ def session(tmp_path):
 def z_held_moving(session):
     """Z mid-move and held there, so a wait on the moving axes has one to wait for."""
     motion = session.scope.motion
-    held = session.scope.simulation.hold_axis('Z')
+    held = session.scope.simulation.start_hold_axis('Z')
     motion.start_move_z(motion.get_current_position(axis='Z') + 500.0)
     held.result(_HOLD_WAIT_S)
     yield
@@ -74,7 +74,7 @@ def test_a_run_waiting_form_refuses_its_wait_before_starting_the_run(session, tm
 
     step = dict(_make_single_step_protocol().step_row(step_index=0))
     # Held, a run that started would still be live when the wait returned.
-    session.scope.simulation.hold_axis('Z')
+    session.scope.simulation.start_hold_axis('Z')
     try:
         refused = _refused(
             lambda: session.protocol_runner.run_single_scan(

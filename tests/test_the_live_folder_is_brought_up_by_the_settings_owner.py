@@ -115,7 +115,7 @@ def test_a_stored_folder_that_cannot_be_created_still_brings_the_scope_up(tmp_pa
         scope_session.logger, str(directory), fall_back_to_template=False
     )
 
-    session = ScopeSession.create(settings, source_path=str(directory), simulate=True)
+    session = ScopeSession.create(settings, installation_path=str(directory), simulate=True)
     try:
         assert session.setting('live_folder') == str(unreachable)
     finally:
@@ -135,7 +135,7 @@ def test_a_handed_folder_that_cannot_be_created_is_warned_about_at_create(tmp_pa
     caplog.set_level(logging.DEBUG)
 
     session = ScopeSession.create(
-        {'live_folder': str(unreachable)}, source_path=str(directory), simulate=True
+        {'live_folder': str(unreachable)}, installation_path=str(directory), simulate=True
     )
     try:
         assert session.setting('live_folder') == str(unreachable)

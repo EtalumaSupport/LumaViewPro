@@ -90,7 +90,7 @@ def test_the_same_call_again_makes_nothing_new(session, run_folder):
 def test_an_earlier_derivation_in_the_folder_is_no_input_of_the_chain(session, run_folder):
     """A Sum projection and per-slice mosaics already in the folder: the
     chain's stitch takes only its own Max projections."""
-    session.post_processing.zproject(run_folder, method='Sum')
+    session.post_processing.zproject(run_folder, method='sum')
     session.post_processing.stitch(run_folder)
 
     result = session.post_processing.build(run_folder, zproject=ZProject(), stitch=Stitch())

@@ -183,7 +183,7 @@ def _add_3rd_location_via_insert_step(protocol):
 def scope():
     # The data root is the scope's, given at construction; a runner over a
     # bare scope reads its catalogues and tiling config from it.
-    s = home_sim_scope(build_scope(simulate=True, source_path='.'))
+    s = home_sim_scope(build_scope(simulate=True, installation_path='.'))
     # A bare scope skipped bring-up, which fills the turret from the
     # persisted slots; an empty turret addresses no glass at all.
     configure_turret_like_bringup(s)

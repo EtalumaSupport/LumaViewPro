@@ -42,7 +42,7 @@ def main() -> int:
         from _lumascope.modules.exceptions import CaptureError
 
         try:
-            result = session.post_processing.zproject(folder, method='Max')
+            result = session.post_processing.zproject(folder, method='max')
         except CaptureError as e:
             print('zproject outcome:', type(e).__name__, e)
             print('PROBE RESULT: FAIL')

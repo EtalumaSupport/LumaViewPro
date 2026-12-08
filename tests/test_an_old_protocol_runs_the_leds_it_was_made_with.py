@@ -56,7 +56,7 @@ def _session(root: pathlib.Path, monkeypatch, *, microscope: str, non_stock: boo
         stage_offset={'x': 0.0, 'y': 0.0},
         objective_id='10x Oly',
     )
-    session = ScopeSession.create(settings, source_path=str(root), simulate=True)
+    session = ScopeSession.create(settings, installation_path=str(root), simulate=True)
     if session.scope.motor_connected:
         home_sim_scope(session.scope)
     return session

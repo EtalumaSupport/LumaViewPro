@@ -9,7 +9,7 @@ write outside it refused, then ends it and shows its id no longer acts.
 
 Run it in a LumaViewPro source folder (how, step by step: README.md here):
 
-    python3 docs/api_examples/control_session.py
+    venv/bin/python docs/api_examples/control_session.py
 
 The same session over REST is ``control_session.sh``.
 """
@@ -35,10 +35,10 @@ def move_in(session, session_id):
 
 def main():
     session = ScopeSession.create(
-        ScopeSession.load_user_settings('.'), source_path='.', simulate=True
+        ScopeSession.load_user_settings('.'), installation_path='.', simulate=True
     )
     try:
-        session.run_startup_motion()
+        session.startup_motion()
         # A new install has not been told which objective is mounted, and a
         # saved still and a run are refused until it has. Answer with the
         # objective in the light path (on the simulator, the one it proposes).

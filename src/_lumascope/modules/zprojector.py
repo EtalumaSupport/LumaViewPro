@@ -63,7 +63,7 @@ class ZProjector(ProtocolPostProcessor):
         return post_derivation.Step(
             PostFunction.ZPROJECT,
             (
-                ('method', kwargs['method'].lower()),
+                ('method', str(kwargs['method'])),
                 *post_derivation.format_settings(output_format),
             ),
         )

@@ -31,7 +31,7 @@ from tests.test_integration import (  # noqa: F401 -- the fixtures are used by n
 
 @pytest.fixture
 def scope():
-    s = build_scope(simulate=True, sim_model='LS720', source_path='.', register_atexit=False)
+    s = build_scope(simulate=True, sim_model='LS720', installation_path='.', register_atexit=False)
     # Bring-up asks which objective is mounted and writes the stage offset;
     # a bare scope skipped both, and a run reads each.
     # The shipped stage offset, which the bench LS720's index positions

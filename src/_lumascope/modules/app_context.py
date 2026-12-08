@@ -60,7 +60,7 @@ class AppContext:
     # no copy of either (the forwarders below).
     session: 'ScopeSession | None' = None
     version: str = ''
-    source_path: str = ''
+    installation_path: str = ''
 
     # UI components (set after widget tree builds in build())
     viewer: object = None  # Viewer widget (update_shader, black, white)

@@ -88,7 +88,7 @@ def test_a_simulated_scope_takes_its_models_from_its_folder():
     root = _folder(_only_ls620)
 
     scope = build_scope(
-        simulate=True, sim_model='LS620', source_path=str(root), warn_pre_release=False
+        simulate=True, sim_model='LS620', installation_path=str(root), warn_pre_release=False
     )
 
     assert sorted(scope.scope_models) == ['LS620']
@@ -101,7 +101,7 @@ def test_a_real_scope_takes_its_models_from_its_folder(monkeypatch):
     scope = build_scope(
         simulate=False,
         configured_model='LS620',
-        source_path=str(root),
+        installation_path=str(root),
         warn_pre_release=False,
         register_atexit=False,
     )
@@ -116,11 +116,11 @@ def test_a_model_the_folder_does_not_list_is_refused_before_a_lane_starts():
     # The setting names a model the folder lacks: the settings' fault, not the file's.
     with pytest.raises(CatalogNameRefusedError) as refused:
         construct_scope(
-            simulate=True, sim_model='LS850T', source_path=str(root), warn_pre_release=False
+            simulate=True, sim_model='LS850T', installation_path=str(root), warn_pre_release=False
         )
     assert refused.value.reason == 'model_unknown'
     # The model came from the simulated scope asked for, not from the settings.
-    assert refused.value.argument == 'simulated'
+    assert refused.value.argument == 'simulated_scope'
     assert refused.value.offered == ('LS620',)
 
     assert set(threading.enumerate()) <= before
@@ -142,7 +142,10 @@ class TestABadFileInTheScopesFolder:
 
         with pytest.raises(InstallationFileError, match=says) as refused:
             construct_scope(
-                simulate=True, sim_model='LS850T', source_path=str(root), warn_pre_release=False
+                simulate=True,
+                sim_model='LS850T',
+                installation_path=str(root),
+                warn_pre_release=False,
             )
 
         assert refused.value.file_path == root / 'data' / name
@@ -158,7 +161,7 @@ class TestABadFileInTheScopesFolder:
             construct_scope(
                 simulate=False,
                 configured_model='LS850T',
-                source_path=str(root),
+                installation_path=str(root),
                 warn_pre_release=False,
                 register_atexit=False,
             )
@@ -176,7 +179,7 @@ def test_the_identity_resolves_against_the_release_vocabulary():
 
     root = _folder(reversed_order)
     scope = build_scope(
-        simulate=True, sim_model='LS850T', source_path=str(root), warn_pre_release=False
+        simulate=True, sim_model='LS850T', installation_path=str(root), warn_pre_release=False
     )
 
     vocabulary = channel_record.release_catalog()
@@ -244,7 +247,7 @@ def test_a_model_entry_that_is_not_an_object_is_refused_by_name():
 
     with pytest.raises(InstallationFileError, match="model 'LS850T'") as refused:
         construct_scope(
-            simulate=True, sim_model='LS850T', source_path=str(root), warn_pre_release=False
+            simulate=True, sim_model='LS850T', installation_path=str(root), warn_pre_release=False
         )
 
     assert refused.value.file_path == root / 'data' / 'scopes.json'
@@ -261,7 +264,7 @@ def test_the_motor_driver_takes_the_folders_defaults():
     shipped = json.loads((REPO_DATA / 'motorconfig_defaults.json').read_text(encoding='utf-8'))
 
     scope = build_scope(
-        simulate=True, sim_model='LS850T', source_path=str(root), warn_pre_release=False
+        simulate=True, sim_model='LS850T', installation_path=str(root), warn_pre_release=False
     )
 
     assert (

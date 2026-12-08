@@ -11,10 +11,12 @@ Usage
 -----
     from _lumascope.modules.scope_session import ScopeSession
 
-    session = ScopeSession.create(settings=settings, source_path=source_path)
+    session = ScopeSession.create(settings=settings, installation_path=installation_path)
     # or, with no GUI, from the user's configuration on disk:
     session = ScopeSession.create(
-        ScopeSession.load_user_settings(source_path), source_path=source_path, simulate=True
+        ScopeSession.load_user_settings(installation_path),
+        installation_path=installation_path,
+        simulate=True,
     )
 """
 
@@ -97,6 +99,7 @@ from _lumascope.modules.exceptions import (
     SimulatorTierFallbackNotice,
     SettingsFileNotWrittenError,
     SettingsNotSavedNotice,
+    TRY_AGAIN,
     ValueClampedNotice,
 )
 from _lumascope.modules.host_resources import DrawingGpu, HostReading
@@ -121,7 +124,6 @@ from _lumascope.modules.lumascope_api.illumination import (
     LedTransitionCtx,
     lit_other_than,
 )
-from _lumascope.modules.lumascope_api.motion import HomeTarget
 from _lumascope.modules.finite_number import (
     SUM_COUNT_RANGE,
     cap_stored_value,
@@ -143,7 +145,7 @@ from _lumascope.modules.protocol import (
     ChannelSettings,
     protocol_row_of,
 )
-from _lumascope.modules.axes import StageAxis
+from _lumascope.modules.axes import HomeTarget, StageAxis
 from _lumascope.modules.closed_sets import refuse_unless_offered
 from _lumascope.modules.video_cadence import video_sizing_fps
 import _lumascope.modules.write_size as write_size
@@ -359,6 +361,20 @@ def _apply_handle_trace(settings: dict) -> None:
 def _owner_of(member: settings_paths.SettingMember) -> type:
     """The class an owned setting's member is declared on, which the table names by its name."""
     return {'ScopeSession': ScopeSession, 'CameraAPI': CameraAPI}[member.owner]
+
+
+def owned_setting_read(path: str) -> tuple[settings_paths.SettingMember, str] | None:
+    """The member that owns the setting at ``path`` and the name of its read, or None.
+
+    None when ``ScopeSession.setting`` reads the path: it has no member, or
+    its member has no read (a setting only the host moves). The one answer
+    for ``setting``'s refusal and for the reference's Settings table.
+    """
+    member = settings_paths.member_for(path)
+    if member is None:
+        return None
+    read = sets_of(getattr(_owner_of(member), member.name)) or member.read
+    return None if read is None else (member, read)
 
 
 def _tell_stored_replacements(pending: list[tuple[str, object, object]]) -> None:
@@ -833,7 +849,6 @@ class ScopeSession:
         autofocus_thread=None,
         scheduler: Scheduler | None = None,
         engineering_mode: bool = False,
-        no_engineering: bool = False,
         *,
         _composition: object = None,
     ):
@@ -904,12 +919,10 @@ class ScopeSession:
         self._unsaved_told: set[str] = set()
         # The one store for engineering mode. Set from what the host was
         # built in; the engineering plugin turns it on when it loads, through
-        # set_engineering_mode, its one writer. no_engineering is the host's
-        # word that the engineering plugin is not loaded at all (load_plugins
-        # leaves it out). Every reader -- a run, a still, the metrics
-        # cadence, the GUI -- reads it through engineering_mode.
+        # set_engineering_mode, its one writer. Every reader -- a run, a
+        # still, the metrics cadence, the GUI -- reads it through
+        # engineering_mode.
         self._engineering_mode = engineering_mode
-        self.no_engineering = no_engineering
         # The session stops the bundle it holds at shutdown(), whoever built
         # it: a caller that hands one to the constructor hands it over. The
         # IO, MOTION and CAMERA lanes the bundle holds are the scope's, and stop
@@ -1106,13 +1119,13 @@ class ScopeSession:
 
     @api(in_process=True)
     @property
-    def source_path(self) -> pathlib.Path:
+    def installation_path(self) -> pathlib.Path:
         """The installation folder this session runs on, the one holding ``data/``: its scope's, never a copy.
 
         Raises:
             Nothing.
         """
-        return self.scope.source_path
+        return self.scope.installation_path
 
     def _register_scope_services(self, scope) -> None:
         """Register the session's services on a scope (the one bring-up).
@@ -2011,13 +2024,12 @@ class ScopeSession:
     def create(
         cls,
         settings: dict,
-        source_path: FilePath | None = None,
+        installation_path: FilePath | None = None,
         *,
         simulate: bool = False,
         warn_pre_release: bool = True,
         engineering_mode: bool = False,
-        no_engineering: bool = False,
-        simulated: 'SimulatedScope | None' = None,
+        simulated_scope: 'SimulatedScope | None' = None,
         outcome_listener: Callable[['Notification'], None] | None = None,
         settings_file: FilePath | None = None,
         on_progress: ProgressCallback | None = None,
@@ -2047,7 +2059,7 @@ class ScopeSession:
                 (``set_setting`` does). The copy is completed from the
                 shipped template as a stored file is, and every value in it
                 is held to the ranges a write is.
-            source_path: The installation folder the factory builds the
+            installation_path: The installation folder the factory builds the
                 scope on, the one holding ``data/``; None (the default) is
                 the installation LumaViewPro runs from: for a program run
                 from the source, the checkout it imports ``lumascope`` from,
@@ -2055,18 +2067,15 @@ class ScopeSession:
             simulate: Build a simulated scope (the model from
                 ``settings['microscope']``, the motor board's tier from
                 ``settings['simulator_tier']``, the firmware it runs there
-                from ``settings['simulator_firmware']``).
+                from ``settings['simulator_firmware']``, the LED board's
+                from ``settings['simulator_led_firmware']``).
             warn_pre_release: Whether this construction fires the
                 pre-release FutureWarning -- the factory's own call and the
                 scope constructor's. A host that ships with the API passes
                 False; a separately shipped caller leaves the default.
             engineering_mode: The session's engineering mode to begin with;
                 a plugin may turn it on when the host loads plugins.
-            no_engineering: For Etaluma's own builds; a caller leaves it
-                False. True makes ``load_plugins`` leave out the installed
-                plugin named ``etaluma_engineering``, as if it were not
-                installed.
-            simulated: The scope a simulated session is built as and the
+            simulated_scope: The scope a simulated session is built as and the
                 faults it shows from bring-up on (``SimulatedScope``, the
                 simulator surface's); None (the default) is the declared
                 model with no fault. Refused unless ``simulate``.
@@ -2078,7 +2087,7 @@ class ScopeSession:
             settings_file: The file the session saves its settings to,
                 one second after the first unsaved write and once at
                 ``shutdown()``, whole or not at all; the hosts name the
-                installation's ``user_settings_file(source_path)``. None (the default)
+                installation's ``user_settings_file(installation_path)``. None (the default)
                 saves nothing: a script's or a test's handed dict stays in
                 memory. Writes are kept unsaved, and the session says so
                 once (``'settings_provisional'`` or ``'settings_unmeasured'``), while the settings are
@@ -2099,9 +2108,9 @@ class ScopeSession:
                 window: nothing drawn is judged.
 
         Raises:
-            ArgumentRefusedError: ``'not_an_installation'``, a ``source_path``
+            ArgumentRefusedError: ``'not_an_installation'``, an ``installation_path``
                 that holds no ``data/settings.json`` template.
-                ``'needs_simulated_scope'``, ``simulated``
+                ``'needs_simulated_scope'``, ``simulated_scope``
                 without ``simulate``: a real scope's file lane writes to a
                 real drive, and only a simulated scope's boards and camera
                 take a fault. ``'needs_simulated_camera'``, the record's
@@ -2148,8 +2157,8 @@ class ScopeSession:
             CatalogNameRefusedError: ``'model_unknown'``, the scope is to
                 be built as a model the catalog does not list: the stored
                 ``microscope`` with no motor board reporting a model to stand
-                in its place, or, for a simulated scope, ``simulated.model``
-                (``argument`` names the stored setting or ``simulated``).
+                in its place, or, for a simulated scope, ``simulated_scope.model``
+                (``argument`` names the stored setting or ``simulated_scope``).
                 Nothing it started is left running.
             InstallationFileError: an installation data file the scope is
                 built from is missing, unreadable, or not the shape its
@@ -2178,30 +2187,30 @@ class ScopeSession:
         # the REST server, a script or a probe names its host, build, camera
         # SDKs and drivers as the GUI's does, a bring-up that fails included.
         # The build's own files (version.txt, build_id.txt) ship in the build
-        # root, never in the data folder ``source_path`` names. A session's
+        # root, never in the data folder ``installation_path`` names. A session's
         # first call starts the log folder, unless the process already has.
         start_session_logging()
         log_environment_banner(
             str(build_root()), version, camera_sdk_probe(), driver_availability_lines()
         )
 
-        if simulated is not None and not simulate:
+        if simulated_scope is not None and not simulate:
             raise ArgumentRefusedError(
-                'needs_simulated_scope', argument='simulated', value=simulated
+                'needs_simulated_scope', argument='simulated_scope', value=simulated_scope
             )
-        if simulated is None:
+        if simulated_scope is None:
             from _lumascope.modules.lumascope_api.simulation import SimulatedScope
 
-            simulated = SimulatedScope()
+            simulated_scope = SimulatedScope()
         # The one preparation every settings dict gets: a dict a caller
         # hands in is completed from the shipped template as the file is,
         # so nothing below hedges for a key it lacks, and is held to the
         # writer's ranges as a write is. On a copy: the store is the
         # session's alone, so a write into the caller's dict reaches no
         # setting past set_setting's checks.
-        root = get_source_root(source_path)
+        root = get_source_root(installation_path)
         template = settings_init.load_template(
-            logger, settings_init.handed_installation_template(source_path)
+            logger, settings_init.handed_installation_template(installation_path)
         )
         settings = settings_init.prepare_loaded(
             logger, copy.deepcopy(settings), template, str(root), source='settings', handed=True
@@ -2247,35 +2256,40 @@ class ScopeSession:
                 simulate=simulate,
                 warn_pre_release=warn_pre_release,
                 configured_model=settings.get('microscope'),
-                sim_model=simulated.model,
+                sim_model=simulated_scope.model,
                 sim_tier=tier_run or SimulatorTier.FAST,
-                source_path=root,
-                sim_camera_stall=simulated.camera_stall,
-                sim_focal_spread_um=simulated.focal_spread_um,
-                sim_camera_present=simulated.camera_present,
-                sim_slide=simulated.slide_on_stage,
-                sim_drift=simulated.drift,
-                sim_camera_supports_high_conversion_gain=simulated.camera_supports_high_conversion_gain,
-                sim_unit_config=simulated.unit_config,
+                installation_path=root,
+                sim_camera_stall=simulated_scope.camera_stall,
+                sim_focal_spread_um=simulated_scope.focal_spread_um,
+                sim_camera_present=simulated_scope.camera_present,
+                sim_slide=simulated_scope.slide_on_stage,
+                sim_drift=simulated_scope.drift,
+                sim_camera_supports_high_conversion_gain=simulated_scope.camera_supports_high_conversion_gain,
+                sim_unit_config=simulated_scope.unit_config,
                 sim_firmware=(
                     SimulatorFirmware(settings['simulator_firmware'])
                     if simulate
                     else SimulatorFirmware.FIELD
                 ),
-                sim_camera_usb_bindings=simulated.camera_usb_bindings,
-                sim_classic_running_lumaview_firmware=simulated.classic_running_lumaview_firmware,
-                sim_unidentified_usb_devices=simulated.unidentified_usb_devices,
+                sim_led_firmware=(
+                    SimulatorFirmware(settings['simulator_led_firmware'])
+                    if simulate
+                    else SimulatorFirmware.FIELD
+                ),
+                sim_camera_usb_bindings=simulated_scope.camera_usb_bindings,
+                sim_classic_running_lumaview_firmware=simulated_scope.classic_running_lumaview_firmware,
+                sim_unidentified_usb_devices=simulated_scope.unidentified_usb_devices,
                 on_progress=on_progress,
                 _composition=COMPOSED_BY_CREATE,
             )
             # Armed before the bring-up below, which is what they are for.
-            if simulated.model_answer is not None:
-                scope.simulation.answer_model(simulated.model_answer.model)
-            if simulated.refused_stream_starts != 0:
-                scope.simulation.refuse_stream_start(simulated.refused_stream_starts)
-            for refusal in simulated.refused_camera_writes:
+            if simulated_scope.model_answer is not None:
+                scope.simulation.answer_model(simulated_scope.model_answer.model)
+            if simulated_scope.refused_stream_starts != 0:
+                scope.simulation.refuse_stream_start(simulated_scope.refused_stream_starts)
+            for refusal in simulated_scope.refused_camera_writes:
                 scope.simulation.refuse_camera_write(refusal.node, refusal.answer, refusal.count)
-            for failure in simulated.refused_camera_reads:
+            for failure in simulated_scope.refused_camera_reads:
                 scope.simulation.refuse_camera_read(failure.node, failure.answer, failure.count)
 
             from _lumascope.modules.executor_registry import create_default
@@ -2300,7 +2314,6 @@ class ScopeSession:
                 autofocus_runner=autofocus_runner,
                 autofocus_thread=autofocus_thread,
                 engineering_mode=engineering_mode,
-                no_engineering=no_engineering,
                 _composition=COMPOSED_BY_CREATE,
             )
             session._host_opened = host_opened
@@ -2310,8 +2323,8 @@ class ScopeSession:
                 session._outcome_listeners.append(outcome_listener)
             report_step(on_progress, CONFIGURING)
             cls._bring_up(session, replaced, old_channel_blocks)
-            if simulated.file_stall is not None:
-                session._hold_the_file_lane(simulated.file_stall)
+            if simulated_scope.file_stall is not None:
+                session._hold_the_file_lane(simulated_scope.file_stall)
             _tell_stored_replacements(replaced)
             # Last, so a factory that raises has no saver for its teardown's
             # close to save through: a failed create writes no file.
@@ -2396,12 +2409,12 @@ class ScopeSession:
 
     @api(in_process=True)
     @staticmethod
-    def load_user_settings(source_path: FilePath) -> dict:
+    def load_user_settings(installation_path: FilePath) -> dict:
         """The user's configuration, as the GUI would configure a scope from it.
 
         For a host with no GUI -- a script, a server -- to pass to
         ``create``: ``create(ScopeSession.load_user_settings(root),
-        source_path=root, simulate=...)``, the settings and the scope from
+        installation_path=root, simulate=...)``, the settings and the scope from
         one installation. Reading is its own call rather than a default of
         ``create`` so a caller that meant to pass settings and forgot is
         refused for the missing argument instead of quietly configured
@@ -2410,13 +2423,13 @@ class ScopeSession:
         called first opens no file.
 
         Args:
-            source_path: The installation folder whose settings are read:
+            installation_path: The installation folder whose settings are read:
                 its ``current.json`` first, else its shipped ``settings.json``.
                 Each call prepares them afresh, so the dict is the caller's;
                 a running session's values are its ``setting``'s.
 
         Raises:
-            ArgumentRefusedError: ``'not_an_installation'``, ``source_path``
+            ArgumentRefusedError: ``'not_an_installation'``, ``installation_path``
                 holds no ``settings.json`` template, whatever else it holds.
             SettingsFileError: the user's ``current.json`` is unusable.
             InstallationFileError: the installation's own ``scopes.json``,
@@ -2441,31 +2454,31 @@ class ScopeSession:
         # and no objective, so it refuses here, naming the root. An
         # unusable current.json surfaces the same way: the GUI answers
         # that by asking the user, and there is nobody to ask here.
-        settings_init.handed_installation_template(source_path)
+        settings_init.handed_installation_template(installation_path)
         settings, _rejected = settings_init.prepare_settings(
-            logger, source_path, fall_back_to_template=False
+            logger, installation_path, fall_back_to_template=False
         )
         return settings
 
     @api(in_process=True)
     @staticmethod
-    def user_settings_file(source_path: FilePath) -> pathlib.Path:
-        """The file the installation at ``source_path`` keeps its user configuration in.
+    def user_settings_file(installation_path: FilePath) -> pathlib.Path:
+        """The file the installation at ``installation_path`` keeps its user configuration in.
 
         For a host that saves accepted writes, to pass to ``create``:
-        ``create(settings, source_path=root,
+        ``create(settings, installation_path=root,
         settings_file=ScopeSession.user_settings_file(root))``, as the GUI
         and the REST server do. ``load_user_settings`` reads this file
         first. Nothing is read or created here.
 
         Args:
-            source_path: The installation folder, as ``create`` and
+            installation_path: The installation folder, as ``create`` and
                 ``load_user_settings`` take it.
 
         Raises:
             Nothing.
         """
-        return pathlib.Path(settings_init.current_json_path(source_path))
+        return pathlib.Path(settings_init.current_json_path(installation_path))
 
     @staticmethod
     def _report_teardown_failure(teardown: typing.Callable[[], None]) -> None:
@@ -5179,7 +5192,9 @@ class ScopeSession:
         holds the stored copy of any such setting inside it:
         ``setting('scale_bar')`` answers the ``enabled`` that
         ``setting('scale_bar.enabled')`` refuses. The live folder and the
-        protocol file, which only the host moves, are read here.
+        protocol file, which only the host moves, are read here. The
+        reference's Settings table names, for every setting, the read
+        that answers it: this one, or its member's.
 
         Args:
             path: The setting's dotted path, each segment a key one level
@@ -5192,9 +5207,9 @@ class ScopeSession:
                 or the read of the action that stores it (``bookmark``,
                 ``objective_question``).
         """
-        member = settings_paths.member_for(path)
-        read = (sets_of(getattr(_owner_of(member), member.name)) or member.read) if member else None
-        if read is not None:
+        owned = owned_setting_read(path)
+        if owned is not None:
+            member, read = owned
             raise ArgumentRefusedError(
                 'has_member', argument='path', value=path, member=member.path_of(read)
             )
@@ -5644,7 +5659,9 @@ class ScopeSession:
         # given, and the settings hold text.
         folder = os.fspath(folder)
         try:
-            stored, unreachable = settings_init.bring_up_live_folder(folder, self.scope.source_path)
+            stored, unreachable = settings_init.bring_up_live_folder(
+                folder, self.scope.installation_path
+            )
         except ValueError as e:
             # pathlib's answer to a string no file system can name (a NUL byte).
             raise SettingRefusedError(
@@ -5799,7 +5816,7 @@ class ScopeSession:
             Nothing.
         """
         if file_path:
-            file_path = settings_init.stored_path(file_path, self.scope.source_path)
+            file_path = settings_init.stored_path(file_path, self.scope.installation_path)
         with self.settings_lock:
             self._store_setting('protocol.filepath', file_path)
 
@@ -6616,16 +6633,20 @@ class ScopeSession:
         return self._plugins
 
     @api(in_process=True)
-    def load_plugins(self) -> None:
+    def load_plugins(self, *, no_engineering: bool = False) -> None:
         """Load the installed plugins and the built-ins into this session.
 
         The host's one call to have plugins; a session it is never made on
         has none. Each plugin's ``register`` is handed this session as its
         ctx. A plugin that does not load is reported and the rest load;
-        nothing here raises for a plugin. Under ``no_engineering`` the
-        plugin named ``etaluma_engineering`` is left out, unreported, as if
-        not installed.
+        nothing here raises for a plugin.
         Call it once, after ``create``.
+
+        Args:
+            no_engineering: For Etaluma's own builds; a caller leaves it
+                False. True leaves out the installed plugin named
+                ``etaluma_engineering``, unreported, as if it were not
+                installed.
 
         Raises:
             AlreadyStartedError: ``'plugins_loaded'``, this session already
@@ -6634,7 +6655,7 @@ class ScopeSession:
         version, _build_timestamp = path_utils.read_version()
         if self._plugins is None:
             self._plugins = PluginRegistry(self.scope)
-        self._plugins.load(self, version)
+        self._plugins.load(self, version, no_engineering=no_engineering)
 
     @api(in_process=True)
     def unload_plugins(self) -> None:
@@ -7349,7 +7370,7 @@ class ScopeSession:
         import _lumascope.modules.config_helpers as config_helpers
 
         return config_helpers.kept_plate_position(
-            self.scope, self._settings['protocol']['labware'], tuple(StageAxis), then='try again'
+            self.scope, self._settings['protocol']['labware'], tuple(StageAxis), then=TRY_AGAIN
         )
 
     def plate_position_on(self, labware_id: str) -> PlateLocation:
@@ -7458,7 +7479,7 @@ class ScopeSession:
     # session.scope.runtime_state.* -- so every command has exactly one
     # public spelling and the Session owns only what is session-scoped:
     # lifecycle (create / shutdown /
-    # start_ / run_startup_motion / enable_metrics / disable_metrics), the
+    # start_startup_motion / startup_motion / enable_metrics / disable_metrics), the
     # protocol runner, run-state queries, the settings-composition
     # getters above, and the members that apply a setting and store it
     # (a setting has one store, and it is the Session's).
@@ -7827,7 +7848,7 @@ class ScopeSession:
         @slow_task_budget(STARTUP_MOTION_SLOW_TASK_S)
         def startup_motion() -> None:
             try:
-                self._startup_motion()
+                self._startup_motion_steps()
             finally:
                 log_helpers.end_bring_up()
             self._take_the_host_reading()
@@ -7965,7 +7986,7 @@ class ScopeSession:
         return self.live_work.lifecycle != SessionLifecycle.OPEN
 
     @api(in_process=True)
-    def run_startup_motion(
+    def startup_motion(
         self,
         *,
         skip_motion: bool = False,
@@ -7995,11 +8016,11 @@ class ScopeSession:
             SessionClosingError: ``'session_closing'``, as
                 ``start_startup_motion``.
         """
-        refuse_blocking_on_a_worker('run_startup_motion')
-        refuse_waiting_on_ui_thread('run_startup_motion')
+        refuse_blocking_on_a_worker('startup_motion')
+        refuse_waiting_on_ui_thread('startup_motion')
         self.start_startup_motion(skip_motion=skip_motion).result()
 
-    def _startup_motion(self) -> None:
+    def _startup_motion_steps(self) -> None:
         """The startup motion's steps, run under its taking on the diagnostics worker."""
         # Wait for the home's result and honor it. Turret positioning is
         # an absolute move against the reference frame the home was

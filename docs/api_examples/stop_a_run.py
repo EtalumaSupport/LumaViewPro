@@ -9,7 +9,7 @@ written. Prints how it ended and what it kept.
 
 Run it in a LumaViewPro source folder (how, step by step: README.md here):
 
-    python3 docs/api_examples/stop_a_run.py
+    venv/bin/python docs/api_examples/stop_a_run.py
 
 The same stop over REST is ``stop_a_run.sh``.
 """
@@ -23,10 +23,10 @@ WELLS = ('B2', 'B3', 'B4')
 
 def main():
     session = ScopeSession.create(
-        ScopeSession.load_user_settings('.'), source_path='.', simulate=True
+        ScopeSession.load_user_settings('.'), installation_path='.', simulate=True
     )
     try:
-        session.run_startup_motion()
+        session.startup_motion()
         # A new install has not been told which objective is mounted, and a
         # saved still and a run are refused until it has. Answer with the
         # objective in the light path (on the simulator, the one it proposes).

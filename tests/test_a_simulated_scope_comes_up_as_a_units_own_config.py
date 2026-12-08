@@ -51,7 +51,7 @@ def _session(tier: str, unit: object, microscope: str = 'LS850') -> ScopeSession
     return ScopeSession.create(
         complete_settings(simulator_tier=tier, microscope=microscope),
         simulate=True,
-        simulated=SimulatedScope(unit_config=unit),
+        simulated_scope=SimulatedScope(unit_config=unit),
         warn_pre_release=False,
     )
 

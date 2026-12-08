@@ -34,7 +34,7 @@ def _led_driver_classes():
 
 def test_every_led_driver_has_every_member_of_the_protocol():
     drivers = _led_driver_classes()
-    assert len(drivers) >= 4, f'found only {[cls.__name__ for cls in drivers]}'
+    assert len(drivers) >= 5, f'found only {[cls.__name__ for cls in drivers]}'
     shortfalls = [line for cls in drivers for line in _shortfalls(cls, protocols.LEDBoardProtocol)]
     assert not shortfalls, 'not an LED driver by its contract:\n  ' + '\n  '.join(shortfalls)
 

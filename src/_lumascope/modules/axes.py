@@ -49,6 +49,17 @@ class Axis(enum.StrEnum):
     T = 'T'
 
 
+class HomeTarget(enum.StrEnum):
+    """What a home takes: Z, the turret, or every axis the board has.
+
+    X and Y home only with the rest.
+    """
+
+    Z = Axis.Z.value
+    T = Axis.T.value
+    ALL = 'ALL'
+
+
 class AxisState(enum.StrEnum):
     """Possible states for a motion axis."""
 

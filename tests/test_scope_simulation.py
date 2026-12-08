@@ -6,10 +6,10 @@ and refused by name on one that cannot.
 The answers asserted are the production ones: the exception and reason a
 caller meets on hardware. Nothing here reaches a simulated board privately.
 
-On the wire every member but ``hold_axis`` and ``exposed_under`` is a
-route, and each injection and take-back is a guarded write: a held
-control session refuses another caller's fault, and a real scope refuses
-the fault before the session is asked.
+On the wire every member but ``exposed_under`` is a route, and each
+injection and take-back is a guarded write: a held control session
+refuses another caller's fault, and a real scope refuses the fault
+before the session is asked.
 """
 
 import threading
@@ -142,7 +142,7 @@ def test_a_held_axis_never_arrives_and_its_move_is_not_completed(scope, monkeypa
     # The settle bound is 120 s; the patch stays until it has a seam.
     monkeypatch.setattr(scope.motion, '_MOVE_STALL_WINDOW_S', 0.3)
     start = scope.motion.read_actual_position('X')
-    scope.simulation.hold_axis('X')
+    scope.simulation.start_hold_axis('X')
     with pytest.raises(MoveNotCompletedError) as not_completed:
         scope.motion.move_xy(x_um=20_000.0)
     assert not_completed.value.reason == 'stalled'
@@ -246,8 +246,8 @@ def test_the_fast_motor_board_cannot_fail_a_home(scope):
     [
         ('unplug', ('camera',), 'fault_unknown', 'board'),
         ('drop_replies', ('motor', 0), 'fault_bound', 'count'),
-        ('hold_axis', ('X', 1.0), 'fault_bound', 'at_fraction'),
-        ('hold_axis', ('x',), 'not_offered', 'axis'),
+        ('start_hold_axis', ('X', 1.0), 'fault_bound', 'at_fraction'),
+        ('start_hold_axis', ('x',), 'not_offered', 'axis'),
         ('fail_home', ('X', 'jammed'), 'not_offered', 'how'),
         ('refuse_camera_write', ('focus', 'false'), 'not_offered', 'node'),
         ('refuse_camera_write', ('gain', 'no'), 'not_offered', 'answer'),
@@ -331,7 +331,7 @@ def test_a_withheld_chunk_is_missing_from_that_many_frames_and_no_more(sim_scope
 
 def test_a_held_axis_says_when_it_halted_and_clear_releases_it(scope):
     start = scope.motion.read_actual_position('X')
-    halted = scope.simulation.hold_axis('X')
+    halted = scope.simulation.start_hold_axis('X')
     handle = scope.motion.start_move_xy(x_um=20_000.0)
     halted.result(10.0)
     assert 20_000.0 < scope.motion.read_actual_position('X') < start
@@ -349,14 +349,14 @@ def test_a_hold_its_move_never_reached_ends_saying_what_ended_it(scope):
     # Realistic timing, so the held move travels before it halts and a new
     # target can end it first; the switch stays until it has a seam.
     scope.motion._driver.set_timing_mode('realistic')
-    superseded = scope.simulation.hold_axis('X')
+    superseded = scope.simulation.start_hold_axis('X')
     scope.motion.start_move_xy(x_um=100_000.0)
     scope.motion.start_move_xy(x_um=10_000.0).result(30.0)
-    stopped = scope.simulation.hold_axis('X')
+    stopped = scope.simulation.start_hold_axis('X')
     scope.motion.stop_motion()
-    homed = scope.simulation.hold_axis('Z')
+    homed = scope.simulation.start_hold_axis('Z')
     scope.motion.home('Z')
-    released = scope.simulation.hold_axis('Y')
+    released = scope.simulation.start_hold_axis('Y')
     scope.simulation.clear()
 
     ended = {}
@@ -405,7 +405,7 @@ def test_a_firmware_board_takes_no_command_to_drop_and_holds_no_axis(firmware_sc
     assert (refused.reason, refused.argument) == ('argument_not_on_board', 'command')
     refused = _refused(firmware_scope.simulation.drop_replies, 'motor', count=None)
     assert (refused.reason, refused.argument) == ('argument_not_on_board', 'count')
-    refused = _refused(firmware_scope.simulation.hold_axis, 'X')
+    refused = _refused(firmware_scope.simulation.start_hold_axis, 'X')
     assert refused.reason == 'not_injectable_on_board'
 
 
@@ -441,7 +441,7 @@ def test_the_ls720_fails_a_home_by_its_switch_only(ls720):
         'the simulated TMCM-6110',
         "'switch_never_trips' only: its home fails by its switch",
     )
-    refused = _refused(ls720.simulation.hold_axis, 'X')
+    refused = _refused(ls720.simulation.start_hold_axis, 'X')
     assert (refused.reason, refused.board) == ('not_injectable_on_board', 'the simulated TMCM-6110')
 
 
@@ -522,14 +522,14 @@ def test_a_hold_over_the_wire_is_a_job_that_ends_when_its_move_halts_or_the_hold
     with the hold's notice, 409."""
     homed = _ended(client, client.post('/api/v1/scope/motion/start_home', json={}))
     assert homed['status'] == 'completed', homed
-    hold = client.post('/api/v1/scope/simulation/hold_axis', json={'axis': 'X'})
+    hold = client.post('/api/v1/scope/simulation/start_hold_axis', json={'axis': 'X'})
     move = client.post('/api/v1/scope/motion/start_move_xy', json={'x_um': 20_000.0})
 
     assert _ended(client, hold)['status'] == 'completed'
     running = client.get(move.headers['Location'], headers={'Prefer': 'respond-async'}).json()
     assert running['status'] == 'running', 'the move is held part of the way'
 
-    unreached = client.post('/api/v1/scope/simulation/hold_axis', json={'axis': 'Y'})
+    unreached = client.post('/api/v1/scope/simulation/start_hold_axis', json={'axis': 'Y'})
     assert client.post('/api/v1/scope/simulation/clear', json={}).status_code == 200
     assert _ended(client, move)['status'] == 'completed', 'clear lets the held move arrive'
     ended = _ended(client, unreached)
@@ -567,7 +567,9 @@ def test_a_held_control_session_refuses_another_callers_fault_and_admits_its_hol
 
 def test_a_real_scope_refuses_a_fault_over_the_wire_before_a_held_session_is_asked(no_hardware):
     session = ScopeSession.create(
-        complete_settings(), source_path=str(installation_of_its_own()), warn_pre_release=False
+        complete_settings(),
+        installation_path=str(installation_of_its_own()),
+        warn_pre_release=False,
     )
     try:
         with calling(Caller.GUI):

@@ -1,8 +1,8 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
 """The production board drivers over the firmware-backed simulator.
 
-The one place a test builds a `MotorBoard`, an `El0940MotorBoard` or an
-`LEDBoard` on the wire emulation: the shipped firmware behind an emulated port, reached through
+The one place a test builds a `MotorBoard`, an `El0940MotorBoard`, an
+`LEDBoard` or an `El0940LedBoard` on the wire emulation: the shipped firmware behind an emulated port, reached through
 the driver's own ``backend=`` seam, so what the board answers is the
 firmware's reply rather than a hand-written one. Each builder returns the
 driver and the simulated board behind it, through which a test reaches
@@ -27,6 +27,7 @@ import threading
 
 from serial.serialutil import SerialException
 
+from _lumascope.drivers.el0940_ledboard import El0940LedBoard
 from _lumascope.drivers.el0940_motorboard import El0940MotorBoard
 from _lumascope.drivers.ledboard import LEDBoard
 from _lumascope.drivers.motorboard import MotorBoard
@@ -166,14 +167,32 @@ def led_on_the_wire(model: str = 'LS850T', **spec):
     return board, backend.led_board
 
 
-def led_by_auto_on_the_wire(spec: LedBoardSpec):
+def led_5_0_on_the_wire(build: str = 'led-field', **spec):
+    """(El0940LedBoard, its backend) on one of the 5.0 firmware's LED builds.
+
+    The backend holds the simulated board (``led_board``) and every port
+    the driver opened to it (``opened``). *spec* goes to `LedBoardSpec`:
+    ``timing``, ``oracle``.
+    """
+    backend = _WatchedBackend(None, led=LedBoardSpec('LS850T', firmware='5.0', build=build, **spec))
+    board = El0940LedBoard(backend=backend)
+    _TEARDOWNS.append(board.disconnect)
+    return board, backend
+
+
+def led_by_auto_on_the_wire(board):
     """(the driver the registry's auto path chose, its fallback, the backend)
-    for a host whose LED port holds *spec*'s board.
+    for a host whose LED port holds *board*, a `LedBoardSpec` or an
+    `EmulatedBoard`.
 
     The backend holds every port a driver opened (``opened``, oldest first),
     each with what was ``written`` to it.
     """
-    backend = _WatchedBackend(None, led=spec)
+    if isinstance(board, LedBoardSpec):
+        backend = _WatchedBackend(None, led=board)
+    else:
+        backend = _WatchedBackend(None)
+        backend.led_board = board
     driver, fallback = led_registry.create_with_fallback('auto', backend=backend)
     _TEARDOWNS.append(driver.disconnect)
     return driver, fallback, backend

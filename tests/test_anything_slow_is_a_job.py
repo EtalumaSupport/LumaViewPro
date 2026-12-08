@@ -697,7 +697,7 @@ def test_a_call_that_hands_out_a_job_is_refused_while_the_limit_of_jobs_runs(
     # test lets it go: a home on the fast simulator could end before the
     # second call, and that call would be the one job running, not refused.
     home_sim_scope(session.scope)
-    held = session.scope.simulation.hold_axis('Z')
+    held = session.scope.simulation.start_hold_axis('Z')
     first = client.post('/api/v1/scope/motion/start_move_z_by', json={'dz_um': 100.0}).json()
     held.result(10)
     monkeypatch.setattr(_lumascope.rest.jobs, 'LIVE_LIMIT', 1)

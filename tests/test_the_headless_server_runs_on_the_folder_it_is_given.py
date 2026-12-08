@@ -1,5 +1,5 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""``python -m lumascope.rest --source-path FOLDER`` runs on that folder's ``data/``, as ``ScopeSession.create`` does.
+"""``python -m lumascope.rest --installation FOLDER`` runs on that folder's ``data/``, as ``ScopeSession.create`` does.
 
 Before, the server always ran on its own installation's files, so a
 simulated server, or a client's example run against one, wrote into the
@@ -23,7 +23,7 @@ def test_the_server_reads_the_settings_of_the_folder_it_is_given(capsys, a_host_
     current.update(lvp_lock_port=0, rest_api={**current['rest_api'], 'port': 70000})
     (root / 'data' / 'current.json').write_text(json.dumps(current))
 
-    exited = main(['--simulate', '--source-path', str(root)])
+    exited = main(['--simulate', '--installation', str(root)])
 
     said = capsys.readouterr()
     assert exited == 1
@@ -36,7 +36,7 @@ def test_a_folder_with_no_installation_is_refused_and_the_server_exits_1(
 ):
     from _lumascope.rest.headless import main
 
-    exited = main(['--simulate', '--source-path', str(tmp_path)])
+    exited = main(['--simulate', '--installation', str(tmp_path)])
 
     said = capsys.readouterr()
     assert exited == 1

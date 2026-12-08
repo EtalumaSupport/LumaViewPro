@@ -124,7 +124,7 @@ def _take(port: int) -> InstanceLock | None:
     return InstanceLock(held)
 
 
-def take_instance_lock(source_path: str | pathlib.Path | None) -> InstanceLock | None:
+def take_instance_lock(installation_path: str | pathlib.Path | None) -> InstanceLock | None:
     """A host's take of this installation's single-instance lock; None when another process holds it.
 
     The GUI and the REST server take it before they load anything that
@@ -136,12 +136,12 @@ def take_instance_lock(source_path: str | pathlib.Path | None) -> InstanceLock |
     """
     from _lumascope.modules.app_config import get_lvp_lock_port
 
-    port = get_lvp_lock_port(source_path)
+    port = get_lvp_lock_port(installation_path)
     with _record_lock:
         return _take(port)
 
 
-def take_scope_lock(source_path: str | pathlib.Path | None) -> InstanceLock:
+def take_scope_lock(installation_path: str | pathlib.Path | None) -> InstanceLock:
     """A real scope's take of its installation's instance lock.
 
     Every real scope takes it where its hardware opens, however it is built,
@@ -157,7 +157,7 @@ def take_scope_lock(source_path: str | pathlib.Path | None) -> InstanceLock:
     from _lumascope.modules.app_config import get_lvp_lock_port
     from _lumascope.modules.exceptions import ScopeInUseError
 
-    port = get_lvp_lock_port(source_path)
+    port = get_lvp_lock_port(installation_path)
     with _record_lock:
         taken = None if _scope_take is not None else _take(port)
         if taken is None:

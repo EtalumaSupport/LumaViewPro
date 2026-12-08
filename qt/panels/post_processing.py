@@ -169,7 +169,7 @@ class PostProcessingPanel(Panel):
         self._method = QComboBox()
         self._method.setToolTip('Select projection type')
         for method in post.projection_methods():
-            self._method.addItem(str(method), method)
+            self._method.addItem(method.label, method)
         self._method.setCurrentIndex(self._method.findData(ZProject.method))
         self._method.activated.connect(
             lambda index: gui_logger.select('ZPROJECTION_METHOD', self._method.currentData())

@@ -558,7 +558,7 @@ class TestTheLedsWhileTheTurretTurns:
 
     The step's moves run on the motion lane and its channel and preview on
     the LED board's, so a light switched while the turret turns lands at once.
-    Each test holds the turret mid-turn (``simulation.hold_axis``) and acts
+    Each test holds the turret mid-turn (``simulation.start_hold_axis``) and acts
     there, then clears the hold well inside the motion monitor's 2 s stall
     window.
     """
@@ -584,7 +584,7 @@ class TestTheLedsWhileTheTurretTurns:
             finally:
                 ended.set()
 
-        held = built.scope.simulation.hold_axis('T')
+        held = built.scope.simulation.start_hold_axis('T')
         threading.Thread(target=go, daemon=True).start()
         held.result(_MOVE_WAIT_S)
         return ended, outcome

@@ -92,7 +92,7 @@ def test_a_manual_scope_starts_without_a_home_and_is_admitted(
             home=homes.append,
             turret=lambda slot: homes.append(('T', slot)),
         )
-        session.run_startup_motion()
+        session.startup_motion()
         assert homes == []
         assert [n.title for n in centre_posts if n.severity == Severity.ERROR] == []
     finally:

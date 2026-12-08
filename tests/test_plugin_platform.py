@@ -550,7 +550,7 @@ class _FakeEntryPoint:
 
 def test_load_plugins_with_no_entry_points_loads_only_the_built_ins(harness_ctx):
     with patch('importlib.metadata.entry_points', return_value=[]):
-        harness_ctx.plugins.load(harness_ctx, '4.0.0')
+        harness_ctx.plugins.load(harness_ctx, '4.0.0', no_engineering=False)
     assert harness_ctx.plugins.post_processing.names() == ('stitcher',)
 
 
@@ -558,7 +558,7 @@ def test_load_plugins_registers_a_valid_plugin(harness_ctx):
     mod = _make_plugin_module('valid_pp')
     eps = [_FakeEntryPoint('valid_pp', mod)]
     with patch('importlib.metadata.entry_points', return_value=eps):
-        harness_ctx.plugins.load(harness_ctx, '4.0.0')
+        harness_ctx.plugins.load(harness_ctx, '4.0.0', no_engineering=False)
     assert len(mod._register_calls) == 1
     assert mod._register_calls[0] is harness_ctx
     assert 'valid_pp' in harness_ctx.plugins.post_processing.names()
@@ -569,7 +569,7 @@ def test_load_plugins_skips_version_incompatible(harness_ctx):
     eps = [_FakeEntryPoint('too_new', mod)]
     harness_ctx.version = '4.0.0'
     with patch('importlib.metadata.entry_points', return_value=eps):
-        harness_ctx.plugins.load(harness_ctx, '4.0.0')
+        harness_ctx.plugins.load(harness_ctx, '4.0.0', no_engineering=False)
     assert mod._register_calls == []
     assert 'too_new' in [s.name for s in harness_ctx.plugins.not_loaded()]
 
@@ -591,7 +591,7 @@ def test_load_plugins_refuses_a_plugin_older_than_the_hosts_minimum(harness_ctx,
         patch('importlib.metadata.entry_points', return_value=eps),
         patch('_lumascope.modules.plugins.notifications.report_outcome') as report,
     ):
-        harness_ctx.plugins.load(harness_ctx, '4.0.0')
+        harness_ctx.plugins.load(harness_ctx, '4.0.0', no_engineering=False)
     assert mod._register_calls == []
     assert 'etaluma_engineering' not in harness_ctx.plugins.post_processing.names()
     report.assert_called_once()
@@ -622,7 +622,7 @@ def test_each_plugin_that_did_not_load_is_one_sentence_whatever_its_message_ends
         patch('importlib.metadata.entry_points', return_value=eps),
         patch('_lumascope.modules.plugins.notifications.report_outcome') as report,
     ):
-        harness_ctx.plugins.load(harness_ctx, '4.0.0')
+        harness_ctx.plugins.load(harness_ctx, '4.0.0', no_engineering=False)
     report.assert_called_once()
     assert str(report.call_args.args[0]) == (
         'The "stopped" plugin did not load: its register() raised RuntimeError: its config'
@@ -664,7 +664,7 @@ def test_a_known_plugin_with_no_spec_is_refused_as_older_than_the_hosts_minimum(
         patch('importlib.metadata.entry_points', return_value=eps),
         patch('_lumascope.modules.plugins.notifications.report_outcome') as report,
     ):
-        harness_ctx.plugins.load(harness_ctx, '4.0.0')
+        harness_ctx.plugins.load(harness_ctx, '4.0.0', no_engineering=False)
     report.assert_called_once()
     outcome = report.call_args.args[0]
     assert [(f.name, f.message) for f in outcome.failures] == [
@@ -682,7 +682,7 @@ def test_load_plugins_loads_a_plugin_at_or_above_the_hosts_minimum(harness_ctx, 
         ),
         patch('importlib.metadata.entry_points', return_value=eps),
     ):
-        harness_ctx.plugins.load(harness_ctx, '4.0.0')
+        harness_ctx.plugins.load(harness_ctx, '4.0.0', no_engineering=False)
     assert len(mod._register_calls) == 1
     assert 'etaluma_engineering' in harness_ctx.plugins.post_processing.names()
 
@@ -692,7 +692,7 @@ def test_load_plugins_continues_past_register_failure(harness_ctx):
     good = _make_plugin_module('good')
     eps = [_FakeEntryPoint('bad', bad), _FakeEntryPoint('good', good)]
     with patch('importlib.metadata.entry_points', return_value=eps):
-        harness_ctx.plugins.load(harness_ctx, '4.0.0')
+        harness_ctx.plugins.load(harness_ctx, '4.0.0', no_engineering=False)
     assert 'good' in harness_ctx.plugins.post_processing.names()
     assert 'bad' not in harness_ctx.plugins.post_processing.names()
     # Failed plugin's unregister was called for cleanup attempt
@@ -720,7 +720,7 @@ def test_a_plugin_whose_register_raises_after_registering_leaves_nothing_registe
     with patch(
         'importlib.metadata.entry_points', return_value=[_FakeEntryPoint('half_loaded', mod)]
     ):
-        harness_ctx.plugins.load(harness_ctx, '4.0.0')
+        harness_ctx.plugins.load(harness_ctx, '4.0.0', no_engineering=False)
 
     plugins = harness_ctx.plugins
     assert [r.name for r in plugins.not_loaded()] == ['half_loaded']
@@ -759,7 +759,7 @@ def test_a_failed_register_under_a_taken_name_leaves_the_holders_registration(ha
     with patch(
         'importlib.metadata.entry_points', return_value=[_FakeEntryPoint('stitcher', installed)]
     ):
-        harness_ctx.plugins.load(harness_ctx, '4.0.0')
+        harness_ctx.plugins.load(harness_ctx, '4.0.0', no_engineering=False)
     assert harness_ctx.plugins.post_processing.get('stitcher') is processor
     assert [r.name for r in harness_ctx.plugins.not_loaded()] == ['stitcher']
 
@@ -771,7 +771,7 @@ def test_load_plugins_skips_module_without_spec(harness_ctx):
     # No mod.spec attribute.
     eps = [_FakeEntryPoint('no_spec_plugin', mod)]
     with patch('importlib.metadata.entry_points', return_value=eps):
-        harness_ctx.plugins.load(harness_ctx, '4.0.0')
+        harness_ctx.plugins.load(harness_ctx, '4.0.0', no_engineering=False)
     assert harness_ctx.plugins.post_processing.names() == ('stitcher',)
 
 
@@ -794,7 +794,7 @@ def test_unload_plugins_calls_unregister_in_reverse_order(harness_ctx):
     a, b, c = make_tracking('a'), make_tracking('b'), make_tracking('c')
     eps = [_FakeEntryPoint('a', a), _FakeEntryPoint('b', b), _FakeEntryPoint('c', c)]
     with patch('importlib.metadata.entry_points', return_value=eps):
-        harness_ctx.plugins.load(harness_ctx, '4.0.0')
+        harness_ctx.plugins.load(harness_ctx, '4.0.0', no_engineering=False)
     harness_ctx.plugins.unload(harness_ctx)
     assert call_order == ['c', 'b', 'a']
 
@@ -804,7 +804,7 @@ def test_unload_plugins_swallows_unregister_failure(harness_ctx):
     good = _make_plugin_module('good_unload')
     eps = [_FakeEntryPoint('bad', bad), _FakeEntryPoint('good', good)]
     with patch('importlib.metadata.entry_points', return_value=eps):
-        harness_ctx.plugins.load(harness_ctx, '4.0.0')
+        harness_ctx.plugins.load(harness_ctx, '4.0.0', no_engineering=False)
     # Should not raise even though bad.unregister will throw.
     harness_ctx.plugins.unload(harness_ctx)
     assert len(bad._unregister_calls) == 1
@@ -822,7 +822,7 @@ def test_unload_removes_a_plugins_frame_listener_without_its_unregister(sim_scop
     mod.register = lambda ctx: ctx.plugins.live_processing.register(mod.spec, lambda frame: None)
     mod.unregister = lambda ctx: None
     with patch('importlib.metadata.entry_points', return_value=[_FakeEntryPoint('live', mod)]):
-        registry.load(host, '4.0.0')
+        registry.load(host, '4.0.0', no_engineering=False)
     assert [s.name for s in registry.live_processing.health().loaded] == ['live_unload']
 
     registry.unload(host)

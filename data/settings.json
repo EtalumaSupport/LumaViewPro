@@ -2,6 +2,7 @@
     "microscope": "LS850",
     "simulator_tier": "realistic",
     "simulator_firmware": "field",
+    "simulator_led_firmware": "field",
     "image_mode": "8bit",
     "image_output_format": {
         "live": "TIFF",

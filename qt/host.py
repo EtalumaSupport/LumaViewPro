@@ -61,22 +61,20 @@ class HostOptions:
     """What the launch decided, handed to the host.
 
     Attributes:
-        source_path: The installation's data root.
+        installation_path: The installation's data root.
         settings: The prepared settings (``settings_init.load_lvp_settings``).
         title: The window's title.
         simulate: Build a simulated scope.
         simulated: The simulated scope's record and faults; None for the
             declared model with none.
-        no_engineering: Leave the engineering plugin out.
         skip_motion: Run no startup motion.
     """
 
-    source_path: str
+    installation_path: str
     settings: dict
     title: str
     simulate: bool = False
     simulated: SimulatedScope | None = None
-    no_engineering: bool = False
     skip_motion: bool = False
 
 
@@ -165,14 +163,13 @@ class QtHost:
         def compose(from_settings: dict) -> ScopeSession:
             return ScopeSession.create(
                 settings=from_settings,
-                source_path=options.source_path,
+                installation_path=options.installation_path,
                 simulate=options.simulate,
                 warn_pre_release=False,
                 engineering_mode=engineering_mode,
-                no_engineering=options.no_engineering,
-                simulated=options.simulated,
+                simulated_scope=options.simulated,
                 outcome_listener=self.presenter.listener,
-                settings_file=ScopeSession.user_settings_file(options.source_path),
+                settings_file=ScopeSession.user_settings_file(options.installation_path),
                 on_progress=on_progress,
                 drawing_gpu=self._gpu,
             )
@@ -184,7 +181,9 @@ class QtHost:
         try:
             return compose(options.settings)
         except (CatalogNameRefusedError, ObjectiveUnknownError) as unusable:
-            return compose(fall_back_to_template(lvp_logger, options.source_path, str(unusable)))
+            return compose(
+                fall_back_to_template(lvp_logger, options.installation_path, str(unusable))
+            )
 
     def _hand_over(self, done: concurrent.futures.Future[ScopeSession]) -> None:
         """On the UI thread, once: the session goes to a close begun during bring-up, else to the window.

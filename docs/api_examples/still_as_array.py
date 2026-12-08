@@ -8,7 +8,7 @@ what the instrument was when the frame was taken. Prints them.
 
 Run it in a LumaViewPro source folder (how, step by step: README.md here):
 
-    python3 docs/api_examples/still_as_array.py
+    venv/bin/python docs/api_examples/still_as_array.py
 
 The same still over REST is ``still_as_array.sh``.
 """
@@ -18,10 +18,10 @@ from lumascope import ScopeSession
 
 def main():
     session = ScopeSession.create(
-        ScopeSession.load_user_settings('.'), source_path='.', simulate=True
+        ScopeSession.load_user_settings('.'), installation_path='.', simulate=True
     )
     try:
-        session.run_startup_motion()
+        session.startup_motion()
         # A still is the shown channel's, the camera holding that channel's
         # stored gain and exposure for its frame; lighting the shown channel
         # lights it at its stored current. A still saved nowhere is not

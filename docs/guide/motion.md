@@ -2,6 +2,16 @@
 
 Homing, moves, moves on the plate, stops, interlocks, jogging and the turret.
 
+### Two names for an axis
+
+`StageAxis` is X, Y and Z, the axes with a position in um: a position, a
+limit, a jog and a position to keep take one, and are keyed by it. `Axis`
+adds the turret, T, which has a slot and no position, so it names an axis
+wherever the turret takes part: an axis's state (`axes_without_position`),
+and the axis an outcome names (`PositionOutOfRangeError.axis`, a move's or a
+home's that ended short). Each member's value is its letter, so
+`Axis.Z == StageAxis.Z == 'Z'`, and over REST an axis is its letter.
+
 ### Homing is required
 
 An axis's position is unknown until it is homed, and
@@ -50,7 +60,9 @@ sweep's center -- is read while its axes are still, by
 `scope.motion.positions_to_keep`. It is refused `AxisMovingError` (`'axis_moving'`)
 while an axis it names moves, and `AxisStateUnknownError` (`'position_unknown'`)
 while one of them has no position: a number is never
-answered for a position the controller cannot vouch for.
+answered for a position the controller cannot vouch for. Its `then`
+is the words that end the refusal a person reads, "Home the scope, then
+<then>."; left out, the refusal reads "Home the scope, then try again."
 
 ```python
 kept = scope.motion.positions_to_keep(
@@ -67,7 +79,8 @@ A move is asked for by what it moves, in stage micrometers.
 where it is. `move_z(z_um)` moves the focus, and `move_xy_by` and `move_z_by`
 move by a distance. Each returns once the move has ended. A target outside an
 axis's limits is refused before anything drives (`PositionOutOfRangeError`).
-The limits are `axis_limits(axis)`.
+The limits are `axis_limits(axis)`; the turret's are None, since it moves by
+slot.
 
 ```python
 scope.motion.move_xy(x_um=60000.0, y_um=40000.0)
@@ -174,10 +187,16 @@ change runs. The objective is the slot's assignment
 ([Bringing a session up](concepts.md#bringing-a-session-up), `session.objective_id`).
 `session.select_objective(objective_id)` turns the turret to the slot that
 has it. `session.start_select_objective` starts that change without
-waiting, the form a REST client calls.
+waiting, the form a REST client calls. `session.turret_objective(slot)`
+answers what a slot holds, None for nothing, and
+`session.clear_turret_objective(slot)` leaves it unassigned.
+`session.turret_slot_questions(protocol)` answers what a protocol needs to
+know of the slots: a step whose objective is in two slots and that recorded
+none, or whose slot now holds another objective, is refused by a run until its
+question is answered (`point_steps_at_turret_slot`).
 
 ```python model=LS850T
-# A scope with a turret: the simulated LS850T, simulated=SimulatedScope(model='LS850T').
+# A scope with a turret: the simulated LS850T, simulated_scope=SimulatedScope(model='LS850T').
 session.assign_turret_objective(2, '10x Oly')
 scope.motion.move_turret(2)
 print(scope.motion.turret_status)
@@ -186,12 +205,17 @@ print(session.objective_id)                 # '10x Oly', slot 2's objective
 
 ### Jogging
 
-`start_jog(axis, steps, coarse)` moves X, Y or Z by `steps` of
+`start_jog(axis, steps, coarse=...)` moves X, Y or Z by `steps` of
 the active objective's fine or coarse jog step: `1` or `-1` for one step, a
-fraction or a multiple for a gesture that scales it. It is refused while any
-axis of the scope has no known position, before the objective is asked, so its
-refusal says to home the scope. `jog_step_um(axis,
-coarse)` answers the step itself, for showing it.
+fraction or a multiple for a gesture that scales it. `coarse` is always named,
+never passed by position. A jog is refused while any axis of the scope has no
+known position, before the objective is asked, so its refusal says to home the
+scope. `jog_step_um(axis, coarse=...)` answers the step itself, for showing it.
+
+```python
+step_um = scope.motion.jog_step_um('Z', coarse=False)            # the fine step, in um
+scope.motion.start_jog('Z', 1, coarse=False).result(timeout=10)  # one fine step up
+```
 
 A jog asked while one is under way on its axis adds to it, as every move by a
 distance does (`start_move_z_by`, `start_move_xy_by`): the stage travels both.

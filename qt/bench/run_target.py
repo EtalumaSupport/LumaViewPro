@@ -61,12 +61,12 @@ def _headless(probe, seconds: float, simulate: bool) -> None:
     with calling(Caller.GUI):
         session = ScopeSession.create(
             ScopeSession.load_user_settings(root),
-            source_path=root,
+            installation_path=root,
             simulate=simulate,
             warn_pre_release=False,
             settings_file=ScopeSession.user_settings_file(root),
         )
-        session.run_startup_motion()
+        session.startup_motion()
         session.light_shown_channel(True)
         session.enable_metrics()
         probe.wait(seconds + 60.0)

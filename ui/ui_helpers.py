@@ -762,9 +762,9 @@ class LoggedAccordionItem(AccordionItem):
 def resort_accordion(accordion, items: typing.Sequence[tuple[object | None, bool]]) -> None:
     """Put an accordion's items back in canonical order, the one way both panels do it.
 
-    A live scope-model switch re-adds an item that was hidden, and add_widget
-    lands it wherever it lands; after a few switches the order is wrong. This
-    takes every child out and adds back, in *items* order, each widget whose
+    An item added after the kv build (the XY stage panel) lands wherever
+    add_widget puts it, and a channel's drawer is shown only when the unit
+    has the channel. This takes every child out and adds back, in *items* order, each widget whose
     flag says it is shown, then any child *items* does not name (a plugin's
     tab, registered after the kv build) below them, in the order they had.
 

@@ -289,7 +289,7 @@ def test_over_rest_the_lock_a_turning_off_took_is_its_own_read(client):
     lock = _lock_read(client, 'BF')
 
     assert put.json()['auto_gain'] is False
-    assert lock['state'] in {'CONVERGED', 'AT_MAXIMUM', 'AT_MINIMUM'}
+    assert lock['state'] in {'converged', 'at_maximum', 'at_minimum'}
     assert round(lock['gain_db'], 1) == session.channel_settings('BF').gain_db != 1.0
     client.put('/api/v1/channel_settings', json={'channel': 'BF', 'auto_gain': True})
     assert _lock_read(client, 'BF') == lock

@@ -35,10 +35,8 @@ class MotionSettings(BoxLayout):
     # Canonical top-to-bottom display order for the LEFT-side accordion
     # (the right-side accordion derives its order from the release layer
     # catalogue instead; these items are panels, not layers, so the
-    # order is authored here). Used by _resort_accordion() so live
-    # scope-model transitions (LS850 <-> LS820 <-> LS620, etc.) keep the
-    # accordion items in canonical order regardless of which were
-    # hidden / re-shown along the way.
+    # order is authored here). Used by _resort_accordion() to put the XY
+    # stage item, added only when the scope has a stage, in its place.
     _PANEL_DISPLAY_ORDER = (
         'microscope',
         'objective',
@@ -149,11 +147,11 @@ class MotionSettings(BoxLayout):
             )
 
     def _resort_accordion(self):
-        """Put the left accordion back in canonical order after a model switch.
+        """Put the left accordion in canonical order once the XY stage item is added.
 
-        Called from every ``_show_*`` path after its add_widget: a live
-        scope-model switch (LS850 <-> LS620 <-> LS820) re-adds a hidden item
-        out of order. Any item not named here, such as the engineering
+        Called after the stage item's add_widget, which runs once at startup
+        when the scope has a stage; a model chosen later is saved for the next
+        start and adds nothing here. Any item not named here, such as the engineering
         plugin's tab, goes to the bottom (Eric, 2026-05-03: auxiliary
         surfaces, not primary navigation).
         """

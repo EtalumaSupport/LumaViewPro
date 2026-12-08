@@ -118,7 +118,7 @@ def test_a_home_puts_back_no_axis_it_did_not_know(session):
     scope = session.scope
     board_slot = _on_slot_and_focused(scope)
     scope.motion._driver.set_timing_mode('realistic')
-    held = scope.simulation.hold_axis('Z')
+    held = scope.simulation.start_hold_axis('Z')
     # Upward, so the move takes no overshoot leg that start_move_z would wait on.
     lost = scope.motion.start_move_z(z_um=_FOCUS_UM * 2)
     held.result(_HOLD_WAIT_S)
@@ -166,6 +166,6 @@ def test_the_startup_motion_starts_on_slot_1_whatever_the_setting(session):
     _on_slot_and_focused(scope)
     session.set_setting('motion.restore_after_home', True)
 
-    session.run_startup_motion()
+    session.startup_motion()
 
     assert scope.motion.turret_status.slot == 1

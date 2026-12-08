@@ -92,7 +92,7 @@ def swept(tmp_path_factory):
     catalog[EQUAL_STEPS_ID] = {**catalog['20x Oly'], **EQUAL_STEPS}
     catalogue_file.write_text(json.dumps(catalog))
 
-    scope = build_scope(simulate=True, sim_model='LS850', source_path=root)
+    scope = build_scope(simulate=True, sim_model='LS850', installation_path=root)
     try:
         bind_settings_like_a_session(scope)
         for driver in (scope._led_driver, scope._motion_driver, scope._camera_driver):

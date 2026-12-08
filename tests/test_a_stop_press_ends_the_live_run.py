@@ -52,7 +52,7 @@ def _told_stopped(centre_posts):
 
 
 def test_stop_pressed_mid_move_ends_the_run_and_tells_it_once(session, tmp_path, centre_posts):
-    held = session.scope.simulation.hold_axis('X')
+    held = session.scope.simulation.start_hold_axis('X')
     run = session.protocol_runner.start_single_scan(
         protocol=_build_real_protocol(_steps(60.0)), parent_dir=str(tmp_path)
     )
@@ -146,7 +146,7 @@ class _HoldAfterFrame:
     def __call__(self, *_args):
         self.at_frames.append(self._session.scope.motion.get_current_position(axis=self._axis))
         if len(self.at_frames) == self._nth:
-            self._held = self._session.scope.simulation.hold_axis(self._axis)
+            self._held = self._session.scope.simulation.start_hold_axis(self._axis)
             self._armed.set()
 
     def wait(self):
@@ -168,7 +168,7 @@ def test_stop_pressed_during_a_steps_turret_change_ends_the_run_with_z_parked(
     session = turret_session
     position = session.scope.motion.get_current_position
     before_xy = (position(axis='X'), position(axis='Y'))
-    held = session.scope.simulation.hold_axis('T')
+    held = session.scope.simulation.start_hold_axis('T')
     run = session.protocol_runner.start_single_scan(
         protocol=_build_real_protocol([{**_steps(60.0)[0], 'Objective': '4x Oly'}]),
         parent_dir=str(tmp_path),
@@ -245,7 +245,7 @@ def test_stop_pressed_during_the_return_between_scans_ends_the_protocol(
 
 
 def test_a_fault_that_ended_the_run_first_keeps_its_ending(session, tmp_path):
-    held = session.scope.simulation.hold_axis('X')
+    held = session.scope.simulation.start_hold_axis('X')
     runner = session.protocol_runner
     run = runner.start_single_scan(
         protocol=_build_real_protocol(_steps(60.0)), parent_dir=str(tmp_path)
@@ -264,7 +264,7 @@ def test_a_stop_the_board_fails_still_ends_the_run(session, tmp_path, monkeypatc
     that say only that STOP was pressed, which is true either way."""
     from tests.test_a_failed_motor_stop_is_raised import _stop_fails
 
-    held = session.scope.simulation.hold_axis('X')
+    held = session.scope.simulation.start_hold_axis('X')
     run = session.protocol_runner.start_single_scan(
         protocol=_build_real_protocol(_steps(60.0)), parent_dir=str(tmp_path)
     )
@@ -299,11 +299,11 @@ def start_an_autofocus_held_mid_sweep(session):
     """
     # Mid-travel, so the sweep's window lies inside Z's travel.
     session.scope.motion.move_z(5000.0)
-    to_the_step = session.scope.simulation.hold_axis('Z')
+    to_the_step = session.scope.simulation.start_hold_axis('Z')
     run = session.protocol_runner.start_autofocus('BF')
     to_the_step.result(_HOLD_WAIT_S)
     session.scope.simulation.clear()
-    in_the_sweep = session.scope.simulation.hold_axis('Z')
+    in_the_sweep = session.scope.simulation.start_hold_axis('Z')
     in_the_sweep.result(_HOLD_WAIT_S)
     return run
 

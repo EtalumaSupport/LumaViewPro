@@ -372,7 +372,7 @@ def test_a_12bit_sum_projection_is_tagged_by_its_reach_and_reads_back(tmp_path):
     result = ZProjector(has_turret=False)._zproject(
         path=tmp_path,
         df=pd.DataFrame(rows),
-        method='Sum',
+        method='sum',
         output_file_loc=pathlib.Path('projected.tiff'),
         channel_colors=release_colors(),
     )
@@ -411,14 +411,14 @@ def _project_summed_slices(tmp_path: pathlib.Path, method: str) -> dict:
 def test_a_sum_projection_states_no_frame_count(tmp_path):
     # Three slices of four frames each, summed: the slice's count beside a
     # per-frame exposure would state a third of what each pixel integrates.
-    stated = _project_summed_slices(tmp_path, 'Sum')
+    stated = _project_summed_slices(tmp_path, 'sum')
     assert stated['exposure_ms'] == 50.0
     assert 'frames_summed' not in stated
 
 
 def test_a_max_projection_keeps_its_slices_frame_count(tmp_path):
     # Each output pixel is one slice's pixel, still a sum of four frames.
-    assert _project_summed_slices(tmp_path, 'Max')['frames_summed'] == 4
+    assert _project_summed_slices(tmp_path, 'max')['frames_summed'] == 4
 
 
 MIXED_PLANES = pytest.mark.parametrize(

@@ -103,7 +103,7 @@ def test_a_catalogue_cannot_rename_an_objective(tmp_path):
     (tmp_path / 'data' / 'objectives.json').write_text(json.dumps(catalog))
 
     with pytest.raises(InstallationFileError, match="'4x Oly' the undeclared key 'short_name'"):
-        ObjectiveLoader(source_path=tmp_path)
+        ObjectiveLoader(installation_path=tmp_path)
 
 
 def test_an_id_the_catalogue_lacks_is_named(turret_post_processor):

@@ -30,8 +30,8 @@ def session(tmp_path):
 
 
 def test_the_data_folder_is_a_path(session):
-    assert isinstance(session.source_path, pathlib.Path)
-    assert session.source_path == session.scope.source_path
+    assert isinstance(session.installation_path, pathlib.Path)
+    assert session.installation_path == session.scope.installation_path
 
 
 def test_the_settings_file_set_aside_and_its_retired_name_are_paths(session, monkeypatch, tmp_path):

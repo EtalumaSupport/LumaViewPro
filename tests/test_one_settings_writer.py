@@ -249,7 +249,7 @@ def test_a_remembered_relative_path_is_the_data_roots(session):
     session.set_protocol_filepath('data/plate.tsv')
 
     assert session.settings['protocol']['filepath'] == os.path.join(
-        session.scope.source_path, 'data', 'plate.tsv'
+        session.scope.installation_path, 'data', 'plate.tsv'
     )
 
 
@@ -450,7 +450,7 @@ def test_a_relative_live_folder_is_stored_absolute_and_created(tmp_path):
     copy_installation_files(data)
     s = ScopeSession.create(
         complete_settings(live_folder=str(tmp_path / 'live')),
-        source_path=str(tmp_path),
+        installation_path=str(tmp_path),
         simulate=True,
     )
     try:

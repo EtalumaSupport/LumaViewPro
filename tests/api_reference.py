@@ -67,7 +67,7 @@ from _lumascope.modules.image_utils import _FORMER_KEYS_READ_BACK, FILE_FACTS, F
 from _lumascope.modules.lumascope_api.frame_record import FrameRecord
 from _lumascope.modules.protocol import CHANNEL_SETTING_KEYS
 from _lumascope.modules.run_events import RunEvents
-from _lumascope.modules.scope_session import ScopeSession
+from _lumascope.modules.scope_session import ScopeSession, owned_setting_read
 from _lumascope.rest import problems
 from _lumascope.rest.app import PREFIX, served
 from _lumascope.rest.events import _OFF_THE_STREAM, STREAM_EVENTS, _event_name
@@ -187,6 +187,14 @@ def _value_text(value: object) -> str:
     if ' at 0x' in text:
         raise TypeError(f'no source text for the value {text}, which names an address')
     return text
+
+
+def _uses(text: str, aliases: dict[str, str]) -> set[str]:
+    """Every name an annotation's text uses, through the aliases it names."""
+    found = _names(text)
+    for alias in found & aliases.keys():
+        found |= _uses(aliases[alias], aliases)
+    return found
 
 
 def _names(text: str) -> set[str]:
@@ -361,7 +369,7 @@ def _index(marked: dict[str, Marked], universe: dict[str, type], aliases: dict[s
             entered |= set(admitted_by_of(item.value))
         for edge, text in _edges(item):
             handed = _callback_arguments(text) if edge == 'parameter' else set()
-            for used in sorted(_names(text) & universe.keys()):
+            for used in sorted(_uses(text, aliases) & universe.keys()):
                 # A parameter that is a callback taking the record hands
                 # the record out; the member does not take one.
                 named = 'callback' if used in handed else edge
@@ -1070,6 +1078,15 @@ def _written_by(path: str) -> str:
     return written + ', a preference' if path in settings_paths.PREFERENCES else written
 
 
+def _read_by(path: str) -> str:
+    """The read that answers *path*: its member's, which ``setting`` refuses it for, or ``setting``."""
+    owned = owned_setting_read(path)
+    if owned is None:
+        return '[`setting`](#ScopeSession.setting)'
+    member, read = owned
+    return f'[`{member.path_of(read)}`](#{member.owner}.{read})'
+
+
 def _json(value: object) -> str:
     return f'`{json.dumps(value)}`'
 
@@ -1087,7 +1104,7 @@ def _settings_table() -> str:
         meaning = settings_paths.SETTING_MEANINGS.get(path, '--')
         rows.append(
             f'| <a id="setting.{path}"></a>`{path}` | {_json(shipped)} | {_setting_kind(path, shipped)} | '
-            f'{_setting_takes(path)} | {_written_by(path)} | {meaning} |'
+            f'{_setting_takes(path)} | {_written_by(path)} | {_read_by(path)} | {meaning} |'
         )
     for key, held in by_channel_key.items():
         shipped_values = collections.defaultdict(list)
@@ -1101,11 +1118,14 @@ def _settings_table() -> str:
             f'| <a id="setting.channel.{key}"></a>`<channel>.{key}` | {new_install} | '
             f'{_setting_kind(f"{held[0][0]}.{key}", held[0][1])} | '
             f'{_setting_takes(f"{held[0][0]}.{key}")} | '
-            f'{_written_by(f"{held[0][0]}.{key}")} as [`{field}`](#{field}) | -- |'
+            f'{_written_by(f"{held[0][0]}.{key}")} as [`{field}`](#{field}) | '
+            f'{_read_by(f"{held[0][0]}.{key}")} | -- |'
         )
     return (
         'Every setting a new install holds, by its path: its value on a new install, its kind, '
-        'what a write of it takes, and how it is written. A setting a member writes means what '
+        'what a write of it takes, how it is written, and the read that answers it: '
+        "[`setting`](#ScopeSession.setting), or for a setting its member owns the member's read, "
+        'which `setting` refuses it for (`has_member`), naming that read. A setting a member writes means what '
         "its member's entry says; the others' meanings are in the last column. "
         '[`set_setting`](#ScopeSession.set_setting) writes the rest, a preference by '
         'any client even while another holds the control session; one the installation sets '
@@ -1114,8 +1134,8 @@ def _settings_table() -> str:
         f"{', '.join(f'`{c}`' for c in channels)}; a channel's settings are written together "
         'by [`ScopeSession.set_channel_settings`](#ScopeSession.set_channel_settings), each as '
         'the field named.\n\n'
-        '| Path | New install | Kind | Takes | Written by | Meaning |\n'
-        '|---|---|---|---|---|---|\n' + '\n'.join(rows)
+        '| Path | New install | Kind | Takes | Written by | Read by | Meaning |\n'
+        '|---|---|---|---|---|---|---|\n' + '\n'.join(rows)
     )
 
 

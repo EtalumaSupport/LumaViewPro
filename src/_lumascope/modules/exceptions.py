@@ -40,7 +40,7 @@ from _lumascope.drivers.exceptions import (
 )
 from _lumascope.modules.api_surface import api_fields
 from _lumascope.modules import scope_parts
-from _lumascope.modules.axes import Axis, AxisState, StageAxis, axis_states
+from _lumascope.modules.axes import Axis, AxisState, HomeTarget, StageAxis, axis_states
 from _lumascope.modules.caller import Caller
 from _lumascope.modules.live_work import SCOPE_HOLDERS
 from _lumascope.modules.scope_parts import MISSING_PART_REASONS, Board, Part
@@ -2115,7 +2115,7 @@ class CatalogNameRefusedError(Refusal, ConfigError):
         argument: Where the name came from, so the person who gave it can
             find it: the owner's parameter (``labware_id``,
             ``objective_id``, ``model``), or, for a model met at bring-up,
-            the stored setting ``microscope`` or the ``simulated`` scope
+            the stored setting ``microscope`` or the ``simulated_scope``
             ``ScopeSession.create`` was handed.
         value: What was given, as given.
         offered: The catalog's keys, in the catalog's order.
@@ -4681,8 +4681,8 @@ class MissingPart:
             )
 
     @classmethod
-    def of_axis(cls, axis: str) -> 'MissingPart':
-        """The part for a motion axis name, ``'X'``, ``'Y'``, ``'Z'`` or ``'T'`` (the turret).
+    def of_axis(cls, axis: Axis) -> 'MissingPart':
+        """The part for a motion axis, X, Y, Z or T (the turret).
 
         Raises:
             ValueError: ``axis`` is not one of them.
@@ -5446,7 +5446,7 @@ class PositionOutOfRangeError(Refusal, ValueError):
 
     def __init__(
         self,
-        axis: str,
+        axis: Axis,
         position: float,
         low: float,
         high: float,
@@ -5518,6 +5518,12 @@ def describe_unknown_positions(axes: dict[str, str]) -> str:
     return '; '.join(parts)
 
 
+# The end of an unknown-position refusal whose caller names no next step:
+# "Home the scope, then try again." One default for the refusal and every
+# read that raises it.
+TRY_AGAIN = 'try again'
+
+
 def unknown_positions_sentence(axes: dict[str, str], then: str) -> str:
     """The whole refusal a user reads: what is unknown, and what to do about it.
 
@@ -5562,7 +5568,7 @@ class AxisStateUnknownError(Refusal, Exception):
     Attributes:
         reason: ``'position_unknown'``; a home answers it
             (``MotionAPI.start_home``, or the startup motion,
-            ``ScopeSession.run_startup_motion``).
+            ``ScopeSession.startup_motion``).
         axes_without_position: Every refused axis, mapped to its
             ``AxisState``, in the scope's axis order; never empty.
 
@@ -5576,15 +5582,15 @@ class AxisStateUnknownError(Refusal, Exception):
 
     axes_without_position: dict[Axis, AxisState]
 
-    def __init__(self, axes_without_position: dict[Axis, AxisState], then: str = 'move it'):
+    def __init__(self, axes_without_position: dict[Axis, AxisState], then: str = TRY_AGAIN):
         """Build the refusal for ``axes_without_position``.
 
         Args:
             axes_without_position: Axis to state for every axis refused.
                 Must not be empty.
             then: What the user does once the scope knows its position,
-                ending the sentence (e.g. ``'move it'``, ``'save the
-                focus'``).
+                ending the sentence (e.g. ``'save the focus'``); by
+                default ``'try again'``.
         """
         if not axes_without_position:
             raise TypeError('an unknown position names the axes without one, and none was given')
@@ -5609,7 +5615,8 @@ class AxisMovingError(Refusal, Exception):
 
     Attributes:
         reason: ``'axis_moving'``.
-        axes: Every moving axis asked for, in the order asked.
+        axes: Every moving axis asked for, in the order asked, each an
+            ``Axis``.
         axis: The first of them, for callers that map a refusal to a
             response by a single axis (REST status codes, SDK branches).
     """
@@ -5617,13 +5624,13 @@ class AxisMovingError(Refusal, Exception):
     title = 'Axis Moving'
     causes: ClassVar[dict[str, RefusalCause | None]] = {'axis_moving': RefusalCause.STATE}
 
-    def __init__(self, axes: Iterable[str]):
+    def __init__(self, axes: Iterable[Axis]):
         """Build the refusal for ``axes``.
 
         Args:
             axes: Every moving axis. Must not be empty.
         """
-        axes = list(axes)
+        axes = [Axis(axis) for axis in axes]
         moving = 'is' if len(axes) == 1 else 'are'
         them = 'it' if len(axes) == 1 else 'them'
         super().__init__(
@@ -5644,18 +5651,18 @@ class MoveNotCompletedError(_Umbrella, Exception):
     command ended it.
 
     Attributes:
-        axis: The axis whose move did not complete.
+        axis: The axis whose move did not complete, an ``Axis``.
         reason: The child's code for how the move ended.
     """
 
     _SENTENCES: ClassVar[dict[str, str]]
 
-    def __init__(self, axis: str, reason: str):
+    def __init__(self, axis: Axis, reason: str):
         self._refuse_if_bare()
         super().__init__(
             f'The {axis} move did not complete: ' + self._SENTENCES[reason].format(axis=axis)
         )
-        self.axis = axis
+        self.axis = Axis(axis)
         self.reason = reason
 
 
@@ -5724,7 +5731,7 @@ class MoveFaultError(Fault, MoveNotCompletedError):
     }
     causes: ClassVar[dict[str, RefusalCause | None]] = dict.fromkeys(titles)
 
-    def __init__(self, axis: str, reason: str):
+    def __init__(self, axis: Axis, reason: str):
         super().__init__(axis, reason)
 
 
@@ -5785,13 +5792,13 @@ class MoveWaitExpiredError(MoveNotCompletedError, Quiet, TimeoutError):
 class HoldEndedError(Notice, Exception):
     """A simulated hold on an axis ended before its move reached it: nothing failed.
 
-    Raised by the operation ``SimulationAPI.hold_axis`` returns, which is
+    Raised by the operation ``SimulationAPI.start_hold_axis`` returns, which is
     otherwise done once the held move has halted at the hold. A notice, as
     a stopped move is: the hold's caller acted on a move that was already
     over, and a REST caller is answered 409.
 
     Attributes:
-        axis: The axis the hold was on.
+        axis: The axis the hold was on, an ``Axis``.
         reason: ``'stopped'`` -- a STOP ended the move, or came before it.
             ``'superseded'`` -- a new target on the axis ended the held
             move. ``'homed'`` -- a home of the axis ended it.
@@ -5814,12 +5821,12 @@ class HoldEndedError(Notice, Exception):
     causes: ClassVar[dict[str, RefusalCause | None]] = dict.fromkeys(_SENTENCES, RefusalCause.STATE)
     same_fact_as = (MoveStoppedError,)
 
-    def __init__(self, axis: str, reason: str):
+    def __init__(self, axis: Axis, reason: str):
         super().__init__(
             f'The hold on {axis} ended before its move reached it: '
             + self._SENTENCES[reason].format(axis=axis)
         )
-        self.axis = axis
+        self.axis = Axis(axis)
         self.reason = reason
 
 
@@ -5987,23 +5994,23 @@ class HomingFailedError(_Umbrella, Exception):
     when the home failed, ``HomingStoppedError`` when a Stop ended it.
 
     Attributes:
-        home: What was homed: ``'ALL'``, ``'Z'`` or ``'T'``.
+        home: What was homed, a ``HomeTarget``.
         reason: The child's code for how the home ended.
-        axes: The axes left without a known position.
+        axes: The axes left without a known position, each an ``Axis``.
     """
 
-    _SUBJECTS: ClassVar[dict[str, str]] = {
-        'ALL': 'Homing',
-        'Z': 'Z axis homing',
-        'T': 'Turret homing',
+    _SUBJECTS: ClassVar[dict[HomeTarget, str]] = {
+        HomeTarget.ALL: 'Homing',
+        HomeTarget.Z: 'Z axis homing',
+        HomeTarget.T: 'Turret homing',
     }
 
-    def __init__(self, home: str, reason: str, axes: Iterable[str]):
+    def __init__(self, home: HomeTarget, reason: str, axes: Iterable[Axis]):
         self._refuse_if_bare()
-        self.home = home
+        self.home = HomeTarget(home)
         self.reason = reason
-        self.axes = tuple(axes)
-        super().__init__(self._sentence(self._SUBJECTS[home]))
+        self.axes = tuple(Axis(axis) for axis in axes)
+        super().__init__(self._sentence(self._SUBJECTS[self.home]))
 
     def _sentence(self, subject: str) -> str:
         raise NotImplementedError

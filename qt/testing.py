@@ -175,14 +175,14 @@ def isolated_session(installation: Installation, *, run_startup: bool = True) ->
     root = str(installation.root)
     session = ScopeSession.create(
         ScopeSession.load_user_settings(root),
-        source_path=root,
+        installation_path=root,
         simulate=True,
         warn_pre_release=False,
         settings_file=ScopeSession.user_settings_file(root),
     )
     try:
         if run_startup:
-            session.run_startup_motion()
+            session.startup_motion()
         yield session
     finally:
         session.shutdown()

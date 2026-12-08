@@ -427,7 +427,7 @@ class TestScopeSession:
         assert session.scope is scope
         assert session.io_executor is io
         assert session.camera_executor is cam
-        assert session.source_path == scope.source_path
+        assert session.installation_path == scope.installation_path
 
     def test_get_layer_configs_delegates(self):
         session = self._make_session()

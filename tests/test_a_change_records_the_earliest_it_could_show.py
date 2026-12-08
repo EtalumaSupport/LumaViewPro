@@ -71,7 +71,7 @@ def test_a_moves_change_is_earliest_at_the_last_read_that_saw_it_moving():
     try:
         # Up from where the home left Z, a move of one leg.
         z = scope.motion.get_current_position('Z')
-        halted = scope.simulation.hold_axis('Z')
+        halted = scope.simulation.start_hold_axis('Z')
         handle = scope.motion.start_move_z(z + 500.0)
         halted.result(10.0)
         # The monitor tells the position listeners after each poll: one
@@ -97,7 +97,7 @@ def test_a_commands_change_is_earliest_at_the_last_read_that_saw_its_moves_movin
     scope = sim_turreted_session.scope
     scope.motion.move_turret(1)
     scope.motion.move_z(3_000.0)
-    halted = scope.simulation.hold_axis('T')
+    halted = scope.simulation.start_hold_axis('T')
     with concurrent.futures.ThreadPoolExecutor(1) as pool:
         changing = pool.submit(scope.motion.move_turret, 2)
         halted.result(10.0)

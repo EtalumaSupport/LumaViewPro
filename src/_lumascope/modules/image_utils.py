@@ -998,7 +998,11 @@ def load_pixels(
 
     Returns:
         (image, significant_bits, white_bits). image is the stored array with
-        values verbatim (right-aligned, dtype preserved); significant_bits is
+        values verbatim (right-aligned, dtype preserved). A color image
+        (three or four planes) is red-green-blue, or red-green-blue-alpha,
+        whatever its format: a TIFF's planes are read in the order it
+        stores them, and a PNG or JPEG is turned from cv2's blue-green-red
+        as it is read. significant_bits is
         the payload depth to hand to convert_to_8bit and the display path;
         white_bits is the depth whose full scale is white, for
         convert_to_8bit's ``white_bits``, or None when the file states none

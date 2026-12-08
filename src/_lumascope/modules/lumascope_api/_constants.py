@@ -35,8 +35,9 @@ class SimulatorTier(enum.StrEnum):
 
 
 class SimulatorFirmware(enum.StrEnum):
-    """The firmware a simulated EL-0940 motor board runs on the firmware
-    and realistic tiers: the one in the field, or the 5.0 firmware."""
+    """The firmware a simulated EL-0940 board runs on the firmware and
+    realistic tiers: the one in the field, or the 5.0 firmware. The motor
+    board and the LED board each have their own."""
 
     FIELD = 'field'
     V5_0 = '5.0'

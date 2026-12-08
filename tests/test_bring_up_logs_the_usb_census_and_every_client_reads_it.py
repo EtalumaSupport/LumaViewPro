@@ -20,11 +20,11 @@ from _lumascope.modules.scope_session import ScopeSession
 from tests.settings_fixtures import complete_settings
 
 
-def _session(model, simulated=SimulatedScope()):
+def _session(model, simulated_scope=SimulatedScope()):
     return ScopeSession.create(
         complete_settings(microscope=model),
         simulate=True,
-        simulated=simulated,
+        simulated_scope=simulated_scope,
         warn_pre_release=False,
     )
 

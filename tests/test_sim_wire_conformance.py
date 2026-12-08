@@ -123,7 +123,7 @@ def _replayed(simulator_tier: str) -> dict:
     session = ScopeSession.create(
         complete_settings(simulator_tier=simulator_tier, microscope=BENCH['unit']['model']),
         simulate=True,
-        simulated=SimulatedScope(unit_config=_UNIT_CONFIG),
+        simulated_scope=SimulatedScope(unit_config=_UNIT_CONFIG),
         warn_pre_release=False,
     )
     return replay(session)

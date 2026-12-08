@@ -24,7 +24,7 @@ from tests.stock_channels import LED0, LED1, LED2
 from tests.protocol_fixtures import protocol_from_file
 
 
-CATALOGUE = labware_loader.WellPlateLoader(source_path='.')
+CATALOGUE = labware_loader.WellPlateLoader(installation_path='.')
 
 # Both spellings the catalogue's own history has retired, and their keys.
 RENAMED = {

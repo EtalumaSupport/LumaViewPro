@@ -112,7 +112,7 @@ def _session(root: pathlib.Path, *, microscope: str):
     prepared, _rejected = settings_init.prepare_settings(
         logger, str(root), fall_back_to_template=False
     )
-    return ScopeSession.create(prepared, source_path=str(root), simulate=True)
+    return ScopeSession.create(prepared, installation_path=str(root), simulate=True)
 
 
 # parametrize-justified: each unit is its own installation and bring-up.

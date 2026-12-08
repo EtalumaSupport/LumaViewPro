@@ -174,7 +174,7 @@ def test_an_ome_folder_built_plain_before_builds_its_ome_chain_beside_it(
     # derived file plain whatever its inputs were.
     with monkeypatch.context() as before:
         before.setattr(image_utils, 'derived_file_format', lambda paths: OutputFormat.TIFF)
-        session.post_processing.zproject(folder, method='Max')
+        session.post_processing.zproject(folder, method='max')
     old = {name for name, _ in _record(folder)}
 
     built = session.post_processing.build(folder, zproject=ZProject(), stitch=Stitch())
@@ -192,11 +192,11 @@ def test_an_ome_folder_built_plain_before_builds_its_ome_chain_beside_it(
 
 def test_a_deleted_projection_is_built_again_and_the_stitch_takes_it(session, tmp_path):
     folder = write_run_folder(tmp_path, LED0)
-    session.post_processing.zproject(folder, method='Max')
+    session.post_processing.zproject(folder, method='max')
     deleted = folder / 'ZProject' / 'custom0000_BF_TA1_0000_zproj_max.tiff'
     deleted.unlink()
 
-    rebuilt = session.post_processing.zproject(folder, method='Max')
+    rebuilt = session.post_processing.zproject(folder, method='max')
     stitched = session.post_processing.stitch(folder)
 
     assert [path.name for path in rebuilt.artifact_paths] == [deleted.name]

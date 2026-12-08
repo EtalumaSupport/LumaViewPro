@@ -519,7 +519,7 @@ def _valid_rows() -> list[Valid]:
             'zproject a Z-stack',
             'PostProcessingAPI.build',
             lambda s: pp(s).build(
-                _built_from(s, 'zstack', 'zproject'), zproject=ZProject(method='Max')
+                _built_from(s, 'zstack', 'zproject'), zproject=ZProject(method='max')
             ),
             lambda s, result: _made(result.built[0].result, 1),
         ),
@@ -543,7 +543,7 @@ def _valid_rows() -> list[Valid]:
             lambda s, options: (
                 None
                 if (options.x_axes, options.y_axes) == (('count', 'mean_area'),) * 2
-                and 'Linear' in options.trendlines
+                and 'linear' in options.trendlines
                 else f'{options}'
             ),
             (
@@ -559,7 +559,7 @@ def _valid_rows() -> list[Valid]:
                 s.live / 'graphs' / 'g.png',
                 x='count',
                 y='mean_area',
-                trendline='Linear',
+                trendline='linear',
             ),
             lambda s, _: None if (s.live / 'graphs' / 'g.png').is_file() else 'no png',
             (
@@ -901,7 +901,7 @@ def _bad_rows() -> list[Bad]:
     route = '/api/v1/post_processing/start_build'
     for name, chosen, wire_chosen in (
         ('stitch', lambda: {'stitch': Stitch()}, {'stitch': {'mode': 'quality'}}),
-        ('zproject', lambda: {'zproject': ZProject(method='Max')}, {'zproject': {'method': 'Max'}}),
+        ('zproject', lambda: {'zproject': ZProject(method='max')}, {'zproject': {'method': 'max'}}),
         ('composite', lambda: {'composite': True}, {'composite': True}),
         (
             'video',
@@ -978,7 +978,7 @@ def _fault_rows() -> list[Fault]:
             lambda s: None,
             lambda s: _create(
                 complete_settings(),
-                source_path=_broken_installation('objectives.json', '{"not": "objectives"}'),
+                installation_path=_broken_installation('objectives.json', '{"not": "objectives"}'),
             ),
             InstallationFileError,
             None,
@@ -989,7 +989,7 @@ def _fault_rows() -> list[Fault]:
             'LS850',
             lambda s: None,
             lambda s: _create(
-                complete_settings(), source_path=_broken_installation('labware.json', '[]')
+                complete_settings(), installation_path=_broken_installation('labware.json', '[]')
             ),
             InstallationFileError,
             None,
@@ -1027,7 +1027,7 @@ def _fault_rows() -> list[Fault]:
             'MotionAPI.wait_until_finished_moving',
             'LS850',
             lambda s: (
-                s.session.scope.simulation.hold_axis('Z'),
+                s.session.scope.simulation.start_hold_axis('Z'),
                 s.session.scope.motion.start_move_z(
                     s.session.scope.motion.read_actual_position('Z') + 1000.0
                 ),

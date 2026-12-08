@@ -53,7 +53,7 @@ def test_bring_up_shows_it_once_and_leaves_the_turret_alone(
         raise HardwareCommandRefusedError(REFUSED_BEFORE_MOTION[reason], 'home')
 
     stand_in_startup_motion(monkeypatch, session, home=refused, turret=turret.append)
-    session.run_startup_motion()
+    session.startup_motion()
 
     title, words = REASONS[reason]
     shown = [n for n in centre_posts if n.severity.level >= Severity.INFO.level]

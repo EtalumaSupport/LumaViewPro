@@ -66,7 +66,7 @@ def test_a_stop_mid_move_leaves_the_stage_short_and_at_rest(session):
     motion = session.scope.motion
     driver = motion._driver
     start = driver.current_pos('X')
-    held = session.scope.simulation.hold_axis('X')
+    held = session.scope.simulation.start_hold_axis('X')
     handle = motion.start_move_xy(x_um=20000.0)
     held.result(_HOLD_WAIT_S)
     motion.stop_motion()
@@ -120,7 +120,7 @@ def test_a_stop_during_the_backlash_leg_ends_the_move_there(session):
     # The move's first Z target is its backlash leg's; the leg runs after
     # start_move_z returns, and the stop comes once it stands part of the
     # way down.
-    held = session.scope.simulation.hold_axis('Z')
+    held = session.scope.simulation.start_hold_axis('Z')
     handle = motion.start_move_z(1000.0, approach_from_below=True)
     held.result(_HOLD_WAIT_S)
     motion.stop_motion()
@@ -148,7 +148,7 @@ def test_a_relative_move_after_a_stop_during_the_leg_starts_where_the_stop_left_
     driver.set_timing_mode('fast')
     motion.move_z(3000.0)
     driver.set_timing_mode('realistic')
-    held = session.scope.simulation.hold_axis('Z')
+    held = session.scope.simulation.start_hold_axis('Z')
     stopped = motion.start_move_z(1000.0, approach_from_below=True)
     held.result(_HOLD_WAIT_S)
     motion.stop_motion()
@@ -189,7 +189,7 @@ def test_a_move_a_stop_ended_reads_stopped_not_superseded(session, monkeypatch):
     when nothing was sent."""
     motion = session.scope.motion
     driver = motion._driver
-    held = session.scope.simulation.hold_axis('X')
+    held = session.scope.simulation.start_hold_axis('X')
     first = motion.start_move_xy(x_um=60000.0)
     held.result(_HOLD_WAIT_S)
     real_send = motion._send_drive
@@ -279,7 +279,7 @@ def test_a_stop_during_the_turret_leg_leaves_z_parked_and_no_slot(turret_session
     motion = turret_session.scope.motion
     driver = motion._driver
     sent = _wire(driver)
-    held = turret_session.scope.simulation.hold_axis('T')
+    held = turret_session.scope.simulation.start_hold_axis('T')
 
     def stop_during_the_turn():
         held.result(_HOLD_WAIT_S)
@@ -303,7 +303,7 @@ def test_a_started_turret_changes_stop_ends_it_with_z_parked_and_no_slot(turret_
     recorded."""
     motion = turret_session.scope.motion
     driver = motion._driver
-    held = turret_session.scope.simulation.hold_axis('T')
+    held = turret_session.scope.simulation.start_hold_axis('T')
 
     change = motion.start_move_turret(2)
     held.result(_HOLD_WAIT_S)

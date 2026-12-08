@@ -100,7 +100,7 @@ def test_a_move_to_the_place_every_axis_holds_sends_nothing_and_leaves_frames_va
 def test_an_axis_whose_move_a_stop_ended_is_driven_to_that_target_again(scope):
     motion = scope.motion
     motion.move_xy(x_um=_X_UM)
-    held = scope.simulation.hold_axis('X')
+    held = scope.simulation.start_hold_axis('X')
     stopped = motion.start_move_xy(x_um=_ELSEWHERE_X_UM)
     held.result(timeout=10.0)
     motion.stop_motion()

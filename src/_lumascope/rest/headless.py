@@ -1,11 +1,11 @@
 # Copyright (c) 2023-2026 Etaluma, Inc. MIT License. See LICENSE file.
-"""The headless REST server, run as ``python -m lumascope.rest [--simulate] [--source-path FOLDER]``.
+"""The headless REST server, run as ``python -m lumascope.rest [--simulate] [--installation FOLDER]``.
 
 Brings the scope up as the GUI does -- the single-instance lock, the
 prepared settings, ``ScopeSession.create``, the startup motion, the
 plugins, the metrics -- and serves the declared API through
 ``_lumascope.rest.server.build_server`` on ``rest_api.address`` and ``rest_api.port``
-(shipped ``127.0.0.1:8000``, this computer only). ``--source-path`` names
+(shipped ``127.0.0.1:8000``, this computer only). ``--installation`` names
 the installation folder it runs on, its ``data/`` the settings and the
 catalogs, as ``ScopeSession.create`` takes it; by default this one. A
 copy of ``data/`` keeps a simulated server's writes out of the user's
@@ -14,7 +14,7 @@ time whichever folder it runs on. It has no credentials:
 anyone who can reach the address drives the scope, unless
 ``rest_api.allowed_clients`` names the clients served. A ``current.json``
 that cannot be used, an installation whose shipped ``settings.json`` is
-missing or unusable (a ``--source-path`` that holds none), a scope model it
+missing or unusable (an ``--installation`` that holds none), a scope model it
 names that this version does not
 know (on a scope whose board names none), a ``rest_api`` setting that
 cannot be used, or an address and port that cannot be taken, is printed
@@ -37,7 +37,7 @@ def main(argv: list[str] | None = None) -> int:
         '--simulate', action='store_true', help='drive the simulated scope, not hardware'
     )
     parser.add_argument(
-        '--source-path',
+        '--installation',
         metavar='FOLDER',
         help="the installation folder whose data/ the server runs on; by default this one's",
     )
@@ -60,11 +60,11 @@ def main(argv: list[str] | None = None) -> int:
     from _lumascope.modules.exceptions import InstallationFileError
     from _lumascope.modules.path_utils import get_source_root
 
-    source_path = get_source_root(args.source_path)
+    installation_path = get_source_root(args.installation)
     # The lock's port is the installation's own setting, so a folder with no
     # installation in it is refused here, naming the file it lacks.
     try:
-        instance_lock = lvp_lock.take_instance_lock(source_path)
+        instance_lock = lvp_lock.take_instance_lock(installation_path)
     except InstallationFileError as e:
         logger.error(f'[REST     ] {e}')
         print(e, file=sys.stderr)
@@ -86,7 +86,7 @@ def main(argv: list[str] | None = None) -> int:
     # An unusable current.json is the user's to fix, told as the refusal it
     # is; the GUI would ask, and a server has nobody to ask.
     try:
-        settings = ScopeSession.load_user_settings(str(source_path))
+        settings = ScopeSession.load_user_settings(str(installation_path))
     except SettingsFileError as e:
         logger.error(f'[REST     ] {e}')
         print(e, file=sys.stderr)
@@ -99,10 +99,10 @@ def main(argv: list[str] | None = None) -> int:
     try:
         session = ScopeSession.create(
             settings=settings,
-            source_path=str(source_path),
+            installation_path=str(installation_path),
             simulate=args.simulate,
             warn_pre_release=False,
-            settings_file=ScopeSession.user_settings_file(source_path),
+            settings_file=ScopeSession.user_settings_file(installation_path),
         )
     except CatalogNameRefusedError as e:
         logger.error(f'[REST     ] {e}')
@@ -119,7 +119,7 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         # A failed home is reported and the motion ends; the server still
         # serves, so a client can home again.
-        session.run_startup_motion()
+        session.startup_motion()
         session.load_plugins()
         session.enable_metrics()
         reach = server.reach

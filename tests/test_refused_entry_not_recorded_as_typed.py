@@ -234,7 +234,7 @@ def cold_start(tmp_path, monkeypatch, caplog):
         scope=session.scope,
         initializing=True,
         camera_executor=None,
-        source_path=str(tmp_path),
+        installation_path=str(tmp_path),
         scope_display=SimpleNamespace(image_mode=None),
         stage=SimpleNamespace(full_redraw=lambda: None, show_protocol_steps=lambda enable: None),
         motion_settings=SimpleNamespace(

@@ -275,4 +275,4 @@ def _drive(host, arguments) -> None:
 if __name__ == '__main__':
     SHOTS.mkdir(parents=True, exist_ok=True)
     lumaviewpro_qt._finish_automatically = _drive
-    sys.exit(lumaviewpro_qt.main(['--simulate', '--no-engineering', '--quit-after=0']))
+    sys.exit(lumaviewpro_qt.main(['--simulate', '--quit-after=0']))

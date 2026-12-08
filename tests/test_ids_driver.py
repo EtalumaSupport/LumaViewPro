@@ -1147,6 +1147,75 @@ class TestStartGrabbingRollback:
         cam._rollback_failed_start()  # must not raise
 
 
+class TestStartTakesTheTransportLockFirst:
+    """A stream start takes the transport lock (TLParamsLocked = 1) after the
+    free-run set-up and before it reads the payload size and announces its
+    buffers, the order IDS's firmware 4.0 asks for; a camera that refuses the
+    lock fails the start there, before AcquisitionStart, which firmware 4.0
+    refuses without the lock."""
+
+    # A stand-in by design: the simulated scope does not run the IDS driver,
+    # so the SDK's node map and data stream stand for the camera, one node per
+    # name, each call on them recorded in the order the camera would see it.
+    def _cam(self, lock_refused=False):
+        cam = bare_ids_camera()
+        cam.is_grabbing = MagicMock(return_value=False)
+        cam.cam_image_handler = MagicMock()
+        cam.cam_image_handler.threads_quiesced.return_value = True
+        cam.data_stream.NumBuffersAnnouncedMinRequired.return_value = 1
+        cam.data_stream.AnnouncedBuffers.return_value = []
+        seen = []
+        nodes = {}
+
+        def node(name):
+            if name not in nodes:
+                n = MagicMock(name=name)
+                n.Minimum.return_value = 1
+                n.Maximum.return_value = 100
+
+                def set_value(value, name=name):
+                    seen.append((name, value))
+                    if lock_refused and name == 'TLParamsLocked' and value == 1:
+                        raise ids_peak.Exception('access denied')
+
+                n.SetValue.side_effect = set_value
+                n.Execute.side_effect = lambda name=name: seen.append((name, 'run'))
+                n.Value.side_effect = lambda name=name: seen.append((name, 'read')) or 1000
+                nodes[name] = n
+            return nodes[name]
+
+        cam.remote_nodemap.HasNode.side_effect = lambda name: True
+        cam.remote_nodemap.FindNode.side_effect = node
+        cam.data_stream.AllocAndAnnounceBuffer.side_effect = lambda size: (
+            seen.append(('stream', 'announce')) or MagicMock()
+        )
+        cam.data_stream.StartAcquisition.side_effect = lambda *args: seen.append(
+            ('stream', 'start')
+        )
+        return cam, seen
+
+    def test_a_refused_lock_fails_the_start_before_acquisition_starts(self):
+        cam, seen = self._cam(lock_refused=True)
+        with pytest.raises(CameraStreamStartFailedError, match='TLParamsLocked = 1'):
+            cam.start_grabbing()
+        assert ('AcquisitionStart', 'run') not in seen
+        assert ('stream', 'announce') not in seen
+        assert ('stream', 'start') not in seen
+
+    def test_the_lock_follows_the_free_run_set_up_and_precedes_the_buffers(self):
+        cam, seen = self._cam()
+        cam.start_grabbing()
+        order = [
+            seen.index(('DeviceLinkThroughputLimit', 100)),
+            seen.index(('TLParamsLocked', 1)),
+            seen.index(('PayloadSize', 'read')),
+            seen.index(('stream', 'announce')),
+            seen.index(('stream', 'start')),
+            seen.index(('AcquisitionStart', 'run')),
+        ]
+        assert order == sorted(order), seen
+
+
 class TestBufferPoolReclaim:
     """The announced buffer pool must not grow across stop/start cycles. A stop
     that could not quiesce its grab threads leaves its pool announced (revoking

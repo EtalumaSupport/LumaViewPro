@@ -59,6 +59,7 @@ from _lumascope.lib.lumascope_error import Fault
 from _lumascope.drivers.ledboard import LEDBoard  # noqa: F401
 from _lumascope.drivers.motorboard import MotorBoard  # noqa: F401
 from _lumascope.drivers.el0940_motorboard import El0940MotorBoard  # noqa: F401
+from _lumascope.drivers.el0940_ledboard import El0940LedBoard  # noqa: F401
 from _lumascope.drivers.tmcm6110 import Tmcm6110Board
 from _lumascope.drivers.pyloncamera import PylonCamera  # noqa: F401
 from _lumascope.drivers.simulated_camera import SimulatedCamera  # noqa: F401
@@ -229,11 +230,17 @@ def _camera_timing(sim_tier: str) -> str:
 
 
 # The registered name of the production driver of each firmware a simulated
-# EL-0940 motor board runs.
-_SIMULATED_FIRMWARE_DRIVER: Final[dict[SimulatorFirmware, str]] = {
-    SimulatorFirmware.FIELD: 'rp2040',
-    SimulatorFirmware.V5_0: 'el0940',
+# EL-0940 board runs, by board.
+_SIMULATED_FIRMWARE_DRIVER: Final[dict[tuple[Board, SimulatorFirmware], str]] = {
+    (Board.MOTOR, SimulatorFirmware.FIELD): 'rp2040',
+    (Board.MOTOR, SimulatorFirmware.V5_0): 'el0940',
+    (Board.LED, SimulatorFirmware.FIELD): 'rp2040',
+    (Board.LED, SimulatorFirmware.V5_0): 'el0940',
 }
+
+# The 5.0 tree's LED build a simulated scope's LED board runs: the one for
+# the boards in the field, on the MicroPython they carry.
+_SIMULATED_LED_BUILD: Final = 'led-field'
 
 
 def _wire_timing(sim_tier: str) -> str:
@@ -586,8 +593,8 @@ class Lumascope:
         logger.info(f'[SCOPE API ] Camera timing record {path} checked')
         return record
 
-    def _read_catalogs(self, source_path: 'str | os.PathLike') -> dict:
-        """Read the installation's files once, from ``source_path``; return the motor defaults.
+    def _read_catalogs(self, installation_path: 'str | os.PathLike') -> dict:
+        """Read the installation's files once, from ``installation_path``; return the motor defaults.
 
         The scope is the one owner of the labware, objective, model and
         tiling catalogs. Its runtime state, protocol construction, the session,
@@ -604,18 +611,22 @@ class Lumascope:
         """
         from _lumascope.modules import labware_loader, channel_record, objectives_loader
 
-        self.source_path = pathlib.Path(source_path)
-        self.wellplate_loader = labware_loader.WellPlateLoader(source_path=source_path)
-        self.objective_helper = objectives_loader.ObjectiveLoader(source_path=source_path)
+        self.installation_path = pathlib.Path(installation_path)
+        self.wellplate_loader = labware_loader.WellPlateLoader(installation_path=installation_path)
+        self.objective_helper = objectives_loader.ObjectiveLoader(
+            installation_path=installation_path
+        )
         # Kept so a refusal of one of its rows names the file it came from.
-        self._scope_models_path = resolve_data_file('scopes.json', source_path=source_path)
+        self._scope_models_path = resolve_data_file(
+            'scopes.json', installation_path=installation_path
+        )
         self._scope_models = channel_record.load_scope_models(self._scope_models_path)
         # The release's channel vocabulary is process-wide, not this folder's,
         # but the identity resolved after the lanes start needs it: asked
         # here, a broken one refuses before anything is started.
         channel_record.release_catalog()
         motorconfig_defaults = read_motor_defaults(
-            resolve_data_file('motorconfig_defaults.json', source_path=source_path)
+            resolve_data_file('motorconfig_defaults.json', installation_path=installation_path)
         )
         # What every setting is: the shipped template, which the Session's
         # settings writer checks a path and a value's kind against. Read
@@ -624,7 +635,7 @@ class Lumascope:
         from _lumascope.modules.settings_init import load_template
 
         self._settings_template = load_template(
-            logger, str(resolve_data_file('settings.json', source_path=source_path))
+            logger, str(resolve_data_file('settings.json', installation_path=installation_path))
         )
         # The grids ProtocolsAPI.tiling_config answers and every protocol lays
         # its tiles out against. A tiling.json edited while the program runs
@@ -633,7 +644,9 @@ class Lumascope:
         from _lumascope.modules.tiling_config import TilingGrids
 
         self._tiling_grids = TilingGrids(
-            tiling_configs_file_loc=resolve_data_file('tiling.json', source_path=source_path)
+            tiling_configs_file_loc=resolve_data_file(
+                'tiling.json', installation_path=installation_path
+            )
         )
         return motorconfig_defaults
 
@@ -654,7 +667,7 @@ class Lumascope:
             ScopeInUseError: another process, or another real scope in this
                 one, holds the lock.
         """
-        self._instance_lock = None if simulated else take_scope_lock(self.source_path)
+        self._instance_lock = None if simulated else take_scope_lock(self.installation_path)
         # One disconnect() at a time. Re-entrant: the exit hook holds it
         # while it calls disconnect().
         self._disconnect_lock = threading.RLock()
@@ -823,7 +836,7 @@ class Lumascope:
         )
         backend = SimWireBackend(spec)
         board = motor_registry.create(
-            _SIMULATED_FIRMWARE_DRIVER[SimulatorFirmware(sim_firmware)],
+            _SIMULATED_FIRMWARE_DRIVER[Board.MOTOR, SimulatorFirmware(sim_firmware)],
             backend=backend,
             motorconfig_defaults=motorconfig_defaults,
         )
@@ -865,26 +878,42 @@ class Lumascope:
         )
 
     @staticmethod
-    def _build_simulated_led_board(model: str, sim_tier: str) -> tuple[LEDBoardProtocol, object]:
+    def _build_simulated_led_board(
+        model: str, sim_tier: str, sim_led_firmware: str
+    ) -> tuple[LEDBoardProtocol, object]:
         """The simulated EL-0940 scope's LED board, on the tier asked for,
         and the simulated board behind it that presents its faults: the
         driver itself on the fast tier, the emulated board otherwise.
 
-        The firmware tier builds the production driver by name against the
+        The firmware tier runs the firmware ``sim_led_firmware`` names and
+        builds that firmware's production driver by name against the
         emulator, so an emulator that does not come up raises instead of
         becoming a stand-in. The tier is the one the motor board was just
         built on, which refused any tier that is not one of
         ``SimulatorTier``.
+
+        Raises:
+            ValueError: ``sim_led_firmware`` is not one of
+                ``SimulatorFirmware``.
         """
+        firmware = SimulatorFirmware(sim_led_firmware)
         if sim_tier == 'fast':
             board = led_registry.create('auto', simulate=True)
             logger.info(f'[SCOPE API ] Using SIMULATED LED Board (model={model})')
             return board, board
         from _lumascope.drivers.sim_wire.backend import LedBoardSpec, SimWireBackend
 
-        backend = SimWireBackend(None, led=LedBoardSpec(model, timing=_wire_timing(sim_tier)))
-        board = led_registry.create('rp2040', backend=backend)
-        logger.info(f'[SCOPE API ] Using the LED FIRMWARE in simulation (model={model})')
+        spec = LedBoardSpec(
+            model,
+            timing=_wire_timing(sim_tier),
+            firmware=str(firmware),
+            build=_SIMULATED_LED_BUILD if firmware == SimulatorFirmware.V5_0 else None,
+        )
+        backend = SimWireBackend(None, led=spec)
+        board = led_registry.create(
+            _SIMULATED_FIRMWARE_DRIVER[Board.LED, firmware], backend=backend
+        )
+        logger.info(f'[SCOPE API ] Using the {firmware} LED FIRMWARE in simulation (model={model})')
         return board, backend.led_board
 
     @_torn_down_if_it_raises
@@ -897,7 +926,7 @@ class Lumascope:
         configured_model: str | None = None,
         sim_tier: str = 'fast',
         *,
-        source_path: 'str | os.PathLike | None' = None,
+        installation_path: 'str | os.PathLike | None' = None,
         sim_camera_stall: 'SimulatedStall | None' = None,
         sim_focal_spread_um: float = 0.0,
         sim_camera_present: bool = True,
@@ -906,6 +935,7 @@ class Lumascope:
         sim_camera_supports_high_conversion_gain: bool = False,
         sim_unit_config: Mapping[str, object] | None = None,
         sim_firmware: str = SimulatorFirmware.FIELD,
+        sim_led_firmware: str = SimulatorFirmware.FIELD,
         sim_camera_usb_bindings: 'tuple[SimulatedUsbBinding, ...]' = (),
         sim_classic_running_lumaview_firmware: bool = False,
         sim_unidentified_usb_devices: int = 0,
@@ -917,7 +947,7 @@ class Lumascope:
         Args:
             _composition: ``COMPOSED_BY_CREATE``, which only
                 ``ScopeSession.create`` holds; a scope is made nowhere else.
-            source_path: The installation folder this scope is started
+            installation_path: The installation folder this scope is started
                 on -- the folder holding ``data/``. The scope reads the labware and
                 objective catalogs from it once, here, and everything
                 that asks about plates or objectives reads those copies.
@@ -1022,6 +1052,15 @@ class Lumascope:
                 motor build, behind ``El0940MotorBoard``. The ``'fast'``
                 tier and a model with another motor board run no firmware
                 and do not read it. Refused on real hardware.
+            sim_led_firmware: Which firmware the simulated EL-0940 LED board
+                runs on the ``'firmware'`` and ``'realistic'`` tiers:
+                ``'field'`` (default) is the firmware in the field, behind
+                the ``LEDBoard`` driver; ``'5.0'`` is the 5.0 firmware's LED
+                build for the boards in the field, behind
+                ``El0940LedBoard``. Chosen apart from ``sim_firmware``, so
+                a scope can have one board on each. The ``'fast'`` tier and
+                a model with another LED board run no firmware and do not
+                read it. Refused on real hardware.
             sim_camera_usb_bindings: The drivers Windows has the simulated
                 FX2's USB identities on when it connects, so bring-up meets
                 a Classic on no driver, on another package, or on
@@ -1079,6 +1118,11 @@ class Lumascope:
             ),
             ('sim_unit_config', sim_unit_config, sim_unit_config is not None),
             ('sim_firmware', sim_firmware, sim_firmware != SimulatorFirmware.FIELD),
+            (
+                'sim_led_firmware',
+                sim_led_firmware,
+                sim_led_firmware != SimulatorFirmware.FIELD,
+            ),
             ('sim_camera_usb_bindings', sim_camera_usb_bindings, bool(sim_camera_usb_bindings)),
             (
                 'sim_classic_running_lumaview_firmware',
@@ -1102,7 +1146,7 @@ class Lumascope:
         # installation file stops the bring-up with nothing to tear down.
         # The motor defaults are read on every model: the motor probe below
         # runs on every model, and a board it finds takes them.
-        motorconfig_defaults = self._read_catalogs(get_source_root(source_path))
+        motorconfig_defaults = self._read_catalogs(get_source_root(installation_path))
         from _lumascope.modules.channel_record import entry_expects_motion, model_axes
 
         # Decided here, before anything is started, for the same reason: a
@@ -1117,7 +1161,7 @@ class Lumascope:
             selected_model = configured_model if board_names_its_model else model
             # The refusal names where the model came from: the simulated
             # scope asked for, else the stored setting (or the template's).
-            source = 'simulated' if sim_model else 'microscope'
+            source = 'simulated_scope' if sim_model else 'microscope'
             sim_axes = model_axes(self._scope_models, model, argument=source)
             sim_led_board, sim_motor_board = self._simulated_boards(model, sim_axes)
             if sim_led_board == LedBoardFamily.FX2 or not sim_camera_present:
@@ -1441,7 +1485,9 @@ class Lumascope:
                 parts[Board.LED] = PartStatus(Board.LED, up=True)
                 simulated_led = simulated_camera = sim_fx2
         elif simulate:
-            self._led_driver, simulated_led = self._build_simulated_led_board(model, sim_tier)
+            self._led_driver, simulated_led = self._build_simulated_led_board(
+                model, sim_tier, sim_led_firmware
+            )
             parts[Board.LED] = PartStatus(Board.LED, up=True)
             # A simulated scope never reads the host's bus.
             self._read_fx2_bindings = _no_fx2_bindings

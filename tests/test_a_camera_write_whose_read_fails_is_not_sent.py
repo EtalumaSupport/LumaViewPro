@@ -382,7 +382,7 @@ def test_bring_ups_populate_reports_a_read_that_fails_once_and_shows_nothing(mon
             complete_settings(),
             simulate=True,
             warn_pre_release=False,
-            simulated=SimulatedScope(),
+            simulated_scope=SimulatedScope(),
             outcome_listener=heard.append,
         )
     try:

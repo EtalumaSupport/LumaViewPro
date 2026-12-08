@@ -86,7 +86,7 @@ def test_a_scope_with_no_camera_records_no_image_scale(caplog):
         complete_settings(microscope='LS850'),
         simulate=True,
         warn_pre_release=False,
-        simulated=SimulatedScope(camera_present=False),
+        simulated_scope=SimulatedScope(camera_present=False),
     )
     try:
         assert not session.scope.camera_connected

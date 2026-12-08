@@ -279,7 +279,9 @@ def session(tmp_path, monkeypatch):
     copy_installation_files(data)
     monkeypatch.setattr(settings_init, 'rejected_current_json', None)
     return ScopeSession.create(
-        ScopeSession.load_user_settings(str(tmp_path)), source_path=str(tmp_path), simulate=True
+        ScopeSession.load_user_settings(str(tmp_path)),
+        installation_path=str(tmp_path),
+        simulate=True,
     )
 
 
@@ -541,19 +543,15 @@ class TestTheProvisionalStateIsTheSessions:
         ), 'the close must still tear the session (and its hardware) down'
 
         # Each way the app closes runs the host's part first, then reaches the
-        # session's close through _end_the_session (directly, or inside a
+        # session's close through rest.end_session (directly, or inside a
         # served REST server's close): on_stop calls it; the window's close
         # runs the close (_run_the_close), which starts the thread that runs it.
         assert any(
-            isinstance(n, ast.Attribute) and n.attr == '_shut_the_session_down'
-            for n in ast.walk(methods['_end_the_session'])
-        ), "_end_the_session must reach the session's close"
-        assert any(
-            isinstance(n, ast.Attribute) and n.attr == '_end_the_session'
+            isinstance(n, ast.Attribute) and n.attr == 'end_session'
             for n in ast.walk(methods['_run_the_close'])
         ), "_run_the_close must reach the session's close"
         for name, reach in (
-            ('on_stop', '_end_the_session'),
+            ('on_stop', 'end_session'),
             ('_close_the_session', '_run_the_close'),
         ):
             method = methods[name]
@@ -568,7 +566,7 @@ class TestTheProvisionalStateIsTheSessions:
 
         # The teardown is the session's, whole: no part of the app's close
         # stops a thread, lane or hardware itself.
-        for name in ('on_stop', '_prepare_the_close', '_end_the_session', '_shut_the_session_down'):
+        for name in ('on_stop', '_prepare_the_close', '_shut_the_session_down'):
             stray = [
                 (node.lineno, ast.unparse(node.func))
                 for node in _calls(methods[name])

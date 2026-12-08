@@ -121,7 +121,7 @@ def test_a_session_created_with_a_stall_stops_its_cameras_frames(tmp_path):
     session = ScopeSession.create(
         complete_settings(live_folder=str(tmp_path), microscope='LS850T'),
         simulate=True,
-        simulated=SimulatedScope(camera_stall=SimulatedStall(0.0, 30.0)),
+        simulated_scope=SimulatedScope(camera_stall=SimulatedStall(0.0, 30.0)),
         warn_pre_release=False,
     )
     try:

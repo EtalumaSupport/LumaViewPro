@@ -94,7 +94,7 @@ def test_a_refused_auto_gain_arm_turns_both_auto_modes_off_and_clears_a_standing
     assert (camera.auto_gain, camera.auto_exposure) == (CameraAutoMode.OFF, CameraAutoMode.OFF)
     assert refused.value.in_effect == CameraAutoMode.OFF
     assert (
-        str(refused.value) == 'The camera did not take the auto-gain change. Its auto-gain is Off.'
+        str(refused.value) == 'The camera did not take the auto-gain change. Its auto-gain is off.'
     )
 
 
@@ -199,7 +199,7 @@ from tests.settings_fixtures import complete_settings
 stand_in_null_boards()
 
 with tempfile.TemporaryDirectory() as folder:
-    session = ScopeSession.create(complete_settings(live_folder=folder), source_path=sys.argv[1])
+    session = ScopeSession.create(complete_settings(live_folder=folder), installation_path=sys.argv[1])
     try:
         if not session.scope.camera_connected:
             print(json.dumps({'sdk': True, 'connected': False})); sys.exit(0)

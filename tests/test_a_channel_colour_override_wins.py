@@ -56,7 +56,7 @@ def test_a_unit_colour_its_board_gives_is_the_channels_unless_overridden(tmp_pat
     session = ScopeSession.create(
         complete_settings(live_folder=str(tmp_path), simulator_tier='firmware'),
         simulate=True,
-        simulated=SimulatedScope(unit_config=unit),
+        simulated_scope=SimulatedScope(unit_config=unit),
         warn_pre_release=False,
     )
     try:

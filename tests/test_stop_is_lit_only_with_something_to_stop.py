@@ -53,7 +53,7 @@ def test_an_axis_whose_position_is_unknown_lights_stop(unhomed):
 
 
 def test_a_moving_axis_lights_stop(session):
-    held = session.scope.simulation.hold_axis('Z')
+    held = session.scope.simulation.start_hold_axis('Z')
     move = session.scope.motion.start_move_z_by(200.0)
     held.result(_WAIT_S)
     try:

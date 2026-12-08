@@ -61,7 +61,7 @@ def _told(heard):
 def test_a_session_holds_the_computer_awake_with_nothing_running(session):
     assert host.held == 1
 
-    session.run_startup_motion()
+    session.startup_motion()
 
     assert host.held == 1
 
@@ -72,7 +72,7 @@ def test_the_hold_taken_is_logged_once_in_the_host_s_words(tmp_path, heard, capl
     caplog.set_level(logging.INFO)
     session = _create(tmp_path, heard)
     try:
-        session.run_startup_motion()
+        session.startup_motion()
     finally:
         session.shutdown()
 
@@ -81,7 +81,7 @@ def test_the_hold_taken_is_logged_once_in_the_host_s_words(tmp_path, heard, capl
 
 
 def test_a_run_a_recording_and_a_control_session_end_without_releasing_it(session, tmp_path):
-    session.run_startup_motion()
+    session.startup_motion()
     session.set_channel_settings('BF', acquire='image')
     # The hold is the claim, not the run's length: six wells end a run as
     # ninety-six do.
@@ -127,7 +127,7 @@ def test_a_request_the_host_refuses_is_told_and_the_session_comes_up(tmp_path, h
 
     session = _create(tmp_path, heard)
     try:
-        session.run_startup_motion()
+        session.startup_motion()
     finally:
         session.shutdown()
 

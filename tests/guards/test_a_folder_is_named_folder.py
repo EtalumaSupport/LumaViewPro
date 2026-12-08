@@ -73,7 +73,7 @@ def test_the_rule_reads_the_suffix():
     assert not misnamed('run_dir')
     assert not misnamed('parent_dir')
     assert not misnamed('output_folder')
-    assert not misnamed('source_path')
+    assert not misnamed('installation_path')
     assert not misnamed('directory_count')
 
 

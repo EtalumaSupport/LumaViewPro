@@ -82,7 +82,7 @@ class TestTheBringUpRunsAsTheReportedModel:
         return ScopeSession.create(
             complete_settings(live_folder=str(tmp_path), **settings_overrides),
             simulate=True,
-            simulated=SimulatedScope(model=sim_model, model_answer=sim_model_answer),
+            simulated_scope=SimulatedScope(model=sim_model, model_answer=sim_model_answer),
             warn_pre_release=False,
         )
 
@@ -210,7 +210,7 @@ def test_with_no_board_to_say_what_the_scope_is_an_unlisted_stored_model_is_refu
     with pytest.raises(CatalogNameRefusedError) as refused:
         ScopeSession.create(
             complete_settings(microscope='LS999'),
-            source_path=str(installation_of_its_own()),
+            installation_path=str(installation_of_its_own()),
             simulate=False,
             warn_pre_release=False,
         )

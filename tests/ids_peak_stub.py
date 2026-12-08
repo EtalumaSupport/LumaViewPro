@@ -7,7 +7,7 @@ here; everything else falls back to a MagicMock that keeps its attributes,
 as the blanket mock this replaces did, so ``monkeypatch.setattr`` on
 ``ids_peak.DeviceManager`` and the like still lands on one object.
 
-Modelled on the vendor's own binding, ``ids_peak`` 1.15.0.0.8 (the pin in
+Modelled on the vendor's own binding, ``ids_peak`` 1.17.0 (the pin in
 ``requirements.txt``): ``ids_peak/exceptions.py`` (``Exception`` the base
 of every error it raises; ``NotFoundException`` from ``FindNode`` on a name
 the map lacks) and ``ids_peak/ids_peak.py`` (the node classes; ``Node``'s

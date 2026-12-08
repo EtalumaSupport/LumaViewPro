@@ -120,7 +120,7 @@ def _in_the_leg(session):
     driver.set_timing_mode('fast')
     motion.move_z(3000.0)
     driver.set_timing_mode('realistic')
-    held = session.scope.simulation.hold_axis('Z')
+    held = session.scope.simulation.start_hold_axis('Z')
     handle = motion.start_move_z(1000.0, approach_from_below=True)
     held.result(10.0)
     return handle

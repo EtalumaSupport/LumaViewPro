@@ -47,7 +47,7 @@ def make_session(tmp_path):
         session = ScopeSession.create(
             complete_settings(microscope=model),
             simulate=True,
-            source_path=str(root),
+            installation_path=str(root),
             warn_pre_release=False,
         )
         sessions.append(session)

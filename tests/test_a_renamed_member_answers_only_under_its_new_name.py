@@ -11,6 +11,8 @@ renamed route, key or reason.
 
 from __future__ import annotations
 
+import inspect
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -338,6 +340,15 @@ RENAMED = [
         'scope/camera/frame_at_binning',
         {'binning': 2},
     ),
+    # A member that starts work and returns its operation is named start_.
+    # Late, since the hold stays armed on the axis until a move ends it.
+    (
+        'POST',
+        'scope/simulation/hold_axis',
+        {'axis': 'X'},
+        'scope/simulation/start_hold_axis',
+        {'axis': 'X'},
+    ),
     # The protocol runner is a field at fixed routes: no call hands out its
     # handle. Last, since its scan holds the scope while it runs.
     (
@@ -420,7 +431,49 @@ RENAMED_VALUES = [
     (lumascope.PostProcessingOperation, 'Trendline', 'trendline'),
     (lumascope.PostProcessingOperation, 'Quick Enhance', 'quick_enhance'),
     (lumascope.PostProcessingOperation, 'Post-Processing', 'post_processing'),
+    (lumascope.CameraAutoMode, 'Off', 'off'),
+    (lumascope.CameraAutoMode, 'Once', 'once'),
+    (lumascope.CameraAutoMode, 'Continuous', 'continuous'),
+    (lumascope.AutoGainConvergence, 'CONVERGED', 'converged'),
+    (lumascope.AutoGainConvergence, 'AT_MAXIMUM', 'at_maximum'),
+    (lumascope.AutoGainConvergence, 'AT_MINIMUM', 'at_minimum'),
+    (lumascope.AutoGainConvergence, 'FAILED', 'failed'),
+    (lumascope.ZProjectMethod, 'Min', 'min'),
+    (lumascope.ZProjectMethod, 'Max', 'max'),
+    (lumascope.ZProjectMethod, 'Average', 'average'),
+    (lumascope.ZProjectMethod, 'Median', 'median'),
+    (lumascope.ZProjectMethod, 'Sum', 'sum'),
+    (lumascope.ZProjectMethod, 'StdDev', 'stddev'),
+    (lumascope.Trendline, 'Linear', 'linear'),
+    (lumascope.Trendline, 'Quadratic', 'quadratic'),
+    (lumascope.Trendline, 'Exponential', 'exponential'),
+    (lumascope.Trendline, 'Power', 'power'),
+    (lumascope.Trendline, 'Logarithmic', 'logarithmic'),
 ]
+
+# (in-process callable, old parameter, new parameter): no route serves these,
+# so the signature is what a caller meets. None on one side is a parameter
+# that left the callable or came to it: `no_engineering` moved from `create`
+# to the call it governs.
+RENAMED_PARAMETERS = [
+    (lumascope.ScopeSession.create, 'source_path', 'installation_path'),
+    (lumascope.ScopeSession.create, 'simulated', 'simulated_scope'),
+    (lumascope.ScopeSession.create, 'no_engineering', None),
+    (lumascope.ScopeSession.load_plugins, None, 'no_engineering'),
+    (lumascope.ScopeSession.load_user_settings, 'source_path', 'installation_path'),
+    (lumascope.ScopeSession.user_settings_file, 'source_path', 'installation_path'),
+    (lumascope.Lumascope, 'source_path', 'installation_path'),
+]
+
+# (class, old member, new member): a member no route serves, or whose
+# Python spelling a caller meets first.
+RENAMED_MEMBERS = [
+    (lumascope.ScopeSession, 'run_startup_motion', 'startup_motion'),
+    (lumascope.SimulationAPI, 'hold_axis', 'start_hold_axis'),
+]
+
+# (old command-line flag, new flag) of `python -m lumascope.rest`.
+RENAMED_FLAGS = [('--source-path', '--installation')]
 
 
 @pytest.fixture
@@ -511,3 +564,55 @@ def test_each_renamed_value_is_its_closed_sets_under_its_new_string_only():
         if old in {*closed} or new not in {*closed}
     ]
     assert not wrong, wrong
+
+
+def test_each_renamed_parameter_is_taken_under_its_new_name_only():
+    # A keyword a caller still passes under its old name raises TypeError
+    # at the call, never lands in **kwargs or a default.
+    wrong = []
+    for owner, old, new in RENAMED_PARAMETERS:
+        taken = inspect.signature(owner).parameters
+        if (old is not None and old in taken) or (new is not None and new not in taken):
+            wrong.append(f'{owner.__qualname__}: {old} -> {new}, takes {sorted(taken)}')
+    assert not wrong, wrong
+
+
+def test_each_renamed_member_is_published_under_its_new_name_only():
+    wrong = [
+        f'{owner.__name__}: {old} -> {new}'
+        for owner, old, new in RENAMED_MEMBERS
+        if hasattr(owner, old) or not hasattr(owner, new)
+    ]
+    assert not wrong, wrong
+
+
+def test_a_session_and_its_scope_answer_their_installation_under_its_new_name_only(tmp_path):
+    session = ScopeSession.create(complete_settings(live_folder=str(tmp_path)), simulate=True)
+    try:
+        held = {
+            'session': (session, 'source_path', 'installation_path'),
+            'scope': (session.scope, 'source_path', 'installation_path'),
+            'session (flag)': (session, 'no_engineering', None),
+        }
+        wrong = [
+            f'{label}: {old} -> {new}'
+            for label, (holder, old, new) in held.items()
+            if hasattr(holder, old) or (new is not None and not hasattr(holder, new))
+        ]
+    finally:
+        session.shutdown()
+    assert not wrong, wrong
+
+
+def test_each_renamed_flag_is_taken_under_its_new_name_only(capsys):
+    from _lumascope.rest.headless import main
+
+    # The parser's own help lists every flag it takes; one it does not list,
+    # argparse refuses before anything starts.
+    with pytest.raises(SystemExit):
+        main(['--help'])
+    offered = capsys.readouterr().out
+    wrong = [
+        f'{old} -> {new}' for old, new in RENAMED_FLAGS if old in offered or new not in offered
+    ]
+    assert not wrong, offered

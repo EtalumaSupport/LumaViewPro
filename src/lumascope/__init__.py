@@ -54,6 +54,7 @@ from _lumascope.modules.activity_claim import (
 from _lumascope.modules.axes import (
     Axis,
     AxisState,
+    HomeTarget,
     PlateAxis,
     StageAxis,
 )
@@ -250,7 +251,6 @@ from _lumascope.modules.lumascope_api.imaging import (
     SlowCameraStop,
 )
 from _lumascope.modules.lumascope_api.motion import (
-    HomeTarget,
     Interlock,
     MotionAPI,
     PositionChanged,

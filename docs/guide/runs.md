@@ -20,6 +20,12 @@ an image or a video, as its channel's acquire mode says
 stimulation: a file saved by an earlier release that asks for it is refused at
 load ([`ProtocolAsksForStimulationError`](../api-reference.md#ProtocolAsksForStimulationError)).
 
+An `add_step` step is a custom step, named `custom<n>_<channel>`, even at a
+well's center, and its `well_label` is None. Each file it saves still records
+the well it was taken over (`labware.well_label`,
+[Saved files](captures-and-files.md#saved-files)). A `new_protocol` step is
+named for its well (`A1_BF`).
+
 ```python
 session.set_channel_settings('BF', acquire='image', illumination_ma=5)   # BF is captured by every step
 
@@ -48,7 +54,8 @@ the runner's `start_zstack` all read the same settings: `zstack.range` and
 `zstack.step_size`, both in micrometers and shipped 0, so a stack is refused
 `'zstack_not_configured'` until both are written, and `zstack.position` (top, center or
 bottom: where each step's Z sits in its stack). So a different stack is those
-settings written first. A stack is `floor(range / step_size) + 1` slices,
+settings written first. A stack is `floor(range / step_size) + 1` slices
+(`session.zstack_slice_count` answers it for the settings stored),
 `step_size` apart; a range that is not a whole number of steps covers the steps
 that fit (9 um at 2 um: 5 slices over 8 um).
 
@@ -88,7 +95,8 @@ while they write. A manual recording is refused so below 2.5 GB free, and a
 build below 2 GB. A start whose drive's free space cannot be read is
 refused `capture_location_unusable`.
 `start_go_to_step(protocol, step_index)` moves the scope to a step: its
-objective, its X, Y and Z.
+objective, its X, Y and Z. `session.start_go_to_channel_focus(channel)` moves
+Z to a channel's saved focus, the one an autofocus saves.
 
 A protocol says whether it has changed since it was built, loaded or saved
 (`has_unsaved_changes`), and which file it was loaded from or last saved to
@@ -100,7 +108,10 @@ protocol, not in a loop.
 ### The schedule
 
 The schedule is in seconds in the API: `period_s` between scans and
-`duration_s` in all. The protocol file keeps them in minutes and hours.
+`duration_s` in all. The protocol file keeps them in minutes and hours. A
+period is 0 (one scan) or at least 1 second, and any other is refused
+`ProtocolScheduleRefusedError` (`'schedule_not_runnable'`). A duration shorter
+than two periods is one scan.
 
 ```python
 session.set_protocol_schedule(protocol, period_s=600.0, duration_s=3600.0)
@@ -208,11 +219,13 @@ A run's video steps record as a manual recording does
 A scan's folder holds, for each step and channel, its image
 `<step name>_<scan>.<ext>` on a scope without a turret
 (`custom0000_BF_0000.tiff`: step `custom0000_BF`, scan 0; the whole pattern
-is below). An `add_step` step is a custom step (`custom<n>_<channel>`), even at a
-well's center; a `new_protocol` step is named for its well (`A1_BF`). It holds the protocol it ran, named for the protocol's file
+is below; a step's name is as [Protocols](#protocols) says). It holds the protocol it ran, named for the protocol's file
 (`plate1.tsv` for a protocol loaded from or saved to `plate1.tsv`), or
-`unsaved_protocol.tsv` for one never saved. And it holds `protocol_record.tsv`, one row per
-capture after a short header naming that protocol file.
+`unsaved_protocol.tsv` for one never saved; a z-stack's is the file zstack.tsv. And it holds `protocol_record.tsv`, one row per
+capture after a short header naming that protocol file. A build from the
+folder adds `protocol_post_record.tsv`, its record of each output it made and
+how, which the next build reads; a client reads what was built from the
+build's answer or the folder's listing.
 
 The record's columns are `Filename`, `Step Name`, `Step Index`, `Scan Count`,
 `Timestamp`, `Frame Count` and `Duration (s)`. `Step Name` is the step's own
@@ -223,12 +236,15 @@ and 0 for a capture that left no file. `Duration (s)` is a video step's. A
 capture taken with saving off is named `unsaved`.
 
 An image's name is built from its step, in this order:
-`[<file name prefix>_]<step name>[_T<tile>][_<objective>][_Z<slice>]_<scan>[_video]`.
+`[<file name prefix>_]<step name>[_T<tile>][_<objective>][_Turret<slot>][_Z<slice>]_<scan>[_video]`.
 A tiled step's image carries its tile, `T<row><column>`: rows lettered from A,
 columns numbered from 1 (`custom0000_BF_TA1_0000.tiff`); the tile is a place
 in the step's grid, not a well. On a scope with a turret it carries the
 short name of the objective in the light path when it was taken
-(`custom0000_BF_20xCollar_0000.tiff`); without a turret, none. A z-stack's
+(`custom0000_BF_20xCollar_0000.tiff`); without a turret, none. In engineering
+mode on a scope with a turret it also carries the slot, `Turret<slot>`
+(`custom0000_BF_20xCollar_Turret2_0000.tiff`;
+[Saved files](captures-and-files.md#saved-files)). A z-stack's
 slice carries `Z<slice>`. A build from the folder appends what it made, as
 `_zproj_max` for a maximum projection or `_stitched` for a stitch
 ([Post-processing](#post-processing)). So a client never builds a name: it
@@ -247,7 +263,8 @@ says. The scan events' `period_s` is the same answer.
 `is_scanning` is whether a scan is running. `next_scan_at` is when the run's
 schedule starts its next scan: local time with its offset, to the whole second
 (ISO 8601 over REST). It is None while the last scan runs, or once the run has
-ended or is ending. Scans are a period apart start to start, the first anchored
+ended or is ending. Once the run has ended, `step_index`, `num_steps` and
+`scans_remaining` are None. Scans are a period apart start to start, the first anchored
 at its first capture. A `next_scan_at` in the past means at once, after a scan
 that ran past its period.
 
@@ -262,7 +279,9 @@ Each step of the answer's `built` names the files it made, in its result's
 `zproject` and `stitch` together stitch the projections. The
 [`z_stack_saved.py`](../api_examples/z_stack_saved.py) example ends with a build: its
 stack's maximum projection. The same call made
-again rebuilds nothing already made, and resumes where it stopped. A build does
+again rebuilds nothing already made, and resumes where it stopped. Its
+`artifact_paths` name only what that call made, so a call that made nothing
+answers none: what an earlier call built is in the folder's listing. A build does
 not start while a run, a recording, a home or a diagnostic holds the scope
 (`'exclusive_activity_running'`, naming the holder), or while a run's files are being
 written (`'files_writing'`; `'files_writing_stalled'` with the writer's recovery, as a run's

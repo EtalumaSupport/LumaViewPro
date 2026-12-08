@@ -171,10 +171,10 @@ def test_a_stitch_of_two_projections_makes_a_mosaic_of_each(session, run_folder,
     projection alone -- never one mosaic built from both."""
     alone = {
         method: shutil.copytree(run_folder, tmp_path / f'alone_{method}')
-        for method in ('Max', 'Sum')
+        for method in ('max', 'sum')
     }
-    session.post_processing.zproject(run_folder, method='Max')
-    session.post_processing.zproject(run_folder, method='Sum')
+    session.post_processing.zproject(run_folder, method='max')
+    session.post_processing.zproject(run_folder, method='sum')
     for method, folder in alone.items():
         session.post_processing.zproject(folder, method=method)
         session.post_processing.stitch(folder)
@@ -207,7 +207,7 @@ def test_a_projection_takes_the_slices_and_names_the_stitched_mosaics_with_the_r
     fast = session.post_processing.stitch(run_folder, mode='fast_preview')
     mosaics = len(quality.artifact_paths) + len(fast.artifact_paths)
 
-    projected = session.post_processing.zproject(run_folder, method='Sum')
+    projected = session.post_processing.zproject(run_folder, method='sum')
 
     assert _names(projected.artifact_paths, 'Stitched-ZProject') == []
     assert len(_names(projected.artifact_paths, 'ZProject')) == len(_TILES) * 2
@@ -231,7 +231,7 @@ def test_a_folder_of_mosaics_alone_is_refused_for_what_it_holds(session, run_fol
     session.post_processing.stitch(run_folder)
 
     with pytest.raises(PostProcessingRefusedError) as refused:
-        session.post_processing.zproject(run_folder / 'Stitched', method='Sum')
+        session.post_processing.zproject(run_folder / 'Stitched', method='sum')
 
     assert refused.value.reason == 'excluded_inputs'
     assert 'Stitch then stitches the projections' in str(refused.value)
@@ -241,12 +241,12 @@ def test_a_stitched_projection_is_a_projection_already_made(session, run_folder)
     """Projected, stitched, then projected again: the stitched projections
     are the projection's own, already made; only the mosaics of the slices
     are left out."""
-    session.post_processing.zproject(run_folder, method='Sum')
+    session.post_processing.zproject(run_folder, method='sum')
     stitched = session.post_processing.stitch(run_folder)
     slice_mosaics = _names(stitched.artifact_paths, 'Stitched')
     assert slice_mosaics and _names(stitched.artifact_paths, 'Stitched-ZProject')
 
-    again = session.post_processing.zproject(run_folder, method='Sum')
+    again = session.post_processing.zproject(run_folder, method='sum')
 
     assert len(again.artifact_paths) == 0
     assert [(left.operation, left.count) for left in again.excluded_inputs] == [
@@ -301,7 +301,7 @@ def test_a_projection_an_earlier_release_made_is_stitched_and_named_for_no_metho
     """A folder an earlier release projected still stitches: its record
     names no method, so the mosaic carries the projection's bare token, and
     the record is upgraded to say how the mosaic was made."""
-    session.post_processing.zproject(run_folder, method='Max')
+    session.post_processing.zproject(run_folder, method='max')
     _as_written_by_release_3(run_folder)
 
     stitched = session.post_processing.stitch(run_folder)
@@ -322,7 +322,7 @@ def test_a_folder_saved_before_times_stated_their_offset_builds_and_keeps_its_ti
     record), whose outputs a version 4 post record lists, still builds a
     mosaic; the post record is upgraded in place, and every row's
     time reads back as it was written, with no offset given to it."""
-    session.post_processing.zproject(run_folder, method='Max')
+    session.post_processing.zproject(run_folder, method='max')
     record = run_folder / 'protocol_post_record.tsv'
     record.write_text(
         record.read_text().replace(f'Version\t{ProtocolPostRecord.CURRENT_VERSION}', 'Version\t4')
@@ -342,8 +342,8 @@ def test_two_projections_an_earlier_release_made_are_not_stitched_into_one(sessi
     method made which, fill each tile position twice: the stitch builds
     neither mosaic, names the files and says to build them again, and still
     stitches the slices."""
-    session.post_processing.zproject(run_folder, method='Max')
-    session.post_processing.zproject(run_folder, method='Sum')
+    session.post_processing.zproject(run_folder, method='max')
+    session.post_processing.zproject(run_folder, method='sum')
     _as_written_by_release_3(run_folder)
 
     with pytest.raises(PostProcessingFailedError) as failed:
@@ -370,7 +370,7 @@ def test_a_slice_the_run_recorded_twice_is_not_projected_into_one(session, run_f
     record.write_text(record.read_text() + twice + first[first.index('\t') :] + '\n')
 
     with pytest.raises(PostProcessingFailedError) as failed:
-        session.post_processing.zproject(run_folder, method='Sum')
+        session.post_processing.zproject(run_folder, method='sum')
 
     message = str(failed.value)
     assert 'more than one image for one slice' in message

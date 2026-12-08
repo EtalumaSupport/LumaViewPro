@@ -9,8 +9,9 @@ the oldest Python the version refusal reaches, with nothing but the
 standard library and no tkinter until it shows.
 
 The built-window tests use a real Tk root, withdrawn and never mapped, so no
-window opens during the suite; where Tk cannot start (CI has no display)
-they are skipped, and the layout and launch tests carry the contract.
+window opens during the suite; where Tk cannot start (a host with no
+display) they are skipped, and the layout and launch tests carry the
+contract. CI runs them under a virtual display.
 """
 
 from __future__ import annotations
@@ -190,6 +191,11 @@ def test_copy_puts_the_pip_line_on_the_clipboard_and_says_to_paste_it(root):
 
 
 def test_bring_to_front_sets_the_window_topmost(root):
+    if root.tk.call('tk', 'windowingsystem') == 'x11':
+        # X11 reads -topmost back from the window manager's report, and this
+        # withdrawn root is never mapped, so no manager reports it: the read
+        # is 0 whatever was asked. Windows and macOS read back the request.
+        pytest.skip("X11's -topmost is the window manager's report; a withdrawn window has none")
     startup_window.bring_to_front(root)
 
     assert root.attributes('-topmost') == 1

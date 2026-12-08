@@ -42,7 +42,7 @@ def test_a_homing_fault_is_shown_once_and_the_turret_is_not_moved(
     turret = []
     fault = HomingFaultError('ALL', 'driver_failed', ('X', 'Y', 'Z', 'T'))
     stand_in_startup_motion(monkeypatch, session, home=_raises(fault), turret=turret.append)
-    session.run_startup_motion()
+    session.startup_motion()
 
     assert [(n.severity, n.title, n.message) for n in centre_posts] == [
         (
@@ -58,7 +58,7 @@ def test_no_motor_controller_is_shown_once_as_not_connected(session, centre_post
     turret = []
     refusal = HardwareCommandRefusedError('not_connected', 'home', missing=MissingPart(Part.MOTOR))
     stand_in_startup_motion(monkeypatch, session, home=_raises(refusal), turret=turret.append)
-    session.run_startup_motion()
+    session.startup_motion()
 
     assert [(n.severity, n.title) for n in centre_posts] == [(Severity.WARNING, 'Not Connected')]
     assert turret == []
@@ -69,6 +69,6 @@ def test_a_busy_refusal_reaches_the_caller(session, centre_posts, monkeypatch):
     stand_in_startup_motion(monkeypatch, session, home=_raises(refusal), turret=lambda slot: None)
 
     with pytest.raises(HardwareCommandRefusedError) as raised:
-        session.run_startup_motion()
+        session.startup_motion()
 
     assert raised.value is refusal

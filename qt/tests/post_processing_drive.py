@@ -326,7 +326,7 @@ def main() -> None:
         _press(plotting, 'Load Object-Analysis Data')
         offered = session.post_processing.graph_options(results)
         offered_on_time = [
-            str(kind)
+            kind.label
             for kind in session.post_processing.graph_options(results, x='time').trendlines
         ]
 
@@ -354,7 +354,7 @@ def main() -> None:
         ]
         trendlines = items(plotting._trendline_picker)
         offered_trendlines = [
-            str(kind)
+            kind.label
             for kind in session.post_processing.graph_options(
                 results, x=x_axis, y=y_axis
             ).trendlines

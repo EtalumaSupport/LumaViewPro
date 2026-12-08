@@ -204,7 +204,7 @@ _GIVE_UP_WAIT_S = 8.0
 def _stall(scope, axis, start):
     """Hold ``axis`` part of the way so its move stalls: the monitor gives it
     up, and the axis is UNKNOWN with every other axis as it was."""
-    held = scope.simulation.hold_axis(axis)
+    held = scope.simulation.start_hold_axis(axis)
     operation = start()
     held.result(_HOLD_WAIT_S)
     return operation

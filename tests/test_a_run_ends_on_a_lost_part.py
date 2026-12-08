@@ -114,7 +114,7 @@ class TestAPutBackTheRunsHaltCutsIsNotToldBesideTheLostCamera:
                 if threading.current_thread().name == 'autofocus_thread':
                     frames.append(None)
                     if len(frames) == 3:
-                        put_back_held.append(simulation.hold_axis('Z', 0.5))
+                        put_back_held.append(simulation.start_hold_axis('Z', 0.5))
                         simulation.remove_camera()
                 return real_capture(imaging, *args, **kwargs)
 
@@ -157,7 +157,7 @@ def _session_on(tmp_path, tier, **settings_over):
     settings['simulator_tier'] = tier
     session = ScopeSession.create(settings, simulate=True)
     try:
-        session.run_startup_motion()
+        session.startup_motion()
         yield session, session.protocol_runner
     finally:
         session.shutdown()

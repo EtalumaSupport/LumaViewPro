@@ -27,4 +27,4 @@ def test_a_catalogue_without_the_default_refuses_to_load(tmp_path):
     (tmp_path / 'data' / 'objectives.json').write_text(json.dumps(catalog))
 
     with pytest.raises(InstallationFileError, match=DEFAULT_PROPOSED_OBJECTIVE_ID):
-        ObjectiveLoader(source_path=tmp_path)
+        ObjectiveLoader(installation_path=tmp_path)

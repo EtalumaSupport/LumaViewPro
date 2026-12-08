@@ -14,11 +14,11 @@ sensor: 1900 x 1900 on the shipped settings, not 3840 x 2160.
 Every channel the model has lights the specimen. The fluorescence channels
 are far dimmer than BF, PC and DF: on the `fast` tier at 50 mA, 20 ms and
 2 dB an Ex405, Ex488 or Ex589 frame's brightest pixel is about 3 of 255, and
-at 100 mA, 100 ms and 10 dB about 82. A dark fluorescence frame is the
+at 100 mA, 100 ms and 10 dB about 75. A dark fluorescence frame is the
 specimen, not a fault; raise the current, the exposure or the gain to see it.
 
 The simulator's surface -- `SimulationAPI` (`scope.simulation`),
-`SimulatedScope` (the `simulated=` of `create`) and every type only those two
+`SimulatedScope` (the `simulated_scope=` of `create`) and every type only those two
 take, hold or return -- is outside what `4.0.0` freezes: it may change in any
 4.x release ([the hub](../api-guide.md)). It carries no version of its own: it
 ships with the release.
@@ -37,7 +37,8 @@ chooses the fidelity:
 The tiers are the EL-0940 board's. `firmware` and `realistic` need a
 MicroPython runtime on the machine. LumaViewPro carries one for macOS. A
 Linux x86_64 machine builds its own with `build_sim_runtime.sh`, in the
-simulator's `runtime` folder of the source tree. Windows has none. Where there is none, the session runs `fast` and tells why, once,
+source tree's `sim_wire/runtime` folder under the drivers. Windows has
+none, so on Windows every simulated session runs `fast`. Where there is none, the session runs `fast` and tells why, once,
 as `'simulator_tier_fallback'`; `status.simulator_tier` names the tier that runs. A Classic model is simulated as its own devices
 behind the production drivers, the same on every tier: the FX2 camera and LED
 board, and on the LS720 the TMCM-6110 motor board.
@@ -45,7 +46,11 @@ board, and on the LS720 the TMCM-6110 motor board.
 `settings['simulator_firmware']` chooses the firmware the EL-0940 motor board
 runs on the `firmware` and `realistic` tiers: `field` (shipped), the firmware
 in the field, or `5.0`, the 5.0 firmware's motor build behind its own driver.
-The `fast` tier and a Classic model run no firmware and do not read it.
+`settings['simulator_led_firmware']` chooses the LED board's the same way:
+`field` (shipped) or `5.0`, the 5.0 firmware's LED build for the boards in
+the field behind its own driver. The two are chosen apart, so a scope can
+have one board on each firmware. The `fast` tier and a Classic model run no
+firmware and read neither.
 
 A test of your program brings its session up on the `fast` tier and closes
 it after. The settings it hands `create` are only what the test changes;
@@ -70,7 +75,7 @@ def session(tmp_path):
         simulate=True,
     )
     try:
-        session.run_startup_motion()
+        session.startup_motion()
         yield session
     finally:
         session.shutdown()
@@ -88,8 +93,9 @@ the same production driver path a real fault takes: a board that drops replies,
 a camera unplugged, a home that never trips its switch, an open lid. Each is a
 write, refused under another's control session, refused on a real scope
 (`'needs_simulated_scope'`), on a board the scope lacks (`'fault_unknown'`) and
-on a board that cannot show it (`'not_injectable_on_board'`). `injected` answers what is
-injected, and `clear()` removes it all.
+on a board that cannot show it (`'not_injectable_on_board'`). `injected` answers every fault
+asked for since the last `clear()`, a one-shot fault already spent among them,
+and `clear()` removes it all.
 
 Which board can show a fault depends on how the model is simulated. Each
 member's own fault, and its arguments, are in the
@@ -102,7 +108,7 @@ member's own fault, and its arguments, are in the
 | `silence`, `unsilence` | motor | refused | TMCM-6110; FX2 (no `unsilence`) |
 | `unplug`, `replug` | motor | motor, LED | TMCM-6110; FX2 (no `replug`) |
 | `fail_home` | refused | every way | TMCM-6110, `switch_never_trips` |
-| `hold_axis` | motor | refused | refused |
+| `start_hold_axis` | motor | refused | refused |
 | `interlock` | refused | refused | TMCM-6110 |
 | `answer_model` | motor | refused | refused |
 | `remove_camera` | camera | camera | FX2 |
@@ -113,7 +119,7 @@ member's own fault, and its arguments, are in the
 
 On a Classic the TMCM-6110 is `Board.MOTOR` and the FX2 `Board.LED`.
 
-`hold_axis` halts the axis's next move part of the way and returns an
+`start_hold_axis` halts the axis's next move part of the way and returns an
 operation done once it has halted there (over REST, a job). So a caller acts
 on a move while it travels, without a clock. The move travels on after
 `clear()`, and a hold that a stop, a new target, a home or `clear()` ends first
@@ -148,7 +154,7 @@ scope.camera.set_gain_db(2.0)               # not_connected, until a restart
 ```
 
 ```python model=LS720
-# A Classic's TMCM-6110: the simulated LS720, simulated=SimulatedScope(model='LS720').
+# A Classic's TMCM-6110: the simulated LS720, simulated_scope=SimulatedScope(model='LS720').
 scope.simulation.interlock(lid_open=True)
 print(scope.motion.read_interlocks())
 ```
@@ -162,7 +168,7 @@ scope.motion.move_xy(x_um=1000.0)           # lid_open_before_motion
 `create` also arms a fault before bring-up, so what bring-up does with it is
 what a test sees. The simulated scope is one record,
 [`SimulatedScope`](../api-reference.md#SimulatedScope), passed as
-`create(settings, simulate=True, simulated=SimulatedScope(model='LS850T'))`.
+`create(settings, simulate=True, simulated_scope=SimulatedScope(model='LS850T'))`.
 Its fields, each with its reference entry:
 
 - `model` builds the scope as another model than the settings declare. A

@@ -36,7 +36,9 @@ from tests.settings_fixtures import complete_settings
 
 @pytest.fixture(params=['LS720', 'LS850', 'LS850T'])
 def homed(request):
-    s = build_scope(simulate=True, sim_model=request.param, source_path='.', register_atexit=False)
+    s = build_scope(
+        simulate=True, sim_model=request.param, installation_path='.', register_atexit=False
+    )
     bind_settings_like_a_session(s, objective_id='10x Oly', stage_offset={'x': 5500.0, 'y': 4000.0})
     s.motion.home()
     s.motion.move_xy(x_um=30_000)

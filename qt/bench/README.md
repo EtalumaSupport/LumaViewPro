@@ -122,7 +122,7 @@ Start a run with a long window and attach from a second prompt once the
 window is lit (the probe's figures still come out at the end):
 
 ```
-python -m qt.bench.run_target --target=qt --seconds=120 --out=qt\bench\results\hand_qt.json -- --no-engineering --light --quit-after=128
+python -m qt.bench.run_target --target=qt --seconds=120 --out=qt\bench\results\hand_qt.json -- --light --quit-after=128
 py-spy record --gil --native --rate 100 --duration 60 --format raw --pid <pid> --output hand_qt.pyspy.txt
 ```
 

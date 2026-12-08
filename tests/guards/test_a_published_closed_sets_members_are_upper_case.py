@@ -5,8 +5,8 @@ A Python caller names a member (``RunStatus.COMPLETED``,
 ``ZProjectMethod.MAX``); the names freeze with the API, so one spelling
 holds across every set. ``ZProjectMethod`` once spelled its members as its
 values (``ZProjectMethod.Max``), the one published set that did. A member's
-value is the wire's word and is not judged here: ``ZProjectMethod.MAX`` is
-``'Max'``.
+value is the wire's word, judged by
+``test_a_published_closed_sets_values_are_lower_snake_case``.
 
 The published sets are the enums the public face exports
 (``lumascope.__all__``), which is every name the reference has a section

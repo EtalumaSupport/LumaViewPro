@@ -62,6 +62,7 @@ from _lumascope.modules.exceptions import (
     MoveStoppedError,
     MoveWaitExpiredError,
     PositionOutOfRangeError,
+    TRY_AGAIN,
 )
 from _lumascope.modules.scope_parts import Board, Part
 from _lumascope.modules.notification_center import notifications
@@ -148,7 +149,7 @@ from _lumascope.lib.stage_interlock import (
     REFUSED_BEFORE_MOTION,
     STOPPED_MID_MOVE,
 )
-from _lumascope.modules.axes import Axis, AxisState, PlateAxis, StageAxis
+from _lumascope.modules.axes import Axis, AxisState, HomeTarget, PlateAxis, StageAxis
 from _lumascope.modules.lumascope_api.runtime_state import refuse_unless_frame_point
 from _lumascope.modules.lumascope_api._constants import (
     AxisPosition,
@@ -198,17 +199,6 @@ def _plate_point(at: PlateLocation) -> str:
     return ', '.join(
         f'{axis} {mm:.2f} mm' for axis, mm in (('X', at.x_mm), ('Y', at.y_mm)) if mm is not None
     )
-
-
-class HomeTarget(enum.StrEnum):
-    """What a home takes: Z, the turret, or every axis the board has.
-
-    X and Y home only with the rest.
-    """
-
-    Z = Axis.Z.value
-    T = Axis.T.value
-    ALL = 'ALL'
 
 
 # Built from the interlocks' one list, which a driver reads too and so
@@ -2513,7 +2503,9 @@ class MotionAPI:
         }
 
     @api(reads=True)
-    def positions_to_keep(self, axes: Iterable[StageAxis], *, then: str) -> dict[StageAxis, float]:
+    def positions_to_keep(
+        self, axes: Iterable[StageAxis], *, then: str = TRY_AGAIN
+    ) -> dict[StageAxis, float]:
         """The positions of ``axes``, each one an axis at rest whose reference is known.
 
         The read for a caller that keeps a position: a sweep's center, a
@@ -2529,7 +2521,8 @@ class MotionAPI:
         Args:
             axes: The axes the caller keeps.
             then: What the caller does once the scope knows the position,
-                ending the refusal (e.g. ``'start the measurement'``).
+                ending the refusal (e.g. ``'start the measurement'``); by
+                default ``'try again'``: "Home the scope, then try again."
 
         Returns:
             dict[StageAxis, float]: Axis to its position, in the order asked.

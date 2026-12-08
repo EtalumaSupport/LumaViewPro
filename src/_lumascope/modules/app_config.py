@@ -17,9 +17,9 @@ from _lumascope.modules.settings_init import read_before_preparation
 logger = logging.getLogger('LVP.modules.app_config')
 
 
-def get_lvp_lock_port(source_path: str | pathlib.Path | None = None) -> int:
+def get_lvp_lock_port(installation_path: str | pathlib.Path | None = None) -> int:
     """The LVP instance-lock port, read before the settings are prepared."""
-    port, _ = read_before_preparation(str(get_source_root(source_path)), 'lvp_lock_port')
+    port, _ = read_before_preparation(str(get_source_root(installation_path)), 'lvp_lock_port')
     return port
 
 

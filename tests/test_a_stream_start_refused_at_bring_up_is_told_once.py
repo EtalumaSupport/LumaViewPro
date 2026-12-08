@@ -41,7 +41,7 @@ def refused_at_bring_up(heard):
     session = ScopeSession.create(
         complete_settings(microscope='LS620'),
         simulate=True,
-        simulated=SimulatedScope(refused_stream_starts=1),
+        simulated_scope=SimulatedScope(refused_stream_starts=1),
         warn_pre_release=False,
         outcome_listener=heard.append,
     )

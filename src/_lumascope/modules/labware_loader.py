@@ -119,8 +119,8 @@ class WellPlateLoader:
     offers yet, so they are not read.
     """
 
-    def __init__(self, *arg, source_path: str | pathlib.Path | None = None):
-        filepath = resolve_data_file('labware.json', source_path=source_path)
+    def __init__(self, *arg, installation_path: str | pathlib.Path | None = None):
+        filepath = resolve_data_file('labware.json', installation_path=installation_path)
         catalog = read_installation_file(filepath)
         if not isinstance(catalog, dict) or not isinstance(catalog.get('Wellplate'), dict):
             raise InstallationFileError(filepath, "has no 'Wellplate' table of plates")
