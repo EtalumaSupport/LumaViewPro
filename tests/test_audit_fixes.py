@@ -4174,9 +4174,7 @@ class TestSequentialIOExecutorCancelledNotErrorLogged:
         from _lumascope.modules.lumascope_api._lumascope import scope_lane_closed
         from _lumascope.modules.sequential_io_executor import SequentialIOExecutor
 
-        executor = SequentialIOExecutor(
-            closed_answer=scope_lane_closed, max_workers=1, name='TEST_CANCEL'
-        )
+        executor = SequentialIOExecutor(closed_answer=scope_lane_closed, name='TEST_CANCEL')
         try:
             self._run_on_task_done(executor, CancelledError())
             calls = _posted(centre_posts, Severity.ERROR)
@@ -4208,9 +4206,7 @@ class TestSequentialIOExecutorTDequeuePreservedUnderProfileTrace:
         original = profile_trace.ENABLE_PROFILE_TRACE
         monkeypatch.setattr(profile_trace, 'ENABLE_PROFILE_TRACE', True)
 
-        executor = SequentialIOExecutor(
-            closed_answer=scope_lane_closed, max_workers=1, name='TEST_TDEQUEUE'
-        )
+        executor = SequentialIOExecutor(closed_answer=scope_lane_closed, name='TEST_TDEQUEUE')
         try:
             done_event = __import__('threading').Event()
             results = {}
@@ -4262,9 +4258,7 @@ class TestSequentialIOExecutorSubmitThenShutdownNoFutureLeak:
         from _lumascope.modules.lumascope_api._lumascope import scope_lane_closed
         from _lumascope.modules.sequential_io_executor import SequentialIOExecutor, IOTask
 
-        executor = SequentialIOExecutor(
-            closed_answer=scope_lane_closed, max_workers=1, name='TEST_SHUTDOWN_DRAIN'
-        )
+        executor = SequentialIOExecutor(closed_answer=scope_lane_closed, name='TEST_SHUTDOWN_DRAIN')
         executor.start()
         try:
             # Submit a batch of return_future tasks. Don't wait for them

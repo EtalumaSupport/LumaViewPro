@@ -3308,19 +3308,6 @@ def _depth_extratags(significant_bits: int, white_bits: int | None) -> list[tupl
     return tags
 
 
-def ms_exposure_to_rational(ms_exposure):
-    exposure_seconds = ms_exposure / 1000
-    fraction = Fraction(exposure_seconds).limit_denominator(1_000_000)
-    # Metadata uses rational number of seconds
-    return fraction.numerator, fraction.denominator
-
-
-def subject_dist_to_rational(distance):
-    distance_meters = distance / 1_000_000  # Convert um to m
-    fraction = Fraction(distance_meters).limit_denominator(1_000_000)
-    return fraction.numerator, fraction.denominator
-
-
 # A TIFF resolution tag is an unsigned RATIONAL (two uint32), but Bioformats
 # reads the numerator back as a signed int32 -- a numerator above 2^31 surfaces
 # as a negative PhysicalSize for a high-magnification (small) pixel size.
