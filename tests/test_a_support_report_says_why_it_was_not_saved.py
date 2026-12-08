@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import pathlib
 import threading
+import zipfile
 
 import pytest
 
@@ -51,6 +52,19 @@ def test_a_logs_zip_that_cannot_be_written_says_why(session, monkeypatch, tmp_pa
         session.make_logs_zip(output_dir=tmp_path / 'out')
     assert isinstance(raised.value.__cause__, OSError)
     assert str(raised.value).startswith('The logs zip was not saved: the disk is full')
+
+
+def test_a_zip_that_fails_partway_leaves_no_file_under_its_name(session, monkeypatch, tmp_path):
+    # a stand-in by design: a disk that fills while the zip is written, after
+    # its first entry, which the simulator cannot produce. A truncated zip
+    # under the report's name is taken for the report by whoever finds it.
+    def _fills(self, *args, **kwargs):
+        raise OSError('the disk is full')
+
+    monkeypatch.setattr(zipfile.ZipFile, 'write', _fills)
+    with pytest.raises(SupportReportNotSavedError, match='the disk is full'):
+        session.make_logs_zip(output_dir=tmp_path / 'out')
+    assert list((tmp_path / 'out').iterdir()) == []
 
 
 def test_a_support_report_that_fails_says_why(session, monkeypatch, tmp_path):
