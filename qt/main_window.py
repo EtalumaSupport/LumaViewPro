@@ -69,6 +69,8 @@ OPENING_MAX = (2400, 1500)
 # ``settings_width`` and ``tab_width`` (dp(300), dp(30) by dp(120)).
 SIDE_PANEL_WIDTH = 300
 FOLD_TAB_SIZE = QSize(30, 120)
+# The side panels' text: Kivy's ``font_size: '12sp'`` on their labels and buttons.
+SIDE_PANEL_FONT_PX = 12
 CAMERA_FOLLOW_TICK_S = 1.0
 
 
@@ -151,6 +153,9 @@ class SidePanel(QWidget):
     def __init__(self, side: Place, body: QWidget, log_name: str, parent: QWidget) -> None:
         super().__init__(parent)
         self.side = side
+        font = self.font()
+        font.setPixelSize(SIDE_PANEL_FONT_PX)
+        self.setFont(font)
         self._log_name = log_name
         self.is_open = True
         # Kivy's arrows: the one pointing the way a press moves the panel.
