@@ -623,7 +623,7 @@ class TestPopulatedSlotsSurviveTheLoad:
         data = tmp_path / 'data'
         data.mkdir()
         shutil.copy(REPO_ROOT / 'data' / 'settings.json', data / 'settings.json')
-        template = settings_init.read_settings_json(str(data / 'settings.json'))
+        template, _duplicates = settings_init.read_settings_json(str(data / 'settings.json'))
         assert all(value is None for value in template['turret_objectives'].values())
         user = dict(template)
         user['turret_objectives'] = {'1': '4x Oly', '2': '10x Oly', '3': None, '4': '20x Oly'}

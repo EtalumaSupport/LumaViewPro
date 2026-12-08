@@ -218,9 +218,33 @@ def test_a_settings_file_is_read_as_utf8_whatever_the_locale(tmp_path):
     path.write_bytes('{"live_folder": "C:/Users/Jos\u00e9/\u00b5m"}'.encode())
 
     with a_latin1_locale():
-        read = settings_init.read_settings_json(str(path))
+        read, _duplicates = settings_init.read_settings_json(str(path))
 
     assert read['live_folder'] == 'C:/Users/Jos\u00e9/\u00b5m'
+
+
+def test_a_key_saved_twice_keeps_its_last_value_and_is_told(tmp_path):
+    """A hand edit that writes a key twice loads with the last value, as JSON
+    readers take it, and the load tells the dotted path and both values: the
+    rest of the person's settings is good, so the file is not set aside."""
+    data_dir = _data_dir(tmp_path)
+    current = settings_init.load_template(logger, SHIPPED_TEMPLATE)
+    shipped_gain = current['BF']['gain_db']
+    text = json.dumps(current)
+    # The BF block's gain written twice, the earlier one first.
+    text = text.replace('"BF": {', '"BF": {"gain_db": 7.0, ', 1)
+    (data_dir / 'current.json').write_text(text)
+    settings_init.take_stored_replacements()
+
+    prepared, rejected = settings_init.prepare_settings(
+        logger, str(tmp_path), fall_back_to_template=False
+    )
+
+    assert rejected is None
+    assert prepared['BF']['gain_db'] == shipped_gain
+    (notice,) = settings_init.take_stored_replacements()
+    assert notice.replacements == [('BF.gain_db', 7.0, shipped_gain)]
+    assert notice.reason == 'stored_setting_replaced'
 
 
 def test_a_settings_file_not_in_utf8_is_refused_whatever_the_locale(tmp_path):

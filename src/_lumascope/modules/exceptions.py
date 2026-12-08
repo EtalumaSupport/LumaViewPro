@@ -935,17 +935,20 @@ class ChannelRowsSkippedNotice(Notice, Exception):  # noqa: N818 -- a notice, no
 
 
 class StoredSettingReplacedNotice(Notice, Exception):  # noqa: N818 -- a notice, not an error
-    """Saved settings no write could store, replaced by the shipped values at load.
+    """Saved settings that could not be used as saved, each replaced at load.
 
-    One notice names every value one load replaced: the notification center
-    shows one notice of a kind at a time, so a notice per value showed the
-    first and hid the rest. Each value is replaced for its key alone, in the
-    settings the app runs on and so in the file at its next save.
+    A value no write could store takes the shipped value; a key the file
+    holds twice keeps its last value; an old channel block beside its stock
+    key's is dropped, to None. One notice names every value one load
+    replaced: the notification center shows one notice of a kind at a time,
+    so a notice per value showed the first and hid the rest. Each value is
+    replaced for its key alone, in the settings the app runs on and so in
+    the file at its next save.
 
     Attributes:
         replacements: ``(path, saved, used)`` for each replaced setting: its
-            dotted path, the value the settings file held, and the shipped
-            value now in its place.
+            dotted path, the value the settings file held, and the value now
+            in its place.
     """
 
     title = 'Saved Settings Replaced'
@@ -954,7 +957,8 @@ class StoredSettingReplacedNotice(Notice, Exception):  # noqa: N818 -- a notice,
     def __init__(self, replacements: list[tuple[str, object, object]]):
         listed = '; '.join(f'{path} {saved!r} -> {used!r}' for path, saved, used in replacements)
         super().__init__(
-            f'These saved settings cannot be used, so they now hold the shipped values: {listed}.'
+            f'These saved settings could not be used as saved, so each now holds the value '
+            f'after its arrow: {listed}.'
         )
         self.replacements = replacements
 
