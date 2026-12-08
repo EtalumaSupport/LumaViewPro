@@ -37,7 +37,7 @@ from _lumascope.modules.scope_session import ScopeSession
 
 @pytest.fixture
 def immediate_gui_dispatcher():
-    """Stand in for Clock.schedule_once, which runs callbacks unguarded."""
+    """An inline dispatcher: each callback runs at once, unguarded, as a GUI tick runs it."""
     ScopeSession.set_ui_dispatcher(
         ui_queue.UiDispatcher(schedule=lambda func, timeout: func(timeout), thread=None)
     )
@@ -170,11 +170,15 @@ def test_no_handler_still_enters_and_leaves_the_delivery(reported):
     assert marks == ['entered', 'left'], 'a wait must never wait on a delivery that will not come'
 
 
-def test_the_unguarded_scheduler_still_propagates(immediate_gui_dispatcher):
+def test_the_unguarded_scheduler_still_propagates(deferring_gui_dispatcher):
     """Why the delivery's catch has to exist, and that it stays narrowly scoped.
 
-    Raw schedule_ui on the GUI branch propagates -- that is the documented
-    app-wide policy and the delivery deliberately does not touch it.
+    Raw schedule_ui on the GUI branch raises into the toolkit's handler when
+    the UI thread runs it -- that is the documented app-wide policy and the
+    delivery deliberately does not touch it. The dispatcher defers, as
+    Clock.schedule_once and Qt's deliverer do, so the post returns and the
+    raise comes when the toolkit runs the drain.
     """
-    with pytest.raises(RuntimeError):
-        ui_queue.schedule_ui(_raise(RuntimeError('boom')))
+    ui_queue.schedule_ui(_raise(RuntimeError('boom')))
+    with pytest.raises(RuntimeError, match='boom'):
+        deferring_gui_dispatcher[0](0)

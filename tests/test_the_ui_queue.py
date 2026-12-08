@@ -213,3 +213,95 @@ def test_with_no_ui_thread_it_runs_inline():
     schedule_ui_latest('k', lambda dt: ran.append(dt))
     schedule_ui(lambda dt: ran.append(dt))
     assert ran == [0, 0]
+
+
+class _CannotDeliver:
+    """A dispatcher whose ``schedule`` raises from its ``fails_from``-th ask on, as Tk's
+    ``after()`` does once its main loop has ended; earlier asks wait, as ``_Held``'s do."""
+
+    def __init__(self, fails_from=0):
+        self.fails_from = fails_from
+        self.asks = 0
+        self.queue = []
+
+    def schedule(self, func, timeout):
+        self.asks += 1
+        if self.asks > self.fails_from:
+            raise RuntimeError('main thread is not in main loop')
+        self.queue.append(func)
+
+    def install(self):
+        ScopeSession.set_ui_dispatcher(
+            UiDispatcher(schedule=self.schedule, thread=threading.current_thread())
+        )
+
+
+def _dispatcher_reports(posts):
+    return [post.category for post in posts if post.category.startswith('UI:DISPATCHER')]
+
+
+def test_a_post_the_dispatcher_cannot_take_is_reported_once_and_waits_for_the_next(
+    held, centre_posts
+):
+    # The posting thread is a lane or the camera thread, which asked for
+    # nothing: the raise is reported, never raised into it, and the queue
+    # asks the dispatcher nothing more, so a dispatcher that blocks before
+    # raising stalls no later post.
+    cannot = _CannotDeliver()
+    cannot.install()
+    ran = []
+    schedule_ui(lambda dt: ran.append('first'))
+    schedule_ui_latest('k', lambda dt: ran.append('state'))
+    schedule_ui(lambda dt: ran.append('last'))
+
+    assert cannot.asks == 1
+    assert _dispatcher_reports(centre_posts) == [f'UI:DISPATCHER:{threading.current_thread().name}']
+    assert ui_backlog() == 3
+    held.install()
+    held.run()
+    assert ran == ['first', 'state', 'last']
+
+
+def test_a_drain_whose_next_ask_fails_passes_on_its_entrys_raise_and_loses_nothing(
+    held, centre_posts
+):
+    # The schedule's raise at the drain's end replaced the raise of the
+    # entry that failed, so the toolkit's handler was told the wrong fault.
+    cannot = _CannotDeliver(fails_from=1)
+    cannot.install()
+    ran = []
+
+    def raises(dt):
+        raise ValueError('the entry raised')
+
+    schedule_ui(raises)
+    schedule_ui(lambda dt: ran.append('behind'))
+    (drain,) = cannot.queue
+    with pytest.raises(ValueError, match='the entry raised'):
+        drain(0)
+    schedule_ui(lambda dt: ran.append('posted after'))
+
+    assert cannot.asks == 2
+    assert len(_dispatcher_reports(centre_posts)) == 1
+    held.install()
+    held.run()
+    assert ran == ['behind', 'posted after']
+
+
+def test_a_swap_the_new_dispatcher_cannot_take_raises_to_its_caller_and_the_next_delivers(
+    held, centre_posts
+):
+    # The swap's caller asked for the hand-over and waits on its answer, so
+    # the raise is its, not a report; this pins today's behaviour, which the
+    # docstrings now state.
+    ran = []
+    schedule_ui(lambda dt: ran.append('first'))
+    schedule_ui_latest('k', lambda dt: ran.append('state'))
+    with pytest.raises(RuntimeError, match='main loop'):
+        _CannotDeliver().install()
+
+    assert _dispatcher_reports(centre_posts) == []
+    assert ui_backlog() == 2
+    held.install()
+    held.run()
+    assert ran == ['first', 'state']

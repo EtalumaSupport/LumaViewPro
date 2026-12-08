@@ -1984,7 +1984,9 @@ class ScopeSession:
         sets it once, before it builds a session; a host with no UI thread
         (a script, a REST server) never sets it. Callbacks still waiting for
         the UI thread go to the new dispatcher in their order, or with None
-        run here, each raise reported.
+        run here, each raise reported. A raise from ``dispatcher.schedule``
+        when this hands them over reaches this call; they keep waiting, and
+        setting a dispatcher again hands them over.
 
         Args:
             dispatcher: What hands each callback to the UI thread:

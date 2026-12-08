@@ -3300,7 +3300,9 @@ it dispatches, whichever session or scope it belongs to. A GUI host
 sets it once, before it builds a session; a host with no UI thread
 (a script, a REST server) never sets it. Callbacks still waiting for
 the UI thread go to the new dispatcher in their order, or with None
-run here, each raise reported.
+run here, each raise reported. A raise from `dispatcher.schedule`
+when this hands them over reaches this call; they keep waiting, and
+setting a dispatcher again hands them over.
 
 **Args**
 
@@ -13533,6 +13535,14 @@ How the GUI delivers a callback, and the thread it delivers on.
 One value, so the thread can never be stale for the dispatcher beside
 it: a wait on that thread for something only a later delivery there can
 do would never return, and a run's waits refuse it.
+
+`schedule` must not raise. A raise means the dispatcher cannot
+deliver: it is reported once, under `UI:DISPATCHER:<thread>`, and
+nothing more is asked of it, so every callback waits, in its order,
+until the host sets a dispatcher again, which hands them over. A
+toolkit with no thread-safe post (Tk) gives a `schedule` that stores
+the callable and calls it from the toolkit's own timer on its UI
+thread.
 
 **Fields**
 
