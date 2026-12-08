@@ -91,7 +91,7 @@ CONTROL_SESSION_HEADER = 'control-session'
 SERVER_SEGMENTS = frozenset(
     {'handles', 'jobs', 'events', 'files', 'previews', 'live', 'live.jpg', 'still'}
 )
-# Where a running job is read, and how soon: every 202 a call answers.
+# Where a running job is read, and how soon: every 202 a job is answered with.
 _JOB_HEADERS = {
     'Location': {'$ref': '#/components/headers/Location'},
     'Retry-After': {'$ref': '#/components/headers/Retry-After'},
@@ -152,8 +152,10 @@ hands out, at its own route. The guide's REST chapter says how they are used.
   with its job, read at `Location` (`/api/v1/jobs/<id>`). `Prefer: wait=<s>`
   says how long to wait, 2 s when not said, at most 60;
   `Prefer: respond-async` waits for nothing. A preference taken is echoed in
-  `Preference-Applied`. `POST /api/v1/jobs/<id>/stop` stops a job and
-  answers it, ended or not; `DELETE` forgets an ended one.
+  `Preference-Applied`. A job answered in a body is `202` while it runs and
+  `200` once it has ended; its `status` is `completed`, `failed` or, when a
+  stop ended it, `stopped`. `POST /api/v1/jobs/<id>/stop` stops a job and
+  answers it; `DELETE` forgets an ended one.
 - **Retries.** A call (`POST` or `PUT`) sent again with the same
   `Idempotency-Key` runs nothing and is answered its first answer; a still
   is taken again.
@@ -504,7 +506,9 @@ def _add_upload_route(
 
             def work() -> object:
                 with _acting_in(session, control_id):
-                    path = session.put_live_folder_file(name, data)
+                    return session.put_live_folder_file(name, data)
+
+            def encoded(path: object) -> object:
                 return wire_encoding.encode(
                     path,
                     live_folder=session.setting('live_folder'),
@@ -515,7 +519,7 @@ def _add_upload_route(
             async def put() -> fastapi.Response:
                 reply = await jobs.answer(
                     jobs.run(
-                        lambda: _answered(work, request_id),
+                        lambda: _answered(work, encoded, request_id),
                         'put_live_folder_file',
                         request_id,
                         member=request.url.path.removeprefix(f'{PREFIX}/'),
@@ -613,8 +617,11 @@ def _add_still_route(
             with _acting_in(session, control_id):
                 captured = session.capture_still(force_to_8bit=False, **sent)
             taken.append(captured)
+            return captured.record
+
+        def encoded(record: object) -> object:
             return wire_encoding.encode(
-                captured.record,
+                record,
                 live_folder=session.setting('live_folder'),
                 handle=_no_handle,
                 job=_no_handle,
@@ -622,7 +629,7 @@ def _add_still_route(
 
         reply = await jobs.answer(
             jobs.run(
-                lambda: _answered(work, request_id),
+                lambda: _answered(work, encoded, request_id),
                 'capture_still',
                 request_id,
                 member=request.url.path.removeprefix(f'{PREFIX}/'),
@@ -1037,7 +1044,8 @@ def _add_handle_routes(
                 with _acting_in(session, control_id):
                     session.as_a_guarded_write(lambda: registry.forget(handle_id, cls))
 
-            reply = _answered(work, request.state.request_id)
+            # A forget answers nothing, so there is nothing to encode.
+            reply = _answered(work, lambda _: None, request.state.request_id)
             if reply.is_problem:
                 return reply.response()
             return fastapi.Response(status_code=204)
@@ -1389,13 +1397,17 @@ def _add(
     path, name, tag = served(route)
     if member.returns_job:
         # A member that hands back an operation is answered its job, as its
-        # answer describes it, and never 200.
+        # answer describes it: 202 while it runs, 200 once it has ended.
         answered = {
+            200: {
+                'model': job_answer(member.returns),
+                'description': 'The job of the operation the call started, which has ended.',
+            },
             202: {
                 'model': job_answer(member.returns),
-                'description': 'The job of the operation the call started.',
+                'description': 'The job of the operation the call started, running.',
                 'headers': _JOB_HEADERS,
-            }
+            },
         }
     else:
         answered = {
@@ -1504,7 +1516,7 @@ def _add(
             )
 
         def future_answer(operation: Operation) -> Answer:
-            return _answered(lambda: encoded(operation.result()), request_id)
+            return _answered(operation.result, encoded, request_id)
 
         # The job of the operation the call handed back, once it has.
         handed: list[str] = []
@@ -1521,13 +1533,13 @@ def _add(
             if isinstance(value, Operation):
                 said = progress if member.progress is not None else None
                 handed.append(job_of(value, said=said)['id'])
-            return encoded(value)
+            return value
 
         # Every header is read before the call starts, so nothing about one
         # can fail once the move or capture has begun.
         wait = Wait.of(request.headers.get('prefer'))
         job = jobs.run(
-            lambda: _answered(work, request_id),
+            lambda: _answered(work, encoded, request_id),
             name,
             request_id,
             member=asked,
@@ -1538,18 +1550,17 @@ def _add(
             reply = await jobs.answer(job)
             if not handed:
                 return reply.response()
-            return JSONResponse(reply.body, status_code=202, headers=_job_headers(handed[0]))
+            return _job_answered(reply.body)
         reply = await jobs.answer(job, wait.seconds, closing.finished())
-        if reply is not None:
-            return dataclasses.replace(
-                reply, headers={**reply.headers, **wait.headers()}
-            ).response()
-        jobs.adopt(job)
-        return JSONResponse(
-            job.view(),
-            status_code=202,
-            headers={**_job_headers(job.id), **wait.headers()},
-        )
+        if reply is None:
+            jobs.adopt(job)
+            view = job.view()
+            if view['status'] == 'running':
+                return _job_answered(view, wait.headers())
+            # Ended between the wait and its listing: answered as a call that
+            # ended within the wait is, with its own answer.
+            reply = await jobs.answer(job, 0)
+        return dataclasses.replace(reply, headers={**reply.headers, **wait.headers()}).response()
 
     if member.read:
 
@@ -1650,19 +1661,34 @@ def _add(
     app.add_api_route(endpoint=call, methods=[route.method.upper()], **common)
 
 
-def _job_headers(job_id: str) -> dict[str, str]:
-    """Where a running job is read, and how soon to read it."""
-    return {'Location': f'{PREFIX}/jobs/{job_id}', 'Retry-After': str(JOB_RETRY_AFTER_S)}
+def _job_answered(view: dict, headers: dict[str, str] | None = None) -> JSONResponse:
+    """A job in its wire form as the answer: 202, with where and how soon to read it, while it runs; 200 once it has ended."""
+    if view['status'] != 'running':
+        return JSONResponse(view, headers=headers)
+    return JSONResponse(
+        view,
+        status_code=202,
+        headers={
+            'Location': f'{PREFIX}/jobs/{view["id"]}',
+            'Retry-After': str(JOB_RETRY_AFTER_S),
+            **(headers or {}),
+        },
+    )
 
 
-def _answered(work: Callable[[], object], request_id: str) -> Answer:
-    """*work*'s encoded result, or the problem it ended in: an answer, never a raise.
+def _answered(
+    work: Callable[[], object], encode: Callable[[object], object], request_id: str
+) -> Answer:
+    """*work*'s result in its wire form (*encode*), or the problem it ended in: an answer, never a raise.
 
     The server's own refusals (a handle not held) carry their own reasons;
     any other exception is the member's outcome, as a Python caller gets it.
+    Whether a stop ended the call is judged on the value or the exception,
+    before either is encoded.
     """
     try:
-        return problems.result(work())
+        value = work()
+        return problems.result(value, encode(value))
     except ServerRefusedError as refusal:
         return problems.refused_by_server(refusal, request_id)
     except Exception as e:
@@ -1711,11 +1737,11 @@ def _add_job_routes(
     )
 
     async def stop(request: fastapi.Request, job_id: str) -> fastapi.Response:
-        """Stop a job: its operation is asked to stop (202, with the job, ended or not).
+        """Stop a job: its operation is asked to stop; the job, 202 while it runs, 200 once it has ended.
 
-        The job ends as the stop leaves it: a stopped run ``aborted``, while
-        a still, which has no stop, ends as it would have. A job that has
-        already ended is answered as it is, its result kept. A stop the
+        The job ends as the stop leaves it: ``stopped``, its result or its
+        notice kept, while a still, which has no stop, ends as it would
+        have. A job that has already ended is answered as it is. A stop the
         scope refuses is the answer, as its member's refusal. A call held as
         a job when it outlived its wait holds no operation: 409
         ``not_stoppable``. The stop is anyone's, made in no session,
@@ -1728,7 +1754,7 @@ def _add_job_routes(
             raise
         except Exception as e:
             return problems.answered_by_member(e, request.state.request_id).response()
-        return JSONResponse(await asyncio.to_thread(job.view), status_code=202)
+        return _job_answered(await asyncio.to_thread(job.view))
 
     app.add_api_route(
         f'{PREFIX}/jobs/{{job_id}}/stop',
@@ -1739,7 +1765,14 @@ def _add_job_routes(
         operation_id='jobs.stop',
         **_words(stop.__doc__),
         response_model=None,
-        responses={202: {'model': Job, 'description': 'The job, asked to stop.'}},
+        responses={
+            200: {'model': Job, 'description': 'The job, asked to stop, which has ended.'},
+            202: {
+                'model': Job,
+                'description': 'The job, asked to stop, still running.',
+                'headers': _JOB_HEADERS,
+            },
+        },
     )
 
     async def delete(request: fastapi.Request, job_id: str) -> fastapi.Response:

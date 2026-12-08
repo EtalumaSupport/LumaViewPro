@@ -578,6 +578,9 @@ class Job(pydantic.BaseModel):
     running call a member handed back, its operation's (a run's
     ``RunProgress``). ``result`` is the member's answer once the call has
     completed, and ``error`` the problem it ended in once it has failed.
+    ``stopped`` is a call a stop ended, its ``result`` (a run's
+    ``RunOutcome``, a recording's ``RecordingFinished``) or ``error`` (a
+    move's or a home's stop notice) kept.
     ``files``, on a run's job alone, is the job of the run's files: the
     run's job ends as the run lets go of the scope, and its files' job once
     its images are on disk, with the run's ``RunFiles``. A next run is
@@ -587,7 +590,7 @@ class Job(pydantic.BaseModel):
     model_config = ANSWER_CONFIG
     id: str
     member: str
-    status: typing.Literal['running', 'completed', 'failed']
+    status: typing.Literal['running', 'completed', 'failed', 'stopped']
     requested: datetime.datetime
     ended: datetime.datetime | None
     progress: JobProgress | _OPERATION_PROGRESS
@@ -618,7 +621,7 @@ def _job_of(result: tuple[wire_encoding.Outbound, ...]) -> type[pydantic.BaseMod
 
 
 def job_answer(returns: tuple[wire_encoding.Outbound, ...]) -> type[pydantic.BaseModel]:
-    """The job a member answering *returns* is answered ``202`` with: its operation's, never its None."""
+    """The job a member answering *returns* is answered with: its operation's, never its None."""
     (job,) = [a for a in returns if a.form == wire_encoding.JOB]
     return _job_of(job.result)
 

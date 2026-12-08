@@ -202,8 +202,10 @@ class TestOverRest:
         started = client.post(
             '/api/v1/scope/motion/start_move_xy', json={'x_um': 61_000, 'y_um': 41_000}
         )
-        assert started.status_code == 202, started.text
-        job = client.get(started.headers['Location'], headers={'Prefer': 'wait=60'}).json()
+        assert started.status_code in (200, 202), started.text
+        job = client.get(
+            f'/api/v1/jobs/{started.json()["id"]}', headers={'Prefer': 'wait=60'}
+        ).json()
 
         assert job['status'] == 'completed', job
         assert {a: motion.target_positions[a] for a in ('X', 'Y')} == {
@@ -211,14 +213,15 @@ class TestOverRest:
             'Y': 41_000.0,
         }
 
-    def test_an_empty_body_moves_nothing(self, client):
+    def test_an_empty_body_moves_nothing_and_is_answered_its_ended_job(self, client):
         client, motion = client
         before = {a: motion.target_positions[a] for a in ('X', 'Y')}
 
         started = client.post('/api/v1/scope/motion/start_move_xy', json={})
-        assert started.status_code == 202, started.text
-        job = client.get(started.headers['Location'], headers={'Prefer': 'wait=60'}).json()
 
+        # Nothing to move, so the job has ended when it is answered: 200.
+        assert started.status_code == 200, started.text
+        job = started.json()
         assert job['status'] == 'completed', job
         assert {a: motion.target_positions[a] for a in ('X', 'Y')} == before
 

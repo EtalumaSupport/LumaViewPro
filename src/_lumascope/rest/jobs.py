@@ -11,14 +11,16 @@ answer the call would have given. A running call a member hands back (an
 
 A job is ``{id, member, status, requested, ended, progress}`` and, once it
 has ended, ``result`` or ``error``: ``status`` goes ``running`` ->
-``completed`` | ``failed``, ``progress`` is how far it has got -- the
-member's own report, or the operation's ``progress()`` -- and ``error`` is
-the problem the call ended in. Reading a failed job is 200: the read
-succeeded. A run's job also names ``files``, the job of its operation's
-``files``: the run's job ends as the run lets go of the scope, and its
-files' job once its images are on disk. ``POST /api/v1/jobs/<id>/stop`` is
-its operation's stop, which only asks, and answers the job whether or not
-it has ended; a call adopted as a job holds no operation and cannot be
+``completed`` | ``failed`` | ``stopped``, ``progress`` is how far it has got
+-- the member's own report, or the operation's ``progress()`` -- and
+``error`` is the problem the call ended in. ``stopped`` is a call a stop
+ended (``Answer.stopped``), its ``result`` or ``error`` kept as it ended.
+Reading a job is 200 whatever its status: the read succeeded. A run's job
+also names ``files``, the job of its operation's ``files``: the run's job
+ends as the run lets go of the scope, and its files' job once its images
+are on disk. ``POST /api/v1/jobs/<id>/stop`` is its operation's stop, which
+only asks, and answers the job, ``202`` while it runs and ``200`` once it
+has ended; a call adopted as a job holds no operation and cannot be
 stopped there. ``DELETE`` only forgets, and only an ended job. A finished
 job is kept until a client forgets it, or until a new job finds it past
 the count or age bound; an operation named again is its job held again.
@@ -174,6 +176,8 @@ class Job:
         answer = self._answer
         if answer is None:
             status = 'running'
+        elif answer.stopped:
+            status = 'stopped'
         else:
             status = 'failed' if answer.is_problem else 'completed'
         view = {
@@ -453,7 +457,13 @@ class JobRegistry:
         def finished(done: Operation) -> None:
             self._end(job, answer(done))
 
-        future.add_done_callback(finished)
+        if future.done():
+            # Ended here, before its view is read: an operation's callbacks run
+            # on its callback thread, so a job read from one would still say
+            # running when it is answered.
+            finished(future)
+        else:
+            future.add_done_callback(finished)
         return job.view()
 
     def _list_locked(self, job: Job) -> None:

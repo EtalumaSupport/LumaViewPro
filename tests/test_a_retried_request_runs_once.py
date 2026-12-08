@@ -134,9 +134,10 @@ def test_a_started_operation_retried_is_its_one_job(client, session):
     first = client.post(path, json=move, headers=_keyed('k5'))
     again = client.post(path, json=move, headers=_keyed('k5'))
 
-    assert (first.status_code, again.status_code) == (202, 202)
+    assert first.status_code in (200, 202), first.text
+    assert again.status_code == first.status_code, 'the retry is answered its first answer'
     assert again.json()['id'] == first.json()['id']
-    assert again.headers['Location'] == first.headers['Location']
+    assert again.headers.get('Location') == first.headers.get('Location')
     assert [j['id'] for j in client.get('/api/v1/jobs').json()] == [first.json()['id']]
 
 

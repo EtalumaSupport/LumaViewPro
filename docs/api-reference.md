@@ -1641,7 +1641,7 @@ raise goes on as it is.
 
 **Outcomes by REST status**
 
-The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
+The route answers the operation's job, `202` while it runs and `200` once it has ended. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
 - 409: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`turret_objectives_unassigned`](#reason-turret_objectives_unassigned), [`turret_slot_reassigned`](#reason-turret_slot_reassigned), [`objective_in_several_slots`](#reason-objective_in_several_slots), [`objective_not_mounted`](#reason-objective_not_mounted); [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`scope_held`](#reason-scope_held); [`MoveStoppedError`](#MoveStoppedError): [`stopped`](#reason-stopped), [`lid_open_mid_move`](#reason-lid_open_mid_move), [`superseded`](#reason-superseded); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - 422: [`StepNotFoundError`](#StepNotFoundError): [`no_such_step`](#reason-no_such_step); [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`step_position_missing`](#reason-step_position_missing), [`values_out_of_range`](#reason-values_out_of_range); [`ArgumentRefusedError`](#ArgumentRefusedError): [`channel_unknown`](#reason-channel_unknown), [`gain_range_inverted`](#reason-gain_range_inverted); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`not_on_this_scope`](#reason-not_on_this_scope), [`activity_ended`](#reason-activity_ended); [`PositionOutOfRangeError`](#PositionOutOfRangeError): [`position_out_of_range`](#reason-position_out_of_range)
@@ -2084,7 +2084,7 @@ stop: once started it runs to its end.
 
 **Outcomes by REST status**
 
-The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
+The route answers the operation's job, `202` while it runs and `200` once it has ended. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
 - 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
@@ -2163,7 +2163,7 @@ started during either waits for it to end.
 
 **Outcomes by REST status**
 
-The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
+The route answers the operation's job, `202` while it runs and `200` once it has ended. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
 - 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
 
@@ -2886,7 +2886,7 @@ The pick's `Operation`: its `result()` is whether the active objective changed, 
 
 **Outcomes by REST status**
 
-The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
+The route answers the operation's job, `202` while it runs and `200` once it has ended. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
 - 409: [`ArgumentRefusedError`](#ArgumentRefusedError): [`objective_in_several_slots`](#reason-objective_in_several_slots), [`turret_objectives_unassigned`](#reason-turret_objectives_unassigned); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`scope_held`](#reason-scope_held); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - 422: [`CatalogNameRefusedError`](#CatalogNameRefusedError): [`objective_not_in_catalog`](#reason-objective_not_in_catalog); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent), [`activity_ended`](#reason-activity_ended)
@@ -3540,7 +3540,7 @@ One `Operation` for the moves started, done once every one is.
 
 **Outcomes by REST status**
 
-The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
+The route answers the operation's job, `202` while it runs and `200` once it has ended. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
 - 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`lid_open_before_motion`](#reason-lid_open_before_motion), [`scope_held`](#reason-scope_held); [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_offered`](#reason-not_offered); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent), [`activity_ended`](#reason-activity_ended); [`PositionOutOfRangeError`](#PositionOutOfRangeError): [`position_out_of_range`](#reason-position_out_of_range)
@@ -3583,7 +3583,7 @@ The started move, as `MotionAPI.start_move_z` returns it.
 
 **Outcomes by REST status**
 
-The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
+The route answers the operation's job, `202` while it runs and `200` once it has ended. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
 - 409: [`NoSavedFocusError`](#NoSavedFocusError): [`no_saved_focus`](#reason-no_saved_focus); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`position_unread`](#reason-position_unread), [`scope_held`](#reason-scope_held); [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`channel_unknown`](#reason-channel_unknown); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent), [`activity_ended`](#reason-activity_ended); [`PositionOutOfRangeError`](#PositionOutOfRangeError): [`position_out_of_range`](#reason-position_out_of_range)
@@ -4085,7 +4085,7 @@ An `Operation` whose result is a `SavedStill` per file written, the unmarked fil
 
 **Outcomes by REST status**
 
-The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
+The route answers the operation's job, `202` while it runs and `200` once it has ended. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
 - 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`capture_in_flight`](#reason-capture_in_flight), [`camera_not_streaming`](#reason-camera_not_streaming), [`other_led_lit`](#reason-other_led_lit), [`scope_held`](#reason-scope_held); [`ObjectiveUnknownError`](#ObjectiveUnknownError): [`slot_unknown`](#reason-slot_unknown), [`slot_unassigned`](#reason-slot_unassigned), [`not_in_catalog`](#reason-not_in_catalog), [`objective_not_confirmed`](#reason-objective_not_confirmed); [`PathRefusedError`](#PathRefusedError): [`capture_location_unusable`](#reason-capture_location_unusable); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - 422: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`activity_ended`](#reason-activity_ended)
@@ -4171,7 +4171,7 @@ The recording's `Operation`: done once its frames, MP4 close and any hyperstack 
 
 **Outcomes by REST status**
 
-The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
+The route answers the operation's job, `202` while it runs and `200` once it has ended. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
 - 409: [`RecordingRefusedError`](#RecordingRefusedError): [`recording_active`](#reason-recording_active), [`scope_held`](#reason-scope_held), [`post_processing_running`](#reason-post_processing_running), [`falsifying_change_in_flight`](#reason-falsifying_change_in_flight), [`other_led_lit`](#reason-other_led_lit), [`camera_holds_another_channel`](#reason-camera_holds_another_channel), [`changes_not_in_force`](#reason-changes_not_in_force), [`capture_location_unusable`](#reason-capture_location_unusable), [`names_exhausted`](#reason-names_exhausted), [`disk_space_insufficient`](#reason-disk_space_insufficient); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held); [`ObjectiveUnknownError`](#ObjectiveUnknownError): [`slot_unknown`](#reason-slot_unknown), [`slot_unassigned`](#reason-slot_unassigned), [`not_in_catalog`](#reason-not_in_catalog), [`objective_not_confirmed`](#reason-objective_not_confirmed); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`scope_held`](#reason-scope_held)
 - 422: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`activity_ended`](#reason-activity_ended)
@@ -4334,7 +4334,7 @@ its end.
 
 **Outcomes by REST status**
 
-The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
+The route answers the operation's job, `202` while it runs and `200` once it has ended. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
 - 409: [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`scope_held`](#reason-scope_held), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`capture_location_unusable`](#reason-capture_location_unusable)
 - 422: [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`invalid_setting`](#reason-invalid_setting)
@@ -4487,7 +4487,7 @@ raised. A count has no stop: once started it runs to its end.
 
 **Outcomes by REST status**
 
-The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
+The route answers the operation's job, `202` while it runs and `200` once it has ended. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
 - 409: [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`scope_held`](#reason-scope_held), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`capture_location_unusable`](#reason-capture_location_unusable)
 - 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`channel_unknown`](#reason-channel_unknown)
@@ -4591,7 +4591,7 @@ it runs to its end.
 
 **Outcomes by REST status**
 
-The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
+The route answers the operation's job, `202` while it runs and `200` once it has ended. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
 - 409: [`PostProcessingRefusedError`](#PostProcessingRefusedError): [`scope_held`](#reason-scope_held), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`capture_location_unusable`](#reason-capture_location_unusable)
 - 503: [`SessionClosingError`](#SessionClosingError): [`session_closing`](#reason-session_closing)
@@ -5337,7 +5337,7 @@ The run's operation, to wait on or to ignore; its result() is the run's outcome.
 
 **Outcomes by REST status**
 
-The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
+The route answers the operation's job, `202` while it runs and `200` once it has ended. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
 - 409: [`AxisMovingError`](#AxisMovingError): [`axis_moving`](#reason-axis_moving); [`ObjectiveUnknownError`](#ObjectiveUnknownError): [`slot_unknown`](#reason-slot_unknown), [`slot_unassigned`](#reason-slot_unassigned), [`not_in_catalog`](#reason-not_in_catalog), [`objective_not_confirmed`](#reason-objective_not_confirmed); [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`already_running`](#reason-already_running), [`autofocus_running`](#reason-autofocus_running), [`camera_not_delivering`](#reason-camera_not_delivering), [`camera_not_streaming`](#reason-camera_not_streaming), [`camera_range_unread`](#reason-camera_range_unread), [`capture_location_unusable`](#reason-capture_location_unusable), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`scope_held`](#reason-scope_held), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`frame_size_unread`](#reason-frame_size_unread), [`lid_open_before_motion`](#reason-lid_open_before_motion), [`no_room_above_the_floor`](#reason-no_room_above_the_floor), [`objective_not_mounted`](#reason-objective_not_mounted), [`position_unknown`](#reason-position_unknown), [`post_processing_running`](#reason-post_processing_running), [`recording_active`](#reason-recording_active), [`stage_unpowered_before_motion`](#reason-stage_unpowered_before_motion), [`turret_objectives_unassigned`](#reason-turret_objectives_unassigned), [`objective_in_several_slots`](#reason-objective_in_several_slots), [`turret_slot_reassigned`](#reason-turret_slot_reassigned); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`scope_held`](#reason-scope_held); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`channel_unknown`](#reason-channel_unknown), [`no_channel_selected`](#reason-no_channel_selected); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`activity_ended`](#reason-activity_ended); [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`channel_unknown`](#reason-channel_unknown), [`empty_protocol`](#reason-empty_protocol), [`not_on_this_scope`](#reason-not_on_this_scope), [`objectives_require_turret`](#reason-objectives_require_turret), [`positions_outside_travel`](#reason-positions_outside_travel), [`positions_unreachable`](#reason-positions_unreachable), [`step_position_missing`](#reason-step_position_missing), [`validation_failed`](#reason-validation_failed)
@@ -5398,7 +5398,7 @@ The run's operation, to wait on or to ignore; its result() is the run's outcome.
 
 **Outcomes by REST status**
 
-The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
+The route answers the operation's job, `202` while it runs and `200` once it has ended. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
 - 409: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`already_running`](#reason-already_running), [`autofocus_running`](#reason-autofocus_running), [`camera_not_delivering`](#reason-camera_not_delivering), [`camera_not_streaming`](#reason-camera_not_streaming), [`camera_range_unread`](#reason-camera_range_unread), [`capture_location_unusable`](#reason-capture_location_unusable), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`scope_held`](#reason-scope_held), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`frame_size_unread`](#reason-frame_size_unread), [`lid_open_before_motion`](#reason-lid_open_before_motion), [`objective_not_mounted`](#reason-objective_not_mounted), [`position_unknown`](#reason-position_unknown), [`post_processing_running`](#reason-post_processing_running), [`recording_active`](#reason-recording_active), [`stage_unpowered_before_motion`](#reason-stage_unpowered_before_motion), [`turret_objectives_unassigned`](#reason-turret_objectives_unassigned), [`objective_in_several_slots`](#reason-objective_in_several_slots), [`turret_slot_reassigned`](#reason-turret_slot_reassigned); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`scope_held`](#reason-scope_held); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - 422: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`channel_unknown`](#reason-channel_unknown), [`empty_protocol`](#reason-empty_protocol), [`not_on_this_scope`](#reason-not_on_this_scope), [`objectives_require_turret`](#reason-objectives_require_turret), [`positions_outside_travel`](#reason-positions_outside_travel), [`positions_unreachable`](#reason-positions_unreachable), [`step_position_missing`](#reason-step_position_missing), [`validation_failed`](#reason-validation_failed); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`activity_ended`](#reason-activity_ended)
@@ -5450,7 +5450,7 @@ The run's operation, to wait on or to ignore; its result() is the run's outcome.
 
 **Outcomes by REST status**
 
-The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
+The route answers the operation's job, `202` while it runs and `200` once it has ended. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
 - 409: [`AxisMovingError`](#AxisMovingError): [`axis_moving`](#reason-axis_moving); [`ObjectiveUnknownError`](#ObjectiveUnknownError): [`slot_unknown`](#reason-slot_unknown), [`slot_unassigned`](#reason-slot_unassigned), [`not_in_catalog`](#reason-not_in_catalog), [`objective_not_confirmed`](#reason-objective_not_confirmed); [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`already_running`](#reason-already_running), [`autofocus_running`](#reason-autofocus_running), [`camera_not_delivering`](#reason-camera_not_delivering), [`camera_not_streaming`](#reason-camera_not_streaming), [`camera_range_unread`](#reason-camera_range_unread), [`capture_location_unusable`](#reason-capture_location_unusable), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`scope_held`](#reason-scope_held), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`frame_size_unread`](#reason-frame_size_unread), [`lid_open_before_motion`](#reason-lid_open_before_motion), [`objective_not_mounted`](#reason-objective_not_mounted), [`position_unknown`](#reason-position_unknown), [`post_processing_running`](#reason-post_processing_running), [`recording_active`](#reason-recording_active), [`stage_unpowered_before_motion`](#reason-stage_unpowered_before_motion), [`turret_objectives_unassigned`](#reason-turret_objectives_unassigned), [`objective_in_several_slots`](#reason-objective_in_several_slots), [`turret_slot_reassigned`](#reason-turret_slot_reassigned); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`scope_held`](#reason-scope_held); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - 422: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`composite_needs_two_channels`](#reason-composite_needs_two_channels), [`composite_two_transmitted_channels`](#reason-composite_two_transmitted_channels), [`composite_video_channel`](#reason-composite_video_channel), [`channel_unknown`](#reason-channel_unknown), [`empty_protocol`](#reason-empty_protocol), [`not_on_this_scope`](#reason-not_on_this_scope), [`objectives_require_turret`](#reason-objectives_require_turret), [`positions_outside_travel`](#reason-positions_outside_travel), [`positions_unreachable`](#reason-positions_unreachable), [`step_position_missing`](#reason-step_position_missing), [`validation_failed`](#reason-validation_failed); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`activity_ended`](#reason-activity_ended)
@@ -5500,7 +5500,7 @@ The run's operation. Its result() is the run's outcome -- the status, reason, ti
 
 **Outcomes by REST status**
 
-The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
+The route answers the operation's job, `202` while it runs and `200` once it has ended. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
 - 409: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`already_running`](#reason-already_running), [`autofocus_running`](#reason-autofocus_running), [`camera_not_delivering`](#reason-camera_not_delivering), [`camera_not_streaming`](#reason-camera_not_streaming), [`camera_range_unread`](#reason-camera_range_unread), [`capture_location_unusable`](#reason-capture_location_unusable), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`scope_held`](#reason-scope_held), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`frame_size_unread`](#reason-frame_size_unread), [`lid_open_before_motion`](#reason-lid_open_before_motion), [`objective_not_mounted`](#reason-objective_not_mounted), [`position_unknown`](#reason-position_unknown), [`post_processing_running`](#reason-post_processing_running), [`recording_active`](#reason-recording_active), [`stage_unpowered_before_motion`](#reason-stage_unpowered_before_motion), [`turret_objectives_unassigned`](#reason-turret_objectives_unassigned), [`objective_in_several_slots`](#reason-objective_in_several_slots), [`turret_slot_reassigned`](#reason-turret_slot_reassigned); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`scope_held`](#reason-scope_held); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - 422: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`channel_unknown`](#reason-channel_unknown), [`empty_protocol`](#reason-empty_protocol), [`not_on_this_scope`](#reason-not_on_this_scope), [`objectives_require_turret`](#reason-objectives_require_turret), [`positions_outside_travel`](#reason-positions_outside_travel), [`positions_unreachable`](#reason-positions_unreachable), [`step_position_missing`](#reason-step_position_missing), [`validation_failed`](#reason-validation_failed); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`activity_ended`](#reason-activity_ended)
@@ -5550,7 +5550,7 @@ The run's operation. Its result() is the run's outcome -- the status, reason, ti
 
 **Outcomes by REST status**
 
-The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
+The route answers the operation's job, `202` while it runs and `200` once it has ended. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
 - 409: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`already_running`](#reason-already_running), [`autofocus_running`](#reason-autofocus_running), [`camera_not_delivering`](#reason-camera_not_delivering), [`camera_not_streaming`](#reason-camera_not_streaming), [`camera_range_unread`](#reason-camera_range_unread), [`capture_location_unusable`](#reason-capture_location_unusable), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`scope_held`](#reason-scope_held), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`frame_size_unread`](#reason-frame_size_unread), [`lid_open_before_motion`](#reason-lid_open_before_motion), [`objective_not_mounted`](#reason-objective_not_mounted), [`position_unknown`](#reason-position_unknown), [`post_processing_running`](#reason-post_processing_running), [`recording_active`](#reason-recording_active), [`stage_unpowered_before_motion`](#reason-stage_unpowered_before_motion), [`turret_objectives_unassigned`](#reason-turret_objectives_unassigned), [`objective_in_several_slots`](#reason-objective_in_several_slots), [`turret_slot_reassigned`](#reason-turret_slot_reassigned); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`scope_held`](#reason-scope_held); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - 422: [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`positions_outside_travel`](#reason-positions_outside_travel), [`channel_unknown`](#reason-channel_unknown), [`empty_protocol`](#reason-empty_protocol), [`not_on_this_scope`](#reason-not_on_this_scope), [`objectives_require_turret`](#reason-objectives_require_turret), [`positions_unreachable`](#reason-positions_unreachable), [`step_position_missing`](#reason-step_position_missing), [`validation_failed`](#reason-validation_failed); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`activity_ended`](#reason-activity_ended)
@@ -5626,7 +5626,7 @@ The run's operation, to wait on or to ignore; its result() is the run's outcome.
 
 **Outcomes by REST status**
 
-The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
+The route answers the operation's job, `202` while it runs and `200` once it has ended. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
 - 409: [`AxisMovingError`](#AxisMovingError): [`axis_moving`](#reason-axis_moving); [`ObjectiveUnknownError`](#ObjectiveUnknownError): [`slot_unknown`](#reason-slot_unknown), [`slot_unassigned`](#reason-slot_unassigned), [`not_in_catalog`](#reason-not_in_catalog), [`objective_not_confirmed`](#reason-objective_not_confirmed); [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`already_running`](#reason-already_running), [`autofocus_running`](#reason-autofocus_running), [`camera_not_delivering`](#reason-camera_not_delivering), [`camera_not_streaming`](#reason-camera_not_streaming), [`camera_range_unread`](#reason-camera_range_unread), [`capture_location_unusable`](#reason-capture_location_unusable), [`disk_space_insufficient`](#reason-disk_space_insufficient), [`scope_held`](#reason-scope_held), [`files_writing`](#reason-files_writing), [`files_writing_stalled`](#reason-files_writing_stalled), [`frame_size_unread`](#reason-frame_size_unread), [`lid_open_before_motion`](#reason-lid_open_before_motion), [`objective_not_mounted`](#reason-objective_not_mounted), [`position_unknown`](#reason-position_unknown), [`post_processing_running`](#reason-post_processing_running), [`recording_active`](#reason-recording_active), [`stage_unpowered_before_motion`](#reason-stage_unpowered_before_motion), [`turret_objectives_unassigned`](#reason-turret_objectives_unassigned), [`objective_in_several_slots`](#reason-objective_in_several_slots), [`turret_slot_reassigned`](#reason-turret_slot_reassigned); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`scope_held`](#reason-scope_held); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`channel_unknown`](#reason-channel_unknown), [`no_channel_selected`](#reason-no_channel_selected); [`ProtocolRunRefusedError`](#ProtocolRunRefusedError): [`zstack_not_configured`](#reason-zstack_not_configured), [`zslices_outside_travel`](#reason-zslices_outside_travel), [`channel_unknown`](#reason-channel_unknown), [`empty_protocol`](#reason-empty_protocol), [`not_on_this_scope`](#reason-not_on_this_scope), [`objectives_require_turret`](#reason-objectives_require_turret), [`positions_outside_travel`](#reason-positions_outside_travel), [`positions_unreachable`](#reason-positions_unreachable), [`step_position_missing`](#reason-step_position_missing), [`validation_failed`](#reason-validation_failed); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`activity_ended`](#reason-activity_ended)
@@ -7872,7 +7872,7 @@ a home, and nothing once the home has ended.
 
 **Outcomes by REST status**
 
-The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
+The route answers the operation's job, `202` while it runs and `200` once it has ended. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
 - 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`home_in_flight`](#reason-home_in_flight), [`scope_held`](#reason-scope_held); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_offered`](#reason-not_offered); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent), [`activity_ended`](#reason-activity_ended)
@@ -8030,7 +8030,7 @@ One `Operation` for the moves started, done once every one is; its `result()` ra
 
 **Outcomes by REST status**
 
-The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
+The route answers the operation's job, `202` while it runs and `200` once it has ended. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
 - 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`lid_open_before_motion`](#reason-lid_open_before_motion), [`scope_held`](#reason-scope_held); [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`plate_frame_axis`](#reason-plate_frame_axis); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent), [`activity_ended`](#reason-activity_ended); [`PositionOutOfRangeError`](#PositionOutOfRangeError): [`position_out_of_range`](#reason-position_out_of_range)
@@ -8118,7 +8118,7 @@ One `Operation` for the moves started, done once every one is; its `result()` is
 
 **Outcomes by REST status**
 
-The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
+The route answers the operation's job, `202` while it runs and `200` once it has ended. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
 - 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`lid_open_before_motion`](#reason-lid_open_before_motion), [`scope_held`](#reason-scope_held); [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`plate_frame_axis`](#reason-plate_frame_axis); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent), [`activity_ended`](#reason-activity_ended)
@@ -8198,7 +8198,7 @@ Otherwise as `start_move_to_plate` for both axes.
 
 **Outcomes by REST status**
 
-The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
+The route answers the operation's job, `202` while it runs and `200` once it has ended. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
 - 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`lid_open_before_motion`](#reason-lid_open_before_motion), [`scope_held`](#reason-scope_held); [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`well_unknown`](#reason-well_unknown); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent), [`activity_ended`](#reason-activity_ended); [`PositionOutOfRangeError`](#PositionOutOfRangeError): [`position_out_of_range`](#reason-position_out_of_range)
@@ -8276,7 +8276,7 @@ after: a stop asked before the change reached the lane withholds it.
 
 **Outcomes by REST status**
 
-The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
+The route answers the operation's job, `202` while it runs and `200` once it has ended. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
 - 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`scope_held`](#reason-scope_held); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - 422: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent), [`activity_ended`](#reason-activity_ended); [`PositionOutOfRangeError`](#PositionOutOfRangeError): [`position_out_of_range`](#reason-position_out_of_range)
@@ -8375,7 +8375,7 @@ One `Operation` for the axes given, done once every one is; its `result()` raise
 
 **Outcomes by REST status**
 
-The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
+The route answers the operation's job, `202` while it runs and `200` once it has ended. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
 - 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`lid_open_before_motion`](#reason-lid_open_before_motion), [`scope_held`](#reason-scope_held); [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - 422: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent), [`activity_ended`](#reason-activity_ended); [`PositionOutOfRangeError`](#PositionOutOfRangeError): [`position_out_of_range`](#reason-position_out_of_range)
@@ -8463,7 +8463,7 @@ another, only the last one's operation ends with the motion.
 
 **Outcomes by REST status**
 
-The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
+The route answers the operation's job, `202` while it runs and `200` once it has ended. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
 - 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`position_unread`](#reason-position_unread), [`lid_open_before_motion`](#reason-lid_open_before_motion), [`scope_held`](#reason-scope_held); [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - 422: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent), [`activity_ended`](#reason-activity_ended); [`PositionOutOfRangeError`](#PositionOutOfRangeError): [`position_out_of_range`](#reason-position_out_of_range)
@@ -8560,7 +8560,7 @@ The move's `Operation`. It is done once Z has been set at rest, or given up, and
 
 **Outcomes by REST status**
 
-The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
+The route answers the operation's job, `202` while it runs and `200` once it has ended. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
 - 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`position_unread`](#reason-position_unread), [`scope_held`](#reason-scope_held); [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - 422: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent), [`activity_ended`](#reason-activity_ended); [`PositionOutOfRangeError`](#PositionOutOfRangeError): [`position_out_of_range`](#reason-position_out_of_range)
@@ -8650,7 +8650,7 @@ The move's `Operation`, as `start_move_z`'s.
 
 **Outcomes by REST status**
 
-The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
+The route answers the operation's job, `202` while it runs and `200` once it has ended. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
 - 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`position_unread`](#reason-position_unread), [`scope_held`](#reason-scope_held); [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - 422: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent), [`activity_ended`](#reason-activity_ended); [`PositionOutOfRangeError`](#PositionOutOfRangeError): [`position_out_of_range`](#reason-position_out_of_range)
@@ -8906,7 +8906,7 @@ One `Operation` for the moves started, as `start_move_xy_by`'s.
 
 **Outcomes by REST status**
 
-The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
+The route answers the operation's job, `202` while it runs and `200` once it has ended. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
 - 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`position_unread`](#reason-position_unread), [`lid_open_before_motion`](#reason-lid_open_before_motion), [`scope_held`](#reason-scope_held); [`AxisMovingError`](#AxisMovingError): [`axis_moving`](#reason-axis_moving); [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown); [`ObjectiveUnknownError`](#ObjectiveUnknownError): [`slot_unknown`](#reason-slot_unknown), [`slot_unassigned`](#reason-slot_unassigned), [`not_in_catalog`](#reason-not_in_catalog), [`objective_not_confirmed`](#reason-objective_not_confirmed); [`PixelSizeUnknownError`](#PixelSizeUnknownError): [`binning_unread`](#reason-binning_unread), [`frame_size_unread`](#reason-frame_size_unread); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`out_of_range`](#reason-out_of_range); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent), [`activity_ended`](#reason-activity_ended); [`PixelSizeUnknownError`](#PixelSizeUnknownError): [`optics_undeclared`](#reason-optics_undeclared); [`PositionOutOfRangeError`](#PositionOutOfRangeError): [`position_out_of_range`](#reason-position_out_of_range)
@@ -8955,7 +8955,7 @@ The move's `Operation`, as `start_move_z_by`'s.
 
 **Outcomes by REST status**
 
-The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
+The route answers the operation's job, `202` while it runs and `200` once it has ended. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
 - 409: [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`position_unread`](#reason-position_unread), [`lid_open_before_motion`](#reason-lid_open_before_motion), [`scope_held`](#reason-scope_held); [`AxisStateUnknownError`](#AxisStateUnknownError): [`position_unknown`](#reason-position_unknown); [`ObjectiveUnknownError`](#ObjectiveUnknownError): [`slot_unknown`](#reason-slot_unknown), [`slot_unassigned`](#reason-slot_unassigned), [`not_in_catalog`](#reason-not_in_catalog), [`objective_not_confirmed`](#reason-objective_not_confirmed); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_offered`](#reason-not_offered); [`HardwareCommandRefusedError`](#HardwareCommandRefusedError): [`axis_absent`](#reason-axis_absent), [`activity_ended`](#reason-activity_ended); [`PositionOutOfRangeError`](#PositionOutOfRangeError): [`position_out_of_range`](#reason-position_out_of_range)
@@ -10099,7 +10099,7 @@ An operation done once the move has halted at the hold, for a caller acting on a
 
 **Outcomes by REST status**
 
-The route answers `202` with the operation's job. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
+The route answers the operation's job, `202` while it runs and `200` once it has ended. An outcome below is the route's answer when the call raises it, and otherwise the error the job ends with ([Jobs](guide/rest.md#jobs)); the member's **Raises** says which.
 
 - 409: [`HoldEndedError`](#HoldEndedError): [`stopped`](#reason-stopped), [`superseded`](#reason-superseded), [`homed`](#reason-homed), [`released`](#reason-released); [`ControlSessionRefusedError`](#ControlSessionRefusedError): [`control_session_held`](#reason-control_session_held)
 - 422: [`ArgumentRefusedError`](#ArgumentRefusedError): [`not_offered`](#reason-not_offered), [`needs_simulated_scope`](#reason-needs_simulated_scope), [`fault_bound`](#reason-fault_bound), [`fault_unknown`](#reason-fault_unknown), [`not_injectable_on_board`](#reason-not_injectable_on_board)

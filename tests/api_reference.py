@@ -558,10 +558,11 @@ def _route_fact(route: Route, item: Marked) -> str:
     return f'{line}; it answers {read} as read after the write, not what this member returns.'
 
 
-# Said before a job route's outcomes: the route answers 202 whatever the
+# Said before a job route's outcomes: the route answers the job whatever the
 # operation meets, so a status listed is the route's only when the call raises it.
 JOB_OUTCOMES = (
-    "The route answers `202` with the operation's job. An outcome below is the "
+    "The route answers the operation's job, `202` while it runs and `200` once it has "
+    'ended. An outcome below is the '
     "route's answer when the call raises it, and otherwise the error the job ends with "
     "([Jobs](guide/rest.md#jobs)); the member's **Raises** says which."
 )

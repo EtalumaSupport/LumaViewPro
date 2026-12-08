@@ -10,7 +10,8 @@ over a simulated session builds:
 - every member route's 200 is its answer's schema, never ``{}``, and bare
   (an object with no keys, an array of nothing said) only where the
   member's own type says no more (a bare ``dict``); its 202 is the job;
-  a member that hands back an operation answers only 202, its job;
+  a member that hands back an operation answers its job, 202 while it
+  runs and 200 once it has ended, both that job;
 - a route that is not JSON declares what it is: a file, a JPEG, an MJPEG
   stream, an event stream; the server's own JSON routes their models;
 - each event the stream sends has a component, listed by ``/events``;
@@ -196,12 +197,14 @@ def test_every_member_route_declares_its_answer_and_its_job(built):
     for route in member_routes:
         responses = _operation(described, route)['responses']
         if route.member.returns_job:
-            # Answered its operation's job, and never 200.
-            job = rest_routes.job_answer(route.member.returns).__name__
-            if '200' in responses or _json(responses['202']) != {
-                '$ref': f'#/components/schemas/{job}'
-            }:
-                wrong.append(f'{_url(route)}: not answered 202 alone, with {job}')
+            # Answered its operation's job, running or ended.
+            name = rest_routes.job_answer(route.member.returns).__name__
+            job = {'$ref': f'#/components/schemas/{name}'}
+            said = [
+                _json(responses[code]) if code in responses else None for code in ('200', '202')
+            ]
+            if said != [job, job]:
+                wrong.append(f'{_url(route)}: not answered 200 and 202, each with {job["$ref"]}')
             continue
         answer = _json(responses['200'])
         if answer == {}:

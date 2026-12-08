@@ -248,11 +248,10 @@ class Operation[T](concurrent.futures.Future[T]):
         operations it joined.
         """
         # Let go of once the join settles. A settled Future keeps its
-        # done-callbacks, so each joined operation keeps ``one_ended``; and a
-        # move to the place an axis holds hands back that axis's settled
-        # operation, which joins it to the next move. Were the operations
-        # held after settling, every move of a run would stay reachable
-        # from the newest.
+        # done-callbacks, so each joined operation keeps ``one_ended`` and,
+        # through it, this join. Were the operations held after settling, an
+        # operation joined again into a later join would keep every
+        # operation before it reachable from the newest.
         held = [operations]
 
         def stop() -> None:

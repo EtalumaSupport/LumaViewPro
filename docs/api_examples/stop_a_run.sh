@@ -22,6 +22,8 @@ case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) jq() { command jq -b "$@"; } ;; 
 # A job's read answers 200 however the job ended, so its end is checked:
 # this passes the job on, or fails naming how it ended.
 COMPLETED='if .status == "completed" then . else error("the job ended \(.status): \(.error)") end'
+# A job a stop ended reads "stopped", its result kept.
+STOPPED='if .status == "stopped" then . else error("the job ended \(.status): \(.error)") end'
 
 # A new install has not been told which objective is mounted, and a saved
 # still and a run are refused until it has. Confirm the objective the question
@@ -61,7 +63,7 @@ done
 # The job's stop only asks, and the run ends on its own.
 call -X POST $API/jobs/$JOB/stop                         # 202
 # The run's images keep writing after it ends: wait on its files job too.
-RUN=$(call -H 'Prefer: wait=60' $API/jobs/$JOB | jq -c "$COMPLETED")   # 200: the job completed, its "result" the run aborted, "reason" stopped
+RUN=$(call -H 'Prefer: wait=60' $API/jobs/$JOB | jq -c "$STOPPED")   # 200: the job stopped, its "result" the run aborted, "reason" stopped
 jq -c '.result | {status, reason}' <<< "$RUN"
 FILES=$(jq -r .files.id <<< "$RUN")
 call -H 'Prefer: wait=60' $API/jobs/$FILES | jq -c "$COMPLETED"   # 200: "result" the RunFiles, once the images are on disk

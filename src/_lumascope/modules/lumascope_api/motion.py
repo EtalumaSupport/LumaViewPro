@@ -2992,10 +2992,12 @@ class MotionAPI:
         An axis IDLE where its current move arrived, at exactly
         ``position``, is not driven: the board is sent nothing and frame
         validity is not invalidated, since re-sending the target the
-        open-loop board already holds moves nothing and tells nothing. The
-        arrived move's own operation is returned, settled with its arrival.
-        A STOP that ended the move, a home, a fault, or another move each
-        end or replace that arrival, so the axis is driven again after them.
+        open-loop board already holds moves nothing and tells nothing. A
+        new operation is returned, settled as an arrival settles, so each
+        call is its own move to whoever follows it (a REST client's job is
+        one per operation). A STOP that ended the move, a home, a fault,
+        or another move each end or replace that arrival, so the axis is
+        driven again after them.
 
         Raises:
             HardwareCommandRefusedError: ``'position_unread'``, a Z move
@@ -3015,7 +3017,7 @@ class MotionAPI:
         arrived = self._arrived_move(axis)
         if arrived is not None and arrived.target == float(position):
             _api_log.log(VERBOSE, f'{said}: held already, not driven')
-            return arrived.operation
+            return Operation.all_of(())
         leg = self._backlash_leg(
             axis,
             position,

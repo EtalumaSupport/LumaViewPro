@@ -428,7 +428,7 @@ def test_stop_a_run_over_rest_ends_it_aborted_after_its_first_scan_with_its_imag
 ):
     client, _ = served('stop_a_run')
     [job] = _jobs_of(client, 'start_protocol')
-    assert job['status'] == 'completed', job
+    assert job['status'] == 'stopped', job
     outcome = job['result']
     assert (outcome['status'], outcome['reason']) == ('aborted', 'stopped')
     assert outcome['captures']['captured'] == 3 < outcome['captures']['asked']
@@ -454,7 +454,7 @@ def test_motion_over_rest_moves_stops_and_turns_the_turret(served, microscope):
     """The twin exits 0: every move's job completed, the stopped one ended stopped or arrived, the turret on slot 2."""
     client, _ = served('motion')
     stopped = _jobs_of(client, 'start_move_xy')[-1]
-    assert stopped['status'] == 'completed' or stopped['error']['reason'] == 'stopped', stopped
+    assert stopped['status'] in ('completed', 'stopped'), stopped
     [turn] = _jobs_of(client, 'start_move_turret')
     assert turn['status'] == 'completed', turn
     assert client.get('/api/v1/scope/motion/turret_status').json()['slot'] == 2

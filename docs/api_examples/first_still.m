@@ -38,7 +38,7 @@ end
 call('POST', '/show_channel', struct('channel', 'BF'));
 call('POST', '/light_shown_channel', struct('lit', true));
 
-% A still is answered 202 with its job; the job's result is the saved files.
+% A still is answered its job (202 while it runs, 200 once it has ended); the job's result is the saved files.
 job = call('POST', '/manual_capture/start_save_still', struct());
 job = completed(call('GET', ['/jobs/' job.id], [], 'Prefer', 'wait=60'));
 call('POST', '/light_shown_channel', struct('lit', false));

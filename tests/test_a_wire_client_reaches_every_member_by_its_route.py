@@ -611,8 +611,8 @@ def _z_saved_then_moved_away(session) -> float:
 
 def _ended(client, answer) -> dict:
     """The job a started move answers, read once it has ended."""
-    assert answer.status_code == 202, answer.text
-    job = client.get(answer.headers['Location'], headers={'Prefer': 'wait=10'})
+    assert answer.status_code in (200, 202), answer.text
+    job = client.get(f'/api/v1/jobs/{answer.json()["id"]}', headers={'Prefer': 'wait=10'})
     assert job.status_code == 200, job.text
     return job.json()
 

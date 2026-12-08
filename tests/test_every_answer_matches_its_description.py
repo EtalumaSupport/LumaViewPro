@@ -172,19 +172,18 @@ def test_every_event_of_a_home_and_a_run_matches_its_component(session):
     with _serving(session, app) as client, _reading(client) as stream:
         seen = stream.until('status')
         homing = client.post('/api/v1/scope/motion/start_home')
-        assert homing.status_code == 202
-        homed = client.get(homing.headers['Location'], headers={'Prefer': 'wait=60'}).json()
+        assert homing.status_code in (200, 202), homing.text
+        homed = client.get(
+            f'/api/v1/jobs/{homing.json()["id"]}', headers={'Prefer': 'wait=60'}
+        ).json()
         assert homed['status'] == 'completed', homed
         home_sim_scope(session.scope)
         protocol = client.post('/api/v1/create_empty_protocol').json()['handle']
         assert client.post('/api/v1/add_step', json={'protocol': protocol}).status_code == 200
-        assert (
-            client.post(
-                '/api/v1/protocol_runner/start_single_scan',
-                json={'protocol': protocol, 'enable_image_saving': False},
-            ).status_code
-            == 202
-        )
+        assert client.post(
+            '/api/v1/protocol_runner/start_single_scan',
+            json={'protocol': protocol, 'enable_image_saving': False},
+        ).status_code in (200, 202)
         seen += stream.until('run_ended')
 
     mismatched = []
@@ -235,8 +234,10 @@ def test_a_started_jobs_result_is_described_as_what_its_operation_ends_with(sess
     ]
     with _serving(session, app) as client:
         started = client.post('/api/v1/start_make_logs_zip', json={'output_dir': 'reports'})
-        assert started.status_code == 202, started.text
-        ended = client.get(started.headers['Location'], headers={'Prefer': 'wait=30'}).json()
+        assert started.status_code in (200, 202), started.text
+        ended = client.get(
+            f'/api/v1/jobs/{started.json()["id"]}', headers={'Prefer': 'wait=30'}
+        ).json()
 
     assert ended['status'] == 'completed', ended
     _matches(_checker(described, accepted('/api/v1/start_make_logs_zip')), ended)

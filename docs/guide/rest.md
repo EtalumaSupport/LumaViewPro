@@ -250,8 +250,10 @@ job:
 ```
 
 A member that returns an operation -- a run's start, `start_move_to_well`,
-`start_home`, a saved still's `start_save_still` -- is answered `202` with the operation's
-job as soon as it has started, whatever the wait. The route's description
+`start_home`, a saved still's `start_save_still` -- is answered the operation's
+job as soon as it has started, whatever the wait. A job in an answer's body is
+`202`, with `Location` and `Retry-After`, while it runs, and `200` once it has
+ended: a move to where the axis already is has ended when it is answered. The route's description
 names the job's model, and its `result` the record the operation ends with
 (`start_build`'s `BuildsResultJob`, a run's `RunOutcomeJob`). Its twin that
 waits for the operation, `move_to_well` or `home`, is in-process and has no
@@ -264,19 +266,23 @@ whatever its status. It waits as `Prefer: wait` says. With
 So a status in a member's "Outcomes by REST status" is the route's own answer
 only when the call raises it before answering. What the operation meets
 after that is the job's `error`, the same problem with the same `status`:
-`start_save_still` with another LED lit answers `202`, and its job ends
+`start_save_still` with another LED lit answers its job, and the job ends
 `failed`, its `error` a `409` `other_led_lit`. A call answered `202` because
 it ran past its wait is read the same way. The member's **Raises** says which
 outcomes the call raises and which the operation does. Read the job to its
-end before taking an operation as done. A job's
-`status` says whether the call answered a problem, not how the operation went.
-So a stopped job reads three ways:
+end before taking an operation as done. A job ends `completed` with its
+`result`, `failed` with its `error`, or `stopped` when a stop ended it, with
+what it ended with kept:
 
-| A stopped | Job `status` | Where `stopped` is read |
-|---|---|---|
-| move | `failed` | `error`: kind `notice`, reason `stopped` |
-| recording | `completed` | `result.end_reason` |
-| run | `completed` | `result.reason`, with `result.status` `aborted` |
+| A stopped | Kept |
+|---|---|
+| move, home | `error`: kind `notice`, reason `stopped` |
+| recording | `result`, its `end_reason` `stopped` |
+| run | `result`, its `status` `aborted`, its `reason` `stopped` or `stage_stopped` |
+
+A move another command superseded, or the lid stopped, did not end by a stop:
+its job is `failed`. A run that ended any other way is `completed`, its
+`result` saying how it ended.
 
 A run's job also carries `files`, the job of
 the run's images, its `result` the run's `RunFiles`
@@ -284,9 +290,9 @@ the run's images, its `result` the run's `RunFiles`
 `'files_writing'` until it ends. `GET /api/v1/jobs` lists every job held,
 newest first.
 
-`POST /api/v1/jobs/<id>/stop` stops a job's operation and answers the job
-(`202`), whether or not it has ended: a stop that lands just after the run
-ended answers the ended job, its result kept. A stop passes any control
+`POST /api/v1/jobs/<id>/stop` stops a job's operation and answers the job,
+`202` while it runs and `200` once it has ended: a stop that lands just after
+the run ended answers the ended job, its result kept. A stop passes any control
 session. A still has no stop, and its job ends as it would have. A call that
 became a job only because it ran past its wait has no operation to stop: its
 stop is refused `409` (`'not_stoppable'`). `DELETE /api/v1/jobs/<id>` forgets
@@ -511,7 +517,7 @@ A session over REST with `curl`: the status, a move and a light, a one-step run 
 
 **Before the first capture.** A new server refuses every saved still and
 every run until it knows which objective is mounted: a run is refused `409`,
-and a saved still answers `202` with a job that fails, its problem
+and a saved still answers its job, which fails, its problem
 `'objective_not_confirmed'`, or `'slot_unassigned'` on a scope with a turret.
 The walkthrough confirms the objective before its run, and so must any
 client's first capture ([Before the first saved

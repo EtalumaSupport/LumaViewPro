@@ -6,15 +6,18 @@ says it will wait (``Prefer: wait``, 2 s by default, at most 60 s, the
 wait applied named in ``Preference-Applied``). A call still running then
 is ``202 Accepted`` with the job's address, and the job, read with its
 own ``Prefer: wait``, ends ``completed`` with the result a 200 would have
-carried or ``failed`` with the problem; reading it is 200 either way. A
+carried, ``failed`` with the problem, or ``stopped`` when a stop ended it,
+its result or notice kept; reading it is 200 whatever its status. A
 member's own progress report is the job's ``progress``. A running call a
-member hands back is a job too: the call is answered ``202`` with that
-job once it returns, whatever the client's wait, and makes no job of its
-own. ``POST .../stop`` on it is its
-operation's stop: ``202`` with the job, which ends as the stop leaves
-it -- a stopped run ``aborted``, a still, which has no stop, as it would
-have -- and a stop the scope refuses is the answer; a stop after the job
-ended answers the job, its result kept. A call adopted as a job holds no
+member hands back is a job too: the call is answered that job once it
+returns, whatever the client's wait, and makes no job of its own; every
+such call takes the next id. A job answered in a body is ``202``, with
+where and how soon to read it, while it runs, and ``200`` once it has
+ended. ``POST .../stop`` on it is its operation's stop, answered the job,
+which ends as the stop leaves it -- a stopped run ``stopped`` with its
+outcome ``aborted``, a still, which has no stop, as it would have -- and
+a stop the scope refuses is the answer; a stop after the job ended
+answers the job, its result kept. A call adopted as a job holds no
 operation, and its stop is ``409`` ``not_stoppable``. ``DELETE`` forgets
 an ended job and refuses a running one, ``409`` ``job_running``. Past the
 live limit a call is refused before it runs, and many clients waiting on
@@ -33,7 +36,14 @@ from fastapi.testclient import TestClient
 
 import _lumascope.rest.jobs
 from _lumascope.modules import wall_time
-from _lumascope.modules.exceptions import INTERNAL_FAULT_SENTENCE
+from _lumascope.modules.axes import Axis, HomeTarget
+from _lumascope.modules.exceptions import (
+    INTERNAL_FAULT_SENTENCE,
+    STOPPED_MID_MOVE,
+    HoldEndedError,
+    HomingStoppedError,
+    MoveStoppedError,
+)
 from _lumascope.modules.notification_center import UNTYPED_FAULT_TITLE
 from _lumascope.modules.scope_session import ScopeSession
 from _lumascope.rest import problems
@@ -106,12 +116,44 @@ def test_a_call_past_the_clients_wait_is_a_job_that_ends_in_its_answer(client, h
     assert ended.json()['ended'] is not None
 
 
+def test_a_call_that_ends_as_its_wait_runs_out_is_answered_its_own_answer(
+    session, held, monkeypatch
+):
+    """A call that ends between its client's wait and its listing as a job is
+    answered as a call that ended within the wait is: 200 with its own
+    answer, never a job body under the member's 200."""
+    ended = threading.Event()
+    real_end = _lumascope.rest.jobs.JobRegistry._end
+    real_adopt = _lumascope.rest.jobs.JobRegistry.adopt
+
+    def end(self, job, answer):
+        real_end(self, job, answer)
+        ended.set()
+
+    def adopt(self, job):
+        # a stand-in by design: lets the held call end after the wait ran out
+        # and before the job is listed, a window no scheduling reaches on its own.
+        held.set()
+        assert ended.wait(10)
+        return real_adopt(self, job)
+
+    monkeypatch.setattr(_lumascope.rest.jobs.JobRegistry, '_end', end)
+    monkeypatch.setattr(_lumascope.rest.jobs.JobRegistry, 'adopt', adopt)
+    with TestClient(build_app(session)) as client:
+        answered = client.post('/api/v1/scope/illumination/leds_off', headers={'Prefer': 'wait=0'})
+
+    assert answered.status_code == 200, answered.text
+    assert answered.json() is None
+    assert answered.headers['Preference-Applied'] == 'wait=0'
+    assert 'Location' not in answered.headers
+
+
 def test_a_job_read_as_finished_has_its_end_time_however_soon_it_is_read():
     # Read as soon as its end is recorded: the status and the end time are
     # one record, so no read sees the one without the other.
     async def read_as_it_ends():
         jobs = _lumascope.rest.jobs.JobRegistry(ended=lambda job: None)
-        answer = problems.result(None)
+        answer = problems.result(None, None)
         job = jobs.run(
             lambda: answer,
             'scope/illumination/leds_off',
@@ -234,13 +276,14 @@ def test_an_answer_the_wire_cannot_carry_is_a_failed_job_and_the_listing_still_r
 
 
 def test_a_start_members_progress_is_its_jobs_progress(client, live):
-    """A start member that reports to a callback: its route answers 202 with
-    the operation's job at once, and the job's progress is the call's own
+    """A start member that reports to a callback: its route answers the
+    operation's job at once, and the job's progress is the call's own
     report."""
-    accepted = client.post('/api/v1/start_make_logs_zip', json={'output_dir': 'reports'})
-    assert accepted.status_code == 202
+    accepted = _answered_as_its_job(
+        client.post('/api/v1/start_make_logs_zip', json={'output_dir': 'reports'})
+    )
 
-    job = client.get(accepted.headers['Location'], headers={'Prefer': 'wait=30'}).json()
+    job = client.get(f'/api/v1/jobs/{accepted["id"]}', headers={'Prefer': 'wait=30'}).json()
 
     assert job['status'] == 'completed'
     assert job['member'] == 'start_make_logs_zip'
@@ -249,12 +292,8 @@ def test_a_start_members_progress_is_its_jobs_progress(client, live):
 
 
 def test_a_running_call_a_member_hands_back_is_a_job(client):
-    started = client.post('/api/v1/scope/motion/start_home')
+    job = _answered_as_its_job(client.post('/api/v1/scope/motion/start_home'))
 
-    assert started.status_code == 202
-    job = started.json()
-    assert started.headers['Location'] == f'/api/v1/jobs/{job["id"]}'
-    assert started.headers['Retry-After'] == str(_lumascope.rest.jobs.RETRY_AFTER_S)
     assert job['member'] == 'scope/motion/start_home'
     ended = client.get(f'/api/v1/jobs/{job["id"]}', headers={'Prefer': 'wait=30'}).json()
     assert ended['status'] == 'completed'
@@ -304,6 +343,19 @@ def test_a_job_that_ends_after_its_client_has_gone_is_read_ended_by_the_next(ses
     assert (ended.status_code, ended.json()['status']) == (200, 'completed')
 
 
+def _answered_as_its_job(answer):
+    """The job *answer* carries, which is 202 with where and how soon to read it while the job runs, 200 once it has ended."""
+    job = answer.json()
+    if job['status'] == 'running':
+        assert answer.status_code == 202, job
+        assert answer.headers['Location'] == f'/api/v1/jobs/{job["id"]}'
+        assert answer.headers['Retry-After'] == str(_lumascope.rest.jobs.RETRY_AFTER_S)
+    else:
+        assert answer.status_code == 200, job
+        assert 'Retry-After' not in answer.headers
+    return job
+
+
 def _posted(client, path, **kwargs):
     """POST *path* on a thread of its own; the thread, and a list its answer lands in."""
     answers = []
@@ -339,12 +391,10 @@ def test_a_start_that_outlives_the_clients_wait_is_one_job_its_operation(
     poster.join(10)
 
     (started,) = answers
-    assert started.status_code == 202
-    job = started.json()
-    assert started.headers['Location'] == f'/api/v1/jobs/{job["id"]}'
+    job = _answered_as_its_job(started)
     # Listed once the answered job has ended: by then the call has returned
     # whatever it hands back, so a job of its operation would be held too.
-    client.get(started.headers['Location'], headers={'Prefer': 'wait=30'})
+    client.get(f'/api/v1/jobs/{job["id"]}', headers={'Prefer': 'wait=30'})
     assert [j['id'] for j in client.get('/api/v1/jobs').json()] == [job['id']]
 
 
@@ -455,10 +505,9 @@ def test_a_stop_after_the_run_ended_answers_the_job_with_its_result_kept(client,
     ended = client.get(location, headers={'Prefer': 'wait=30'}).json()
     assert ended['status'] == 'completed'
 
-    late = client.post(f'{location}/stop')
+    late = _answered_as_its_job(client.post(f'{location}/stop'))
 
-    assert late.status_code == 202, late.text
-    assert (late.json()['id'], late.json()['result']) == (job['id'], ended['result'])
+    assert (late['id'], late['status'], late['result']) == (job['id'], 'completed', ended['result'])
     assert client.get(location).json()['result'] == ended['result']
 
 
@@ -510,7 +559,9 @@ def _scans_held_at_their_first_step(session, monkeypatch):
     return reached, release
 
 
-def test_a_run_job_stopped_while_it_runs_ends_aborted(client, session, monkeypatch):
+def test_a_run_job_stopped_while_it_runs_reads_stopped_its_outcome_kept(
+    client, session, monkeypatch
+):
     home_sim_scope(session.scope)
     session.set_channel_settings('BF', acquire='image')
     reached, release = _scans_held_at_their_first_step(session, monkeypatch)
@@ -527,15 +578,14 @@ def test_a_run_job_stopped_while_it_runs_ends_aborted(client, session, monkeypat
         assert running['status'] == 'running'
         assert (running['progress']['is_live'], running['progress']['is_stopping']) == (True, False)
 
-        stopping = client.post(f'{location}/stop')
+        stopping = _answered_as_its_job(client.post(f'{location}/stop'))
 
-        assert stopping.status_code == 202
-        assert stopping.json()['id'] == job['id']
-        assert stopping.json()['progress']['is_stopping'] is True
+        assert (stopping['id'], stopping['status']) == (job['id'], 'running')
+        assert stopping['progress']['is_stopping'] is True
     finally:
         release.set()
     ended = client.get(location, headers={'Prefer': 'wait=30'}).json()
-    assert ended['status'] == 'completed'
+    assert ended['status'] == 'stopped'
     assert (ended['result']['status'], ended['result']['reason']) == ('aborted', 'stopped')
 
 
@@ -565,9 +615,8 @@ def test_a_runs_job_names_its_files_job_which_ends_once_they_are_written(client,
     assert len(list((live / ended['progress']['run_dir']['name']).glob('*.tiff'))) == 2
     # The same files job however often the run's job is read.
     assert client.get(f'/api/v1/jobs/{run["id"]}').json()['files']['id'] == files['id']
-    again = client.post(start, json={'protocol': protocol})
-    assert again.status_code == 202, again.json()
-    client.get(f'/api/v1/jobs/{again.json()["id"]}', headers={'Prefer': 'wait=30'})
+    again = _answered_as_its_job(client.post(start, json={'protocol': protocol}))
+    client.get(f'/api/v1/jobs/{again["id"]}', headers={'Prefer': 'wait=30'})
 
 
 def test_a_job_is_passed_as_an_argument_by_its_id(client, session, monkeypatch):
@@ -769,3 +818,61 @@ def test_many_clients_waiting_on_a_job_hold_nothing_a_new_call_needs(client, hel
         f'answered only after {len(waiting) - still_waiting} waiters gave up'
     )
     assert took < waiters_wait_s / 2, f'{took:.3f} s behind {len(waiting)} waiting clients'
+
+
+def test_every_start_takes_the_next_id_a_move_to_where_z_already_is_too(client, session):
+    """A start a client makes is its own job: a move to the Z the axis holds
+    ends at once, answered 200 with a job of its own, never an earlier move's
+    job a client may have forgotten (rest.md, Jobs: every call held as a job
+    takes the next id)."""
+    home_sim_scope(session.scope)
+    move = {'z_um': 3200.0}
+    first = client.post('/api/v1/scope/motion/start_move_z', json=move).json()
+    client.get(f'/api/v1/jobs/{first["id"]}', headers={'Prefer': 'wait=30'})
+
+    held = [client.post('/api/v1/scope/motion/start_move_z', json=move) for _ in range(2)]
+
+    assert [a.status_code for a in held] == [200, 200], [a.text for a in held]
+    jobs = [a.json() for a in held]
+    assert [j['status'] for j in jobs] == ['completed', 'completed'], jobs
+    assert len({first['id'], *(j['id'] for j in jobs)}) == 3, jobs
+
+
+def test_a_recording_job_stopped_reads_stopped_its_result_kept(client):
+    started = client.post('/api/v1/manual_recording/start', json={}).json()
+    location = f'/api/v1/jobs/{started["id"]}'
+
+    client.post(f'{location}/stop')
+
+    ended = client.get(location, headers={'Prefer': 'wait=30'}).json()
+    assert ended['status'] == 'stopped', ended
+    assert ended['result']['end_reason'] == 'stopped', ended
+
+
+def test_a_job_reads_stopped_only_when_a_stop_ended_it():
+    """A move, a home or a hold a stop ended answers its notice with ``stopped``
+    marked; one another command superseded, the lid stopped or a clear
+    released does not, nor does a fault."""
+    stops = [
+        MoveStoppedError(Axis.X, 'stopped'),
+        HomingStoppedError(HomeTarget.Z, 'stopped', (Axis.Z,)),
+        HoldEndedError(Axis.X, 'stopped'),
+    ]
+    others = [
+        MoveStoppedError(Axis.X, 'superseded'),
+        MoveStoppedError(Axis.X, STOPPED_MID_MOVE['lid_open']),
+        HoldEndedError(Axis.X, 'released'),
+        RuntimeError('a fault'),
+    ]
+
+    marked = {
+        f'{type(e).__name__} {getattr(e, "reason", "")}': problems.answered_by_member(
+            e, 'r'
+        ).stopped
+        for e in stops + others
+    }
+
+    assert marked == {
+        **{f'{type(e).__name__} {e.reason}': True for e in stops},
+        **{f'{type(e).__name__} {getattr(e, "reason", "")}': False for e in others},
+    }

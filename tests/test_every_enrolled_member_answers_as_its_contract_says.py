@@ -225,13 +225,20 @@ def _ask(scope: Scope, route: str, body: dict):
     )
 
 
+# What every job's body carries, so a start's ended job answered 200 is read as the job it is.
+_JOB_FIELDS = frozenset({'id', 'member', 'status', 'requested', 'ended', 'progress'})
+
+
 def _wire_matches(scope: Scope, route: str, body: dict, expected: BaseException) -> str | None:
     """Why the REST answer differs from the problem the server makes of ``expected``, or None."""
     answer = _ask(scope, route, body)
     got = answer.json()
-    if answer.status_code == 202:
-        # Still running when the route stopped waiting: its job's end is
-        # the answer, as a client reading the job is told.
+    # A start answers its operation's job, 202 while it runs and 200 once it
+    # has ended; any call still running when the route stopped waiting is a
+    # job too. The job's end is the answer, as a client reading the job is told.
+    if answer.status_code == 202 or (
+        answer.status_code == 200 and isinstance(got, dict) and set(got) >= _JOB_FIELDS
+    ):
         while got['ended'] is None:
             got = scope.client.get(
                 f'/api/v1/jobs/{got["id"]}', headers={'Prefer': 'wait=60'}

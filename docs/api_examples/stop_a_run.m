@@ -66,11 +66,11 @@ for poll = 1:60
     pause(1);
 end
 
-% The job's stop only asks, and the run ends on its own. The job completes,
-% its result the run aborted, reason stopped; the run's images keep writing
-% after it ends, so its files job is waited on too.
+% The job's stop only asks, and the run ends on its own. The job reads
+% stopped, its result the run aborted, reason stopped; the run's images keep
+% writing after it ends, so its files job is waited on too.
 call('POST', ['/jobs/' job.id '/stop']);
-job = completed(call('GET', ['/jobs/' job.id], [], 'Prefer', 'wait=60'));
+job = stopped(call('GET', ['/jobs/' job.id], [], 'Prefer', 'wait=60'));
 files = completed(call('GET', ['/jobs/' job.files.id], [], 'Prefer', 'wait=60'));
 
 outcome = job.result;
@@ -134,6 +134,13 @@ function job = completed(job)
 % A job's read answers 200 however the job ended, so its end is checked:
 % this passes the job on, or ends the script naming how it ended.
     if ~strcmp(job.status, 'completed')
+        error('the job ended %s: %s', job.status, jsonencode(job.error));
+    end
+end
+
+function job = stopped(job)
+% As completed, for a job a stop ended: it reads stopped, its result kept.
+    if ~strcmp(job.status, 'stopped')
         error('the job ended %s: %s', job.status, jsonencode(job.error));
     end
 end

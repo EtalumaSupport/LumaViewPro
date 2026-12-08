@@ -29,8 +29,10 @@ def test_a_rest_clients_turn_tells_the_listener_the_slot_it_reached(sim_turreted
     try:
         with TestClient(build_app(session)) as client:
             started = client.post('/api/v1/scope/motion/start_move_turret', json={'slot': 2})
-            assert started.status_code == 202, started.text
-            job = client.get(started.headers['Location'], headers={'Prefer': 'wait=60'}).json()
+            assert started.status_code in (200, 202), started.text
+            job = client.get(
+                f'/api/v1/jobs/{started.json()["id"]}', headers={'Prefer': 'wait=60'}
+            ).json()
     finally:
         motion.remove_turret_listener(heard.append)
 
