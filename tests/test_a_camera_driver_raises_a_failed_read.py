@@ -171,6 +171,9 @@ def _ids_conversion_gain_write(cam):
     node = ids_peak.BooleanNode(False)
     node.SetValue = MagicMock()
     cam.remote_nodemap.FindNode.return_value = node
+    # A body with the mode: a bare one lacks the node.
+    has = cam.remote_nodemap.HasNode.side_effect
+    cam.remote_nodemap.HasNode.side_effect = lambda name: name == 'HighConversionGain' or has(name)
     return cam.set_conversion_gain_mode('High'), (node.SetValue,)
 
 

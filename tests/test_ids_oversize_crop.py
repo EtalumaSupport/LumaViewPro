@@ -25,7 +25,7 @@ from ids_peak import ids_peak
 from _lumascope.drivers.camera import FrameWindow, ImageHandlerBase
 from _lumascope.drivers.camera_profiles import CameraProfile
 from _lumascope.drivers.exceptions import CameraReadFailedError, CameraWriteFailedError
-from tests.camera_fakes import bare_ids_camera
+from tests.camera_fakes import IDS_NODES_A_BARE_BODY_LACKS, bare_ids_camera
 
 # The IMX676's AOI maxima with the offsets at zero (the U3-34L bench, 2026-11-18):
 # 3552x3552. The 3504x3544 an earlier probe read was taken under the Default
@@ -60,8 +60,9 @@ class _FakeIdsAoiNodemap:
             self.minimums.update(minimums)
 
     def HasNode(self, name):
-        # Holds every name: FindNode answers a node for any.
-        return True
+        # Holds every name but those a bare body lacks: FindNode answers a
+        # node for any.
+        return name not in IDS_NODES_A_BARE_BODY_LACKS
 
     def FindNode(self, name):
         return _FakeIdsAoiNode(self, name)

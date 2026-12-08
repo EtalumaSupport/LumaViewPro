@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock
 
-from tests.camera_fakes import bare_ids_camera, bare_pylon_camera
+from tests.camera_fakes import IDS_NODES_A_BARE_BODY_LACKS, bare_ids_camera, bare_pylon_camera
 
 
 def test_pylon_reads_the_binning_once_and_the_frame_not_at_all():
@@ -46,6 +46,7 @@ def test_ids_reads_the_binning_once_and_the_frame_not_at_all():
         return nodes[name]
 
     cam.remote_nodemap = MagicMock()
+    cam.remote_nodemap.HasNode.side_effect = lambda name: name not in IDS_NODES_A_BARE_BODY_LACKS
     cam.remote_nodemap.FindNode.side_effect = find
 
     cam.set_binning_size(2)

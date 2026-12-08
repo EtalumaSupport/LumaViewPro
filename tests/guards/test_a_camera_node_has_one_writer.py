@@ -46,6 +46,9 @@ _WRITTEN_FROM_TWO = {
     # maximum on.
     (_IDS, 'OffsetX'),
     (_IDS, 'OffsetY'),
+    # The setter writes the mode asked for; the keeper writes back the value
+    # the camera held before a readout write reset it, no second source.
+    (_IDS, 'HighConversionGain'),
 }
 
 
