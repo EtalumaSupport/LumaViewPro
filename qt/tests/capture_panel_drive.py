@@ -22,7 +22,7 @@ import pathlib
 import sys
 import time
 
-from qt.testing import Installation, enter, isolated_session
+from qt.testing import Installation, enter, isolated_session, window_application
 
 INSTALLATION = Installation(pathlib.Path(sys.argv[1]))
 SCREENSHOT = pathlib.Path(sys.argv[2])
@@ -84,10 +84,8 @@ def main() -> None:
 
     enter(INSTALLATION)
     if NATIVE:
-        from qt.live_view import request_gl_format
-
-        request_gl_format()
-        app = QApplication(['capture_panel_drive'])
+        # Run by hand, for a person watching the panel.
+        app = window_application('capture_panel_drive', background=False)
     else:
         app = QApplication(['capture_panel_drive', '-platform', 'offscreen'])
     from qt.dispatch import QtScheduler, install_ui_dispatcher

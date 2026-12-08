@@ -25,6 +25,7 @@ def _run_lit_window(installation, seconds: float = 3.0) -> dict:
         '--light',
         f'--quit-after={seconds}',
         f'--stats={stats_path}',
+        background=True,
     )
     assert done.returncode == 0, done.stderr[-4000:]
     return json.loads(stats_path.read_text())
@@ -63,7 +64,7 @@ def test_a_simulator_flag_the_shared_parse_refuses_stops_the_launch_in_its_words
     """
     installation = make_installation(prefix='lvp_qt_bad_flag_')
     try:
-        done = installation.run_host('--simulate', '--sim-slide=glass')
+        done = installation.run_host('--simulate', '--sim-slide=glass', background=True)
         assert done.returncode == 1, done.stderr[-4000:]
         assert 'Traceback' not in done.stderr, done.stderr[-4000:]
         assert done.stderr.strip().endswith(

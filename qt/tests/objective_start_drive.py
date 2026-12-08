@@ -21,6 +21,7 @@ import sys
 import time
 
 import lumaviewpro_qt
+from qt.testing import start_host_here
 
 REPORT_MARK = 'OBJECTIVE_START_REPORT '
 
@@ -81,6 +82,8 @@ def _drive(host, arguments) -> None:
 
 if __name__ == '__main__':
     lumaviewpro_qt._finish_automatically = _drive
-    code = lumaviewpro_qt.main(['--simulate', '--skip-startup-motion', '--quit-after=0'])
+    code = start_host_here(
+        ['--simulate', '--skip-startup-motion', '--quit-after=0'], background=True
+    )
     print(REPORT_MARK + json.dumps({'exit': code, **_report}))
     sys.exit(0)

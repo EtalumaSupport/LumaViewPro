@@ -13,7 +13,10 @@ lock taken before a window opens. The window itself is ``qt.host.QtHost``.
 Automation flags, for a check or a benchmark with no person at the screen:
 ``--quit-after=S`` closes the window S seconds after the start has finished,
 ``--screenshot=PATH`` saves the window just before, ``--stats=PATH`` writes
-the live view's figures there as JSON.
+the live view's figures there as JSON. ``--background`` runs the window as
+macOS's background app, for a check with a person working at the Mac: the
+launch takes nobody's focus and the window stays behind theirs
+(``qt.background``).
 """
 
 import os
@@ -82,6 +85,11 @@ def _arguments(argv: list[str]):
     )
     parser.add_argument(
         '--show-panel', help='bring the panel with this title to the front before --screenshot'
+    )
+    parser.add_argument(
+        '--background',
+        action='store_true',
+        help="run as macOS's background app: the launch takes nobody's focus, the window stays behind",
     )
     parser.add_argument(
         '--stats',
@@ -182,6 +190,12 @@ def main(argv: list[str]) -> int:
     # The GL format is the process's default before the application exists.
     request_gl_format()
     app = QApplication(sys.argv[:1])
+    if arguments.background:
+        from qt.background import make_background_app
+
+        # Before anything is queued or shown: a window shown before the
+        # launch has finished draws once and stops.
+        make_background_app(app)
     app.setApplicationName('LumaViewPro')
     app.setStyle(KivyLayoutStyle())
 

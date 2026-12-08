@@ -110,7 +110,9 @@ class _Window:
 @pytest.fixture(scope='module')
 def session():
     installation = _INSTALLATION
-    app = QApplication.instance() or QApplication(['test'])
+    # In front: these checks are what Qt's focus-out does in the active
+    # window, and a background app's window is never active.
+    app = QApplication.instance() or testing.window_application('test', background=False)
     from _lumascope.modules.scope_session import ScopeSession
 
     try:

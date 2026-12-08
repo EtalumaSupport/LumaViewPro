@@ -16,7 +16,7 @@ Two ways to use one:
 - ``Installation.run_host(...)`` runs the Qt window (``lumaviewpro_qt.py``)
   from the folder, in a process of its own, and returns when it exits; with
   ``--quit-after``, ``--screenshot``, ``--stats`` and ``--show-panel`` it is a
-  check with nobody at the screen.
+  check that needs nobody at the screen.
 - ``isolated_session(installation)`` brings a simulated session up in this
   process, for a check of what a panel asks the API, with no window. It must
   be the first import of the API in the process (``enter`` says why when it
@@ -24,6 +24,16 @@ Two ways to use one:
   LumaViewPro's.
 
 ``remove()`` deletes the folder once its logs have been read.
+
+Every Qt window a check opens on the screen starts here, and says whether it
+runs in front or as macOS's background app (``qt.background``): ``run_host``,
+``start_host_here`` (the host in this process, for a drive that works it) and
+``window_application`` (a drive's own application) each take ``background``,
+with no default. A check run with a person working at the Mac runs in the
+background, so it takes nobody's focus; a check of what the active window's
+focus does runs in front, since a background app's window is never active;
+a person watching a drive runs it in front. A guard
+(``test_every_window_a_check_opens_starts_here``) holds every start to here.
 """
 
 from __future__ import annotations
@@ -47,6 +57,47 @@ REPO = pathlib.Path(__file__).resolve().parents[1]
 # where the program finds its data.
 _LINKED = ('src', 'qt', 'version.txt', 'README.md', 'pyproject.toml', 'requirements.txt')
 _COPIED_FILES = ('lumaviewpro_qt.py',)
+
+
+def _host_flags(flags: tuple[str, ...] | list[str], background: bool) -> list[str]:
+    return [*flags, '--background'] if background else list(flags)
+
+
+def start_host_here(flags: list[str], *, background: bool) -> int:
+    """Run the Qt window in this process with ``flags`` (``lumaviewpro_qt.main``); its exit code.
+
+    For a drive that works the window from inside: it sets
+    ``lumaviewpro_qt._finish_automatically`` to its own drive first.
+
+    Args:
+        background: As ``Installation.run_host``.
+    """
+    import lumaviewpro_qt
+
+    return lumaviewpro_qt.main(_host_flags(flags, background))
+
+
+def window_application(name: str, *, background: bool):
+    """The ``QApplication`` of a drive that opens its own window, with the window's OpenGL format.
+
+    Its platform is the environment's (``QT_QPA_PLATFORM``), the native one
+    when unset; a background app on the offscreen platform is the ordinary
+    offscreen application.
+
+    Args:
+        name: The application's name, its ``argv[0]``.
+        background: As ``Installation.run_host``.
+    """
+    from PySide6.QtWidgets import QApplication
+
+    from qt.background import make_background_app
+    from qt.live_view import request_gl_format
+
+    request_gl_format()
+    app = QApplication([name])
+    if background:
+        make_background_app(app)
+    return app
 
 
 def _free_port() -> int:
@@ -79,18 +130,27 @@ class Installation:
         return self.root / 'capture'
 
     def run_host(
-        self, *flags: str, timeout_s: float = 180.0, env: dict | None = None
+        self,
+        *flags: str,
+        background: bool,
+        timeout_s: float = 180.0,
+        env: dict | None = None,
     ) -> subprocess.CompletedProcess:
         """Run the Qt window from this folder with ``flags``; returns when it exits.
 
         The interpreter is this one. Its output is captured, as text.
+
+        Args:
+            background: Run the window as a background app (``--background``),
+                taking nobody's focus; False puts it in front, for a person
+                watching.
         """
         environment = dict(os.environ)
         environment.pop('PYTHONPATH', None)
         if env:
             environment.update(env)
         return subprocess.run(
-            [sys.executable, str(self.root / 'lumaviewpro_qt.py'), *flags],
+            [sys.executable, str(self.root / 'lumaviewpro_qt.py'), *_host_flags(flags, background)],
             cwd=self.root,
             env=environment,
             capture_output=True,

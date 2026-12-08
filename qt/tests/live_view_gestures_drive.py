@@ -18,7 +18,7 @@ import pathlib
 import sys
 import time
 
-from qt.testing import Installation, enter, isolated_session
+from qt.testing import Installation, enter, isolated_session, window_application
 
 INSTALLATION = Installation(pathlib.Path(sys.argv[1]))
 REPORT_MARK = 'LIVE_VIEW_GESTURES_REPORT '
@@ -31,10 +31,7 @@ def main() -> None:
     from PySide6.QtWidgets import QApplication
 
     enter(INSTALLATION)
-    from qt.live_view import request_gl_format
-
-    request_gl_format()
-    app = QApplication(['live_view_gestures_drive'])
+    app = window_application('live_view_gestures_drive', background=True)
 
     def pump_until(done, timeout_s: float) -> bool:
         ends = time.monotonic() + timeout_s

@@ -23,6 +23,7 @@ import sys
 from collections.abc import Callable
 
 import lumaviewpro_qt
+from qt.testing import start_host_here
 
 REPORT_MARK = 'SIDE_PANEL_WIDTH_REPORT '
 
@@ -133,6 +134,6 @@ def _drive(host, arguments) -> None:
 
 if __name__ == '__main__':
     lumaviewpro_qt._finish_automatically = _drive
-    code = lumaviewpro_qt.main(['--simulate', '--quit-after=0'])
+    code = start_host_here(['--simulate', '--quit-after=0'], background=True)
     print(REPORT_MARK + json.dumps({'exit': code, **_report}))
     sys.exit(0)

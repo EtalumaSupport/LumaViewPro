@@ -30,7 +30,7 @@ def test_a_python_below_the_floor_is_shown_its_refusal_and_exits_1(tmp_path):
         'import runpy, sys\n'
         f'sys.version_info = {BELOW_THE_FLOOR!r}\n'
         "sys.modules['tkinter'] = None\n"
-        f'sys.argv = [{str(ENTRY)!r}]\n'
+        f"sys.argv = [{str(ENTRY)!r}, '--background']\n"
         f'runpy.run_path({str(ENTRY)!r}, run_name="__main__")\n'
     )
     env = {key: value for key, value in os.environ.items() if key != 'PYTHONPATH'}

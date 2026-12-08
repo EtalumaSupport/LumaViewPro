@@ -24,6 +24,7 @@ import sys
 import time
 
 import lumaviewpro_qt
+from qt.testing import start_host_here
 
 SHOTS = pathlib.Path(sys.argv[1])
 REPORT = pathlib.Path(sys.argv[2])
@@ -289,4 +290,4 @@ def _drive(host, arguments) -> None:
 if __name__ == '__main__':
     SHOTS.mkdir(parents=True, exist_ok=True)
     lumaviewpro_qt._finish_automatically = _drive
-    sys.exit(lumaviewpro_qt.main(['--simulate', '--quit-after=0']))
+    sys.exit(start_host_here(['--simulate', '--quit-after=0'], background=False))

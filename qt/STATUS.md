@@ -55,11 +55,12 @@ To run it in a throwaway folder (safe beside other runs), and close it after
 20 s with a screenshot:
 
 ```
-.venv-qt/bin/python -c "from qt.testing import make_installation; i=make_installation(); d=i.run_host('--simulate','--light','--quit-after=20','--screenshot=qt/_shots/x.png'); print(d.returncode); i.remove()"
+.venv-qt/bin/python -c "from qt.testing import make_installation; i=make_installation(); d=i.run_host('--simulate','--light','--quit-after=20','--screenshot=qt/_shots/x.png',background=False); print(d.returncode); i.remove()"
 ```
 
-The Qt tests (19 tests, about 4 minutes; windows open briefly, so it needs a
-logged-in Mac):
+The Qt tests (72, about 8 minutes with `--native-windows`; it needs a
+logged-in Mac). The windows open behind yours and take no focus, except the
+input checks', which come to the front briefly (`qt/background.py`):
 
 ```
 .venv-qt/bin/python -m pytest qt/tests -q

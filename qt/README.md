@@ -139,7 +139,8 @@ Registry line: `'qt.panels.led:LedPanel',`
 from qt.testing import make_installation
 i = make_installation(prefix='lvp_qt_mypanel_')
 done = i.run_host('--simulate', '--light', '--quit-after=6',
-                  '--show-panel=Light', '--screenshot=qt/_shots/mypanel.png')
+                  '--show-panel=Light', '--screenshot=qt/_shots/mypanel.png',
+                  background=True)   # behind your windows; False to watch it
 print(done.returncode, i.errors_log())   # then Read the PNG; i.remove() when done
 ```
 
@@ -150,7 +151,7 @@ session up in-process; import `qt.testing` before anything imports
 `_lumascope`. The offscreen Qt platform has no OpenGL: the window itself
 needs the native platform (a logged-in Mac session).
 
-Tests: `.venv-qt/bin/python -m pytest qt/tests` draws offscreen and skips the tests that open a window on the screen; `--native-windows` runs them too (the window on the native platform, and the input checks macOS alone shows), as the run before each commit does.
+Tests: `.venv-qt/bin/python -m pytest qt/tests` draws offscreen and skips the tests that open a window on the screen; `--native-windows` runs them too (the window on the native platform, and the input checks macOS alone shows), as the run before each commit does. Their windows run as macOS's background app (`qt/background.py`), behind yours, taking no focus, except the input checks', which are the active window's focus and come to the front briefly.
 
 ## The whole window, worked as a person would
 
