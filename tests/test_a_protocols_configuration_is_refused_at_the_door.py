@@ -214,3 +214,46 @@ def test_an_overlap_no_grid_can_take_is_refused_at_one_tile_too(session, overlap
             overlap_percent=overlap,
         )
     assert refused.value.reason == reason
+
+
+# One unread key at each level the door reads: the old names C10 retired,
+# a key only the other source reads, and a key no build reads.
+_UNREAD = (
+    ('input_config', (), 'tiling_overlap_percent', 'tiling_overlap_pct'),
+    ('input_config', ('channel_configs', 'BF'), 'sum', 'frames_summed'),
+    ('input_config', ('zstack_params',), 'range', 'range_um'),
+    ('input_config', ('frame_dimensions',), 'depth', 'width'),
+    ('input_config', ('positions', 0), 'well', 'name'),
+    ('empty_config', (), 'objective_id', 'labware_id'),
+)
+
+
+def test_a_key_the_build_does_not_read_is_refused_at_every_level(session, config):
+    """A key no build reads is refused naming its path, with the keys the level reads, not built without it."""
+    empty = {
+        'labware_id': '96 well microplate',
+        'period': None,
+        'duration': None,
+        'frame_dimensions': {'width': 1900, 'height': 1900},
+        'binning_size': 1,
+    }
+    config['positions'] = [{'x': 10.0, 'y': 10.0, 'z': None, 'name': 'A1'}]
+    sources = {'input_config': config, 'empty_config': empty}
+    offenders = []
+    for source, holder_path, key, a_read_key in _UNREAD:
+        given = copy.deepcopy(sources[source])
+        holder = given
+        for step in holder_path:
+            holder = holder[step]
+        holder[key] = 7
+        argument = source + ''.join(f'[{step!r}]' for step in (*holder_path, key))
+        try:
+            session.scope.protocols.create_protocol(**{source: given})
+        except ArgumentRefusedError as refused:
+            if (refused.reason, refused.argument) != ('not_read', argument) or (
+                repr(a_read_key) not in refused.takes
+            ):
+                offenders.append((argument, refused.reason, refused.argument, refused.takes))
+            continue
+        offenders.append((argument, 'built'))
+    assert offenders == []

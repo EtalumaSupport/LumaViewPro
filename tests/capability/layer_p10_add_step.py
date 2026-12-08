@@ -19,7 +19,7 @@ try:
         s.set_channel_settings(layer, acquire=None)
     s.set_channel_settings('BF', acquire='image')
 
-    protocol = scope.protocols.create_protocol(empty_config=s.get_sequenced_capture_config())
+    protocol = s.create_empty_protocol()
     names = s.add_step(protocol, before_step_index=0)
     print('P10: add_step ->', names, 'steps now', protocol.num_steps)
     harness.check(

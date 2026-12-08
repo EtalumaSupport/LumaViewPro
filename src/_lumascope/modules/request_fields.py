@@ -9,7 +9,9 @@ often after something was built or commanded. Each read here refuses with
 ``ArgumentRefusedError`` naming the key's path as the client wrote it
 (``input_config['channel_configs']['BF']['gain_db']``), before the member acts.
 A number is asked ``refuse_unless_finite_number``. A key the member does not
-read is not judged: callers pass settings blocks that carry more.
+read is refused only where the member names the keys it reads
+(``refuse_unread_keys``): a member whose callers pass settings blocks that
+carry more does not.
 
 A leaf, like ``finite_number``: it imports nothing of the project but the
 refusal and that predicate.
@@ -66,3 +68,23 @@ def refuse_unless_kind(value: object, kind: str, argument: str, *, nullable: boo
     words, test = _KINDS[kind]
     if not test(value):
         raise ArgumentRefusedError('wrong_kind', argument=argument, value=value, takes=words)
+
+
+def refuse_unread_keys(mapping: Mapping, reads: tuple[str, ...], argument: str) -> None:
+    """Refuse a key of ``mapping``, the dictionary named ``argument``, that is not one of ``reads``.
+
+    A key the member does not read -- a typo, or a name a release retired --
+    would otherwise be built without, and the caller never told.
+
+    Raises:
+        ArgumentRefusedError: ``'not_read'``, naming the key's path, its
+            ``takes`` the keys the dictionary is read for.
+    """
+    for key, value in mapping.items():
+        if key not in reads:
+            raise ArgumentRefusedError(
+                'not_read',
+                argument=key_path(argument, key),
+                value=value,
+                takes='as one of ' + ', '.join(map(repr, reads)),
+            )

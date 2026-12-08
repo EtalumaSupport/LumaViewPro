@@ -235,9 +235,7 @@ def session(tmp_path):
 
 
 def _empty_protocol(session):
-    return session.scope.protocols.create_protocol(
-        empty_config=session.get_sequenced_capture_config()
-    )
+    return session.create_empty_protocol()
 
 
 @pytest.mark.parametrize(

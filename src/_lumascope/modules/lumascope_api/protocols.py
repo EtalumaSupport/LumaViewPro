@@ -279,7 +279,7 @@ class ProtocolsAPI:
             objective; routed through Protocol.create_empty.
         The protocol is built against the scope's tiling grids. The
         configuration is judged whole before anything is built: every key
-        the build reads, present and of its kind.
+        the build reads, present and of its kind, and no key it does not.
 
         Args:
             input_config: A protocol's configuration, or None.
@@ -293,8 +293,10 @@ class ProtocolsAPI:
                 exactly one source was given; ``'missing_key'``,
                 ``'wrong_kind'``, ``'not_a_number'``,
                 ``'not_offered'`` (the z-stack's reference or a channel's acquire
-                mode) or ``'channel_unknown'``, a key of the configuration,
-                named by its path in ``argument``.
+                mode), ``'channel_unknown'`` or ``'not_read'`` (a key the
+                build does not read, ``takes`` the keys its level is read
+                for), a key of the configuration, named by its path in
+                ``argument``.
             CatalogNameRefusedError: the configuration names a plate or an
                 objective the installation's catalogs do not hold.
             ProtocolRunRefusedError: the configuration cannot be built --

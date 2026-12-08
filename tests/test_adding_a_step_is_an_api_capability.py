@@ -180,9 +180,7 @@ def session():
 class TestAScriptAddsAStepThroughTheSession:
     def test_the_session_composes_the_add_from_its_own_settings(self, session):
         _only_acquiring(session, 'BF')
-        protocol = session.scope.protocols.create_protocol(
-            empty_config=session.get_sequenced_capture_config()
-        )
+        protocol = session.create_empty_protocol()
 
         names = session.add_step(protocol, before_step_index=0)
 
@@ -199,9 +197,7 @@ class TestAScriptAddsAStepThroughTheSession:
         for layer, focus in saved.items():
             session.set_channel_settings(layer, focus_z_um=focus)
         session.scope.motion.move_z(5000.0)
-        protocol = session.scope.protocols.create_protocol(
-            empty_config=session.get_sequenced_capture_config()
-        )
+        protocol = session.create_empty_protocol()
 
         session.add_step(protocol, before_step_index=0)
 
@@ -274,9 +270,7 @@ class TestAScriptAddsAStepThroughTheSession:
 
     def test_the_session_forwards_the_refusal(self, session, centre_posts):
         _only_acquiring(session)
-        protocol = session.scope.protocols.create_protocol(
-            empty_config=session.get_sequenced_capture_config()
-        )
+        protocol = session.create_empty_protocol()
         captured = _capture_notifications(centre_posts)
 
         with pytest.raises(ProtocolRunRefusedError) as excinfo:
@@ -308,9 +302,7 @@ class TestAnAddCanBeAZStack:
     def test_the_added_steps_are_stacks_and_the_earlier_step_is_left_alone(self, session):
         _only_acquiring(session, 'BF')
         session.scope.motion.move_z(5000.0)
-        protocol = session.scope.protocols.create_protocol(
-            empty_config=session.get_sequenced_capture_config()
-        )
+        protocol = session.create_empty_protocol()
         session.add_step(protocol)
         earlier = protocol.step_row(step_index=0).to_dict()
 
@@ -333,9 +325,7 @@ class TestAnAddCanBeAZStack:
     def test_a_stack_with_no_extent_adds_nothing(self, session):
         _only_acquiring(session, 'BF')
         _stack_settings(session, range_um=0.0, step_size_um=5.0)
-        protocol = session.scope.protocols.create_protocol(
-            empty_config=session.get_sequenced_capture_config()
-        )
+        protocol = session.create_empty_protocol()
 
         with pytest.raises(ProtocolRunRefusedError) as excinfo:
             session.add_step(protocol, use_zstacking=True)
@@ -348,9 +338,7 @@ class TestAnAddCanBeAZStack:
         _stack_settings(session, range_um=10.0, step_size_um=5.0)
         z_max = session.scope.motion.axis_limits('Z').max_um
         session.scope.motion.move_z(z_max - 1.0)
-        protocol = session.scope.protocols.create_protocol(
-            empty_config=session.get_sequenced_capture_config()
-        )
+        protocol = session.create_empty_protocol()
 
         with pytest.raises(ProtocolRunRefusedError) as excinfo:
             session.add_step(protocol, use_zstacking=True)

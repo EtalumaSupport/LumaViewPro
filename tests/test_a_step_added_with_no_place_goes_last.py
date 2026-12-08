@@ -33,9 +33,7 @@ def session(tmp_path):
 
 
 def _protocol(session):
-    return session.scope.protocols.create_protocol(
-        empty_config=session.get_sequenced_capture_config()
-    )
+    return session.create_empty_protocol()
 
 
 def test_steps_added_with_no_place_follow_the_last_step_in_channel_order(session):

@@ -76,9 +76,7 @@ def _run_manual_nav(env):
     """Click the one step of a protocol the Session built where the scope stands, in BF; return it."""
     session = env.session
     session.set_channel_settings('BF', acquire=AcquireMode.IMAGE)
-    protocol = session.scope.protocols.create_protocol(
-        empty_config=session.get_sequenced_capture_config()
-    )
+    protocol = session.create_empty_protocol()
     session.add_step(protocol, before_step_index=0)
     # The panel shows this protocol: a completed move lands only on the
     # protocol and step list it was sent for.

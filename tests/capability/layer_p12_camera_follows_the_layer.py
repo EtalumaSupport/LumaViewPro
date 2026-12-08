@@ -83,7 +83,7 @@ def body(session):
         session.set_channel_settings(layer, acquire=None)
     session.set_channel_settings('BF', acquire='image')
     session.set_channel_settings(LED0, acquire='image')
-    protocol = scope.protocols.create_protocol(empty_config=session.get_sequenced_capture_config())
+    protocol = session.create_empty_protocol()
     session.add_step(protocol, before_step_index=0)
     colors = [protocol.step_row(step_index=i)['channel'] for i in range(protocol.num_steps)]
     figure('steps', colors)

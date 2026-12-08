@@ -5049,7 +5049,8 @@ class ArgumentRefusedError(Refusal, ValueError):
               others given was not given, or a dictionary argument lacks a
               key its member reads; ``argument`` names it, or the key's path.
             - ``'not_read'`` -- an argument given where its member does not
-              read it (``takes``: when it is read, in words).
+              read it, or a key of a dictionary argument its member does not
+              read (``takes``: when it is read, in words).
             - ``'wrong_kind'`` -- an argument, or a value in a dictionary
               argument, is not of the kind its member reads (``takes``, in
               words).

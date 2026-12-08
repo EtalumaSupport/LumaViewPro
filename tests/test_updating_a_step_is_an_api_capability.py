@@ -181,9 +181,7 @@ def _session_protocol(session):
     for layer in config_helpers.get_channel_configs(session.settings):
         session.set_channel_settings(layer, acquire=None)
     session.set_channel_settings('BF', acquire=AcquireMode.IMAGE)
-    protocol = session.scope.protocols.create_protocol(
-        empty_config=session.get_sequenced_capture_config()
-    )
+    protocol = session.create_empty_protocol()
     session.add_step(protocol, before_step_index=0)
     return protocol
 

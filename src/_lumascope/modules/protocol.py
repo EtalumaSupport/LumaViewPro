@@ -43,7 +43,12 @@ from _lumascope.modules.finite_number import (
 )
 from _lumascope.modules.python_values import python_values
 from _lumascope.modules.channel_record import refuse_unknown_channel
-from _lumascope.modules.request_fields import key_path, refuse_unless_kind, required
+from _lumascope.modules.request_fields import (
+    key_path,
+    refuse_unless_kind,
+    refuse_unread_keys,
+    required,
+)
 import _lumascope.modules.labware_loader as labware_loader
 from _lumascope.modules.tiling_config import TilingGrids
 from _lumascope.modules.zstack_config import ZStackConfig, ZStackReference
@@ -194,6 +199,32 @@ _ACQUIRING_CHANNEL_KINDS: tuple[tuple[str, str, bool], ...] = (
     ('video_duration_s', 'number', False),
 )
 
+# The keys the build reads at each level of a configuration; any other is
+# refused at the door, since the build would be made without it.
+_EMPTY_CONFIG_KEYS = ('labware_id', 'period', 'duration', 'frame_dimensions', 'binning_size')
+_CONFIG_KEYS = (
+    *_EMPTY_CONFIG_KEYS,
+    'objective_id',
+    'tiling',
+    'tiling_overlap_pct',
+    'current_z',
+    'previous_well_z',
+    'use_zstacking',
+    'zstack_params',
+    'channel_configs',
+    'positions',
+)
+_FRAME_KEYS = ('width', 'height')
+_ZSTACK_KEYS = ('range_um', 'step_size_um', 'z_reference')
+_CHANNEL_KEYS = ('acquire', *(key for key, _, _ in _ACQUIRING_CHANNEL_KINDS))
+# None where the scope has no motor for the axis: no position.
+_POSITION_KINDS: tuple[tuple[str, str, bool], ...] = (
+    ('x', 'number', True),
+    ('y', 'number', True),
+    ('z', 'number', True),
+    ('name', 'str', False),
+)
+
 
 def _video_config_cell(channel_config: Mapping) -> dict:
     """The Video Config cell a step built from ``channel_config`` holds: the protocol file's ``duration``."""
@@ -208,15 +239,17 @@ def refuse_unless_buildable_config(config: object, argument: str, *, empty: bool
     build never reads the frame or the binning, so a check at the read
     would leave them unjudged there. ``empty`` judges the five keys an
     empty protocol takes. The schedule (``period``, ``duration``) is judged
-    by the protocol itself, as it is for a file.
+    by the protocol itself, as it is for a file. A key the build does not
+    read, at any level, is refused: the protocol would be built without it.
 
     Raises:
         ArgumentRefusedError: ``'missing_key'``, ``'wrong_kind'``,
             ``'not_a_number'``, ``'not_offered'`` (the z-stack's reference
-            or a channel's acquire mode), ``'channel_unknown'``; each names the
-            key's path inside ``argument``.
+            or a channel's acquire mode), ``'channel_unknown'``,
+            ``'not_read'``; each names the key's path inside ``argument``.
     """
     refuse_unless_kind(config, 'dict', argument)
+    refuse_unread_keys(config, _EMPTY_CONFIG_KEYS if empty else _CONFIG_KEYS, argument)
 
     def read(mapping, key, kind, path, *, nullable=False):
         value = required(mapping, key, path)
@@ -227,8 +260,10 @@ def refuse_unless_buildable_config(config: object, argument: str, *, empty: bool
     required(config, 'period', argument)
     required(config, 'duration', argument)
     frame = read(config, 'frame_dimensions', 'dict', argument)
-    for side in ('width', 'height'):
-        read(frame, side, 'number', key_path(argument, 'frame_dimensions'))
+    frame_path = key_path(argument, 'frame_dimensions')
+    refuse_unread_keys(frame, _FRAME_KEYS, frame_path)
+    for side in _FRAME_KEYS:
+        read(frame, side, 'number', frame_path)
     read(config, 'binning_size', 'whole', argument)
     if empty:
         return
@@ -249,8 +284,9 @@ def refuse_unless_buildable_config(config: object, argument: str, *, empty: bool
             refuse_unless_kind(z, 'number', key_path(tuned_path, well), nullable=True)
 
     zstack = read(config, 'zstack_params', 'dict', argument)
+    zstack_path = key_path(argument, 'zstack_params')
+    refuse_unread_keys(zstack, _ZSTACK_KEYS, zstack_path)
     if read(config, 'use_zstacking', 'bool', argument):
-        zstack_path = key_path(argument, 'zstack_params')
         read(zstack, 'range_um', 'number', zstack_path)
         read(zstack, 'step_size_um', 'number', zstack_path)
         refuse_unless_offered(
@@ -265,6 +301,7 @@ def refuse_unless_buildable_config(config: object, argument: str, *, empty: bool
         refuse_unknown_channel(channel, channel_configs_path)
         channel_path = key_path(channel_configs_path, channel)
         refuse_unless_kind(channel_config, 'dict', channel_path)
+        refuse_unread_keys(channel_config, _CHANNEL_KEYS, channel_path)
         acquire = required(channel_config, 'acquire', channel_path)
         if acquire is None:
             continue
@@ -279,11 +316,9 @@ def refuse_unless_buildable_config(config: object, argument: str, *, empty: bool
         for index, position in enumerate(positions):
             position_path = key_path(positions_path, index)
             refuse_unless_kind(position, 'dict', position_path)
-            # None where the scope has no motor for the axis: no position.
-            read(position, 'x', 'number', position_path, nullable=True)
-            read(position, 'y', 'number', position_path, nullable=True)
-            read(position, 'z', 'number', position_path, nullable=True)
-            read(position, 'name', 'str', position_path)
+            refuse_unread_keys(position, tuple(key for key, _, _ in _POSITION_KINDS), position_path)
+            for key, kind, nullable in _POSITION_KINDS:
+                read(position, key, kind, position_path, nullable=nullable)
 
 
 def _fill_factor_or_refuse(overlap_percent: object) -> float:

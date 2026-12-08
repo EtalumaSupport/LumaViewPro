@@ -14946,7 +14946,7 @@ replaces were, so a caller catching a bad argument keeps working.
   - `'led_address_unknown'` -- an LED address that is not one of the attached LED board's addresses (`offered`). A `bool` is not an address.
   - `'led_total_exceeded'` -- a light that would take the currents lit across the LED board past the most the board drives at once (`takes`, `capabilities.max_led_total_ma` in words); `value` is the total it would light, in mA. Nothing was written. The lights already on count, so REST answers it 409: lower or turn off another LED, or ask for less.
   - `'missing_key'` -- an argument its member reads with the others given was not given, or a dictionary argument lacks a key its member reads; `argument` names it, or the key's path.
-  - `'not_read'` -- an argument given where its member does not read it (`takes`: when it is read, in words).
+  - `'not_read'` -- an argument given where its member does not read it, or a key of a dictionary argument its member does not read (`takes`: when it is read, in words).
   - `'wrong_kind'` -- an argument, or a value in a dictionary argument, is not of the kind its member reads (`takes`, in words).
   - `'protocol_source_ambiguous'` -- not exactly one of the protocol sources `offered` was given.
   - `'not_a_setting'` -- a dotted path that names no setting. The same fact a write is refused for as `SettingRefusedError('not_a_setting')`; this type says a read asked it.

@@ -101,10 +101,10 @@ def body(session, runner):
     try:
         for layer in layers:
             session.set_channel_settings(layer, acquire='image' if layer in pair else None)
-        here = scope.protocols.create_protocol(empty_config=session.get_sequenced_capture_config())
+        here = session.create_empty_protocol()
         session.add_step(here, before_step_index=0)
         scope.motion.move_xy(x_um=x0 + TRAVEL_UM)
-        there = scope.protocols.create_protocol(empty_config=session.get_sequenced_capture_config())
+        there = session.create_empty_protocol()
         session.add_step(there, before_step_index=0)
         scope.motion.move_xy(x_um=x0)
         at_here = _steps(session, here, pair)
