@@ -471,32 +471,44 @@ def _check_rule_27b(source: str, path: str) -> list[Violation]:
     return violations
 
 
-def _iter_docstrings(tree: ast.AST):
-    """Yield (lineno, col, text) for each module / class / function
-    docstring in the AST.
+def _iter_docstring_lines(tree: ast.AST, lines: list[str]):
+    """Yield (lineno, col, text) for each source line of each module /
+    class / function docstring in the AST.
 
     Docstrings are string-literal expression statements, not COMMENT
     tokens, so the tokenize-based `_iter_comments` walk misses them.
     Rule 27 applies to docstrings too -- they end up in `help()`,
     `__doc__`, and IDE tooltips, so audit-doc IDs in docstrings are
     just as much chronology-leaking as comment refs.
+
+    Line by line, as comments are read: the patterns' whitespace would
+    otherwise match across a line break (a list item's number under a
+    line ending in "session" read as a session reference), and a match is
+    reported on its own line, the one the diff-only mode compares with
+    the lines a commit added.
     """
     for node in ast.walk(tree):
-        if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
-            doc = ast.get_docstring(node, clean=False)
-            if not doc:
-                continue
-            if node.body and isinstance(node.body[0], ast.Expr):
-                first = node.body[0]
-                yield first.lineno, first.col_offset, doc
+        if not isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        if ast.get_docstring(node, clean=False) is None:
+            continue
+        first = node.body[0]
+        for lineno in range(first.lineno, first.end_lineno + 1):
+            start = first.col_offset if lineno == first.lineno else 0
+            end = first.end_col_offset if lineno == first.end_lineno else None
+            yield lineno, start, lines[lineno - 1][start:end]
 
 
-def _check_rule_27d(tree: ast.AST, path: str) -> list[Violation]:
+def _check_rule_27d(tree: ast.AST, content: str, path: str) -> list[Violation]:
     """Same patterns as 27b (comments) but applied to docstrings."""
     if _is_test_path(path) or _is_self_meta_path(path):
         return []
     violations: list[Violation] = []
-    for lineno, col, text in _iter_docstrings(tree):
+    # Python's own line breaks: str.splitlines also breaks at a form feed
+    # and other separators the parser reads within a line, which would
+    # number the lines unlike the AST's.
+    lines = re.split(r'\r\n|\r|\n', content)
+    for lineno, start, text in _iter_docstring_lines(tree, lines):
         for pat, label in _COMMENT_ID_PATTERNS:
             m = pat.search(text)
             if not m:
@@ -505,7 +517,7 @@ def _check_rule_27d(tree: ast.AST, path: str) -> list[Violation]:
                 Violation(
                     path,
                     lineno,
-                    col,
+                    start + m.start(),
                     'rule_27d',
                     f'{label} {m.group(0)!r} in docstring; record decisions, not chronology',
                 )
@@ -1381,7 +1393,7 @@ def check_source(content: str, path: str, *, cv2_channel: bool = True) -> list[V
         )
     else:
         violations.extend(_check_rule_28(tree, path))
-        violations.extend(_check_rule_27d(tree, path))
+        violations.extend(_check_rule_27d(tree, content, path))
         if cv2_channel:
             violations.extend(_check_cv2_channel_io(tree, path))
             violations.extend(_check_cv2_channel_false_color(tree, path))
