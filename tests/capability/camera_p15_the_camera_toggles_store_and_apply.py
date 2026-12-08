@@ -14,6 +14,16 @@ stored exposure read 132.59 and 254.92); the exposure is then put back.
 Each toggle is also turned on and off once while live view grabs, as the
 GUI's toggle may be. Each toggle ends as it began.
 
+On a camera with high conversion gain, two more facts are read (the
+camera comparison plan's V6): the gain and exposure range
+(``setting_limits``, re-read after the toggle) with the mode off and on;
+and whether the mode survives the two readout writes a person makes, an
+image mode (pixel format) and a binning. For each, the mode is turned on,
+the write made, and the camera's own node read back
+(``read_camera_node('HighConversionGain')``) beside the API's held state:
+a camera that drops the mode while the API holds it on is the finding.
+The image mode, binning and mode are put back after.
+
 On a camera without a mode (the capability probe found no node: the
 simulated camera, and the LS850T's daA3840-45um, which has neither), on is
 refused with its reason and nothing is sent, and off is its state.
@@ -30,6 +40,7 @@ import sys
 
 import harness
 from _lumascope.modules.exceptions import LumascopeError
+from _lumascope.modules.image_mode import ImageMode
 from _lumascope.modules.scope_parts import Board
 from harness import HARDWARE, check, figure, hardware_session, headless_session, probe_dir, report
 
@@ -131,6 +142,88 @@ def _conversion_gain_brightens(session):
     )
 
 
+def _range(camera):
+    limits = camera.setting_limits
+    return {
+        'min_gain_db': limits.min_gain_db,
+        'max_gain_db': limits.max_gain_db,
+        'max_analog_gain_db': limits.max_analog_gain_db,
+        'min_exposure_ms': limits.min_exposure_ms,
+        'max_exposure_ms': limits.max_exposure_ms,
+    }
+
+
+def _conversion_gain_range(session):
+    """The gain and exposure range with high conversion gain off, then on."""
+    camera = session.scope.camera
+    ranges = {}
+    for enabled in (False, True):
+        camera.set_high_conversion_gain(enabled)
+        ranges['on' if enabled else 'off'] = _range(camera)
+    camera.set_high_conversion_gain(False)
+    figure('setting_limits_by_conversion_gain', ranges)
+    check(
+        'the gain range is read with high conversion gain off and on',
+        all(r['min_gain_db'] is not None and r['max_gain_db'] is not None for r in ranges.values()),
+        str(ranges),
+    )
+
+
+def _conversion_gain_survives(session, label, write):
+    """On, then ``write``: the camera's own node and the API's held state, both still on."""
+    camera = session.scope.camera
+    camera.set_high_conversion_gain(True)
+    try:
+        write()
+    except LumascopeError as refused:
+        check(
+            f'high conversion gain survives a {label} write',
+            False,
+            f'the write was refused: {getattr(refused, "reason", None)}: {refused}',
+        )
+        return
+    node = session.scope.diagnostics.read_camera_node('HighConversionGain')
+    on_camera = None if node is None else node.value
+    figure(
+        f'after_a_{label.replace(" ", "_")}_write',
+        {
+            'camera_node': on_camera,
+            'api_held': camera.high_conversion_gain,
+            'range': _range(camera),
+        },
+    )
+    check(
+        f'high conversion gain survives a {label} write',
+        on_camera is True and camera.high_conversion_gain is True,
+        f'camera node {on_camera!r}, API held {camera.high_conversion_gain!r}',
+    )
+
+
+def _conversion_gain_across_the_readout(session):
+    """Whether the mode survives an image-mode write and a binning write; all put back."""
+    camera = session.scope.camera
+    start_mode = camera.image_mode
+    start_binning = camera.read_binning()
+    other_mode = ImageMode.SCIENTIFIC if start_mode is ImageMode.EIGHT_BIT else ImageMode.EIGHT_BIT
+    other_binning = 2 if start_binning == 1 else 1
+    figure(
+        'readout_writes',
+        {
+            'image_mode': (str(start_mode), str(other_mode)),
+            'binning': (start_binning, other_binning),
+        },
+    )
+    try:
+        _conversion_gain_survives(
+            session, 'pixel format', lambda: camera.set_image_mode(other_mode)
+        )
+        _conversion_gain_survives(session, 'binning', lambda: camera.set_binning(other_binning))
+    finally:
+        camera.set_image_mode(start_mode)
+        camera.set_binning(start_binning)
+        camera.set_high_conversion_gain(False)
+
+
 def _absent(session, name, setter, held, reason):
     """A camera without the mode: on is refused with its reason, off is its state."""
     from _lumascope.modules.exceptions import CameraSettingUnsupportedError
@@ -196,6 +289,8 @@ def main():
             )
             session.show_channel(args.layer)
             _conversion_gain_brightens(session)
+            _conversion_gain_range(session)
+            _conversion_gain_across_the_readout(session)
         if has_ln:
             _toggle(
                 session,
