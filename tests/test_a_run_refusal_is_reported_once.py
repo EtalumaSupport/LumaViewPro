@@ -104,4 +104,4 @@ def test_a_crashed_check_is_one_error_with_both_tracebacks(centre_posts, caplog)
     assert len(centre_posts) == 1
     assert centre_posts[0].severity == Severity.ERROR
     assert centre_posts[0].title == 'Cannot Validate Protocol'
-    assert centre_posts[0].message == 'Pre-run validation could not run.'
+    assert centre_posts[0].detail == 'Pre-run validation could not run.'

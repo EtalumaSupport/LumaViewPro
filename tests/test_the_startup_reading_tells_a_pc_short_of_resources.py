@@ -525,7 +525,7 @@ def test_each_end_of_the_startup_motion_reads_the_pc_once_and_tells_what_is_past
 
         assert session.host_reading.ram_available_bytes == GB
         assert session.status.host_reading == session.host_reading
-        assert len(notices) == 1 and 'With 1.0 GB of memory available' in notices[0].message
+        assert len(notices) == 1 and 'With 1.0 GB of memory available' in notices[0].detail
     finally:
         session.shutdown()
 
@@ -677,6 +677,6 @@ def test_the_gpu_the_host_hands_create_is_judged_in_the_reading(monkeypatch, not
 
         assert session.host_reading.drawing_gpu == ON_INTEL
         assert session.host_reading.gpus == (NVIDIA, INTEL)
-        assert len(notices) == 1 and notices[0].message.startswith('LumaViewPro is drawing on')
+        assert len(notices) == 1 and notices[0].detail.startswith('LumaViewPro is drawing on')
     finally:
         session.shutdown()

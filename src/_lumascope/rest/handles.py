@@ -25,6 +25,10 @@ LIMIT = 1000
 RETRY_AFTER_S = 5
 
 
+def _not_held(handle: str, cls: type) -> str:
+    return f'No {cls.__name__} handle {handle} is held.'
+
+
 class HandleRegistry:
     """The ids of the live objects clients have been handed.
 
@@ -66,16 +70,32 @@ class HandleRegistry:
         return {'handle': handle, 'type': type(obj).__name__}
 
     def get(self, handle: str, cls: type) -> object:
-        """The live object of class *cls* with id *handle*.
+        """The live object of class *cls* with id *handle*, the handle a route's URL names.
 
         Raises:
             ServerRefusedError: ``not_found``, no such id is held for that class.
         """
+        obj = self._held(handle, cls)
+        if obj is None:
+            raise problems.not_found(_not_held(handle, cls))
+        return obj
+
+    def passed(self, handle: str, cls: type, loc: tuple[str, ...]) -> object:
+        """The live object of class *cls* with id *handle*, sent as the argument at *loc*.
+
+        Raises:
+            ServerRefusedError: ``invalid_request``, no such id is held for
+                that class, its ``errors`` naming the argument.
+        """
+        obj = self._held(handle, cls)
+        if obj is None:
+            raise problems.not_held(loc, _not_held(handle, cls))
+        return obj
+
+    def _held(self, handle: str, cls: type) -> object | None:
         with self._lock:
             obj = self._objects.get(handle)
-        if obj is None or not isinstance(obj, cls):
-            raise problems.not_found(f'No {cls.__name__} handle {handle} is held.')
-        return obj
+        return obj if isinstance(obj, cls) else None
 
     def forget(self, handle: str, cls: type) -> None:
         """Let go of the id *handle*, never of its object.

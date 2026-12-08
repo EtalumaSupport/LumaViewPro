@@ -80,7 +80,9 @@ where it is. `move_z(z_um)` moves the focus, and `move_xy_by` and `move_z_by`
 move by a distance. Each returns once the move has ended. A target outside an
 axis's limits is refused before anything drives (`PositionOutOfRangeError`).
 The limits are `axis_limits(axis)`; the turret's are None, since it moves by
-slot.
+slot. The refusal's `requested` and `limits` (`min`, `max`) are in its `unit`:
+`um` for a stage position or distance, `mm` for a plate position, `slot` for a
+turret slot.
 
 ```python
 scope.motion.move_xy(x_um=60000.0, y_um=40000.0)

@@ -249,7 +249,7 @@ def test_a_floor_met_after_the_run_settled_is_told_once_as_lost_images(
 
     posts = [(n.title, n.shown) for n in centre_posts[start:]]
     assert (outcome.status, outcome.reason) == ('completed', 'completed'), outcome
-    assert files.outcome == 'incomplete' and files.not_written_reason == 'write_batch_disk_full'
+    assert files.status == 'incomplete' and files.not_written_reason == 'write_batch_disk_full'
     assert posts.count((RunImagesNotSavedError.title, True)) == 1, posts
     assert ('Disk Space Critical', True) not in posts, posts
     assert not [p for p in posts if p[0] == RecordIncompleteError.title and p[1]], posts

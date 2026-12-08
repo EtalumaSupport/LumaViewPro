@@ -293,7 +293,7 @@ class TestTheFileCountCountsImages:
                 runner,
                 tmp_path / 'runs',
                 _two_steps(),
-                events=RunEvents(files_written=lambda written: files.append(written.outcome)),
+                events=RunEvents(files_written=lambda written: files.append(written.status)),
             )
             _files_written(files)
         assert files == ['written'], files
@@ -324,7 +324,7 @@ class TestTheFileCountCountsImages:
                 runner,
                 tmp_path / 'runs',
                 _two_steps(),
-                events=RunEvents(files_written=lambda written: files.append(written.outcome)),
+                events=RunEvents(files_written=lambda written: files.append(written.status)),
             )
             _files_written(files)
             batch = runner._executor.write_batch()
@@ -355,7 +355,7 @@ class TestTheFileCountCountsImages:
                 runner,
                 tmp_path / 'runs',
                 _two_steps(),
-                events=RunEvents(files_written=lambda written: files.append(written.outcome)),
+                events=RunEvents(files_written=lambda written: files.append(written.status)),
             )
             _files_written(files)
         assert (outcome.status, outcome.reason) == ('failed', 'disk_space_critical'), outcome
@@ -444,7 +444,7 @@ class TestAVideoStepIsOneCapture:
             )
             assert pending.result(timeout=WAIT_S).status == 'completed'
             files = pending.files.result(timeout=WAIT_S)
-        assert (files.outcome, files.written, files.not_written) == ('written', 2, 0), files
+        assert (files.status, files.written, files.not_written) == ('written', 2, 0), files
 
     def test_a_video_whose_file_did_not_finish_is_a_file_not_written(self, tmp_path, monkeypatch):
         # The step recorded, so it is a capture; its file never finished, so
@@ -464,7 +464,7 @@ class TestAVideoStepIsOneCapture:
                 runner,
                 tmp_path / 'runs',
                 [_video('V1', 0)],
-                events=RunEvents(files_written=lambda written: files.append(written.outcome)),
+                events=RunEvents(files_written=lambda written: files.append(written.status)),
             )
             _files_written(files)
             batch = runner._executor.write_batch()
@@ -476,7 +476,7 @@ class TestAVideoStepIsOneCapture:
 
 def _shown(posts, start, title):
     """The words of every post titled *title* shown to the person since *start*."""
-    return [n.message for n in posts[start:] if n.shown and n.title == title]
+    return [n.detail for n in posts[start:] if n.shown and n.title == title]
 
 
 DETAILS_NOT_SAVED = 'Recording Details Not Saved'
@@ -608,7 +608,7 @@ class TestTheFilesLineAndItsReport:
                 runner,
                 tmp_path / 'runs',
                 _two_steps(),
-                events=RunEvents(files_written=lambda written: files.append(written.outcome)),
+                events=RunEvents(files_written=lambda written: files.append(written.status)),
             )
             _files_written(files)
         assert files == ['incomplete'], files
@@ -632,7 +632,7 @@ class TestTheFilesLineAndItsReport:
                 runner,
                 tmp_path / 'runs',
                 _two_steps(),
-                events=RunEvents(files_written=lambda written: files.append(written.outcome)),
+                events=RunEvents(files_written=lambda written: files.append(written.status)),
             )
             _files_written(files)
             batch = runner._executor.write_batch()

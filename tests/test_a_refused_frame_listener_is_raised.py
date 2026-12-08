@@ -248,7 +248,7 @@ class TestARemovalIsReportedAndStopsCalls:
         assert [(n.severity, n.title) for n in centre_posts] == [
             (Severity.NOTICE, 'Plugin Removed')
         ]
-        assert 'slow_plugin' in centre_posts[0].message
+        assert 'slow_plugin' in centre_posts[0].detail
         errors = [
             r.getMessage()
             for r in caplog.records

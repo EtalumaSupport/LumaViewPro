@@ -174,7 +174,7 @@ class TestTheQuestionIsRendered:
         assert [(n.severity, n.title) for n in centre_posts] == [
             (Severity.ERROR, 'Configuration Fault')
         ]
-        assert 'bound' not in centre_posts[0].message
+        assert 'bound' not in centre_posts[0].detail
         assert h.error_popups == []
 
 
@@ -196,7 +196,7 @@ class TestTheContinuationFollowsTheQuestion:
         h = _Harness(monkeypatch, _ScriptedSession(ObjectiveUnknownError('slot_unknown')))
         runs = self._prompt(h)
         assert [n.title for n in centre_posts] == ['Objective Unknown']
-        assert 'home the scope' in centre_posts[0].message
+        assert 'home the scope' in centre_posts[0].detail
         assert h.popups == [] and h.error_popups == []
         assert runs == [1]
 
@@ -305,7 +305,7 @@ class TestTheAnswerReachesTheSession:
         h = _Harness(monkeypatch, session)
         h.prompt()
         h.answer('x')
-        assert [(n.severity, n.message) for n in centre_posts] == [(Severity.WARNING, str(refused))]
+        assert [(n.severity, n.detail) for n in centre_posts] == [(Severity.WARNING, str(refused))]
         assert h.error_popups == []
 
 
@@ -417,7 +417,7 @@ class TestResetLeavesTheSlotCleared:
         h = _Harness(monkeypatch, session)
         h.stand.reset_turret_objective()
         assert [n.title for n in centre_posts] == ['Objective Unknown']
-        assert 'home the scope' in centre_posts[0].message
+        assert 'home the scope' in centre_posts[0].detail
         assert h.error_popups == []
         assert h.stand.shown == [False]
 
@@ -477,7 +477,7 @@ class TestAnUnknownSlotSaysWhatHappensNext:
 
             assert h.popups == [] and h.error_popups == []
             assert [n.title for n in centre_posts] == ['Objective Unknown']
-            message = centre_posts[0].message
+            message = centre_posts[0].detail
             assert 'home the scope' in message
             assert 'may be wrong' not in message
 

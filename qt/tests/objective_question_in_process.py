@@ -219,7 +219,7 @@ def test_a_go_to_step_on_a_turreted_scope_asks(started, asker):
         except AssertionError:
             raise AssertionError(
                 [panel.protocol.num_steps, panel.curr_step]
-                + [(n.category, n.message) for n in heard]
+                + [(n.category, n.detail) for n in heard]
             ) from None
         assert _box(asker) is None
 
@@ -228,7 +228,7 @@ def test_a_go_to_step_on_a_turreted_scope_asks(started, asker):
         try:
             pump_until(app, lambda: _box(asker) is not None, 60)
         except AssertionError:
-            raise AssertionError([(n.category, n.message) for n in heard]) from None
+            raise AssertionError([(n.category, n.detail) for n in heard]) from None
     finally:
         notifications.remove_listener(heard.append)
         panel.close_panel()

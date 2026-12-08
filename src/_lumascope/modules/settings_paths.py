@@ -25,6 +25,7 @@ import _lumascope.modules.binning as binning
 import _lumascope.modules.common_utils as common_utils
 from _lumascope.modules.exceptions import (
     ArgumentRefusedError,
+    Limits,
     SettingRefusedError,
     StoredSettingReplacedNotice,
 )
@@ -462,7 +463,7 @@ def _refuse_outside(
             'out_of_range',
             path,
             f'it must be {takes}, not {value!r}',
-            limits=(low, high),
+            limits=Limits(low, high),
             takes=takes,
         )
 
@@ -474,7 +475,11 @@ def _refuse_unless_int(path: str, value: float, limits: tuple[float, float]) -> 
         low, high = limits
         takes = f'a whole number between {low} and {high}'
         raise SettingRefusedError(
-            'wrong_kind', path, f'it must be {takes}, not {value!r}', limits=limits, takes=takes
+            'wrong_kind',
+            path,
+            f'it must be {takes}, not {value!r}',
+            limits=Limits(low, high),
+            takes=takes,
         )
 
 
@@ -521,7 +526,7 @@ def _judged(
     value: object,
     *,
     takes: str,
-    limits: tuple[float, float] | None = None,
+    limits: Limits | None = None,
 ) -> None:
     """Refuse what another owner's ``judge`` refuses, as this setting's refusal.
 
@@ -610,7 +615,7 @@ _RANGES: typing.Final[dict[str, typing.Callable[[str, typing.Any], None]]] = {
         refuse_acceleration_pct,
         ArgumentRefusedError,
         takes=f'a whole number between {ACCELERATION_PCT_MIN} and {ACCELERATION_PCT_MAX}',
-        limits=(ACCELERATION_PCT_MIN, ACCELERATION_PCT_MAX),
+        limits=Limits(ACCELERATION_PCT_MIN, ACCELERATION_PCT_MAX),
     ),
     'protocol.period_minutes': functools.partial(
         _judged,
@@ -629,7 +634,7 @@ _RANGES: typing.Final[dict[str, typing.Callable[[str, typing.Any], None]]] = {
         TilingGrids.validate_overlap_percent,
         ValueError,
         takes=f'between {OVERLAP_PERCENT_RANGE[0]:g} and {OVERLAP_PERCENT_RANGE[1]:g}',
-        limits=OVERLAP_PERCENT_RANGE,
+        limits=Limits(*OVERLAP_PERCENT_RANGE),
     ),
     'image_output_format.live': functools.partial(
         _refuse_unless_member, closed_set=OutputFormat, within=LIVE_OUTPUT_FORMATS

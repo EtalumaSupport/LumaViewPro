@@ -67,7 +67,7 @@ class TestARefusal:
             centre.report_outcome(refusal, solicited=True, category='UI:PICK')
 
         assert [
-            (n.severity, n.title, n.message, n.operation_key, n.solicited) for n in centre.shown
+            (n.severity, n.title, n.detail, n.operation_key, n.solicited) for n in centre.shown
         ] == [(Severity.WARNING, 'Objective Unknown', str(refusal), REFUSAL_OPERATION_KEY, True)]
         assert _records(caplog) == [(NOTIFICATIONS, logging.WARNING, False)]
 
@@ -104,7 +104,7 @@ class TestAFault:
                 fault, solicited=False, category='Task:grab', untyped_title='Grab failed'
             )
 
-        assert [(n.severity, n.title, n.message) for n in centre.shown] == [
+        assert [(n.severity, n.title, n.detail) for n in centre.shown] == [
             (Severity.ERROR, 'LED Controller Stuck', words)
         ]
         # One line: the reporter's, naming the type, with its traceback; the
@@ -119,7 +119,7 @@ class TestAFault:
         fault = _raised(CameraReadFailedError('BlackLevel read failed: RuntimeException: x'))
         centre.report_outcome(fault, solicited=False, category='Camera', untyped_title='Failed')
 
-        assert [(n.title, n.message) for n in centre.shown] == [
+        assert [(n.title, n.detail) for n in centre.shown] == [
             (
                 'Camera Read Failed',
                 'The camera did not answer when LumaViewPro read its settings. Check the '
@@ -144,14 +144,14 @@ class TestAFault:
             fault, solicited=True, category='UI:LIVE_CAPTURE', untyped_title='Grab failed'
         )
 
-        assert [(n.severity, n.title, n.message) for n in centre.shown] == [
+        assert [(n.severity, n.title, n.detail) for n in centre.shown] == [
             (Severity.ERROR, 'Capture Failed', str(fault))
         ]
 
     def test_an_exception_of_no_kind_is_told_as_lumaviewpros_own_fault(self, centre):
         centre.report_outcome(_raised(KeyError('slot')), solicited=False, category='Task:x')
 
-        assert [n.message for n in centre.shown] == [INTERNAL_FAULT_SENTENCE]
+        assert [n.detail for n in centre.shown] == [INTERNAL_FAULT_SENTENCE]
         assert [n.title for n in centre.shown] == ['Operation failed']
 
 

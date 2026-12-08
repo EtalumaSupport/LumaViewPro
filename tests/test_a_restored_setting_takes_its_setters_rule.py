@@ -82,7 +82,7 @@ def test_a_gain_past_the_range_is_restored_at_its_end_and_told_unasked(sim_camer
 
     assert cam.get_gain() == pytest.approx(maximum)
     clamps = _clamps(centre_posts)
-    assert [post.message for post in clamps] == [
+    assert [post.detail for post in clamps] == [
         str(ValueClampedNotice([('camera', 'gain_db', maximum + 500.0, maximum)]))
     ]
     assert [post.solicited for post in clamps] == [False]
@@ -100,7 +100,7 @@ def test_a_frame_past_the_range_is_restored_at_its_end_and_told_unasked(
     held = {'width': maximum.width // factor, 'height': maximum.height // factor}
     assert dict(cam.get_frame_size()) == held
     clamps = _clamps(centre_posts)
-    assert [post.message for post in clamps] == [
+    assert [post.detail for post in clamps] == [
         str(
             ValueClampedNotice(
                 [
@@ -119,5 +119,5 @@ def test_a_black_level_past_the_range_is_told_unasked(sim_camera, centre_posts):
     camera.restore_camera_state({'tag': 'test', 'black_level': 1e9})
 
     clamps = _clamps(centre_posts)
-    assert len(clamps) == 1 and 'black_level' in clamps[0].message
+    assert len(clamps) == 1 and 'black_level' in clamps[0].detail
     assert [post.solicited for post in clamps] == [False]

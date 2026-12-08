@@ -179,7 +179,7 @@ def test_a_step_above_the_led_board_is_stored_at_its_maximum_and_told(session, c
 
 
 def _clamp_notices(centre_posts):
-    return [post.message for post in centre_posts if post.reason == ValueClampedNotice.reason]
+    return [post.detail for post in centre_posts if post.reason == ValueClampedNotice.reason]
 
 
 def test_set_all_bookmarks_refuses_a_z_outside_travel_and_stores_nothing(session):

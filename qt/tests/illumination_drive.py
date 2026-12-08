@@ -70,7 +70,7 @@ def outcome_listener(notification) -> None:
         {
             'kind': str(notification.kind),
             'title': notification.title,
-            'message': notification.message,
+            'message': notification.detail,
             'reason': str(getattr(notification, 'reason', '')),
         }
     )

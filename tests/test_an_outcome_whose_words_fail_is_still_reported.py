@@ -41,7 +41,7 @@ FALLBACK = '(its message could not be written: RuntimeError)'
 
 def _shown(centre_posts):
     told = {Severity.ERROR, Severity.WARNING}
-    return [(n.severity.name.lower(), n.message) for n in centre_posts if n.severity in told]
+    return [(n.severity.name.lower(), n.detail) for n in centre_posts if n.severity in told]
 
 
 def _logged(caplog):

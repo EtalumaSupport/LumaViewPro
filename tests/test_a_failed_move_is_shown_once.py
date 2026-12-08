@@ -119,7 +119,7 @@ def test_a_stall_during_a_waited_move_is_one_popup_the_monitors(session, centre_
 
     assert raised.reason == 'stalled'
     assert [n.title for n in _shown(centre_posts)] == ['Motor Axis Stalled']
-    assert _shown(centre_posts)[0].message == str(raised)
+    assert _shown(centre_posts)[0].detail == str(raised)
 
 
 def test_a_second_stall_inside_the_dedup_window_is_still_shown_once(

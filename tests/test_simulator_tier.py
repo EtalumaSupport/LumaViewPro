@@ -195,8 +195,8 @@ class TestTheSessionReadsTheTier:
             session.shutdown()
         (told,) = [n for n in heard if n.reason == 'simulator_tier_fallback']
         assert told.title == SimulatorTierFallbackNotice.title
-        assert 'runs the fast tier, not realistic' in told.message
-        assert '(none built here)' in told.message
+        assert 'runs the fast tier, not realistic' in told.detail
+        assert '(none built here)' in told.detail
 
     @pytest.mark.parametrize('asked', ['firmware', 'realistic'])
     def test_a_platform_with_no_runtime_runs_the_fast_tier(self, monkeypatch, asked):

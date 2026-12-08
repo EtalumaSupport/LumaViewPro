@@ -96,7 +96,7 @@ def test_the_executor_shows_the_failure_in_its_own_words(centre_posts):
     result, exception = task.run()
     executor._on_task_done(task, result, exception)
 
-    assert [n.message for n in centre_posts] == [str(MoveFaultError('T', 'faulted'))]
+    assert [n.detail for n in centre_posts] == [str(MoveFaultError('T', 'faulted'))]
 
 
 def test_another_axis_timing_out_does_not_fail_an_arrived_move(session, monkeypatch):

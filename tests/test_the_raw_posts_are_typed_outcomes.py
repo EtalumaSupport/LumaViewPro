@@ -92,7 +92,7 @@ def test_a_notice_arrives_as_a_notice_with_its_reason_and_is_shown_once(
     notifications.report_outcome(notice, solicited=False, category='Test')
     notifications.report_outcome(notice, solicited=False, category='Test')
 
-    assert [(n.kind, n.severity, n.title, n.message, n.reason, n.shown) for n in centre_posts] == [
+    assert [(n.kind, n.severity, n.title, n.detail, n.reason, n.shown) for n in centre_posts] == [
         (OutcomeKind.NOTICE, Severity.NOTICE, notice.title, str(notice), reason, True)
     ]
 
@@ -103,7 +103,7 @@ def test_a_fault_arrives_as_a_fault_in_its_own_words_with_its_reason(
 ):
     notifications.report_outcome(fault, solicited=False, category='Test')
 
-    assert [(n.kind, n.title, n.message, n.reason, n.fatal) for n in centre_posts] == [
+    assert [(n.kind, n.title, n.detail, n.reason, n.fatal) for n in centre_posts] == [
         (OutcomeKind.FAULT, fault.title, str(fault), reason, fatal)
     ]
     assert centre_posts[0].severity is (Severity.CRITICAL if fatal else Severity.ERROR)

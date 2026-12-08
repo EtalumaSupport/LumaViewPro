@@ -26,7 +26,7 @@ refused(status, problem, 'position_out_of_range');
 call('POST', '/scope/simulation/remove_camera', struct());
 fprintf('Not connected: %s\n', strjoin(call('GET', '/scope/unconnected_parts'), ', '));
 
-% A still is answered 202 with its job, and the job fails with the problem:
+% A still is answered its job (202 while it runs, 200 once it has ended), and the job fails with the problem:
 % a job's read answers 200 however the job ended, its error the problem.
 call('POST', '/show_channel', struct('channel', 'BF'));
 call('POST', '/light_shown_channel', struct('lit', true));

@@ -192,7 +192,7 @@ written ([Operations](python.md#operations); over REST, the run's job and its
 `files` job, [Jobs](rest.md#jobs)). Read the run's folder
 (`progress().run_dir`), or start the next run, after `files`. Its result, a
 [`RunFiles`](../api-reference.md#RunFiles), counts the run's images:
-`outcome` is `written` when every image captured is on disk, else
+`status` is `written` when every image captured is on disk, else
 `incomplete`, with `not_written` and `not_written_reason`. `written` is the
 images on disk, so a folder of two images and its protocol and record says
 `written` 2. In a time-lapse each autofocus step starts its next

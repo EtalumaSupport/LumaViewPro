@@ -302,7 +302,7 @@ class TestTheSelectorAndTheGuiStarterAgree:
             'period',
             'duration',
             'frame_dimensions',
-            'binning_size',
+            'binning',
             'current_z',
             'positions',
         }

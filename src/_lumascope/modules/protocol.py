@@ -201,7 +201,7 @@ _ACQUIRING_CHANNEL_KINDS: tuple[tuple[str, str, bool], ...] = (
 
 # The keys the build reads at each level of a configuration; any other is
 # refused at the door, since the build would be made without it.
-_EMPTY_CONFIG_KEYS = ('labware_id', 'period', 'duration', 'frame_dimensions', 'binning_size')
+_EMPTY_CONFIG_KEYS = ('labware_id', 'period', 'duration', 'frame_dimensions', 'binning')
 _CONFIG_KEYS = (
     *_EMPTY_CONFIG_KEYS,
     'objective_id',
@@ -264,7 +264,7 @@ def refuse_unless_buildable_config(config: object, argument: str, *, empty: bool
     refuse_unread_keys(frame, _FRAME_KEYS, frame_path)
     for side in _FRAME_KEYS:
         read(frame, side, 'number', frame_path)
-    read(config, 'binning_size', 'whole', argument)
+    read(config, 'binning', 'whole', argument)
     if empty:
         return
 
@@ -3987,7 +3987,7 @@ class Protocol:
             'period': period,
             'duration': duration,
             'frame_dimensions': frame_dimensions,
-            'binning_size': config['binning_size'],
+            'binning': config['binning'],
         }
 
         return cls.from_config(

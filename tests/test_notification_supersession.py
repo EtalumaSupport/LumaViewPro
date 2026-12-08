@@ -69,7 +69,7 @@ def _notification(title, *, operation_key='', monotonic_s=1.0, severity=Severity
         severity=severity,
         category='Post-processing',
         title=title,
-        message='body',
+        detail='body',
         monotonic_s=monotonic_s,
         operation_key=operation_key,
     )
@@ -233,7 +233,7 @@ class TestARefusalThatNamesItsRemedyIsAnOffer:
             severity=Severity.WARNING,
             category='Protocol',
             title=title,
-            message='body',
+            detail='body',
             monotonic_s=monotonic_s,
             operation_key=REFUSAL_OPERATION_KEY,
             solicited=True,

@@ -111,7 +111,7 @@ def test_an_fx2_step_not_taken_is_named_and_the_scope_comes_up(monkeypatch, cent
         assert cam.config_not_applied == ('gain 0 dB',)
         notices = [n for n in centre_posts if n.reason == 'camera_config_not_applied']
         assert len(notices) == 1, centre_posts
-        assert 'gain 0 dB' in notices[0].message
+        assert 'gain 0 dB' in notices[0].detail
     finally:
         s.shutdown()
 
@@ -126,7 +126,7 @@ def test_bring_up_reports_the_steps_not_taken_once(monkeypatch, tmp_path, centre
         notices = [n for n in centre_posts if n.reason == 'camera_config_not_applied']
         assert len(notices) == 1, centre_posts
         assert notices[0].title == 'Camera Configuration Incomplete'
-        assert 'gain 0 dB' in notices[0].message
+        assert 'gain 0 dB' in notices[0].detail
     finally:
         s.shutdown()
         s.scope.disconnect()

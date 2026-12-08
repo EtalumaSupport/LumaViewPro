@@ -63,7 +63,7 @@ class TestAFileThatIsNotAProtocol:
 
         logged = [r for r in caplog.records if r.levelno >= logging.WARNING]
         assert [(r.levelno, r.exc_info) for r in logged] == [(logging.WARNING, None)]
-        assert [(n.title, n.message) for n in shown] == [('Protocol Refused', str(refused.value))]
+        assert [(n.title, n.detail) for n in shown] == [('Protocol Refused', str(refused.value))]
 
     def test_a_file_too_large_to_load_is_refused_without_calling_it_damaged(self, tmp_path):
         huge = tmp_path / 'huge.tsv'
@@ -94,4 +94,4 @@ class TestAFileThatCannotBeRead:
 
         shown = _report(failed.value)
 
-        assert [(n.title, n.message) for n in shown] == [('Protocol Not Loaded', str(failed.value))]
+        assert [(n.title, n.detail) for n in shown] == [('Protocol Not Loaded', str(failed.value))]

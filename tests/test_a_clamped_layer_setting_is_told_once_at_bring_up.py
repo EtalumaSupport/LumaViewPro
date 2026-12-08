@@ -39,7 +39,7 @@ def test_every_clamped_layer_value_is_one_notice_and_the_saved_values_are_kept(t
         max_exposure = limits.max_exposure_ms
         assert max_gain < 1000.0 and max_exposure < 100000.0, 'the test needs a smaller camera'
         (notice,) = _notices(heard)
-        assert notice.message == str(
+        assert notice.detail == str(
             ChannelSettingClampedNotice(
                 [
                     ('BF', 'gain_db', 1000.0, max_gain),
@@ -67,7 +67,7 @@ def test_a_saved_exposure_under_the_floor_runs_at_the_floor_and_is_told(tmp_path
         floor_ms = session.scope.camera.setting_limits.min_exposure_ms
         assert floor_ms is not None and floor_ms > 0.005, 'the test needs a camera with a floor'
         (notice,) = _notices(heard)
-        assert notice.message == str(
+        assert notice.detail == str(
             ChannelSettingClampedNotice([('BF', 'exposure_ms', 0.005, floor_ms)])
         )
         assert session.settings['BF']['exposure_ms'] == 0.005, 'the saved value is the intent'
@@ -112,7 +112,7 @@ def test_a_saved_current_above_the_led_board_is_kept_lit_at_the_maximum_and_told
         maximum = session.scope.capabilities.max_led_ma
         assert maximum < 5000.0, 'the test needs a board below the saved current'
         (notice,) = _notices(heard)
-        assert notice.message == str(
+        assert notice.detail == str(
             ChannelSettingClampedNotice([('BF', 'illumination_ma', 5000.0, maximum)])
         )
         assert session.clamped_channels == ('BF',)

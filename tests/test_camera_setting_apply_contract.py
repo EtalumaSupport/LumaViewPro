@@ -183,10 +183,10 @@ def test_a_reported_rejection_is_shown_once_in_its_own_words(centre_posts):
     centre.report_outcome(excinfo.value, solicited=True, category='BINNING')
     centre.report_outcome(excinfo.value, solicited=True, category='BINNING')
 
-    assert [(n.severity, n.title, n.message) for n in shown] == [
+    assert [(n.severity, n.title, n.detail) for n in shown] == [
         (Severity.ERROR, 'Camera Setting Not Applied', str(excinfo.value))
     ]
-    assert '4x4' in shown[0].message
+    assert '4x4' in shown[0].detail
     assert _posted(centre_posts, Severity.ERROR) == [], 'the setter showed it as well'
 
 

@@ -84,7 +84,7 @@ def main() -> None:
         from qt.panels.protocol import ProtocolPanel
 
         session.add_outcome_listener(
-            lambda n: report['outcomes'].append({'title': n.title, 'message': n.message})
+            lambda n: report['outcomes'].append({'title': n.title, 'message': n.detail})
         )
         # The person's typed records, as [kind, name, value].
         from _lumascope.modules import gui_logger

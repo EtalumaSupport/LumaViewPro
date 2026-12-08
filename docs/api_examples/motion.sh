@@ -41,12 +41,12 @@ if [ "$(jq -r .has_xy_stage <<< "$CAPABILITIES")" = true ]; then
     call $API/plate_position                             # 200: X, Y in plate mm; Z in um
 
     # A move's job is stopped by its own route; the stop halts every axis
-    # where it is. A stopped move's job ends "failed", its problem the
-    # MoveStoppedError notice, reason stopped; a move that had already
-    # arrived ends "completed".
+    # where it is. A stopped move's job ends "stopped", its error the
+    # MoveStoppedError notice; a move that had already arrived ends
+    # "completed".
     MOVE=$(call --json '{"x_um": 10000.0, "y_um": 10000.0}' $API/scope/motion/start_move_xy | jq -r .id)   # 202
-    call -X POST $API/jobs/$MOVE/stop                    # 202: the job
-    call -H 'Prefer: wait=60' $API/jobs/$MOVE | jq -c 'if .status == "completed" or .error.reason == "stopped" then {status, reason: .error.reason} else error("the move ended \(.status): \(.error)") end'   # 200
+    call -X POST $API/jobs/$MOVE/stop                    # 202: the job; 200 once it has ended
+    call -H 'Prefer: wait=60' $API/jobs/$MOVE | jq -c 'if .status == "completed" or .status == "stopped" then {status, reason: .error.reason} else error("the move ended \(.status): \(.error)") end'   # 200
 fi
 
 if [ "$(jq -r .has_turret <<< "$CAPABILITIES")" = true ]; then

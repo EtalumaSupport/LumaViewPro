@@ -113,7 +113,7 @@ def main() -> None:
 
         session.add_outcome_listener(
             lambda n: report['outcomes'].append(
-                {'title': n.title, 'message': n.message, 'solicited': n.solicited, 'shown': n.shown}
+                {'title': n.title, 'message': n.detail, 'solicited': n.solicited, 'shown': n.shown}
             )
         )
         with calling(Caller.GUI):

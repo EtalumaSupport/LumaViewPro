@@ -307,7 +307,7 @@ def test_startup_tells_a_restart_waiting_once_a_session(monkeypatch, centre_post
 
     told = [p for p in centre_posts if p.title == TITLE]
     assert reader.reads == 1
-    assert len(told) == 1 and told[0].shown and RESTART in told[0].message
+    assert len(told) == 1 and told[0].shown and RESTART in told[0].detail
     assert told[0].category == 'Host'
 
 

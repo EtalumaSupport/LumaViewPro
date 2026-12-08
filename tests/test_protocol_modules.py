@@ -651,7 +651,7 @@ class TestRunCleanupWhenTheLaneCloses:
         args, _ = self._args(apply_led_transition_fn=closed_apply)
         run_cleanup(**args)
         [report] = self._cleanup_reports(centre_posts)
-        assert 'Restore LED states: HardwareCommandRefusedError' in report.message
+        assert 'Restore LED states: HardwareCommandRefusedError' in report.detail
 
     def test_a_return_move_left_unrun_is_a_cleanup_failure(self, centre_posts):
         from _lumascope.modules.lumascope_api._lumascope import scope_lane_closed
@@ -666,7 +666,7 @@ class TestRunCleanupWhenTheLaneCloses:
         )
         run_cleanup(**args)
         [report] = self._cleanup_reports(centre_posts)
-        assert 'Return to position: HardwareCommandRefusedError' in report.message
+        assert 'Return to position: HardwareCommandRefusedError' in report.detail
 
 
 class TestFinalStepKeepsLedWhenCleanupRestoresIt:

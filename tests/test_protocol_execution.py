@@ -761,7 +761,7 @@ class TestARunsSlowVideoSaveIsToldAtItsEnd:
         waited_s = ended['outcome'].video_save_wait_s
         assert waited_s is not None and waited_s > 0.2
         (told,) = [n for n in centre_posts if n.title == 'Recording Saved Slowly']
-        assert told.message.startswith(
+        assert told.detail.startswith(
             f'Every frame was kept. The run waited {waited_s:.0f} s at its end'
         )
 
@@ -815,7 +815,7 @@ class TestARunsLostVideoFramesAreToldOnceAtItsEnd:
         selected = sum(m['frames_selected'] for m in manifests)
         told = [n for n in centre_posts if n.shown and n.title == 'Video Frames Dropped']
         assert len(told) == 1, f'expected one report at the run end, shown: {told}'
-        assert told[0].message.startswith(
+        assert told[0].detail.startswith(
             f"{writes['failed']} of {selected} frame(s) in the run's video steps "
             'could not be written'
         )

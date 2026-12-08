@@ -35,7 +35,7 @@ jq -ce --arg reason position_out_of_range "$REFUSAL" <<< "$ANSWER"
 call --json '{}' $API/scope/simulation/remove_camera     # 200
 call $API/scope/unconnected_parts                        # 200: ["camera"]
 
-# A still is answered 202 with its job; the job fails with the problem.
+# A still is answered its job (202 while it runs, 200 once it has ended); the job fails with the problem.
 call --json '{"channel": "BF"}' $API/show_channel                         # 200
 call --json '{"lit": true}' $API/light_shown_channel                      # 200
 JOB=$(call --json '{}' $API/manual_capture/start_save_still | jq -r .id)   # 202

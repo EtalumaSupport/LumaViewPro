@@ -53,7 +53,7 @@ def main() -> None:
         from qt.live_view import FOCUS_MODIFIER, LiveView
 
         session.add_outcome_listener(
-            lambda n: report['outcomes'].append({'title': n.title, 'message': n.message})
+            lambda n: report['outcomes'].append({'title': n.title, 'message': n.detail})
         )
         recorded: list[list[str]] = []
         real_button = gui_logger.button

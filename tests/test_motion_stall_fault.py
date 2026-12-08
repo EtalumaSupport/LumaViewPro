@@ -56,7 +56,7 @@ def session(tmp_path):
 
 
 def _faults(centre_posts):
-    return [(n.title, n.message) for n in centre_posts if n.severity == Severity.ERROR]
+    return [(n.title, n.detail) for n in centre_posts if n.severity == Severity.ERROR]
 
 
 def _ended(operation, timeout_s=_GIVE_UP_WAIT_S):

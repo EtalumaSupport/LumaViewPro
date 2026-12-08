@@ -65,7 +65,7 @@ def test_a_scope_with_no_turret_comes_up_on_the_shipped_objective_and_keeps_the_
     finally:
         session.shutdown()
     (notice,) = _notices(heard)
-    assert notice.message == str(StoredSettingReplacedNotice([('objective_id', stored, shipped)]))
+    assert notice.detail == str(StoredSettingReplacedNotice([('objective_id', stored, shipped)]))
 
 
 def test_a_turreted_scope_keeps_the_stored_id_it_never_reads(tmp_path):
@@ -100,7 +100,7 @@ def test_a_bad_objective_and_a_bad_binning_label_in_one_load_are_one_notice(tmp_
     finally:
         session.shutdown()
     (notice,) = _notices(heard)
-    assert notice.message == str(
+    assert notice.detail == str(
         StoredSettingReplacedNotice(
             [
                 ('binning.size', '2x4', shipped['binning']['size']),

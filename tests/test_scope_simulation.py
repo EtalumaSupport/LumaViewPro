@@ -511,8 +511,8 @@ def test_a_fault_injected_over_the_wire_meets_the_next_call(client):
 
 def _ended(client, answer):
     """The job ``answer`` started, read once it has ended."""
-    assert answer.status_code == 202, answer.text
-    return client.get(answer.headers['Location'], headers={'Prefer': 'wait=30'}).json()
+    assert answer.status_code in (200, 202), answer.text
+    return client.get(f'/api/v1/jobs/{answer.json()["id"]}', headers={'Prefer': 'wait=30'}).json()
 
 
 def test_a_hold_over_the_wire_is_a_job_that_ends_when_its_move_halts_or_the_hold_ends(client):

@@ -169,7 +169,7 @@ class NotifyRecorder:
     @property
     def calls(self):
         return [
-            (n.severity.name.lower(), (n.category, n.title, n.message), {})
+            (n.severity.name.lower(), (n.category, n.title, n.detail), {})
             for n in self._posts[self._start :]
             if n.severity.level >= Severity.INFO.level
         ]

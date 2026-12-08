@@ -16,7 +16,7 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
-from _lumascope.modules.exceptions import ArgumentRefusedError, PositionOutOfRangeError
+from _lumascope.modules.exceptions import ArgumentRefusedError, Limits, PositionOutOfRangeError
 from _lumascope.rest.app import build_app
 from lumascope import PlateLocation, PlateReach, StageOffset
 from tests.scope_fakes import home_sim_scope
@@ -52,7 +52,7 @@ def test_each_end_of_the_reach_is_taken_and_a_step_past_it_is_refused(homed):
             with pytest.raises(PositionOutOfRangeError) as refusal:
                 motion.start_move_to_plate(_at(axis, past))
             stated = (refusal.value.reason, refusal.value.limits)
-            if stated != ('position_out_of_range', (reach.min_mm, reach.max_mm)):
+            if stated != ('position_out_of_range', Limits(reach.min_mm, reach.max_mm)):
                 wrong.append((axis, past, stated))
 
     assert not wrong, f'refused past the reach with another band or reason: {wrong}'

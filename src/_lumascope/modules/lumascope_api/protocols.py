@@ -275,7 +275,7 @@ class ProtocolsAPI:
             tiling, the schedule and the frame; built flat by
             Protocol.from_config, then tiled and stacked.
           - empty_config={...}: labware_id, period, duration,
-            frame_dimensions and binning_size for an empty-steps protocol, which needs no
+            frame_dimensions and binning for an empty-steps protocol, which needs no
             objective; routed through Protocol.create_empty.
         The protocol is built against the scope's tiling grids. The
         configuration is judged whole before anything is built: every key
@@ -344,7 +344,7 @@ class ProtocolsAPI:
             protocol.apply_tiling(
                 tiling=input_config['tiling'],
                 frame_dimensions=input_config['frame_dimensions'],
-                binning_size=input_config['binning_size'],
+                binning_size=input_config['binning'],
                 axis_limits=self._travel_limits(),
                 labware=self._scope.wellplate_loader.get_plate(labware_id=protocol.labware_id),
                 stage_offset=self._scope.runtime_state.stage_offset,

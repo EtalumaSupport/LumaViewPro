@@ -106,8 +106,8 @@ class TestTheStallIsReported:
         assert (stall.kind, stall.shown, stall.solicited) == (OutcomeKind.FAULT, True, False)
         assert stall.title == 'File Writer Stalled'
         assert stall.remedy is not None and stall.remedy.name == 'recover_file_writer'
-        assert '3 unsaved image(s)' in stall.message
-        assert "writing 'B2_BF', 45 s in flight" in stall.message
+        assert '3 unsaved image(s)' in stall.detail
+        assert "writing 'B2_BF', 45 s in flight" in stall.detail
 
     @pytest.mark.slow
     def test_a_different_stuck_write_is_a_new_stall(self, session, centre_posts, scheduler):
@@ -170,4 +170,4 @@ def test_the_refusal_and_the_report_offer_one_remedy_in_one_set_of_words(
 
     assert refused.value.remedy == report.remedy
     cost = FileWriterStalledError.cost_sentence(3)
-    assert cost in refused.value.message and cost in report.message
+    assert cost in refused.value.message and cost in report.detail

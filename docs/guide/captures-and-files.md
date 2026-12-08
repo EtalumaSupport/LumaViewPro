@@ -119,9 +119,9 @@ assert saved[0].well_label == 'B2' and saved[0].statistics.maximum > 0   # at B2
 session.light_shown_channel(False)
 ```
 
-Over REST: `POST /api/v1/manual_capture/start_save_still`, answered `202` with
-its job, whose `result` is the files written ([Jobs](rest.md#jobs)). The `202`
-says only that the still started: a still refused once started, such as
+Over REST: `POST /api/v1/manual_capture/start_save_still`, answered its job,
+whose `result` is the files written ([Jobs](rest.md#jobs)). The answer says
+only that the still started: a still refused once started, such as
 `other_led_lit` with another LED lit, ends the job `failed`, the refusal its
 `error`. Read the job to its end. A file
 downloads by its name in the live folder, `GET /api/v1/files/<name>`
@@ -152,8 +152,8 @@ print(finished.files)   # the frames or the MP4, then the manifest, then any hyp
 ```
 
 Over REST: `POST /api/v1/manual_recording/start`, answered `202` with its job.
-`POST /api/v1/jobs/<id>/stop` stops it, as `stop()` does, and the job's `result`
-is the `RecordingFinished` ([Jobs](rest.md#jobs)).
+`POST /api/v1/jobs/<id>/stop` stops it, as `stop()` does, and the job ends
+`stopped`, its `result` the `RecordingFinished` ([Jobs](rest.md#jobs)).
 
 A bare image carries no record. A file with the instrument's record in it is
 saved by the API that took the frame -- a still, a run, a recording -- and
@@ -168,7 +168,7 @@ scope without a turret and `'slot_unassigned'` on one with a turret, as a new
 install is. Answer `session.objective_question` first, with
 `confirm_objective` ([The plate, the objective and the
 model](concepts.md#the-plate-the-objective-and-the-model)); over REST a saved
-still answers `202` and its job fails with that problem. `capture_still`,
+still answers its job, which fails with that problem. `capture_still`,
 which saves nothing, is not refused.
 
 **What a still holds.** A still is saved under the live folder in the format

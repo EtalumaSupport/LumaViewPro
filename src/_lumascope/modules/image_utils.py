@@ -23,6 +23,7 @@ from _lumascope.modules.exceptions import (
     ArgumentRefusedError,
     FrameDepthError,
     InputFramesUnusableError,
+    Limits,
     a_type_named,
     system_words,
 )
@@ -465,7 +466,7 @@ def refuse_unusable_depth(significant_bits: int) -> None:
             'out_of_range',
             argument='significant_bits',
             value=significant_bits,
-            limits=FRAME_DEPTH_BITS,
+            limits=Limits(*FRAME_DEPTH_BITS),
         )
 
 

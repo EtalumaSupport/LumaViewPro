@@ -1810,7 +1810,7 @@ class TestARecordingThatCannotBeOneHyperstackSaysWhy:
         folder = next((tmp_path / 'Manual').glob('Video_*'))
         assert len(list(folder.glob('*.tiff'))) == 4, 'the frames are saved as recorded'
         assert not (folder / MANUAL_HYPERSTACK_FILENAME).exists()
-        shown = [(n.title, n.message) for n in centre_posts if n.severity == Severity.ERROR]
+        shown = [(n.title, n.detail) for n in centre_posts if n.severity == Severity.ERROR]
         (message,) = [m for t, m in shown if t == 'Hyperstack Not Built']
         assert message.startswith('Cannot build a hyperstack for this recording')
         assert '2 channels' in message
@@ -1912,7 +1912,7 @@ class TestASlowSaveIsToldOnceItFinishes:
         assert self._manifest(tmp_path)['save_wait_s'] == pytest.approx(11.0)
         assert self._manifest(tmp_path)['frames_written'] == 4
         (told,) = [n for n in centre_posts if n.title == SAVED_SLOWLY]
-        assert told.message.startswith(
+        assert told.detail.startswith(
             'Every frame was kept. Saving finished 11 s after the recording ended'
         )
 

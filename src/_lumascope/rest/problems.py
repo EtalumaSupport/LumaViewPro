@@ -46,7 +46,9 @@ from _lumascope.modules.exceptions import (
 )
 from _lumascope.modules.notification_center import OutcomeKind, outcome_of
 from _lumascope.modules.post_processing_api import PostProcessingAPI
+from _lumascope.modules.run_outcome import STOP_REASONS, RunOutcome
 from _lumascope.modules.sequential_io_executor import SequentialIOExecutor
+from _lumascope.modules.video_recording import RecordingEndReason, RecordingFinished
 from _lumascope.rest.routes import wire_form
 
 MEDIA_TYPE = 'application/problem+json'
@@ -234,12 +236,16 @@ class Answer:
         headers: Headers the answer carries, such as ``Retry-After``.
         ended: When the call ended: when its answer was made. A job's end
             time is this, so a job read as finished always has one.
+        stopped: Whether a stop ended the call, so its job reads
+            ``stopped``: judged by ``result`` and ``answered_by_member``,
+            and never for an answer the server made itself.
     """
 
     status: int
     body: object
     headers: dict[str, str] = dataclasses.field(default_factory=dict)
     ended: datetime.datetime = dataclasses.field(default_factory=wall_time.now)
+    stopped: bool = dataclasses.field(kw_only=True)
 
     @property
     def is_problem(self) -> bool:
@@ -254,9 +260,19 @@ class Answer:
         )
 
 
-def result(value: object) -> Answer:
-    """A call's encoded result."""
-    return Answer(200, value)
+def result(value: object, encoded: object) -> Answer:
+    """A call's result: *value* as the member answered it, *encoded* its wire form.
+
+    A stop ended it when it is a run a person's stop ended (its reason one
+    of ``STOP_REASONS``) or a recording a stop ended.
+    """
+    if isinstance(value, RunOutcome):
+        stopped = value.reason in STOP_REASONS
+    elif isinstance(value, RecordingFinished):
+        stopped = value.end_reason == RecordingEndReason.STOPPED
+    else:
+        stopped = False
+    return Answer(200, encoded, stopped=stopped)
 
 
 def not_found(detail: str) -> ServerRefusedError:
@@ -269,6 +285,15 @@ def invalid_request(
 ) -> ServerRefusedError:
     """A request whose arguments do not fit the member."""
     return ServerRefusedError('invalid_request', detail, errors=errors)
+
+
+def not_held(loc: tuple[str, ...], detail: str) -> ServerRefusedError:
+    """An argument naming a handle or a job the server does not hold as one: the route is there, so the request must change.
+
+    *loc* is where the argument was sent, ``('body', <parameter>)`` or
+    ``('query', <parameter>)``, as a body that does not fit names it.
+    """
+    return invalid_request(detail, errors=(UnfitArgument(loc, detail, 'not_held'),))
 
 
 def method_not_allowed(detail: str) -> ServerRefusedError:
@@ -364,7 +389,7 @@ def refused_by_server(refusal: ServerRefusedError, request_id: str) -> Answer:
         headers['Retry-After'] = str(math.ceil(refusal.retry_after_s))
     if refusal.reason in _ENDS_CONNECTION:
         headers['Connection'] = 'close'
-    return Answer(status, body, headers)
+    return Answer(status, body, headers, stopped=False)
 
 
 def answered_by_member(exception: Exception, request_id: str) -> Answer:
@@ -373,7 +398,9 @@ def answered_by_member(exception: Exception, request_id: str) -> Answer:
     Logged and shown to nobody: the problem is the answer, given to the
     client that asked. The log line carries the request's id, the one the
     problem's ``instance`` names, so a fault's developer words, which the
-    client is not sent, are found from the client's answer.
+    client is not sent, are found from the client's answer. A stop ended
+    the call when its outcome's reason is ``'stopped'``: a move, a home or
+    a hold a stop ended, never one another command superseded.
     """
     notification_center.notifications.report_outcome(
         exception, solicited=True, category=f'REST {request_id}', log_only=True
@@ -389,4 +416,4 @@ def answered_by_member(exception: Exception, request_id: str) -> Answer:
         'status': status,
         'instance': f'urn:uuid:{request_id}',
     }
-    return Answer(status, body)
+    return Answer(status, body, stopped=outcome.reason == 'stopped')

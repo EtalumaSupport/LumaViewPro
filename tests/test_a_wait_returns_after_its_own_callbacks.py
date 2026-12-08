@@ -123,7 +123,7 @@ class TestTheOperationIsNotDoneBeforeItsCallback:
 
         files = run.files.result(BOUND_S)
 
-        assert files.outcome == 'written', files
+        assert files.status == 'written', files
         assert 'files_written_ended' in seen, (
             "the run's files were done while files_written was still running"
         )

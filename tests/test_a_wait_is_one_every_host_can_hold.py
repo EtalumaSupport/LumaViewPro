@@ -20,6 +20,7 @@ from _lumascope.modules.exceptions import (
     ArgumentRefusedError,
     ClaimStillLentError,
     LaneCallStillRunningError,
+    Limits,
     OperationWaitExpiredError,
 )
 from _lumascope.modules.finite_number import WAIT_S, refuse_unless_wait_s
@@ -65,7 +66,7 @@ def test_a_wait_on_a_moving_axis_outside_the_range_is_refused(session, z_held_mo
     assert (refused.reason, refused.argument, refused.limits) == (
         'out_of_range',
         'timeout_s',
-        WAIT_S,
+        Limits(*WAIT_S),
     )
 
 
@@ -95,7 +96,7 @@ def test_a_capture_whose_sum_would_wait_past_the_range_is_refused(session):
         lambda: session.scope.imaging.capture_still(frames_summed=2, sum_delay_s=WAIT_S[1])
     )
 
-    assert (refused.reason, refused.limits) == ('out_of_range', WAIT_S)
+    assert (refused.reason, refused.limits) == ('out_of_range', Limits(*WAIT_S))
 
 
 def test_a_wait_is_said_in_figures():

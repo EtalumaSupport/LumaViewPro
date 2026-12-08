@@ -491,6 +491,11 @@ RENAMED_FIELDS = [
     (lumascope.AppliedAutoGain, 'capped', 'clamped'),
     # A binning factor is named binning, as the camera's own members name it.
     (lumascope.FrameRecord, 'binning_size', 'binning'),
+    # How a run's files ended is a status; outcome names the run's record.
+    (lumascope.RunFiles, 'outcome', 'status'),
+    (lumascope.FilesWritten, 'outcome', 'status'),
+    # An outcome's words are its detail, as a problem's are.
+    (lumascope.Notification, 'message', 'detail'),
 ]
 
 # (class, old member, new member): a member no route serves, or whose

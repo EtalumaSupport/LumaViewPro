@@ -61,7 +61,7 @@ class TestNoUsableScoreReportsFailure:
 
         _sweep_blank(runner, scope)
 
-        errors = [(n.title, n.message) for n in centre_posts if n.severity is Severity.ERROR]
+        errors = [(n.title, n.detail) for n in centre_posts if n.severity is Severity.ERROR]
         assert errors == [('Autofocus Failed', str(AutofocusFailedError('no_focus_scores')))], (
             f'a sweep with no usable score must be told once, as itself; got {errors}'
         )

@@ -87,7 +87,7 @@ def _drive(host, arguments) -> None:
     def when_started(session) -> None:
         session.add_outcome_listener(
             lambda n: report['outcomes'].append(
-                {'kind': str(n.kind), 'title': n.title, 'message': n.message}
+                {'kind': str(n.kind), 'title': n.title, 'message': n.detail}
             )
         )
         steps = _scenario(host, report)

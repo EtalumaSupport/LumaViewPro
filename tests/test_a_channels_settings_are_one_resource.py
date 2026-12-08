@@ -23,6 +23,7 @@ from _lumascope.modules import common_utils
 from _lumascope.modules.acquire_mode import AcquireMode
 from _lumascope.modules.exceptions import (
     HardwareCommandRefusedError,
+    Limits,
     SettingRefusedError,
     ValueClampedNotice,
 )
@@ -90,7 +91,7 @@ def test_a_refused_field_is_named_as_the_caller_passed_it(session):
     assert (out_of_range.value.reason, out_of_range.value.path, out_of_range.value.limits) == (
         'out_of_range',
         f'{STIM_CHANNEL}.composite_brightness_threshold_pct',
-        (0, 100),
+        Limits(0, 100),
     )
     assert str(out_of_range.value).startswith(
         f"{STIM_CHANNEL}'s composite_brightness_threshold_pct was not changed: "
@@ -103,7 +104,7 @@ def test_a_refused_field_is_named_as_the_caller_passed_it(session):
 
 
 def _clamp_notices(centre_posts):
-    return [post.message for post in centre_posts if post.reason == ValueClampedNotice.reason]
+    return [post.detail for post in centre_posts if post.reason == ValueClampedNotice.reason]
 
 
 def test_a_sum_above_100_frames_is_stored_at_100_and_told(session, centre_posts):

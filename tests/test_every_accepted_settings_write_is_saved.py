@@ -121,7 +121,7 @@ def test_a_save_the_drive_refuses_leaves_the_previous_file_whole_and_is_reported
     assert target.read_text() == '{"previous": true}'
     assert sorted(os.listdir(tmp_path)) == ['current.json', 'live']
     failed = [n for n in heard if n.reason == 'settings_file_not_written']
-    assert failed and 'No space left on device' in failed[0].message
+    assert failed and 'No space left on device' in failed[0].detail
 
 
 def test_a_session_naming_no_file_writes_none_not_even_the_one_it_was_read_from(
@@ -189,7 +189,7 @@ def test_a_provisional_session_keeps_its_writes_unsaved_and_says_so_once(
     assert [n.reason for n in told] == ['settings_provisional']
     # The file may have been read and held a value this version cannot use,
     # so the words say what is true of both: it could not be used.
-    assert 'that file could not be used' in told[0].message
+    assert 'that file could not be used' in told[0].detail
 
 
 def test_a_scope_with_no_hardware_keeps_its_writes_unsaved_and_says_so_once(

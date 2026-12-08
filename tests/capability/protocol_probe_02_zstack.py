@@ -87,7 +87,7 @@ try:
             'period': None,
             'duration': None,
             'frame_dimensions': config_helpers.get_frame_dimensions_from_settings(settings),
-            'binning_size': config_helpers.get_binning_from_settings(settings),
+            'binning': config_helpers.get_binning_from_settings(settings),
             'current_z': curr_position.z_um,
         }
     )

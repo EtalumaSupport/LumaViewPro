@@ -40,7 +40,7 @@ def _assert_shown_once_as_a_refusal(centre_posts, popups, caplog, error):
     from _lumascope.modules.notification_center import REFUSAL_OPERATION_KEY, Severity
 
     shown = [n for n in centre_posts if n.severity in (Severity.WARNING, Severity.ERROR)]
-    assert [(n.severity.name.lower(), n.message) for n in shown] == [('warning', str(error))]
+    assert [(n.severity.name.lower(), n.detail) for n in shown] == [('warning', str(error))]
     assert shown[0].solicited is True
     assert shown[0].operation_key == REFUSAL_OPERATION_KEY
     assert popups == []

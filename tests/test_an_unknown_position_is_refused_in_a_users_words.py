@@ -76,7 +76,7 @@ def test_a_lost_axis_beside_a_homing_one_asks_for_a_home():
 
 
 def _warnings(centre_posts):
-    return [(n.title, n.message) for n in centre_posts if n.severity == Severity.WARNING]
+    return [(n.title, n.detail) for n in centre_posts if n.severity == Severity.WARNING]
 
 
 def test_a_gesture_is_refused_naming_every_unknown_axis(unhomed_scope, centre_posts):

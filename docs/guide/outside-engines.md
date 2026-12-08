@@ -64,7 +64,8 @@ returns at once with its `Operation`, which ends arrived or raises
 ([How a move ends](motion.md#how-a-move-ends)). The person at LumaViewPro's window can
 stop a move the engine started. An engine reads the move's outcome before it
 records a frame at the position it asked for. Over REST that is the move's job,
-`completed`, or `failed` with its notice or fault ([Jobs](rest.md#jobs)).
+`completed`, `stopped` with the stop's notice, or `failed` with its notice or
+fault ([Jobs](rest.md#jobs)).
 
 ```python tier=realistic
 # On the simulator's realistic tier, where a move takes time:

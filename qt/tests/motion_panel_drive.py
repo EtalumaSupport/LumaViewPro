@@ -61,7 +61,7 @@ def main() -> None:
 
         session.add_outcome_listener(
             lambda n: report['outcomes'].append(
-                {'title': n.title, 'message': n.message, 'solicited': n.solicited}
+                {'title': n.title, 'message': n.detail, 'solicited': n.solicited}
             )
         )
         scope = session.scope

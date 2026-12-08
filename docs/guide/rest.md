@@ -146,7 +146,10 @@ The session is the root: its member `<member>` is `/api/v1/<member>`, and each s
 a path segment, so `session.scope.motion.start_move_xy` is
 `POST /api/v1/scope/motion/start_move_xy`. As in Python, what is the session's
 is a session route (`POST /api/v1/show_channel`) and the hardware is under
-`/api/v1/scope/`. Each capability has one route.
+`/api/v1/scope/`. Each capability has one route. A camera setting's held read
+and its fresh read (`gain_db`, `read_gain_db`) are two capabilities, each its
+own member and route, refused and answered its own way
+([Camera](light-and-camera.md#camera)).
 
 - **A read is `GET`**: a property, a published field, or a method that changes
   nothing. A read method's arguments are its query string
@@ -169,9 +172,12 @@ is a session route (`POST /api/v1/show_channel`) and the hardware is under
   its route.
 - **Every other call is `POST`**, its arguments a JSON object by parameter
   name; `null` is None, and a parameter left out takes its default. A member
-  that returns an operation is a `POST` even when it changes nothing
-  (`last_run`), and so is a setter that takes a protocol's handle, which has
-  no read to share a URL with (`set_protocol_labware`,
+  that returns an operation is a `POST` even when it changes nothing on the
+  scope: `last_run` hands out the last run's job, and holds again a job a
+  client forgot, so it changes what the server holds, which a `GET` never
+  does. Before any run it answers `200` with `null`. So is a setter that
+  takes a protocol's handle, which has no read to share a URL with
+  (`set_protocol_labware`,
   `set_protocol_schedule`, `set_protocol_file_name_prefix`,
   `set_step_autofocus`), and `scope.motion.set_precision_mode`, which has no
   read. The parameter names are the member's, in its
@@ -250,8 +256,10 @@ job:
 ```
 
 A member that returns an operation -- a run's start, `start_move_to_well`,
-`start_home`, a saved still's `start_save_still` -- is answered `202` with the operation's
-job as soon as it has started, whatever the wait. The route's description
+`start_home`, a saved still's `start_save_still` -- is answered the operation's
+job as soon as it has started, whatever the wait. A job in an answer's body is
+`202`, with `Location` and `Retry-After`, while it runs, and `200` once it has
+ended: a move to where the axis already is has ended when it is answered. The route's description
 names the job's model, and its `result` the record the operation ends with
 (`start_build`'s `BuildsResultJob`, a run's `RunOutcomeJob`). Its twin that
 waits for the operation, `move_to_well` or `home`, is in-process and has no
@@ -264,19 +272,23 @@ whatever its status. It waits as `Prefer: wait` says. With
 So a status in a member's "Outcomes by REST status" is the route's own answer
 only when the call raises it before answering. What the operation meets
 after that is the job's `error`, the same problem with the same `status`:
-`start_save_still` with another LED lit answers `202`, and its job ends
+`start_save_still` with another LED lit answers its job, and the job ends
 `failed`, its `error` a `409` `other_led_lit`. A call answered `202` because
 it ran past its wait is read the same way. The member's **Raises** says which
 outcomes the call raises and which the operation does. Read the job to its
-end before taking an operation as done. A job's
-`status` says whether the call answered a problem, not how the operation went.
-So a stopped job reads three ways:
+end before taking an operation as done. A job ends `completed` with its
+`result`, `failed` with its `error`, or `stopped` when a stop ended it, with
+what it ended with kept:
 
-| A stopped | Job `status` | Where `stopped` is read |
-|---|---|---|
-| move | `failed` | `error`: kind `notice`, reason `stopped` |
-| recording | `completed` | `result.end_reason` |
-| run | `completed` | `result.reason`, with `result.status` `aborted` |
+| A stopped | Kept |
+|---|---|
+| move, home | `error`: kind `notice`, reason `stopped` |
+| recording | `result`, its `end_reason` `stopped` |
+| run | `result`, its `status` `aborted`, its `reason` `stopped` or `stage_stopped` |
+
+A move another command superseded, or the lid stopped, did not end by a stop:
+its job is `failed`. A run that ended any other way is `completed`, its
+`result` saying how it ended.
 
 A run's job also carries `files`, the job of
 the run's images, its `result` the run's `RunFiles`
@@ -284,9 +296,9 @@ the run's images, its `result` the run's `RunFiles`
 `'files_writing'` until it ends. `GET /api/v1/jobs` lists every job held,
 newest first.
 
-`POST /api/v1/jobs/<id>/stop` stops a job's operation and answers the job
-(`202`), whether or not it has ended: a stop that lands just after the run
-ended answers the ended job, its result kept. A stop passes any control
+`POST /api/v1/jobs/<id>/stop` stops a job's operation and answers the job,
+`202` while it runs and `200` once it has ended: a stop that lands just after
+the run ended answers the ended job, its result kept. A stop passes any control
 session. A still has no stop, and its job ends as it would have. A call that
 became a job only because it ran past its wait has no operation to stop: its
 stop is refused `409` (`'not_stoppable'`). `DELETE /api/v1/jobs/<id>` forgets
@@ -381,11 +393,11 @@ refusal's. Every reason and its status is in the reference's
 | Status | Means |
 |---|---|
 | `409` | A refusal the scope's state gave: the same request may succeed later. Also a move or home a stop ended (`kind` `notice`), `'not_stoppable'` and `'job_running'`. |
-| `422` | A refusal of the request as sent: change it. Also `'invalid_request'` and `'idempotency_key_reused'`. |
+| `422` | A refusal of the request as sent: change it. Also `'invalid_request'` (among them a handle or a job named in a body or a query that is not held, its `errors` naming the argument) and `'idempotency_key_reused'`. |
 | `403` | `'client_not_allowed'`: a client [`allowed_clients`](#serving-another-computer) does not list; its connection is closed. `'foreign_origin'`: a page from another site sent it ([Serving it](#serving-it)). |
 | `421` | `'wrong_host'`: a request addressed to another server than this one's address and port ([Serving it](#serving-it)). |
 | `500` | A fault: the call failed. |
-| `404` | No such route, handle, job or file. |
+| `404` | No such route or file, or no handle or job its URL names. |
 | `405` / `408` / `413` / `415` | The wrong method; a body that did not arrive in time (`'body_too_slow'`; the connection is closed); a body larger than its route takes (`'body_too_large'`), both in [Limits](#limits); a body that is not JSON. |
 | `503` | With `Retry-After`, try again later (`'overloaded'`, `'no_frame_yet'`). Without it, nothing succeeds until the application restarts (`'not_connected'`, `'session_closing'`, and every other restart cause). |
 
@@ -415,7 +427,8 @@ Every job's end is a
 `files` in a run's `job_ended` can still read `running`, its own `job_ended`
 following. A run's `files` job ends with its own, so
 match a `job_ended` by its `id`. Every notice, and every outcome nobody asked
-for, is an `outcome` event (a model set for the next start among them). A
+for, is an `outcome` event (a model set for the next start among them), its
+words a `title` and a `detail` as a problem's are. A
 refusal or fault that answered a call is not, its asker having had it, and
 neither is a notice that ended a REST client's job (a move stopped by its
 `POST /api/v1/jobs/<id>/stop`, `'stopped'`): it reaches the stream as that job's
@@ -511,7 +524,7 @@ A session over REST with `curl`: the status, a move and a light, a one-step run 
 
 **Before the first capture.** A new server refuses every saved still and
 every run until it knows which objective is mounted: a run is refused `409`,
-and a saved still answers `202` with a job that fails, its problem
+and a saved still answers its job, which fails, its problem
 `'objective_not_confirmed'`, or `'slot_unassigned'` on a scope with a turret.
 The walkthrough confirms the objective before its run, and so must any
 client's first capture ([Before the first saved

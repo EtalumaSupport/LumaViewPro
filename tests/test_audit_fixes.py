@@ -53,7 +53,7 @@ from tests.protocol_drives import run_identity
 
 def _posted(centre_posts, *severities):
     """The (category, title, message) of every post at one of ``severities``."""
-    return [(n.category, n.title, n.message) for n in centre_posts if n.severity in severities]
+    return [(n.category, n.title, n.detail) for n in centre_posts if n.severity in severities]
 
 
 # ===========================================================================

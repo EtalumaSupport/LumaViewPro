@@ -82,7 +82,7 @@ def test_a_stalled_stop_is_told_once_unsolicited_and_kept_on_the_status(session,
     assert notice.reason == 'camera_stop_stalled'
     assert notice.solicited is False
     # The simulated camera is not reset at connect: the power-cycle sentence.
-    assert 'Turning the scope off and on again' in notice.message
+    assert 'Turning the scope off and on again' in notice.detail
     kept = session.status.slow_camera_stop
     assert isinstance(kept, SlowCameraStop)
     assert _STALL_S <= kept.stop_s < _STALL_S + 1.0

@@ -5236,7 +5236,10 @@ class ScopeSession:
                 member named in ``member`` when it is published, in-process;
                 ``'installation_only'``, it is set
                 only by the installation; ``'not_a_setting'``, it is not a
-                setting; ``'block'``, it names a block; ``'wrong_kind'``,
+                setting; ``'block'``, it names a block; ``'not_a_number'``,
+                the setting holds a number and ``value`` is not a finite one;
+                ``'not_offered'``, the setting holds a closed set and
+                ``value`` is not one of its values; ``'wrong_kind'``,
                 ``value`` is not the setting's kind; ``'out_of_range'``, it
                 is outside its range (a ``protocol.period_minutes`` or
                 ``protocol.duration_hours`` no protocol can run among them).

@@ -131,7 +131,7 @@ def test_a_turret_slot_reads_what_was_bound_to_it(tmp_path):
         assert turreted.turret_objective(3) is None
         with pytest.raises(PositionOutOfRangeError) as refused:
             turreted.turret_objective(5)
-        assert (refused.value.axis, refused.value.position) == ('T', 5)
+        assert (refused.value.axis, refused.value.requested) == ('T', 5)
     finally:
         _shutdown(turreted)
 

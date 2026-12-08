@@ -96,7 +96,7 @@ class OutcomePresenter:
 
     def _open_box(self, n: Notification) -> QMessageBox:
         logger.info(
-            f'[Popup    ] show notification -- {gui_logger.one_line(n.title)}: {gui_logger.one_line(n.message)}'
+            f'[Popup    ] show notification -- {gui_logger.one_line(n.title)}: {gui_logger.one_line(n.detail)}'
         )
         remedy = n.remedy
         if remedy is not None:
@@ -104,7 +104,7 @@ class OutcomePresenter:
             box = questions.ask(
                 self._parent,
                 n.title,
-                n.message,
+                n.detail,
                 remedy.confirm_text,
                 remedy.cancel_text,
                 on_confirm=lambda: self._apply_remedy(remedy),
@@ -114,11 +114,11 @@ class OutcomePresenter:
             box = QMessageBox(self._parent)
             box.setWindowTitle(n.title)
             box.setText(n.title)
-            box.setInformativeText(n.message)
+            box.setInformativeText(n.detail)
             box.setIcon(_icon(n))
             box.setModal(False)
             box.setStandardButtons(QMessageBox.StandardButton.Ok)
-            gui_logger.dialog(n.title, n.message)
+            gui_logger.dialog(n.title, n.detail)
             box.show()
         box.finished.connect(lambda _result: self._closed(box, n))
         self._open.add(box)

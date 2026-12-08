@@ -48,7 +48,7 @@ def _camera_writes(monkeypatch, camera):
 
 
 def _clamp_notices(centre_posts):
-    return [post.message for post in centre_posts if post.reason == ValueClampedNotice.reason]
+    return [post.detail for post in centre_posts if post.reason == ValueClampedNotice.reason]
 
 
 # A minimum above the camera's 4 px grid, as a Pylon camera declares: the

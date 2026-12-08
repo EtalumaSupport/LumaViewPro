@@ -241,7 +241,7 @@ def test_a_camera_range_unread_at_bring_up_is_told_once_and_the_scope_comes_up()
         )
         told = [n for n in heard if n.severity.level >= logging.WARNING]
         assert [(n.category, n.reason) for n in told] == [('Camera', 'camera_read_failed')]
-        assert 'gain and exposure range could not be read' in told[0].message
+        assert 'gain and exposure range could not be read' in told[0].detail
 
         sliders = session.channel_sliders('BF')
         assert (sliders.exposure_ms.max, sliders.gain_db.max) == (None, None)
@@ -295,7 +295,7 @@ def test_a_camera_not_on_the_bus_is_recorded_not_detected_and_told_once(microsco
         assert (camera.up, camera.reason) == (False, 'not_detected')
         assert not session.scope.camera_connected
         told = [n for n in heard if n.category == 'Camera' and n.severity.level >= logging.WARNING]
-        assert [(n.title, n.message) for n in told] == [
+        assert [(n.title, n.detail) for n in told] == [
             ('Not Found on USB', 'Camera not found. Check USB cable and power.')
         ]
         with pytest.raises(HardwareCommandRefusedError) as refused:

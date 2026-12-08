@@ -57,11 +57,12 @@ What `jsonencode` sends and `jsondecode` answers:
 
 ### Jobs
 
-A route that starts an operation -- a move, a still, a run -- answers `202`
-with its job, and `GET /api/v1/jobs/<id>` with `Prefer: wait=60` waits up to
-60 s for it to end ([Jobs](rest.md#jobs)). The read answers `200` however the
-job ended, so a program checks its `status`: `completed`, its `result` the
-operation's record, or `failed`, its `error` the problem. A run's job carries
+A route that starts an operation -- a move, a still, a run -- answers its
+job, `202` while it runs, and `GET /api/v1/jobs/<id>` with `Prefer: wait=60`
+waits up to 60 s for it to end ([Jobs](rest.md#jobs)). The read answers `200`
+however the job ended, so a program checks its `status`: `completed`, its
+`result` the operation's record; `failed`, its `error` the problem; or
+`stopped`, a stop ended it, what it ended with kept. A run's job carries
 a second, `files`, which ends once the run's images are on disk:
 
 ```matlab

@@ -63,7 +63,7 @@ def _prepare(executor, protocol, tmp_path, **overrides):
 
 
 def _clamp_notices(centre_posts):
-    return [post.message for post in centre_posts if post.reason == ValueClampedNotice.reason]
+    return [post.detail for post in centre_posts if post.reason == ValueClampedNotice.reason]
 
 
 _WHERE = f'step "the step" ({LED0})'

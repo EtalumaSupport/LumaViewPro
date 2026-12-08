@@ -92,7 +92,7 @@ class TestTheLaneIsHeld:
             stall = next(n for n in centre_posts if n.reason == 'file_writer_stalled')
             # The stuck task is named by what it writes and for how long; its
             # function's name is the code's, for the log alone.
-            assert 'has stopped writing its files (a write, ' in stall.message
-            assert 'simulated_stuck_write' not in stall.message
+            assert 'has stopped writing its files (a write, ' in stall.detail
+            assert 'simulated_stuck_write' not in stall.detail
         finally:
             session.shutdown()

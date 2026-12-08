@@ -83,7 +83,7 @@ def test_the_person_is_shown_the_reports_own_words(centre_posts):
     notifications.report_outcome(error, solicited=True, category='ZIP_LOGS')
     shown = [post for post in centre_posts if post.title == 'Support Report Not Saved']
     assert len(shown) == 1
-    assert 'the disk is full' in shown[0].message
+    assert 'the disk is full' in shown[0].detail
 
 
 def test_a_saved_logs_zip_says_where_it_is(session, tmp_path):

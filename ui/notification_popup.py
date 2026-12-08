@@ -232,7 +232,7 @@ def _open(n):
     answer, reported like any other request. Everything else is a notice.
     """
     if n.remedy is None:
-        return show_notification_popup(title=n.title, message=n.message)
+        return show_notification_popup(title=n.title, message=n.detail)
     remedy = n.remedy
 
     def _take_remedy():
@@ -253,7 +253,7 @@ def _open(n):
 
     return show_confirmation_popup(
         title=n.title,
-        message=n.message,
+        message=n.detail,
         confirm_text=remedy.confirm_text,
         cancel_text=remedy.cancel_text,
         on_confirm=_take_remedy,

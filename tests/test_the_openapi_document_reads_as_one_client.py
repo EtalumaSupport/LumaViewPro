@@ -195,7 +195,6 @@ def test_what_a_route_reads_by_hand_is_declared(built):
         f'{method} {path}'
         for path, method, operation in _operations(document)
         if '202' in operation['responses']
-        and path != '/api/v1/jobs/{job_id}/stop'
         and set(operation['responses']['202'].get('headers', {})) != {'Location', 'Retry-After'}
     )
     assert jobs_without == []

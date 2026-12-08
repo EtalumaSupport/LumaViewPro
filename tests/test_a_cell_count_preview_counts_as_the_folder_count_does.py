@@ -22,7 +22,7 @@ import pytest
 import ui.post_processing as panel_module
 from _lumascope.modules import image_utils
 from _lumascope.modules.cell_count_method import CellCountFilters, CellCountMethod, FilterBounds
-from _lumascope.modules.exceptions import ArgumentRefusedError, PostProcessingRefusedError
+from _lumascope.modules.exceptions import ArgumentRefusedError, Limits, PostProcessingRefusedError
 from _lumascope.modules.channel_record import release_color
 from _lumascope.modules.post_processing import CellCountImage
 from _lumascope.modules.scope_session import ScopeSession
@@ -209,7 +209,7 @@ def test_a_depth_no_frame_has_is_refused_with_its_limits(session):
             )
         refused[depth] = (raised.value.reason, raised.value.limits)
 
-    assert refused == dict.fromkeys((-1, 0, 17), ('out_of_range', (1, 16)))
+    assert refused == dict.fromkeys((-1, 0, 17), ('out_of_range', Limits(1, 16)))
     counts = session.post_processing.preview_cell_count(
         CellCountImage(twelve_bit, 12, None, None),
         CellCountMethod(),
