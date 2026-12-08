@@ -17,6 +17,11 @@ opencv-python-headless>=4.13.0.92,<5
 pandas>=3.0.3
 pypylon>=26.10
 pyserial>=3.5
+# Exactly this release: a board's files are read and written through
+# mpremote's SerialTransport used as a library, which leans on its
+# internals, not a documented API. A new release is taken only after its
+# transport is read against its caller and run on a board.
+mpremote==1.29.0
 scikit-image>=0.26.0
 scipy>=1.17.1
 tifffile>=2026.5.15

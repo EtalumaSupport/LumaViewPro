@@ -4,7 +4,7 @@ LumaViewPro is distributed under the MIT License (see `docs/LICENSE`). It bundle
 
 This NOTICE file is maintained by Etaluma, Inc. in accordance with Apache-2.0 §4(d) and comparable attribution requirements from BSD, LGPL, and GPL-with-Classpath-Exception licenses that apply to bundled components.
 
-**Last updated**: 2026-11-03 (for LumaViewPro 4.0.0-beta), from the build environment of the 4.0.0-beta40 test build `20261103T204223Z-WINDOWS-ASVR0F3`: every package its `pip freeze` lists is listed at that version, except the build tools (PyInstaller, pyinstaller-hooks-contrib, altgraph, pefile, pywin32-ctypes), each with the license its own Windows wheel declares.
+**Last updated**: 2026-11-03 (for LumaViewPro 4.0.0-beta), from the build environment of the 4.0.0-beta40 test build `20261103T204223Z-WINDOWS-ASVR0F3`: every package its `pip freeze` lists is listed at that version, except the build tools (PyInstaller, pyinstaller-hooks-contrib, altgraph, pefile, pywin32-ctypes), each with the license its own Windows wheel declares. mpremote 1.29.0 was added 2026-12-07 from its Windows wheel, ahead of the first build that packs it.
 **Regenerating**: For each package `requirements.txt` names, read the license its Windows wheel declares (`pip download --no-deps --platform win_amd64 --only-binary=:all: <name>==<pin>`, then the wheel's `METADATA` and its license files); for the packages they pull in, the build environment's own `pip freeze`.
 
 ---
@@ -24,6 +24,7 @@ This NOTICE file is maintained by Etaluma, Inc. in accordance with Apache-2.0 §
 | tifffile | 2026.5.15 | BSD-3-Clause | https://github.com/cgohlke/tifffile |
 | imagecodecs | 2026.5.10 | BSD-3-Clause (wrapper) | https://github.com/cgohlke/imagecodecs |
 | pyserial | 3.5 | BSD-3-Clause | https://github.com/pyserial/pyserial |
+| mpremote | 1.29.0 | MIT | https://github.com/micropython/micropython |
 | psutil | 7.2.2 | BSD-3-Clause | https://github.com/giampaolo/psutil |
 | platformdirs | 4.9.6 | MIT | https://github.com/platformdirs/platformdirs |
 | pypylon | 26.10 | BSD-3-Clause (the wrapper; the wheel's metadata declares Other/Proprietary). It carries the Basler pylon runtime, below. | https://github.com/basler/pypylon |
