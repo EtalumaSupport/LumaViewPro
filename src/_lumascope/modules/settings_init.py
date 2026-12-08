@@ -931,7 +931,7 @@ def prepare_settings(
         except (json.JSONDecodeError, ValueError) as e:
             # Nothing in a file the app does not run on was replaced: what
             # its read recorded is not this load's to tell.
-            del _stored_replacements[told_before:]
+            _stored_replacements[told_before:] = []
             if not fall_back_to_template:
                 raise
             # current.json is unusable. Come up on the shipped template so the
