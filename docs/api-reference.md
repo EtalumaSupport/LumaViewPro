@@ -15013,7 +15013,7 @@ never homes.
 **Attributes**
 
 - `reason`: `'axis_moving'`.
-- `axes`: Every moving axis asked for, in the order asked.
+- `axes`: Every moving axis asked for, in the order asked, each an `Axis`.
 - `axis`: The first of them, for callers that map a refusal to a response by a single axis (REST status codes, SDK branches).
 
 Reason `axis_moving`: cause state, REST 409.
@@ -15655,7 +15655,7 @@ over, and a REST caller is answered 409.
 
 **Attributes**
 
-- `axis`: The axis the hold was on.
+- `axis`: The axis the hold was on, an `Axis`.
 - `reason`: `'stopped'` -- a STOP ended the move, or came before it. `'superseded'` -- a new target on the axis ended the held move. `'homed'` -- a home of the axis ended it. `'released'` -- the hold was cleared (`clear`) before the move reached it.
 
 Reasons `homed`, `released`, `stopped`, `superseded`: cause state, REST 409.
@@ -15673,9 +15673,9 @@ when the home failed, `HomingStoppedError` when a Stop ended it.
 
 **Attributes**
 
-- `home`: What was homed: `'ALL'`, `'Z'` or `'T'`.
+- `home`: What was homed, a `HomeTarget`.
 - `reason`: The child's code for how the home ended.
-- `axes`: The axes left without a known position.
+- `axes`: The axes left without a known position, each an `Axis`.
 
 <a id="HomingFaultError"></a>
 ### `lumascope.HomingFaultError`
@@ -15864,7 +15864,7 @@ command ended it.
 
 **Attributes**
 
-- `axis`: The axis whose move did not complete.
+- `axis`: The axis whose move did not complete, an `Axis`.
 - `reason`: The child's code for how the move ended.
 
 <a id="MoveStoppedError"></a>

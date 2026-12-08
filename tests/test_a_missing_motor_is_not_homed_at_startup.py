@@ -19,7 +19,7 @@ from _lumascope.modules.exceptions import (
     MotorBoardUnavailableError,
     NoHardwareDetectedNotice,
 )
-from _lumascope.modules.lumascope_api.motion import HomeTarget
+from _lumascope.modules.axes import HomeTarget
 from _lumascope.modules.notification_center import OutcomeKind
 from tests.scope_fakes import stand_in_startup_motion
 from tests.test_bring_up_is_a_record import _bring_up

@@ -124,7 +124,6 @@ from _lumascope.modules.lumascope_api.illumination import (
     LedTransitionCtx,
     lit_other_than,
 )
-from _lumascope.modules.lumascope_api.motion import HomeTarget
 from _lumascope.modules.finite_number import (
     SUM_COUNT_RANGE,
     cap_stored_value,
@@ -146,7 +145,7 @@ from _lumascope.modules.protocol import (
     ChannelSettings,
     protocol_row_of,
 )
-from _lumascope.modules.axes import StageAxis
+from _lumascope.modules.axes import HomeTarget, StageAxis
 from _lumascope.modules.closed_sets import refuse_unless_offered
 from _lumascope.modules.video_cadence import video_sizing_fps
 import _lumascope.modules.write_size as write_size

@@ -2,6 +2,16 @@
 
 Homing, moves, moves on the plate, stops, interlocks, jogging and the turret.
 
+### Two names for an axis
+
+`StageAxis` is X, Y and Z, the axes with a position in um: a position, a
+limit, a jog and a position to keep take one, and are keyed by it. `Axis`
+adds the turret, T, which has a slot and no position, so it names an axis
+wherever the turret takes part: an axis's state (`axes_without_position`),
+and the axis an outcome names (`PositionOutOfRangeError.axis`, a move's or a
+home's that ended short). Each member's value is its letter, so
+`Axis.Z == StageAxis.Z == 'Z'`, and over REST an axis is its letter.
+
 ### Homing is required
 
 An axis's position is unknown until it is homed, and

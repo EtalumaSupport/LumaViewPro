@@ -149,7 +149,7 @@ from _lumascope.lib.stage_interlock import (
     REFUSED_BEFORE_MOTION,
     STOPPED_MID_MOVE,
 )
-from _lumascope.modules.axes import Axis, AxisState, PlateAxis, StageAxis
+from _lumascope.modules.axes import Axis, AxisState, HomeTarget, PlateAxis, StageAxis
 from _lumascope.modules.lumascope_api.runtime_state import refuse_unless_frame_point
 from _lumascope.modules.lumascope_api._constants import (
     AxisPosition,
@@ -199,17 +199,6 @@ def _plate_point(at: PlateLocation) -> str:
     return ', '.join(
         f'{axis} {mm:.2f} mm' for axis, mm in (('X', at.x_mm), ('Y', at.y_mm)) if mm is not None
     )
-
-
-class HomeTarget(enum.StrEnum):
-    """What a home takes: Z, the turret, or every axis the board has.
-
-    X and Y home only with the rest.
-    """
-
-    Z = Axis.Z.value
-    T = Axis.T.value
-    ALL = 'ALL'
 
 
 # Built from the interlocks' one list, which a driver reads too and so

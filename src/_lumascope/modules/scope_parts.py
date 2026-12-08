@@ -12,7 +12,7 @@ progress and its record.
 import enum
 from dataclasses import dataclass
 
-from _lumascope.modules.axes import StageAxis
+from _lumascope.modules.axes import Axis, StageAxis
 
 
 class Board(enum.StrEnum):
@@ -175,8 +175,8 @@ def words_of(part: Part) -> _Words:
     return _WORDS[part]
 
 
-def axis_part(axis: str) -> tuple[Part, StageAxis | None]:
-    """The part a motion axis name names, and the stage axis beside it: ``'T'`` is the turret.
+def axis_part(axis: Axis) -> tuple[Part, StageAxis | None]:
+    """The part a motion axis names, and the stage axis beside it: T is the turret.
 
     Raises:
         ValueError: ``axis`` is not ``'X'``, ``'Y'``, ``'Z'`` or ``'T'``.

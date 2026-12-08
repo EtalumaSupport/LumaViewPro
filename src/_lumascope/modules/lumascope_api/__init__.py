@@ -22,7 +22,8 @@ from _lumascope.modules.lumascope_api.capabilities import Capabilities
 from _lumascope.modules.lumascope_api.diagnostics import DiagnosticsAPI
 from _lumascope.modules.lumascope_api.illumination import IlluminationAPI
 from _lumascope.modules.lumascope_api.imaging import ImagingAPI
-from _lumascope.modules.lumascope_api.motion import HomeTarget, Interlock, MotionAPI
+from _lumascope.modules.axes import HomeTarget
+from _lumascope.modules.lumascope_api.motion import Interlock, MotionAPI
 from _lumascope.modules.lumascope_api.protocols import ProtocolsAPI
 from _lumascope.modules.lumascope_api.runtime_state import RuntimeState
 from _lumascope.modules.api_surface import api_fields
